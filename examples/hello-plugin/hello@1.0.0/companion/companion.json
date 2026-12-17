@@ -1,0 +1,7 @@
+{
+  "companionId": "hello-companion",
+  "packageId": "hello",
+  "version": "1.0.0",
+  "entry": "index.cjs",
+  "displayName": "示例插件伴生服务"
+}

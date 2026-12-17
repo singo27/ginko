@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'" />
+    <title>代理连接已阻断</title>
+    <link rel="stylesheet" href="/proxy-blocked/proxy-blocked.css" />
+  </head>
+  <body class="status-page">
+    <main class="status-card proxy-card">
+      <span class="status-badge proxy-badge">
+        <span class="status-badge-dot" aria-hidden="true"></span>代理安全阻断
+      </span>
+      <h1 class="status-title">已阻断直连以保护当前身份</h1>
+      <p class="status-desc">
+        <!--slot:description-->当前身份配置的代理节点不可达或凭据不可用。为防止真实网络出口意外泄露，Ginko
+        已主动拦截本次请求，不会回退为本机直连。<!--/slot:description-->
+      </p>
+      <!--slot:failed-url-->
+      <div class="status-url"><code>https://example.com/</code></div>
+      <!--/slot:failed-url-->
+      <!--slot:diagnostic-->
+      <p class="status-meta">ERR_PROXY_CONNECTION_FAILED（-130）</p>
+      <!--/slot:diagnostic-->
+      <!--slot:actions-->
+      <div class="status-actions">
+        <a class="action action-primary" href="ginko://identities">检查身份代理设置</a>
+        <a class="action" href="https://example.com/">重试连接</a>
+      </div>
+      <!--/slot:actions-->
+    </main>
+  </body>
+</html>

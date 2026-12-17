@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" role="img" aria-label="Ginko">
+  <defs>
+    <path id="b" d="M 0,-72
+        C -26,-98  -66,-132  -94,-168
+        C -105,-182 -100,-202 -82,-216
+        C -62,-231 -34,-236 -19,-225
+        C -11,-219  -7,-206  -4,-196
+        C   0,-209   8,-234  28,-242
+        C  56,-252  88,-238 101,-216
+        C 111,-200 105,-181  92,-164
+        C  64,-128  26,-96    0,-72
+        Z"/>
+    <path id="s" d="M 0,0 C -2,-26 -1,-50 0,-75" fill="none" stroke="currentColor" stroke-width="8" stroke-linecap="round"/>
+  </defs>
+  <g transform="translate(11.8 21.2) scale(0.072)">
+    <g transform="rotate(-35) scale(0.92)"><use href="#s" stroke-opacity="0.32"/><use href="#b" fill="currentColor" fill-opacity="0.26"/></g>
+    <g transform="rotate(-12) scale(1.00)"><use href="#s" stroke-opacity="0.52"/><use href="#b" fill="currentColor" fill-opacity="0.46"/></g>
+    <g transform="rotate(12) scale(0.99)"><use href="#s" stroke-opacity="0.74"/><use href="#b" fill="currentColor" fill-opacity="0.70"/></g>
+    <g transform="rotate(35) scale(0.91)"><use href="#s" stroke-opacity="0.95"/><use href="#b" fill="currentColor" fill-opacity="0.95"/></g>
+  </g>
+</svg>

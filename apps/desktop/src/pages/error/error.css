@@ -1,0 +1,10 @@
+@import '../shared/theme.css';
+@import '../shared/status-card.css';
+
+.error-badge {
+  color: var(--secondary);
+}
+
+.error-badge .status-badge-dot {
+  background: var(--muted);
+}

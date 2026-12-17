@@ -1,0 +1,35 @@
+id: hello
+version: 1.0.0
+sdk: 1
+kind: platform
+compatibility:
+  minAppVersion: "0.1.0"
+display:
+  name: 示例工作台
+  shortBadge: 示例
+  accent: indigo
+  description: Ginko 开源底座最小全栈示例插件（ginko-pkg 隔离视图 + 伴生动态 MCP 工具）
+  category: tools
+  portals:
+    - name: 示例控制台入口
+      desc: 外部文档 · 连通性巡检
+      url: https://example.com/console
+    - name: 示例开发者中心
+      desc: 插件协议 · 工具调测
+      url: https://example.org/developer
+origins:
+  - https://example.com
+  - https://example.org
+components:
+  - id: hello.platform
+    kind: platform
+    activation: required
+    provides:
+      - platform:hello
+  - id: hello.ui
+    kind: ui
+    activation: optional
+    requires:
+      - platform:hello
+    provides:
+      - ui:hello.workbench

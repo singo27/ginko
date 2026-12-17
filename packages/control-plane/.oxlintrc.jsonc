@@ -1,0 +1,27 @@
+{
+  "$schema": "../../node_modules/oxlint/configuration_schema.json",
+  "extends": ["../../.oxlintrc.jsonc"],
+  "plugins": ["typescript", "oxc"],
+  "ignorePatterns": ["node_modules/**"],
+  "rules": {
+    "no-restricted-imports": [
+      "error",
+      {
+        "patterns": [
+          {
+            "group": [
+              "electron",
+              "@ginko/desktop",
+              "@ginko/desktop/**",
+              "../**/apps/**",
+              "@ginko/plugin-*",
+              "@ginko/plugin-*/**",
+              "../**/plugins/**"
+            ],
+            "message": "@ginko/control-plane 不得依赖 electron 或宿主应用（I9）"
+          }
+        ]
+      }
+    ]
+  }
+}

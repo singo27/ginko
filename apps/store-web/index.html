@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Ginko 插件商店 — 官方签名扩展目录</title>
+    <link rel="stylesheet" href="./store.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="container topbar-inner">
+        <div class="brand">
+          <span class="brand-mark">G</span>
+          <div>
+            <div class="brand-title">Ginko 插件商店</div>
+            <div class="brand-sub">官方托管 · Ed25519 签名验证 · 独立于浏览器热更新</div>
+          </div>
+        </div>
+        <div class="meta-pill" id="catalog-meta">加载目录中…</div>
+      </div>
+    </header>
+
+    <main class="container main">
+      <section class="hero">
+        <h1>按需安装平台插件，告别频繁更新浏览器</h1>
+        <p>
+          所有插件由官方静态源托管并附带 Ed25519 离线签名。点击「安装到 Ginko」将通过
+          <code>ginko://</code> 唤起本地 Ginko 客户端独立验签并展示权限清单，绝不静默安装。
+        </p>
+        <div class="toolbar">
+          <input id="search-input" type="search" placeholder="搜索平台包名称、分类或功能…" />
+          <div class="cats" id="category-tabs" role="tablist">
+            <button type="button" class="cat active" data-cat="all">全部</button>
+            <button type="button" class="cat" data-cat="ecommerce">电商</button>
+            <button type="button" class="cat" data-cat="social">社交</button>
+            <button type="button" class="cat" data-cat="marketing">营销</button>
+            <button type="button" class="cat" data-cat="analytics">分析</button>
+            <button type="button" class="cat" data-cat="tools">工具</button>
+          </div>
+        </div>
+      </section>
+
+      <div id="status-banner" class="banner hidden"></div>
+      <section id="package-grid" class="grid" aria-live="polite"></section>
+    </main>
+
+    <div id="detail-modal" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-card">
+        <header class="modal-header">
+          <div class="modal-title-row">
+            <span id="modal-badge" class="badge"></span>
+            <div>
+              <h2 id="modal-name"></h2>
+              <div id="modal-sub" class="mono muted"></div>
+            </div>
+          </div>
+          <button type="button" id="modal-close" class="btn">✕</button>
+        </header>
+        <div class="modal-body" id="modal-body"></div>
+        <footer class="modal-footer">
+          <span class="muted small">点击安装后请在 Ginko 浏览器中核对权限并确认</span>
+          <a id="modal-install-link" class="btn btn-primary" href="#">安装到 Ginko</a>
+        </footer>
+      </div>
+    </div>
+
+    <footer class="footer container">
+      <span>Ginko Official Plugin Registry · 零第三方未审代码 · 安装 ≠ 启动</span>
+      <span class="mono" id="registry-url-hint"></span>
+    </footer>
+
+    <script type="module" src="./store.js"></script>
+  </body>
+</html>

@@ -1,0 +1,108 @@
+/**
+ * 浮层 / 指针 / 决定：几何按 uiScale 换算，点外关闭与 catcher 收回同 tick。
+ */
+import type { Context } from '@ginko/cordis'
+import { GinkoError } from '@ginko/browser-core'
+import type { PointDelta, Size, SurfaceRequest } from '@ginko/contracts'
+
+function scaleSurfaceRequest(request: SurfaceRequest, scale: number): SurfaceRequest {
+  const geometry = request.geometry
+  if (geometry === undefined || scale === 1) return request
+  if (geometry.kind === 'anchored') {
+    return {
+      ...request,
+      geometry: {
+        kind: 'anchored',
+        anchor: {
+          x: Math.round(geometry.anchor.x * scale),
+          y: Math.round(geometry.anchor.y * scale),
+          width: Math.round(geometry.anchor.width * scale),
+          height: Math.round(geometry.anchor.height * scale),
+        },
+      },
+    }
+  }
+  if (geometry.kind !== 'floating') return request
+  return {
+    ...request,
+    geometry: {
+      kind: 'floating',
+      ...(geometry.dock !== undefined ? { dock: geometry.dock } : {}),
+      ...(geometry.size !== undefined
+        ? { size: { width: Math.round(geometry.size.width * scale), height: Math.round(geometry.size.height * scale) } }
+        : {}),
+      ...(geometry.origin !== undefined
+        ? { origin: { x: Math.round(geometry.origin.x * scale), y: Math.round(geometry.origin.y * scale) } }
+        : {}),
+    },
+  }
+}
+
+export function bindSurfaces(ctx: Context): void {
+  const windows = ctx.windowManager
+  ctx.capabilities.bind('ui.openSurface', async (input, invocation) => {
+    windows.requireWindow(invocation.windowId)
+    const request = input.surface
+    if (request?.decisionId !== undefined) {
+      throw new GinkoError('INVALID_INPUT', '需要人做决定的浮层只能由 main 发起')
+    }
+    if (request?.content?.key === 'http-auth') {
+      throw new GinkoError('INVALID_INPUT', 'HTTP 认证浮层只能由 main 发起')
+    }
+    if (request === undefined || request.band === undefined || request.content?.key === undefined) {
+      throw new GinkoError('INVALID_INPUT', '浮层请求缺少 band / content.key')
+    }
+    const scale = windows.windows.get(invocation.windowId)?.uiScale ?? 1
+    const scaled = scaleSurfaceRequest(request, scale)
+    if (scaled.band === 'float' && scaled.parentId === undefined) {
+      windows.surfaces.closeDisjointFloats(invocation.windowId, scaled)
+    }
+    const surface = windows.surfaces.open(invocation.windowId, scaled)
+    return { surfaceId: surface.surfaceId }
+  })
+  ctx.capabilities.bind('ui.closeSurface', async (input, invocation) => {
+    windows.requireWindow(invocation.windowId)
+    const removed = windows.surfaces.close(invocation.windowId, input.surfaceId)
+    if (removed?.decisionId !== undefined) windows.releaseDecisionOnSurfaceClose(removed.decisionId)
+    return { ok: true }
+  })
+  ctx.capabilities.bind('ui.reportSurfaceMetrics', async (input, invocation) => {
+    const state = windows.requireWindow(invocation.windowId)
+    const scale = state.uiScale
+    const size: Size = input.intrinsicSize
+    windows.surfaces.reportMetrics(invocation.windowId, input.surfaceId, {
+      width: Math.round(size.width * scale),
+      height: Math.round(size.height * scale),
+    })
+    return { ok: true }
+  })
+  ctx.capabilities.bind('ui.moveSurface', async (input, invocation) => {
+    windows.requireWindow(invocation.windowId)
+    const delta: PointDelta = input.delta
+    windows.surfaces.move(invocation.windowId, input.surfaceId, delta)
+    return { ok: true }
+  })
+  ctx.capabilities.bind('ui.pointerDown', async (input, invocation) => {
+    windows.requireWindow(invocation.windowId)
+    windows.closeOutsideSurfaces(invocation.windowId)
+    if (input.region === 'catcher') {
+      const shieldTab = windows.windows.get(invocation.windowId)?.host.shieldTab
+      if (shieldTab !== null && shieldTab !== undefined) {
+        ctx.sessionHost.handleShieldInput(invocation.windowId, 'pointerdown', Date.now())
+      }
+    }
+    windows.applyPlan(invocation.windowId)
+    windows.broadcast(invocation.windowId)
+    return { ok: true }
+  })
+  ctx.capabilities.bind('ui.resolveDecision', async (input, invocation) => {
+    windows.requireWindow(invocation.windowId)
+    const record = windows.decisions.get(input.decisionId)
+    if (record === null) throw new GinkoError('NOT_FOUND', `决定不存在：${input.decisionId}`)
+    if (record.presentation !== null && record.presentation.windowId !== invocation.windowId) {
+      throw new GinkoError('INVALID_INPUT', '该决定正在另一窗口呈现')
+    }
+    windows.decisions.resolve(input.decisionId, input.actionId, input.reason)
+    return { ok: true }
+  })
+}

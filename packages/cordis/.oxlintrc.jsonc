@@ -1,0 +1,42 @@
+{
+  "$schema": "../../node_modules/oxlint/configuration_schema.json",
+  "extends": ["../../.oxlintrc.jsonc"],
+  "plugins": ["typescript", "oxc"],
+  "ignorePatterns": ["node_modules/**"],
+  "rules": {
+    // Context / Logger 的 class + interface 合并是 Cordis 插件类型扩展的核心机制。
+    "typescript/no-unsafe-declaration-merging": "off",
+    // callable Service 必须 `let self = this` 再被 createCallable 替换。
+    "typescript/no-this-alias": "off",
+    // fiber.ts 内同文件关联类经 `fiber._configRevision` / `fiber._release` 访问私有成员。
+    "no-unused-private-class-members": "off",
+    "no-restricted-imports": [
+      "error",
+      {
+        "patterns": [
+          {
+            "group": [
+              "electron",
+              "@ginko/contracts",
+              "@ginko/contracts/**",
+              "@ginko/browser-core",
+              "@ginko/browser-core/**",
+              "@ginko/control-plane",
+              "@ginko/control-plane/**",
+              "@ginko/desktop",
+              "@ginko/desktop/**",
+              "../**/contracts/**",
+              "../**/browser-core/**",
+              "../**/control-plane/**",
+              "../**/apps/**",
+              "@ginko/plugin-*",
+              "@ginko/plugin-*/**",
+              "../**/plugins/**"
+            ],
+            "message": "@ginko/cordis 是独立插件微内核底座，不得反向依赖业务或协议包（I9）"
+          }
+        ]
+      }
+    ]
+  }
+}

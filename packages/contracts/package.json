@@ -1,0 +1,49 @@
+{
+  "name": "@ginko/contracts",
+  "version": "0.1.0",
+  "license": "MPL-2.0",
+  "homepage": "https://github.com/singo27/ginko",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/singo27/ginko.git",
+    "directory": "packages/contracts"
+  },
+  "bugs": {
+    "url": "https://github.com/singo27/ginko/issues"
+  },
+  "description": "协议与共享纯数据：能力命令映射、壳层快照、页面探针协议、平台插件与伴生契约、主题与窗口外壳常量。零 node / electron / vue 依赖。",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "main": "./dist/index.js",
+    "types": "./dist/index.d.ts",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js",
+        "default": "./dist/index.js"
+      }
+    }
+  },
+  "scripts": {
+    "build": "node ../../scripts/build-contracts.mjs",
+    "prepack": "node ../../scripts/build-contracts.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.tests.json",
+    "lint": "oxlint -c .oxlintrc.jsonc --deny-warnings src tests",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.6",
+    "oxlint": "^1.94.0",
+    "typescript": "5.9.3",
+    "vitest": "4.1.12"
+  }
+}

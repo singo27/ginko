@@ -1,0 +1,60 @@
+/**
+ * 纯净底座能力目录与审计字段契约测试：
+ * - 148 条内置静态能力，零内置 `data.*` 静态能力；
+ * - 全量静态能力均有运行期 Schema，且显式声明的 `auditFields` 均属于各自 `inputSchema.properties`；
+ * - 伴生上报与实体会话绑定同步能力元数据完整。
+ */
+import { describe, expect, it } from 'vitest'
+import type { CapabilitySpec } from '@ginko/contracts'
+
+import { M1_CAPABILITY_SPECS } from '../src/capability-catalog'
+import { ALL_CAPABILITY_SCHEMAS, assertAllCapabilitySchemas } from '../src/tool-schemas'
+
+describe('能力静态目录与审计字段', () => {
+  it('底座目录精确 148 条且不含任何静态 data.* 能力', () => {
+    const specs: readonly CapabilitySpec[] = M1_CAPABILITY_SPECS
+    expect(specs).toHaveLength(148)
+    expect(specs.filter((spec) => spec.id.startsWith('data.'))).toEqual([])
+    const tabLend = specs.find((spec) => spec.id === 'tab.lend')
+    expect(tabLend).toMatchObject({
+      id: 'tab.lend',
+      tier: 'human-only',
+      humanOnly: true,
+      targetKind: 'tab',
+      auditFields: ['tabId', 'clientId', 'ttlMs'],
+    })
+  })
+
+  it('全量能力目录的显式 auditFields 均属于各自 inputSchema.properties，且伴生同步能力审计关键标识', () => {
+    const specs: readonly CapabilitySpec[] = M1_CAPABILITY_SPECS
+    expect(() => assertAllCapabilitySchemas(specs)).not.toThrow()
+    for (const spec of specs) {
+      const props = ALL_CAPABILITY_SCHEMAS[spec.id]?.properties ?? {}
+      for (const field of spec.auditFields ?? []) {
+        expect(Object.hasOwn(props, field), `${spec.id}.auditFields.${field}`).toBe(true)
+      }
+    }
+    const byId = new Map<string, CapabilitySpec>(specs.map((spec) => [spec.id, spec]))
+    expect(byId.get('rpa.companion.reportState')?.auditFields).toEqual(['companionId', 'packageId'])
+    expect(byId.get('rpa.companion.syncBindings')).toMatchObject({
+      id: 'rpa.companion.syncBindings',
+      tier: 'act',
+      targetKind: 'none',
+      auditFields: ['companionId', 'packageId'],
+    })
+  })
+
+  it('page.read / page.snapshot / page.act 目录元数据与审计字段符合 Spec 0016 §2.2', () => {
+    const byId = new Map<string, CapabilitySpec>(M1_CAPABILITY_SPECS.map((spec) => [spec.id, spec]))
+    expect(byId.get('page.read')).toMatchObject({
+      id: 'page.read',
+      tier: 'read',
+      humanOnly: false,
+      targetKind: 'tab',
+      tabAccess: 'any-visible',
+      auditFields: ['tabId', 'mode'],
+    })
+    expect(byId.get('page.snapshot')?.auditFields).toEqual(['tabId', 'mode'])
+    expect(byId.get('page.act')?.auditFields).toEqual(['tabId', 'kind', 'ref', 'value', 'clickCount'])
+  })
+})

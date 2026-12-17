@@ -1,0 +1,30 @@
+{
+  "$schema": "../../node_modules/oxlint/configuration_schema.json",
+  "extends": ["../../.oxlintrc.jsonc"],
+  "plugins": ["typescript", "oxc"],
+  "ignorePatterns": ["node_modules/**"],
+  "rules": {
+    "no-restricted-imports": [
+      "error",
+      {
+        "patterns": [
+          {
+            "group": [
+              "electron",
+              "@ginko/control-plane",
+              "@ginko/control-plane/**",
+              "@ginko/desktop",
+              "@ginko/desktop/**",
+              "../**/control-plane/**",
+              "../**/apps/**",
+              "@ginko/plugin-*",
+              "@ginko/plugin-*/**",
+              "../**/plugins/**"
+            ],
+            "message": "@ginko/browser-core 只允许依赖 @ginko/contracts 与 @ginko/cordis（I9）"
+          }
+        ]
+      }
+    ]
+  }
+}

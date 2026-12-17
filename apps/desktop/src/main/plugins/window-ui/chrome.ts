@@ -1,0 +1,274 @@
+/**
+ * 窗口几何 / 视图模式 / 通知 / 新建关闭窗口。
+ */
+import type { Context } from '@ginko/cordis'
+import { GinkoError } from '@ginko/browser-core'
+import {
+  DEFAULT_DATA_PANEL_ID,
+  isDataPanelId,
+  isValidPackageId,
+  normalizeStartedPackageIds,
+  type WindowViewModeView,
+} from '@ginko/contracts'
+import { isSettingsSection, offsetGeometry, STARTED_PACKAGES_SETTING_KEY } from '../../bedrock/api'
+import { logRecord } from '../../diagnostics'
+import { routeDesktopNotification, routeInboxUpgrade, routeNotice } from '../../notice-router'
+import { markWindowReady, setBaseFocus } from '../../window-focus'
+
+const VIEWPORT_BRIDGE_CAPTURE_TIMEOUT_MS = 80
+const VIEWPORT_BRIDGE_MAX_HOLD_MS = 450
+const viewportBridgeTimers = new Map<string, NodeJS.Timeout>()
+
+function clearViewportBridgeTimer(windowId: string): void {
+  const timer = viewportBridgeTimers.get(windowId)
+  if (timer !== undefined) {
+    clearTimeout(timer)
+    viewportBridgeTimers.delete(windowId)
+  }
+}
+
+export async function setViewMode(ctx: Context, windowId: string, mode: WindowViewModeView): Promise<{ ok: true }> {
+  const windows = ctx.windowManager
+  const state = windows.requireWindow(windowId)
+  if (mode.kind === 'theatre') {
+    throw new GinkoError('INVALID_INPUT', '沉浸模式（theatre）尚未实现')
+  }
+  if (mode.kind === 'workspace') {
+    if (!isValidPackageId(mode.packageId)) {
+      throw new GinkoError('INVALID_INPUT', `未知平台包：${mode.packageId}`)
+    }
+    if (!windows.isPackageStarted(mode.packageId)) {
+      throw new GinkoError('INVALID_INPUT', `平台包未启动：${mode.packageId}`)
+    }
+    if (mode.panel !== undefined && (typeof mode.panel !== 'string' || mode.panel.length > 64)) {
+      throw new GinkoError('INVALID_INPUT', `非法插件子路由：${String(mode.panel)}`)
+    }
+  }
+  if (mode.kind === 'settings' && !isSettingsSection(mode.section)) {
+    throw new GinkoError('INVALID_INPUT', `未知设置分栏：${String(mode.section)}`)
+  }
+  if (mode.kind === 'data') {
+    if (!isDataPanelId(mode.panel)) {
+      throw new GinkoError('INVALID_INPUT', `未知数据面板：${String(mode.panel)}`)
+    }
+    const started = normalizeStartedPackageIds(ctx.core.store.getSetting(STARTED_PACKAGES_SETTING_KEY))
+    if (started.length === 0) {
+      throw new GinkoError('INVALID_INPUT', '没有已启动的平台包，无法打开看板')
+    }
+  }
+  clearViewportBridgeTimer(windowId)
+  state.viewportBridging = false
+  state.viewMode = mode
+  if (mode.kind === 'workspace') {
+    setBaseFocus(state, 'plugin')
+  } else if (mode.kind !== 'browse') {
+    setBaseFocus(state, 'chrome')
+  } else if (state.record.focus.includes('plugin')) {
+    setBaseFocus(state, 'page')
+  }
+  if (mode.kind !== 'browse') {
+    for (const surface of windows.surfaces.list(windowId)) {
+      if (surface.band === 'float' || surface.band === 'inline') {
+        windows.surfaces.close(windowId, surface.surfaceId)
+      }
+    }
+  }
+  windows.applyPlan(windowId)
+  windows.broadcast(windowId)
+  windows.schedulePersistWindowState?.(windowId)
+  return { ok: true }
+}
+
+export function bindChrome(ctx: Context): void {
+  const windows = ctx.windowManager
+  ctx.effect(() => () => {
+    for (const timer of viewportBridgeTimers.values()) clearTimeout(timer)
+    viewportBridgeTimers.clear()
+  })
+  ctx.capabilities.bind('layout.reportViewport', async (input, invocation) => {
+    const windowId = invocation.windowId
+    const state = windows.windows.get(windowId)
+    if (!state) return { ok: true }
+    if (input.transition === 'capture') {
+      const canBridge =
+        state.contentRect !== null &&
+        ((state.viewMode.kind === 'browse' && windows.mirroringTabId(windowId) === null) ||
+          state.viewMode.kind === 'workspace' ||
+          state.viewMode.kind === 'data')
+      const snapshotDataUrl = canBridge
+        ? await state.host.capturePageSnapshot(VIEWPORT_BRIDGE_CAPTURE_TIMEOUT_MS)
+        : null
+      return { ok: true, snapshotDataUrl }
+    }
+    if (input.transition === 'hold') {
+      clearViewportBridgeTimer(windowId)
+      state.viewportBridging = true
+      const timer = setTimeout(() => {
+        viewportBridgeTimers.delete(windowId)
+        const current = windows.windows.get(windowId)
+        if (current === undefined || !current.viewportBridging) return
+        current.viewportBridging = false
+        windows.applyPlan(windowId)
+      }, VIEWPORT_BRIDGE_MAX_HOLD_MS)
+      timer.unref?.()
+      viewportBridgeTimers.set(windowId, timer)
+      windows.applyPlan(windowId)
+      return { ok: true }
+    }
+    if (input.transition === 'commit') {
+      clearViewportBridgeTimer(windowId)
+      state.viewportBridging = false
+      if (input.rect.width <= 0 || input.rect.height <= 0) {
+        windows.applyPlan(windowId)
+        return { ok: true }
+      }
+    }
+    const firstFrame = state.contentRect === null
+    const scale = state.pendingUiScale ?? state.uiScale
+    const rect = input.rect
+    state.contentRect = {
+      x: Math.round(rect.x * scale),
+      y: Math.round(rect.y * scale),
+      width: Math.max(0, Math.round(rect.width * scale)),
+      height: Math.max(0, Math.round(rect.height * scale)),
+    }
+    if (state.pendingUiScale !== null) {
+      state.uiScale = state.pendingUiScale
+      state.pendingUiScale = null
+      const timer = windows.uiScaleTimers.get(windowId)
+      if (timer !== undefined) clearTimeout(timer)
+      windows.uiScaleTimers.delete(windowId)
+    }
+    windows.applyPlan(windowId)
+    markWindowReady(windows, windowId)
+    if (firstFrame) {
+      ctx.core.logger?.write(
+        logRecord(
+          {
+            level: 'info',
+            subsystem: 'app.boot',
+            event: 'first-frame',
+            msg: '首帧布局度量',
+            data: { width: state.contentRect.width, height: state.contentRect.height },
+          },
+          { windowId },
+        ),
+      )
+    }
+    return { ok: true }
+  })
+  ctx.capabilities.bind('layout.updateWindowControls', async (input, invocation) => {
+    if (typeof input.color !== 'string' || typeof input.symbolColor !== 'string') {
+      throw new GinkoError('INVALID_INPUT', 'updateWindowControls 参数不完整')
+    }
+    windows.windows.get(invocation.windowId)?.host.updateWindowControls(input)
+    return { ok: true }
+  })
+  ctx.capabilities.bind('ui.setViewMode', (input, invocation) => setViewMode(ctx, invocation.windowId, input.mode))
+  ctx.capabilities.bind('ui.setContent', (input, invocation) => {
+    const content = input.content
+    if (content.kind === 'browse') return setViewMode(ctx, invocation.windowId, { kind: 'browse' })
+    const route = content.route
+    if (route === 'settings' || route?.startsWith('settings:')) {
+      const section = route === 'settings' ? 'pairing' : route.slice('settings:'.length)
+      return setViewMode(ctx, invocation.windowId, {
+        kind: 'settings',
+        section: isSettingsSection(section) ? section : 'pairing',
+      })
+    }
+    if (route === 'theatre') throw new GinkoError('INVALID_INPUT', '沉浸模式（theatre）尚未实现')
+    if (route === 'data') return setViewMode(ctx, invocation.windowId, { kind: 'data', panel: DEFAULT_DATA_PANEL_ID })
+    if (typeof route === 'string' && route.startsWith('pkg:')) {
+      return setViewMode(ctx, invocation.windowId, { kind: 'workspace', packageId: route.slice('pkg:'.length) })
+    }
+    throw new GinkoError('INVALID_INPUT', `未知应用路由：${String(route)}`)
+  })
+  ctx.capabilities.bind('decision.listPending', () => {
+    const summaries = windows.resolution?.pendingSummaries() ?? windows.decisions.listPendingSummaries()
+    const decisions = []
+    for (const summary of summaries) {
+      if (summary.kind !== 'decision') continue
+      const record = windows.decisions.get(summary.id)
+      if (record === null || record.state !== 'pending' || record.presentation !== null) continue
+      const view = windows.decisions.viewOf(summary.id)
+      if (view !== null) decisions.push(view)
+    }
+    return { decisions }
+  })
+  ctx.capabilities.bind('notice.raise', async (input, invocation) => {
+    windows.requireWindow(invocation.windowId)
+    const severity = input.severity
+    const message = input.message
+    if (severity !== 'info' && severity !== 'success' && severity !== 'warning' && severity !== 'error') {
+      throw new GinkoError('INVALID_INPUT', '未知提示等级')
+    }
+    if (typeof message !== 'string' || message.trim() === '' || message.length > 500) {
+      throw new GinkoError('INVALID_INPUT', '提示文案必须为 1–500 字符')
+    }
+    const targetWindowId = windows.routeNoticeWindow(invocation.windowId)
+    const target = windows.windows.get(targetWindowId)
+    const criticalPresent = windows.surfaces.list(targetWindowId).some((surface) => surface.band === 'critical')
+    const route = routeNotice({
+      windowFocused: target?.host.window.isFocused() === true,
+      windowVisible: target?.host.window.isVisible() === true,
+      requiresDecision: false,
+      criticalPresent,
+      persistent: input.ttlMs === 0,
+    })
+    if (route === 'os') {
+      try {
+        routeDesktopNotification()
+      } catch {
+        // os 投递面未实现：回退 notice 槽位
+      }
+    } else if (route === 'inbox') {
+      try {
+        routeInboxUpgrade()
+      } catch {
+        // 收件箱升级未实现：回退 notice 槽位
+      }
+    }
+    const detail = typeof input.detail === 'string' ? input.detail.trim().slice(0, 500) : ''
+    const notice = windows.notices.raise(targetWindowId, {
+      severity,
+      message,
+      ...(detail !== '' ? { detail } : {}),
+      ...(typeof input.ttlMs === 'number' ? { ttlMs: input.ttlMs } : {}),
+      ...(typeof input.dedupeKey === 'string' ? { dedupeKey: input.dedupeKey } : {}),
+      ...(input.untrusted === true ? { untrusted: true } : {}),
+    })
+    return { noticeId: notice.noticeId }
+  })
+  ctx.capabilities.bind('notice.dismiss', (input, invocation) => {
+    windows.requireWindow(invocation.windowId)
+    windows.notices.dismiss(invocation.windowId, input.noticeId)
+    return { ok: true }
+  })
+  ctx.capabilities.bind('notice.setExpanded', (input, invocation) => {
+    windows.requireWindow(invocation.windowId)
+    windows.notices.setExpanded(invocation.windowId, input.noticeId, input.expanded)
+    return { ok: true }
+  })
+  ctx.capabilities.bind('app.newWindow', async (input) => {
+    ctx.sessionHost.sessions.get(input.sessionId)
+    const existingWindowId = windows.windowIdShowingSession(input.sessionId)
+    if (existingWindowId !== null) {
+      const existingState = windows.windows.get(existingWindowId)
+      if (existingState?.hiddenByClose === true) windows.showWindow(existingWindowId)
+      else {
+        existingState?.host.focus()
+        windows.broadcast(existingWindowId)
+      }
+      return { windowId: existingWindowId }
+    }
+    const focusedWindowId = windows.focusedWindowId()
+    const focusedState = focusedWindowId !== null ? windows.windows.get(focusedWindowId) : undefined
+    const bounds = focusedState !== undefined ? offsetGeometry(focusedState.host.getGeometry()) : undefined
+    const windowId = await windows.createWindow(input.sessionId, bounds !== undefined ? { bounds } : {})
+    return { windowId }
+  })
+  ctx.capabilities.bind('app.closeWindow', async (_input, invocation) => {
+    windows.windows.get(invocation.windowId)?.host.close()
+    return { ok: true }
+  })
+}

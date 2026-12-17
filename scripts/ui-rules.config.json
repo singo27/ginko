@@ -1,0 +1,30 @@
+{
+  "dynamicStyleAllowlist": [
+    {
+      "file": "components/layout/ToastStack.vue",
+      "reason": "通知条目高度、间距与内边距必须与 main 的 noticeRegionBounds 共用 contracts 常量（单一真源，禁止 CSS 与求解各写一套）",
+      "allowed": ["stackStyle", "itemStyle(notice)"]
+    },
+    {
+      "file": "components/browser/TabStrip.vue",
+      "reason": "标签栏右侧必须让出 WCO 系统按钮安全区，宽度来自运行时实测（macOS 无 overlay 时为 null 不渲染）",
+      "allowed": ["{ width: `${controlsInset}px` }"]
+    },
+    {
+      "file": "OverlayApp.vue",
+      "reason": "浮层卡片窗口坐标由 main 求解，渲染器只做相对 overlayRect 的换算，无法写进编译期 CSS",
+      "allowed": ["surfaceStyle(surface)"]
+    },
+    {
+      "file": "components/history/HistoryList.vue",
+      "reason": "定高虚拟列表的外层总高占位与可视窗口纵向位移必须由运行时滚动状态计算",
+      "allowed": ["virtualSpacerStyle", "virtualWindowStyle"]
+    },
+    {
+      "file": "components/browser/PageViewport.vue",
+      "reason": "窗内停靠开发者工具的分隔条位置由运行时可拖拽 sizePx 与 dock 方向决定",
+      "allowed": ["splitHandleStyle"]
+    }
+  ],
+  "colorAllowlist": []
+}

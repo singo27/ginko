@@ -1,0 +1,350 @@
+/**
+ * 根 Cordis `Context` 装配：注入 `core`、六大 Seam、`projection` / `sessionHost` / `windowManager`。
+ *
+ * 可在单测中用 `MemoryBrowserStore` + fake `SessionPartitionHost` 实例化（不走 `bootBedrock`）。
+ */
+import { Context } from '@ginko/cordis'
+import type { BrowserStore, Clock } from '@ginko/browser-core'
+import type { InvokeResult, LogSink, ViewKind } from '@ginko/contracts'
+import {
+  AuditLog,
+  CapabilityRegistry,
+  ConfirmationService,
+  ControlGate,
+  GrantService,
+  M1_CAPABILITY_SPECS,
+  PairingService,
+  assertAllCapabilitySchemas,
+} from '@ginko/control-plane'
+import { join } from 'node:path'
+import type { ChromeImporter } from '../../adapters/electron/chrome-import'
+import type { KeepaliveHost } from '../../adapters/electron/keepalive-host'
+import type { SessionPartitionHost } from '../../adapters/partition'
+import { EventHub } from '../event/hub'
+import { logRecord } from '../diagnostics'
+import type { DiagnosticService } from '../diagnostics/service'
+import { ProjectionComposer } from './projection-composer'
+import { installSeams } from './seams'
+import { SessionHost } from './session-host'
+import type { CoreBootFlags, CorePaths, CoreService, PermissionPort } from './types'
+import { WindowManager } from './window-manager'
+
+export type CreateBedrockContextDeps = {
+  store: BrowserStore
+  clock: Clock
+  partitions: SessionPartitionHost
+  paths: CorePaths
+  bootFlags: CoreBootFlags
+  logger?: LogSink
+  diagnostics?: DiagnosticService
+  chromeImporter: ChromeImporter
+  keepalive?: KeepaliveHost
+  hmacKey?: Buffer
+  appVersion?: string
+  isPackaged?: boolean
+  isDev?: boolean
+  installId?: string
+  auditDir?: string
+  permissionPort?: PermissionPort
+  onAudit?: (event: { type: string; [key: string]: unknown }) => void
+  onWarning?: (message: string, details?: Record<string, unknown>) => void
+}
+
+export type BedrockHandle = {
+  ctx: Context
+  core: CoreService
+  sessionHost: SessionHost
+  windowManager: WindowManager
+}
+
+function formatLogArgs(args: unknown[]): string {
+  return args
+    .map((item) => {
+      if (item instanceof Error) return item.message
+      if (typeof item === 'string') return item
+      try {
+        return JSON.stringify(item)
+      } catch {
+        return String(item)
+      }
+    })
+    .join(' ')
+}
+
+/** 必须持久化进只追加审计链的安全/只读事件白名单（I12 / I19）。 */
+const PERSISTED_SECURITY_AUDITS = new Set([
+  'page_snapshot_read',
+  'page_read',
+  'page_console_read',
+  'page_network_read',
+  'page_screenshot_read',
+  'page_find_read',
+  'page_wait_read',
+  'unclassified_non_get',
+  'reclaim_stuck',
+  'takeover_background_unsettled',
+  'lend.cross_origin_reclaimed',
+  'window_open_denied',
+  'beforeunload_accepted',
+  'fullscreen_denied',
+  'dialog_dismissed',
+  'file_chooser',
+  'navigation_blocked',
+  'download_blocked_protocol',
+  'download_blocked_unlisted_host',
+  'session_proxy_blocked',
+  'evaluate_locked_by_binding',
+  'pairing_revoked',
+  'permission_revoked',
+])
+
+export function createBedrockContext(deps: CreateBedrockContextDeps): BedrockHandle {
+  const ctx = new Context()
+  const recentAudit: string[] = []
+  let auditLogRef: AuditLog | null = null
+  const onAudit = (event: { type: string; [key: string]: unknown }): void => {
+    recentAudit.push(event.type)
+    if (recentAudit.length > 200) recentAudit.shift()
+    deps.onAudit?.(event)
+    if (auditLogRef !== null && PERSISTED_SECURITY_AUDITS.has(event.type)) {
+      try {
+        const { type, clientId, sessionId, tabId, ...rest } = event
+        auditLogRef.appendEvent({
+          clientId: typeof clientId === 'string' ? clientId : 'system',
+          capability: `event.${type}`,
+          tier: type.endsWith('_read') ? 'read' : 'system',
+          sessionId: typeof sessionId === 'string' ? sessionId : null,
+          tabId: typeof tabId === 'string' ? tabId : null,
+          paramsRedacted: rest,
+          authBasis: 'event',
+        })
+      } catch {
+        // 辅助事件落盘失败不反杀主链路（非 read 动作主链路已由 ControlGate 严格 fail-closed）
+      }
+    }
+  }
+  const onWarning = (message: string, details?: Record<string, unknown>): void => {
+    deps.onWarning?.(message, details)
+    try {
+      deps.logger?.write(
+        logRecord({
+          level: 'warn',
+          subsystem: 'app.boot',
+          event: 'app.warning',
+          msg: message,
+          ...(details !== undefined ? { data: details } : {}),
+        }),
+      )
+    } catch {
+      // 日志失败绝不反向影响业务
+    }
+  }
+  // A3：隔离 ginko:* 内部事件监听者异常，避免 optional 插件抛错打断后续监听者或击穿 Bedrock/停机。
+  const rawEventsOn = ctx.events.on
+  ctx.events.on = function safeGinkoOn(this: typeof ctx.events, name: unknown, listener: unknown, options: unknown) {
+    if (typeof name === 'string' && name.startsWith('ginko:') && typeof listener === 'function') {
+      const wrapped = (...args: unknown[]) => {
+        const isolateError = (error: unknown) => {
+          onWarning(`内部事件监听者异常（已隔离）：${name}`, {
+            event: name,
+            error: error instanceof Error ? error.message : String(error),
+          })
+          return undefined
+        }
+        try {
+          const out = (listener as (...a: unknown[]) => unknown)(...args)
+          if (out !== null && typeof out === 'object' && typeof (out as PromiseLike<unknown>).then === 'function') {
+            return Promise.resolve(out).catch(isolateError)
+          }
+          return out
+        } catch (error) {
+          return isolateError(error)
+        }
+      }
+      return rawEventsOn.call(this, name as never, wrapped as never, options as never)
+    }
+    return rawEventsOn.call(this, name as never, listener as never, options as never)
+  } as typeof ctx.events.on
+
+  if (deps.logger !== undefined) {
+    const sink = deps.logger
+    ctx.logger.exporter({
+      export: (message) => {
+        const level = message.type === 'error' || message.type === 'warn' ? message.type : 'info'
+        sink.write(
+          logRecord({
+            level,
+            subsystem: 'app.boot',
+            event: `cordis.${message.type}`,
+            msg: formatLogArgs(message.args),
+            data: { logger: message.name },
+          }),
+        )
+      },
+    })
+  }
+
+  assertAllCapabilitySchemas(M1_CAPABILITY_SPECS)
+  const registry = new CapabilityRegistry().loadCatalog(M1_CAPABILITY_SPECS)
+  installSeams(ctx, registry)
+
+  const auditLog = new AuditLog({
+    dir: deps.auditDir ?? join(deps.paths.userDataDir, 'audit'),
+    clock: deps.clock,
+    ...(deps.installId !== undefined ? { installId: deps.installId } : {}),
+  })
+  auditLogRef = auditLog
+  const pairing = new PairingService({ store: deps.store, clock: deps.clock })
+  const grants = new GrantService({ store: deps.store, clock: deps.clock })
+  const confirmations = new ConfirmationService({
+    store: deps.store,
+    clock: deps.clock,
+    grants,
+    ...(deps.hmacKey !== undefined ? { hmacKey: deps.hmacKey } : {}),
+  })
+  confirmations.expireAllOnStartup()
+  const events = new EventHub({ clock: deps.clock })
+
+  const sessionHost = new SessionHost(ctx, {
+    store: deps.store,
+    clock: deps.clock,
+    partitions: deps.partitions,
+    sessionDataDir: deps.paths.sessionDataDir,
+    onAudit,
+    onWarning,
+    ...(deps.keepalive !== undefined ? { keepalive: deps.keepalive } : {}),
+    ...(deps.paths.probePreloadPath !== undefined ? { probePreloadPath: deps.paths.probePreloadPath } : {}),
+  })
+  new ProjectionComposer(ctx)
+  const windowManager = new WindowManager(ctx, {
+    clock: deps.clock,
+    auditLog,
+    confirmations,
+    events,
+    onAudit,
+  })
+
+  let quitting = false
+  const controlGate = new ControlGate({
+    registry,
+    grants,
+    confirmations,
+    audit: auditLog,
+    clock: deps.clock,
+    lookups: {
+      resolveWindowActiveTarget: (windowId) => windowManager.windowActiveTarget(windowId),
+      lookupTab: (tabId) => sessionHost.lookupTab(tabId),
+      lookupBookmark: (id) => ctx.entityResolvers.lookupBookmark(id),
+      lookupDownload: (id) => ctx.entityResolvers.lookupDownload(id),
+      lookupEntity: (entityRef) => ctx.entityResolvers.lookupEntity(entityRef),
+      lookupSession: (id) => {
+        try {
+          sessionHost.sessions.get(id)
+          return true
+        } catch {
+          return false
+        }
+      },
+      windowIdForSession: (id) => windowManager.windowIdShowingSession(id),
+      isPageEvaluateAllowed: (sessionId) => {
+        try {
+          const session = sessionHost.sessions.get(sessionId)
+          return !sessionHost.sessions.isBound(sessionId) && session.policy.evaluate === true
+        } catch {
+          return false
+        }
+      },
+      lookupWriteGateStatus: (sessionId) => sessionHost.getWriteGateStatus(sessionId).status,
+      lookupConfirmationTraceId: (id) => confirmations.traceIdOf(id) ?? null,
+      lookupDecisionTraceId: (id) => windowManager.resolution?.traceIdOf(id) ?? null,
+    },
+    isTabLentTo: (clientId, tabId) => sessionHost.isTabLentTo(clientId, tabId),
+    onExecuted: ({ windowId, capabilityId, caller }) => {
+      if (windowId !== null) windowManager.scheduleBroadcast(windowId)
+      deps.logger?.write(
+        logRecord(
+          {
+            level: 'info',
+            subsystem: 'control.gate',
+            event: 'capability.executed',
+            msg: '能力执行完成',
+            data: { capabilityId, callerKind: caller.kind },
+          },
+          windowId !== null ? { windowId } : {},
+        ),
+      )
+    },
+    onDeferredDecision: (decisionId, auditCtx) => {
+      windowManager.decisions.attachIntent(decisionId, auditCtx)
+    },
+    onConfirmationsChanged: () => windowManager.broadcastAll(),
+    onAlert: (info) => {
+      onWarning('审计结果落盘失败（result_unknown），已熔断自动重试', info)
+      const targetWin = windowManager.focusedWindowId() ?? windowManager.listWindowIds()[0] ?? null
+      if (targetWin !== null) {
+        windowManager.notices.raise(targetWin, {
+          severity: 'error',
+          message: `审计落盘失败（${info.capability}），已停止客户端自动重试`,
+          ttlMs: 0,
+        })
+      }
+    },
+  })
+
+  const invokeHuman = (
+    capabilityId: string,
+    payload: unknown,
+    windowId: string,
+    viewKind?: ViewKind,
+  ): Promise<InvokeResult<unknown>> =>
+    controlGate.execute({
+      caller: { kind: 'human', windowId, viewKind: viewKind ?? 'chrome' },
+      capabilityId,
+      rawInput: payload,
+    })
+
+  const core: CoreService = {
+    store: deps.store,
+    clock: deps.clock,
+    auditLog,
+    registry,
+    pairing,
+    grants,
+    confirmations,
+    controlGate,
+    events,
+    chromeImporter: deps.chromeImporter,
+    paths: deps.paths,
+    bootFlags: deps.bootFlags,
+    appVersion: deps.appVersion ?? '0.0.0',
+    isPackaged: deps.isPackaged ?? true,
+    isDev: deps.isDev === true && deps.isPackaged === false,
+    get quitting() {
+      return quitting
+    },
+    set quitting(value: boolean) {
+      quitting = value
+    },
+    get recentAuditTypes() {
+      return recentAudit
+    },
+    onAudit,
+    onWarning,
+    invokeHuman,
+    runHuman: (capabilityId, payload, windowId) => {
+      void invokeHuman(capabilityId, payload, windowId).catch((error) => {
+        onWarning('human invoke 失败', { capabilityId, error: error instanceof Error ? error.message : String(error) })
+      })
+    },
+    ...(deps.logger !== undefined ? { logger: deps.logger } : {}),
+    ...(deps.diagnostics !== undefined ? { diagnostics: deps.diagnostics } : {}),
+  }
+  ctx.provide('core', core)
+
+  if (deps.permissionPort !== undefined) {
+    deps.permissionPort.check = (args) => ctx.permissionBroker.check(args)
+    deps.permissionPort.request = (args) => ctx.permissionBroker.request(args)
+  }
+
+  return { ctx, core, sessionHost, windowManager }
+}

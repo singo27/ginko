@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": [],
+    "tsBuildInfoFile": "../../node_modules/.cache/tsbuildinfo/desktop.shell.tsbuildinfo"
+  },
+  "include": [
+    "src/shell/**/*.ts",
+    "src/shell/**/*.d.ts",
+    "src/shell/**/*.vue"
+  ]
+}

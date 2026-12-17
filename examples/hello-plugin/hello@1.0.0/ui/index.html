@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>示例工作台</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <main class="hello-page" data-testid="package-standalone-page">
+      <header class="hello-header">
+        <div class="hello-title-group">
+          <span class="hello-badge">示例</span>
+          <div>
+            <h1 class="hello-title">示例工作台</h1>
+            <p class="hello-subtitle">ginko-pkg://hello/ 独立内存沙箱视图 · 伴生动态工具网关样板</p>
+          </div>
+        </div>
+        <div class="hello-portal-wrap">
+          <button
+            type="button"
+            class="hello-btn"
+            data-testid="package-portal-menu-btn"
+            id="portal-btn"
+            aria-expanded="false"
+          >
+            打开后台 ▾
+          </button>
+          <div class="hello-portal-menu" data-testid="package-portal-menu" id="portal-menu" hidden>
+            <button type="button" class="hello-portal-item" data-url="https://example.com/console">
+              <span class="hello-portal-name">示例控制台入口</span>
+              <span class="hello-portal-desc">外部文档 · 连通性巡检</span>
+            </button>
+            <button type="button" class="hello-portal-item" data-url="https://example.org/developer">
+              <span class="hello-portal-name">示例开发者中心</span>
+              <span class="hello-portal-desc">插件协议 · 工具调测</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <nav class="hello-tabs" aria-label="工作台视角">
+        <button type="button" class="hello-tab is-active" data-testid="hello-tab-overview" data-panel="overview">
+          概览
+        </button>
+        <button type="button" class="hello-tab" data-testid="hello-tab-tools" data-panel="tools">动态工具</button>
+      </nav>
+
+      <section class="hello-card" id="panel-content">
+        <p class="hello-status" data-testid="hello-bridge-status" id="bridge-status">正在连接宿主窄桥...</p>
+        <div class="hello-actions">
+          <button type="button" class="hello-btn" data-testid="hello-ping-btn" id="ping-btn">调用 hello.ping</button>
+          <code class="hello-output" data-testid="hello-ping-output" id="ping-output">尚未调用</code>
+        </div>
+      </section>
+    </main>
+    <script src="./app.js"></script>
+  </body>
+</html>

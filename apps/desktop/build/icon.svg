@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Ginko">
+  <title>Ginko</title>
+  <defs>
+    <filter id="tile-shadow" x="-15%" y="-15%" width="130%" height="135%">
+      <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#000000" flood-opacity="0.16"/>
+    </filter>
+    <path id="blade" d="M 0,-72
+        C -26,-98  -66,-132  -94,-168
+        C -105,-182 -100,-202 -82,-216
+        C -62,-231 -34,-236 -19,-225
+        C -11,-219  -7,-206  -4,-196
+        C   0,-209   8,-234  28,-242
+        C  56,-252  88,-238 101,-216
+        C 111,-200 105,-181  92,-164
+        C  64,-128  26,-96    0,-72
+        Z"/>
+    <path id="stem" d="M 0,0 C -2,-26 -1,-50 0,-75" fill="none" stroke-width="6.5" stroke-linecap="round"/>
+    <g id="veins" fill="none" stroke-linecap="round">
+      <path d="M -1,-80 C -11,-108 -27,-132 -46,-150" stroke-width="5.2"/>
+      <path d="M  1,-80 C   6,-112  12,-144  16,-172" stroke-width="5.2"/>
+    </g>
+  </defs>
+  <rect x="50" y="50" width="412" height="412" rx="92" fill="#F4F3EE" filter="url(#tile-shadow)"/>
+  <rect x="51.25" y="51.25" width="409.5" height="409.5" rx="90.75" fill="none" stroke="#DCD9CE" stroke-width="2.5"/>
+  <g transform="translate(252.8 389.6) scale(0.869)">
+    <g transform="rotate(-35) scale(0.92)">
+      <use href="#stem" stroke="#181A1F" stroke-opacity="0.24"/>
+      <use href="#blade" fill="#181A1F" fill-opacity="0.20"/>
+      <use href="#veins" stroke="#F4F3EE" stroke-opacity="0.75"/>
+    </g>
+    <g transform="rotate(-12) scale(1.00)">
+      <use href="#stem" stroke="#181A1F" stroke-opacity="0.42"/>
+      <use href="#blade" fill="#181A1F" fill-opacity="0.38"/>
+      <use href="#veins" stroke="#F4F3EE" stroke-opacity="0.80"/>
+    </g>
+    <g transform="rotate(12) scale(0.99)">
+      <use href="#stem" stroke="#181A1F" stroke-opacity="0.64"/>
+      <use href="#blade" fill="#181A1F" fill-opacity="0.62"/>
+      <use href="#veins" stroke="#F4F3EE" stroke-opacity="0.84"/>
+    </g>
+    <g transform="rotate(35) scale(0.91)">
+      <use href="#stem" stroke="#181A1F" stroke-opacity="0.88"/>
+      <use href="#blade" fill="#181A1F" fill-opacity="0.88"/>
+      <use href="#veins" stroke="#F4F3EE" stroke-opacity="0.88"/>
+    </g>
+  </g>
+</svg>

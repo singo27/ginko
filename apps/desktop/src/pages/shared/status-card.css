@@ -1,0 +1,115 @@
+/* 状态类内置页（网络错误 / 代理安全阻断 / 标签崩溃）共用居中卡片骨架。 */
+body.status-page {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.status-card {
+  width: min(560px, 100%);
+  padding: 24px 28px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg);
+}
+
+.status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  padding: 0 9px;
+  margin: 0 0 12px;
+  border-radius: 9999px;
+  border: 1px solid var(--border);
+  background: var(--well);
+  color: var(--secondary);
+  font: 500 12px/16px var(--font-sans);
+}
+
+.status-badge-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: currentColor;
+  flex-shrink: 0;
+}
+
+.status-title {
+  font-size: 18px;
+  line-height: 26px;
+  font-weight: 600;
+  margin: 0 0 8px;
+  color: var(--fg);
+}
+
+.status-desc {
+  color: var(--secondary);
+  margin: 8px 0;
+}
+
+.status-url {
+  margin: 12px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--well);
+}
+
+.status-url code {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--accent);
+  word-break: break-all;
+}
+
+.status-meta {
+  margin: 10px 0 0;
+  font: 12px/16px var(--font-mono);
+  color: var(--muted);
+}
+
+.status-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+.action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: var(--well);
+  color: var(--fg);
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease;
+}
+
+.action:hover {
+  background: var(--well-hover);
+}
+
+.action:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 65%, transparent);
+  outline-offset: 2px;
+}
+
+.action-primary {
+  border-color: color-mix(in srgb, var(--accent) 48%, var(--border-strong));
+  background: color-mix(in srgb, var(--accent) 14%, var(--well));
+}
+
+.action-primary:hover {
+  background: color-mix(in srgb, var(--accent) 22%, var(--well-hover));
+}

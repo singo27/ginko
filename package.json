@@ -1,0 +1,63 @@
+{
+  "name": "ginko",
+  "private": true,
+  "version": "0.1.0",
+  "license": "MPL-2.0",
+  "homepage": "https://github.com/singo27/ginko",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/singo27/ginko.git"
+  },
+  "bugs": {
+    "url": "https://github.com/singo27/ginko/issues"
+  },
+  "type": "module",
+  "description": "Ginko 开源多身份浏览器与 Agent 控制面底座：apps/{desktop,store-web} + packages/{contracts,cordis,browser-core,control-plane}。",
+  "packageManager": "pnpm@11.28.5",
+  "engines": {
+    "node": ">=24.0.0",
+    "pnpm": ">=11.0.0"
+  },
+  "scripts": {
+    "preinstall": "node -e \"if(!/\\bpnpm\\//.test(process.env.npm_config_user_agent||'')){console.error('本仓库只用 pnpm。请执行：pnpm install 或 pnpm run setup');process.exit(1)}\"",
+    "prepare": "node scripts/install-git-hooks.mjs",
+    "setup": "node scripts/setup.mjs",
+    "dev": "pnpm --filter @ginko/desktop dev",
+    "start": "pnpm --filter @ginko/desktop start",
+    "logs": "node apps/desktop/scripts/logs.mjs",
+    "build": "node scripts/build-contracts.mjs && node apps/desktop/scripts/build.mjs",
+    "build:contracts": "node scripts/build-contracts.mjs",
+    "check": "node scripts/check.mjs",
+    "check:all": "node scripts/build-contracts.mjs && node scripts/check.mjs && node apps/desktop/scripts/build.mjs && node apps/desktop/scripts/m1-check.mjs",
+    "check:docs": "node scripts/check-docs.mjs",
+    "check:caps": "node scripts/check-capabilities.mjs",
+    "check:packages": "node scripts/check-packages.mjs --require-assets",
+    "check:host": "node scripts/check-host-composition.mjs",
+    "check:ui": "node scripts/check-ui-rules.mjs",
+    "typecheck": "node scripts/check.mjs --only=typecheck",
+    "lint": "node scripts/check.mjs --only=lint",
+    "format": "oxfmt -c .oxfmtrc.jsonc --write \"apps/**/*.{ts,vue}\" \"apps/desktop/src/pages/**/*.{html,css}\" \"apps/desktop/scripts/**/*.mjs\" \"packages/**/*.ts\" \"scripts/**/*.mjs\" \"*.ts\"",
+    "format:check": "oxfmt -c .oxfmtrc.jsonc --check \"apps/**/*.{ts,vue}\" \"apps/desktop/src/pages/**/*.{html,css}\" \"apps/desktop/scripts/**/*.mjs\" \"packages/**/*.ts\" \"scripts/**/*.mjs\" \"*.ts\"",
+    "test": "node scripts/check.mjs --only=test",
+    "depcruise": "depcruise --config .dependency-cruiser.cjs apps packages",
+    "docs:report": "node scripts/doc-metrics.mjs",
+    "pkg:tool": "node scripts/pkg-tool.mjs",
+    "m1:check": "pnpm --filter @ginko/desktop m1:check",
+    "m1:check:show": "node apps/desktop/scripts/m1-check.mjs --show",
+    "m1:check:headless": "node apps/desktop/scripts/m1-check.mjs --headless",
+    "m1:report": "pnpm --filter @ginko/desktop m1:report",
+    "m1:report:show": "node apps/desktop/scripts/m1-report.mjs --show",
+    "bench": "pnpm --filter @ginko/desktop bench",
+    "bench:gate": "pnpm --filter @ginko/desktop bench:gate",
+    "dist:linux": "pnpm --filter @ginko/desktop dist:linux",
+    "dist:deb": "pnpm --filter @ginko/desktop dist:deb",
+    "dist:mac": "pnpm --filter @ginko/desktop dist:mac",
+    "dist:win": "pnpm --filter @ginko/desktop dist:win"
+  },
+  "devDependencies": {
+    "dependency-cruiser": "^18.8.0",
+    "oxfmt": "^0.79.0",
+    "oxlint": "^1.94.0",
+    "tsx": "^4.23.15"
+  }
+}

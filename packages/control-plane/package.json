@@ -1,0 +1,26 @@
+{
+  "name": "@ginko/control-plane",
+  "private": true,
+  "version": "0.1.0",
+  "license": "MPL-2.0",
+  "description": "纯 TypeScript 控制面：能力注册表、Grant 策略、配对、确认卡、两阶段审计与写端点闸门。不 import electron / vue。",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "lint": "oxlint -c .oxlintrc.jsonc --deny-warnings src tests",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@ginko/browser-core": "workspace:*",
+    "@ginko/contracts": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.6",
+    "oxlint": "^1.94.0",
+    "typescript": "5.9.3",
+    "vitest": "4.1.12"
+  }
+}

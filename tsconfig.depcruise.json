@@ -1,0 +1,23 @@
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "baseUrl": ".",
+    "paths": {
+      "@ginko/contracts": ["./packages/contracts/src/index.ts"],
+      "@ginko/browser-core": ["./packages/browser-core/src/index.ts"],
+      "@ginko/control-plane": ["./packages/control-plane/src/index.ts"],
+      "@ginko/cordis": ["./packages/cordis/src/index.ts"]
+    }
+  },
+  "include": [
+    "apps/**/*.ts",
+    "packages/**/*.ts",
+    "apps/desktop/*.config.ts"
+  ]
+}

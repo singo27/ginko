@@ -1,0 +1,9 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": [],
+    "tsBuildInfoFile": "../../node_modules/.cache/tsbuildinfo/contracts.tsbuildinfo"
+  },
+  "include": ["src/**/*.ts"]
+}

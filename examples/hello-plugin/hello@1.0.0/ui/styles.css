@@ -1,0 +1,167 @@
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  padding: 20px 24px;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  background: #f8fafc;
+  color: #0f172a;
+}
+
+.hello-page {
+  max-width: 960px;
+  margin: 0 auto;
+}
+
+.hello-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.hello-title-group {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.hello-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: #4353d6;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.hello-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.hello-subtitle {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: #64748b;
+}
+
+.hello-portal-wrap {
+  position: relative;
+}
+
+.hello-btn {
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.hello-btn:hover {
+  background: #f1f5f9;
+}
+
+.hello-portal-menu {
+  position: absolute;
+  right: 0;
+  top: 38px;
+  z-index: 30;
+  min-width: 240px;
+  padding: 6px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.12);
+}
+
+.hello-portal-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.hello-portal-item:hover {
+  background: #f1f5f9;
+}
+
+.hello-portal-name {
+  font-size: 13px;
+  font-weight: 500;
+  color: #0f172a;
+}
+
+.hello-portal-desc {
+  margin-top: 2px;
+  font-size: 11px;
+  color: #64748b;
+}
+
+.hello-tabs {
+  display: flex;
+  gap: 8px;
+  margin: 16px 0;
+}
+
+.hello-tab {
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: #475569;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.hello-tab.is-active {
+  border-color: #cbd5e1;
+  background: #ffffff;
+  color: #0f172a;
+  font-weight: 500;
+}
+
+.hello-card {
+  padding: 16px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background: #ffffff;
+}
+
+.hello-status {
+  margin: 0 0 12px;
+  font-size: 13px;
+  color: #334155;
+}
+
+.hello-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.hello-output {
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: #f1f5f9;
+  font-size: 12px;
+  color: #0f172a;
+}

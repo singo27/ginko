@@ -1,0 +1,312 @@
+<!-- 分栏：外观与搜索（三态主题视觉预览卡 / 6 档缩放分段胶囊 / 原生感拨杆 / 主页与默认搜索引擎）。 -->
+<template>
+  <!-- 1. 主题与缩放 -->
+  <section class="shell-settings-card">
+    <div class="shell-settings-card-header">
+      <h2 class="text-sm font-semibold text-text-primary">外观</h2>
+    </div>
+
+    <div class="p-4.5">
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-3" role="group" aria-label="主题偏好">
+        <button
+          v-for="option in themePreferenceOptions"
+          :key="option.value"
+          type="button"
+          :class="cn('shell-theme-card', ui.themePreference === option.value && 'active')"
+          :aria-pressed="ui.themePreference === option.value"
+          :data-testid="`theme-preference-${option.value}`"
+          @click="chooseThemePreference(option.value)"
+        >
+          <div :class="cn('shell-theme-preview', option.previewClass)" aria-hidden="true">
+            <div class="shell-theme-preview-top flex h-3 items-center gap-1 px-2">
+              <span class="h-1.5 w-1.5 rounded-full bg-danger/75" />
+              <span class="h-1.5 w-1.5 rounded-full bg-warning/75" />
+              <span class="h-1.5 w-1.5 rounded-full bg-success/75" />
+              <span class="ml-1.5 h-1.5 w-8 rounded-sm bg-accent/65" />
+            </div>
+            <div class="flex h-[40px]">
+              <div class="shell-theme-preview-side flex w-7 flex-col gap-1 p-1.5">
+                <span class="h-1.5 w-full rounded-sm bg-accent/55" />
+                <span class="h-1.5 w-3/4 rounded-sm bg-text-muted/35" />
+              </div>
+              <div class="flex flex-1 flex-col gap-1.5 p-2">
+                <div class="shell-theme-preview-card h-3 w-4/5 rounded" />
+                <div class="shell-theme-preview-card h-3 w-3/5 rounded" />
+              </div>
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-sm font-medium text-text-primary">{{ option.label }}</span>
+            <span
+              :class="
+                cn(
+                  'flex h-4 w-4 shrink-0 items-center justify-center rounded-full border text-2xs',
+                  ui.themePreference === option.value
+                    ? 'border-accent bg-accent text-card'
+                    : 'border-border-strong bg-well text-transparent',
+                )
+              "
+            >
+              ✓
+            </span>
+          </div>
+        </button>
+      </div>
+    </div>
+
+    <div class="shell-settings-row flex-wrap">
+      <div class="min-w-[160px] flex-1">
+        <div class="text-sm font-medium text-text-primary">界面缩放</div>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <div
+          class="shell-segmented"
+          role="radiogroup"
+          aria-label="界面缩放比例"
+          title="缩放壳层界面，网页缩放独立控制"
+          data-testid="ui-scale"
+        >
+          <button
+            v-for="step in uiScaleOptions"
+            :key="step"
+            type="button"
+            role="radio"
+            :aria-checked="preferences.uiScale === step"
+            :data-testid="`ui-scale-${Math.round(step * 100)}`"
+            :class="cn('shell-segmented-item', preferences.uiScale === step && 'active')"
+            @click="chooseUiScale(step)"
+          >
+            {{ Math.round(step * 100) }}%
+          </button>
+        </div>
+        <button
+          v-if="preferences.uiScale !== 1"
+          type="button"
+          class="shell-btn !h-[30px] !px-2.5 text-xs"
+          @click="chooseUiScale(1)"
+        >
+          重置
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2. 浏览与搜索 -->
+  <section class="shell-settings-card">
+    <div class="shell-settings-card-header">
+      <h2 class="text-sm font-semibold text-text-primary">浏览与搜索</h2>
+    </div>
+
+    <div class="shell-settings-row">
+      <div class="min-w-0 flex-1">
+        <span class="text-sm font-medium text-text-primary">显示书签栏</span>
+      </div>
+      <label class="shell-switch" title="切换书签栏（Cmd/Ctrl+Shift+B）">
+        <input
+          type="checkbox"
+          class="sr-only"
+          data-testid="toggle-bookmark-bar"
+          :checked="preferences.bookmarkBarVisible"
+          @change="toggleBookmarkBar"
+        />
+        <span :class="cn('shell-switch-track', preferences.bookmarkBarVisible && 'checked')">
+          <span class="shell-switch-thumb" />
+        </span>
+      </label>
+    </div>
+
+    <div class="shell-settings-row flex-wrap">
+      <div class="min-w-[160px] flex-1">
+        <label class="text-sm font-medium text-text-primary" for="search-engine-select">默认搜索引擎</label>
+      </div>
+      <select
+        id="search-engine-select"
+        class="shell-field !mb-0 !w-52 shrink-0"
+        data-testid="search-engine"
+        :value="preferences.searchEngineTemplate"
+        @change="onSearchEngineChange"
+      >
+        <option v-for="engine in SEARCH_ENGINES" :key="engine.id" :value="engine.template">{{ engine.name }}</option>
+      </select>
+    </div>
+
+    <div class="shell-settings-row flex-wrap">
+      <label class="w-24 shrink-0 text-sm font-medium text-text-primary" for="home-url-input">主页</label>
+      <div class="flex min-w-[240px] flex-1 items-center gap-2">
+        <input
+          id="home-url-input"
+          v-model="homeUrlDraft"
+          data-testid="home-url-input"
+          class="shell-field !mb-0 flex-1"
+          placeholder="内置起始页"
+          spellcheck="false"
+          @keydown.enter.prevent="commitHomeUrl"
+          @blur="commitHomeUrl"
+        />
+        <button
+          v-if="preferences.homeUrl !== '' || homeUrlDraft.trim() !== ''"
+          type="button"
+          class="shell-btn !h-[30px] shrink-0"
+          @click="resetHomeUrl"
+        >
+          清空
+        </button>
+        <button
+          type="button"
+          class="shell-btn-primary !h-[30px] shrink-0"
+          data-testid="home-url-save"
+          @click="commitHomeUrl"
+        >
+          保存
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. 地址栏常驻工具 -->
+  <section class="shell-settings-card" data-testid="address-bar-pins-card">
+    <div class="shell-settings-card-header flex items-center justify-between gap-2">
+      <h2 class="text-sm font-semibold text-text-primary">地址栏工具</h2>
+      <button
+        v-if="hasCustomAddressBarPins"
+        type="button"
+        data-testid="reset-address-bar-pins"
+        class="text-2xs text-accent hover:underline"
+        @click="resetAddressBarPins"
+      >
+        恢复默认
+      </button>
+    </div>
+
+    <div v-for="item in addressBarPinItems" :key="item.key" class="shell-settings-row">
+      <div class="min-w-0 flex-1 pr-3">
+        <div class="text-sm font-medium text-text-primary">{{ item.label }}</div>
+        <div class="text-2xs text-text-muted">{{ item.hint }}</div>
+      </div>
+      <label class="shell-switch" :title="`切换「${item.label}」常驻地址栏`">
+        <input
+          type="checkbox"
+          class="sr-only"
+          :data-testid="`pin-address-${item.key}`"
+          :checked="addressBarPins[item.key]"
+          @change="onToggleAddressBarPin(item.key)"
+        />
+        <span :class="cn('shell-switch-track', addressBarPins[item.key] && 'checked')">
+          <span class="shell-switch-thumb" />
+        </span>
+      </label>
+    </div>
+  </section>
+</template>
+
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import {
+  ADDRESS_BAR_PIN_KEYS,
+  DEFAULT_ADDRESS_BAR_PINS,
+  normalizeUiScale,
+  SEARCH_ENGINES,
+  UI_SCALE_STEPS,
+  type AddressBarPinKey,
+  type ThemePreference,
+  type UiScale,
+} from '@ginko/contracts'
+import { cn } from '../../../cn'
+import { useNavigation } from '../../../composables/useNavigation'
+import { useShellStore } from '../../../store'
+
+const store = useShellStore()
+const ui = computed(() => store.ui)
+const {
+  preferences,
+  addressBarPins,
+  toggleBookmarkBar,
+  setAddressBarPin,
+  resetAddressBarPins,
+  onSearchEngineChange,
+  saveHomeUrl,
+} = useNavigation()
+
+const addressBarPinItems: ReadonlyArray<{ key: AddressBarPinKey; label: string; hint: string }> = [
+  { key: 'agent', label: 'Agent 受控', hint: '关闭时仅在有受控标签时自动显现' },
+  { key: 'inbox', label: '授权与待确认', hint: '关闭时仅在有待办审批时自动显现' },
+  { key: 'downloads', label: '下载', hint: '关闭时仅在有下载记录时自动显现' },
+  { key: 'permissions', label: '站点权限', hint: '关闭后仍可点击地址栏左侧连接图标管理' },
+  { key: 'history', label: '浏览历史', hint: '关闭后仍可通过快捷键或设置查看' },
+  { key: 'bookmarks', label: '书签', hint: '地址栏右侧书签气泡入口' },
+  { key: 'devtools', label: '开发者工具', hint: '关闭时仅在打开 DevTools 时自动显现；支持 F12 与右键切停靠位置' },
+  { key: 'home', label: '主页', hint: '地址栏左侧主页按钮' },
+]
+
+const hasCustomAddressBarPins = computed(() =>
+  ADDRESS_BAR_PIN_KEYS.some((key) => addressBarPins.value[key] !== DEFAULT_ADDRESS_BAR_PINS[key]),
+)
+
+function onToggleAddressBarPin(key: AddressBarPinKey): void {
+  void setAddressBarPin(key, !addressBarPins.value[key])
+}
+
+/** 主页地址草稿：跟随后端偏好；失焦 / 回车 / 保存按钮提交。 */
+const homeUrlDraft = ref(preferences.value.homeUrl)
+const homeUrlSaving = ref(false)
+watch(
+  () => preferences.value.homeUrl,
+  (value) => {
+    homeUrlDraft.value = value
+  },
+)
+
+async function commitHomeUrl(): Promise<void> {
+  const next = homeUrlDraft.value.trim()
+  // 回车后紧接失焦会再来一次：同一份值在途时不重复写偏好 / 审计。
+  if (next === preferences.value.homeUrl || homeUrlSaving.value) {
+    homeUrlDraft.value = next
+    return
+  }
+  homeUrlSaving.value = true
+  try {
+    await saveHomeUrl(next)
+  } finally {
+    homeUrlSaving.value = false
+  }
+}
+
+async function resetHomeUrl(): Promise<void> {
+  homeUrlDraft.value = ''
+  await commitHomeUrl()
+}
+
+const themePreferenceOptions: Array<{
+  value: ThemePreference
+  label: string
+  previewClass: string
+}> = [
+  {
+    value: 'light',
+    label: '浅色',
+    previewClass: 'shell-theme-preview-light',
+  },
+  {
+    value: 'dark',
+    label: '深色',
+    previewClass: 'shell-theme-preview-dark',
+  },
+  {
+    value: 'system',
+    label: '跟随系统',
+    previewClass: 'shell-theme-preview-system',
+  },
+]
+
+function chooseThemePreference(preference: ThemePreference): void {
+  void store.setThemePreference(preference)
+}
+
+const uiScaleOptions = UI_SCALE_STEPS
+
+function chooseUiScale(value: number): void {
+  const scale: UiScale = normalizeUiScale(value)
+  void store.invoke('ui.setScale', { scale })
+}
+</script>

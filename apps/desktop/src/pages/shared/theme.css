@@ -1,0 +1,60 @@
+/*
+ * 内置网页共享纯中性双主题 Token（对齐 decisions/0056 与 shell/styles.css `card` 底面）。
+ * 内置网页跑在零特权 WebContentsView 中，跟随 nativeTheme 的 prefers-color-scheme 自动切换，
+ * 与 52px 地址栏无缝融卡，消除色温割裂。
+ */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+:root {
+  color-scheme: light dark;
+  --bg: #1c1f26;
+  --well: #15181f;
+  --well-hover: #1a1e27;
+  --border: rgba(255, 255, 255, 0.09);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --fg: #f2f4f8;
+  --secondary: #a5adbc;
+  --muted: #788192;
+  --accent: #5b9bff;
+  --warning: #f5b74f;
+  --danger: #ff6b81;
+  --shadow-popover: 0 10px 28px rgba(0, 0, 0, 0.46), 0 2px 8px rgba(0, 0, 0, 0.3);
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Segoe UI Variable Text', 'Segoe UI',
+    'Microsoft YaHei UI', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif;
+  --font-mono: 'SF Mono', ui-monospace, 'Cascadia Mono', Menlo, Consolas, monospace;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #ffffff;
+    --well: #eef2f7;
+    --well-hover: #e5ebf3;
+    --border: rgba(15, 23, 42, 0.09);
+    --border-strong: rgba(15, 23, 42, 0.16);
+    --fg: #161922;
+    --secondary: #525b6c;
+    --muted: #727c8e;
+    --accent: #007aff;
+    --warning: #e9a23b;
+    --danger: #e5484d;
+    --shadow-popover: 0 8px 24px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.06);
+  }
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font: 14px/20px var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'" />
+    <title>标签页已崩溃</title>
+    <link rel="stylesheet" href="/crash/crash.css" />
+  </head>
+  <body class="status-page">
+    <main class="status-card crash-card">
+      <span class="status-badge crash-badge">
+        <span class="status-badge-dot" aria-hidden="true"></span>渲染进程异常退出
+      </span>
+      <h1 class="status-title">标签页已崩溃</h1>
+      <p class="status-desc">
+        <!--slot:description-->该标签页的网页渲染进程意外终止，其它身份与浏览器主窗口不受影响。你可以重新加载恢复访问。<!--/slot:description-->
+      </p>
+      <!--slot:failed-url-->
+      <div class="status-url"><code>https://example.com/</code></div>
+      <!--/slot:failed-url-->
+      <!--slot:diagnostic-->
+      <p class="status-meta">退出原因：crashed</p>
+      <!--/slot:diagnostic-->
+      <!--slot:actions-->
+      <div class="status-actions">
+        <a class="action action-primary" href="https://example.com/">重新加载页面</a>
+      </div>
+      <!--/slot:actions-->
+    </main>
+  </body>
+</html>

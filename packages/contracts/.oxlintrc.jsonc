@@ -1,0 +1,72 @@
+{
+  "$schema": "../../node_modules/oxlint/configuration_schema.json",
+  "extends": ["../../.oxlintrc.jsonc"],
+  "plugins": ["typescript", "oxc"],
+  "ignorePatterns": ["node_modules/**"],
+  "rules": {
+    "no-restricted-imports": [
+      "error",
+      {
+        "patterns": [
+          {
+            "group": [
+              "electron",
+              "@ginko/cordis",
+              "@ginko/cordis/**",
+              "@ginko/browser-core",
+              "@ginko/browser-core/**",
+              "@ginko/control-plane",
+              "@ginko/control-plane/**",
+              "@ginko/desktop",
+              "@ginko/desktop/**",
+              "../**/cordis/**",
+              "../**/browser-core/**",
+              "../**/control-plane/**",
+              "../**/apps/**",
+              "@ginko/plugin-*",
+              "@ginko/plugin-*/**",
+              "../**/plugins/**"
+            ],
+            "message": "@ginko/contracts 是零依赖纯类型与协议底座（I9）"
+          }
+        ]
+      }
+    ]
+  },
+  "overrides": [
+    {
+      "files": ["src/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "node:*",
+                  "electron",
+                  "@ginko/cordis",
+                  "@ginko/cordis/**",
+                  "@ginko/browser-core",
+                  "@ginko/browser-core/**",
+                  "@ginko/control-plane",
+                  "@ginko/control-plane/**",
+                  "@ginko/desktop",
+                  "@ginko/desktop/**",
+                  "../**/cordis/**",
+                  "../**/browser-core/**",
+                  "../**/control-plane/**",
+                  "../**/apps/**",
+                  "@ginko/plugin-*",
+                  "@ginko/plugin-*/**",
+                  "../**/plugins/**"
+                ],
+                "message": "@ginko/contracts/src 是跨环境零依赖协议底座，禁止 import node:*（I9）"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

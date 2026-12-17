@@ -1,0 +1,461 @@
+#!/usr/bin/env node
+/**
+ * Ginko 官方插件打包与 Ed25519 离线签名工具（`decisions/0064`）。
+ *
+ * 子命令：
+ *   1. keygen --out <dir>
+ *      生成 Ed25519 公私钥对（private.pem 仅离线保存，严禁入仓；public.pem 编入 trust-roots.ts）。
+ *   2. build-registry --src <packages-src-dir> --out <static-out-dir> --key <private.pem>
+ *                     [--plugins-dir <plugins-dir>] [--no-plugin-assets]
+ *                     [--key-id ginko-official-2026] [--seq 1]
+ *      校验全部官方插件源码，自动合并同版本 `plugins/<id>/dist/{ui,companion}` 构建产物（不含 `.map`），
+ *      确定性打包为 `.gpkg`，生成签名 `.meta.json`、`catalog.json` 与 `catalog.json.sig`。
+ *   3. verify-registry --dir <static-out-dir> --pub <public.pem>
+ *      离线校验整个静态商店产物的 Ed25519 签名与双哈希完整性。
+ */
+import { execFileSync } from 'node:child_process'
+import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, sign, verify } from 'node:crypto'
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { dirname, isAbsolute, join, resolve } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { gzipSync } from 'node:zlib'
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const contractsDistPath = join(ROOT, 'packages/contracts/dist/index.js')
+if (!existsSync(contractsDistPath)) {
+  execFileSync(process.execPath, [join(ROOT, 'scripts/build-contracts.mjs')], { stdio: 'inherit' })
+}
+const { MAX_PACKAGE_ARCHIVE_BYTES, MAX_PACKAGE_FILES, MAX_PACKAGE_UNPACKED_BYTES, validatePlatformPackageManifest } =
+  await import(pathToFileURL(contractsDistPath).href)
+
+const requireFromDesktop = createRequire(join(ROOT, 'apps/desktop/package.json'))
+const { load: loadYaml } = requireFromDesktop('js-yaml')
+
+const DIR_PATTERN = /^([a-z][a-z0-9-]*)@(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/
+const TAR_BLOCK = 512
+/** 与 `@ginko/contracts` 及 `apps/desktop/src/main/plugins/packages/archive.ts` 严格单源对齐。 */
+const MAX_ARCHIVE_BYTES = MAX_PACKAGE_ARCHIVE_BYTES
+const MAX_UNPACKED_BYTES = MAX_PACKAGE_UNPACKED_BYTES
+
+function parseArgs(argv) {
+  const command = argv[0]
+  const flags = {}
+  for (let i = 1; i < argv.length; i += 1) {
+    const token = argv[i]
+    if (token.startsWith('--')) {
+      const key = token.slice(2)
+      const next = argv[i + 1]
+      if (next !== undefined && !next.startsWith('--')) {
+        flags[key] = next
+        i += 1
+      } else {
+        flags[key] = 'true'
+      }
+    }
+  }
+  return { command, flags }
+}
+
+function collectFilesSorted(dir, prefix = '', options = {}) {
+  const results = []
+  const skipDot = options.skipDot === true
+  const skipMaps = options.skipMaps === true
+  const entries = readdirSync(dir, { withFileTypes: true }).sort((a, b) =>
+    a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
+  )
+  for (const entry of entries) {
+    if (skipDot && entry.name.startsWith('.')) continue
+    const full = join(dir, entry.name)
+    const rel = prefix === '' ? entry.name : `${prefix}/${entry.name}`
+    const st = lstatSync(full)
+    if (st.isSymbolicLink() || (!st.isFile() && !st.isDirectory())) {
+      throw new Error(`禁止打包符号链接或特殊文件：${rel}`)
+    }
+    if (st.isDirectory()) results.push(...collectFilesSorted(full, rel, options))
+    else {
+      if (skipMaps && entry.name.endsWith('.map')) continue
+      results.push({ rel, abs: full })
+    }
+  }
+  return results
+}
+
+function readJsonIfExists(filePath) {
+  if (!existsSync(filePath)) return null
+  return JSON.parse(readFileSync(filePath, 'utf8'))
+}
+
+function collectPluginDistEntries(pkgDir, manifest, pluginsRoot) {
+  if (!pluginsRoot) return { entries: [], hasUi: false, hasCompanion: false }
+  const pluginDir = join(pluginsRoot, manifest.id)
+  if (!existsSync(pluginDir)) return { entries: [], hasUi: false, hasCompanion: false }
+
+  const entries = []
+  let hasUi = false
+  let hasCompanion = false
+
+  const pluginPkg = readJsonIfExists(join(pluginDir, 'package.json'))
+  const pluginPkgVersion = typeof pluginPkg?.version === 'string' ? pluginPkg.version.trim() : null
+  const declaresUiComponent =
+    Array.isArray(manifest.components) && manifest.components.some((c) => c && typeof c === 'object' && c.kind === 'ui')
+
+  const uiDistDir = join(pluginDir, 'dist', 'ui')
+  if (
+    !existsSync(join(pkgDir, 'ui')) &&
+    declaresUiComponent &&
+    pluginPkgVersion === manifest.version &&
+    existsSync(uiDistDir)
+  ) {
+    const uiEntries = collectFilesSorted(uiDistDir, 'ui', { skipDot: true, skipMaps: true })
+    if (uiEntries.length > 0) {
+      entries.push(...uiEntries)
+      hasUi = true
+    }
+  }
+
+  const companionDistDir = join(pluginDir, 'dist', 'companion')
+  const companionManifestPath = join(companionDistDir, 'companion.json')
+  if (!existsSync(join(pkgDir, 'companion')) && existsSync(companionManifestPath)) {
+    const comp = readJsonIfExists(companionManifestPath)
+    const compEntry = typeof comp?.entry === 'string' ? comp.entry.trim() : ''
+    if (
+      comp &&
+      comp.packageId === manifest.id &&
+      comp.version === manifest.version &&
+      compEntry !== '' &&
+      !isAbsolute(compEntry)
+    ) {
+      const resolvedCompRoot = resolve(companionDistDir)
+      const resolvedEntry = resolve(resolvedCompRoot, compEntry)
+      if (
+        (resolvedEntry.startsWith(`${resolvedCompRoot}/`) || resolvedEntry.startsWith(`${resolvedCompRoot}\\`)) &&
+        existsSync(resolvedEntry)
+      ) {
+        const compEntries = collectFilesSorted(companionDistDir, 'companion', { skipDot: true, skipMaps: true })
+        if (compEntries.length > 0) {
+          entries.push(...compEntries)
+          hasCompanion = true
+        }
+      }
+    }
+  }
+
+  return { entries, hasUi, hasCompanion }
+}
+
+function collectMergedPackageEntries(pkgDir, manifest, pluginsRoot, includePluginAssets) {
+  const baseEntries = collectFilesSorted(pkgDir)
+  const pluginAssets = includePluginAssets
+    ? collectPluginDistEntries(pkgDir, manifest, pluginsRoot)
+    : { entries: [], hasUi: false, hasCompanion: false }
+  const merged = [...baseEntries, ...pluginAssets.entries].sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0))
+  const seen = new Set()
+  for (const item of merged) {
+    if (seen.has(item.rel)) throw new Error(`包内出现重复路径：${item.rel}`)
+    seen.add(item.rel)
+  }
+  return { entries: merged, hasUi: pluginAssets.hasUi, hasCompanion: pluginAssets.hasCompanion }
+}
+
+function computeEntriesHash(entries) {
+  const hash = createHash('sha256')
+  for (const entry of entries) {
+    const content = readFileSync(entry.abs)
+    hash.update(entry.rel, 'utf8')
+    hash.update('\0', 'utf8')
+    hash.update(String(content.length), 'utf8')
+    hash.update('\0', 'utf8')
+    hash.update(content)
+  }
+  return hash.digest('hex')
+}
+
+function buildTarHeader(relPath, size) {
+  const header = Buffer.alloc(TAR_BLOCK)
+  const bytes = Buffer.byteLength(relPath, 'utf8')
+  let name = relPath
+  let prefix = ''
+  if (bytes > 100) {
+    const slash = relPath.lastIndexOf('/')
+    if (slash <= 0) throw new Error(`文件路径过长，超出 ustar 限制：${relPath}`)
+    prefix = relPath.slice(0, slash)
+    name = relPath.slice(slash + 1)
+    if (Buffer.byteLength(name, 'utf8') > 100 || Buffer.byteLength(prefix, 'utf8') > 155) {
+      throw new Error(`文件路径过长，超出 ustar 限制：${relPath}`)
+    }
+  }
+  header.write(name, 0, 100, 'utf8')
+  header.write('0000644\0', 100, 8, 'ascii')
+  header.write('0000000\0', 108, 8, 'ascii')
+  header.write('0000000\0', 116, 8, 'ascii')
+  header.write(`${size.toString(8).padStart(11, '0')}\0`, 124, 12, 'ascii')
+  header.write('00000000000\0', 136, 12, 'ascii')
+  header.fill(0x20, 148, 156)
+  header[156] = 48
+  header.write('ustar\0', 257, 6, 'ascii')
+  header.write('00', 263, 2, 'ascii')
+  if (prefix !== '') header.write(prefix, 345, 155, 'utf8')
+  let checksum = 0
+  for (const b of header) checksum += b
+  header.write(`${checksum.toString(8).padStart(6, '0')}\0 `, 148, 8, 'ascii')
+  return header
+}
+
+function packGpkgFromEntries(entries) {
+  if (entries.length > MAX_PACKAGE_FILES) {
+    throw new Error(`包文件数 ${entries.length} 超过上限 ${MAX_PACKAGE_FILES}`)
+  }
+  const dirSha256 = computeEntriesHash(entries)
+  const chunks = []
+  let unpackedBytes = 0
+  for (const entry of entries) {
+    const content = readFileSync(entry.abs)
+    unpackedBytes += content.length
+    if (unpackedBytes > MAX_UNPACKED_BYTES) {
+      throw new Error(`包解压总字节 ${unpackedBytes} 超过上限 ${MAX_UNPACKED_BYTES}`)
+    }
+    chunks.push(buildTarHeader(entry.rel, content.length))
+    chunks.push(content)
+    const rem = content.length % TAR_BLOCK
+    if (rem !== 0) chunks.push(Buffer.alloc(TAR_BLOCK - rem))
+  }
+  chunks.push(Buffer.alloc(TAR_BLOCK * 2))
+  const archive = gzipSync(Buffer.concat(chunks), { level: 9 })
+  archive[4] = 0
+  archive[5] = 0
+  archive[6] = 0
+  archive[7] = 0
+  archive[9] = 3
+  if (archive.length > MAX_ARCHIVE_BYTES) {
+    throw new Error(`包体大小 ${archive.length} 超过上限 ${MAX_ARCHIVE_BYTES}`)
+  }
+  const archiveSha256 = createHash('sha256').update(archive).digest('hex')
+  return { archive, archiveSha256, dirSha256, unpackedBytes, fileCount: entries.length }
+}
+
+function canonicalReleaseMetaPayload(meta) {
+  const ordered = {
+    archiveSha256: meta.archiveSha256,
+    dirSha256: meta.dirSha256,
+    id: meta.id,
+    ...(meta.minAppVersion === undefined ? {} : { minAppVersion: meta.minAppVersion }),
+    publishedAt: meta.publishedAt,
+    schemaVersion: meta.schemaVersion,
+    sdk: meta.sdk,
+    version: meta.version,
+  }
+  return Buffer.from(JSON.stringify(ordered), 'utf8')
+}
+
+function compareSemver(a, b) {
+  const parse = (v) => {
+    const dash = v.indexOf('-')
+    return {
+      core: (dash === -1 ? v : v.slice(0, dash)).split('.').map((n) => Number.parseInt(n, 10)),
+      pre: dash === -1 ? '' : v.slice(dash + 1),
+    }
+  }
+  const l = parse(a)
+  const r = parse(b)
+  for (let i = 0; i < Math.max(l.core.length, r.core.length); i += 1) {
+    const d = (l.core[i] ?? 0) - (r.core[i] ?? 0)
+    if (d !== 0) return d
+  }
+  if (l.pre === r.pre) return 0
+  if (l.pre === '') return 1
+  if (r.pre === '') return -1
+  return l.pre < r.pre ? -1 : 1
+}
+
+function runKeygen(flags) {
+  const outDir = resolve(flags.out ?? '.')
+  mkdirSync(outDir, { recursive: true })
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519')
+  const pubPem = publicKey.export({ type: 'spki', format: 'pem' }).toString()
+  const privPem = privateKey.export({ type: 'pkcs8', format: 'pem' }).toString()
+  writeFileSync(join(outDir, 'public.pem'), pubPem, { mode: 0o644 })
+  writeFileSync(join(outDir, 'private.pem'), privPem, { mode: 0o600 })
+  console.log(`pkg-tool keygen: 已生成 ${join(outDir, 'public.pem')} 与 ${join(outDir, 'private.pem')}`)
+}
+
+function runBuildRegistry(flags) {
+  const defaultSrc = join(ROOT, 'examples/hello-plugin')
+  const srcRoot = resolve(flags.src ?? defaultSrc)
+  if (!existsSync(srcRoot)) {
+    throw new Error(`插件源目录不存在：${srcRoot}（请通过 --src <dir> 指定有效的 <id>@<semver> 插件包父目录）`)
+  }
+  const outRoot = resolve(flags.out ?? join(ROOT, 'dist-registry/v1'))
+  const includePluginAssets = flags['no-plugin-assets'] !== 'true'
+  const pluginsRoot = flags['plugins-dir'] ? resolve(flags['plugins-dir']) : resolve(srcRoot, '..', 'plugins')
+  const keyPath = flags.key ? resolve(flags.key) : undefined
+  const keyPem = keyPath !== undefined ? readFileSync(keyPath, 'utf8') : process.env['GINKO_PKG_SIGNING_KEY']
+  if (!keyPem) {
+    throw new Error('缺少签名私钥：请传入 --key <private.pem> 或设置环境变量 GINKO_PKG_SIGNING_KEY')
+  }
+  const keyId = flags['key-id'] ?? 'ginko-official-2026'
+  const seq = Number.parseInt(flags.seq ?? '1', 10)
+  if (!Number.isInteger(seq) || seq < 0) throw new Error('--seq 必须是非负整数')
+
+  const privateKey = createPrivateKey(keyPem)
+  const publishedAt = flags['published-at'] ?? new Date().toISOString()
+  mkdirSync(outRoot, { recursive: true })
+
+  const grouped = new Map()
+  const entries = readdirSync(srcRoot, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && !entry.name.startsWith('.'))
+    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+
+  for (const entry of entries) {
+    if (!DIR_PATTERN.test(entry.name)) throw new Error(`非法官方插件目录名：${entry.name}`)
+    const pkgDir = join(srcRoot, entry.name)
+    const rawManifest = loadYaml(readFileSync(join(pkgDir, 'package.yaml'), 'utf8'))
+    const validated = validatePlatformPackageManifest(rawManifest)
+    if (!validated.ok) {
+      throw new Error(`${entry.name}/package.yaml 契约校验失败：${validated.issues.map((i) => i.message).join('；')}`)
+    }
+    const manifest = validated.manifest
+    if (`${manifest.id}@${manifest.version}` !== entry.name) {
+      throw new Error(`目录名 ${entry.name} 与 manifest 身份不一致`)
+    }
+    if (!manifest.display) throw new Error(`${entry.name} 缺少 display 元数据`)
+
+    const merged = collectMergedPackageEntries(pkgDir, manifest, pluginsRoot, includePluginAssets)
+    const { archive, archiveSha256, dirSha256 } = packGpkgFromEntries(merged.entries)
+    const relArtifact = `packages/${manifest.id}/${entry.name}.gpkg`
+    const relMeta = `packages/${manifest.id}/${entry.name}.meta.json`
+    const absArtifact = join(outRoot, relArtifact)
+    const absMeta = join(outRoot, relMeta)
+    mkdirSync(dirname(absArtifact), { recursive: true })
+    writeFileSync(absArtifact, archive)
+
+    const metaBody = {
+      schemaVersion: 1,
+      id: manifest.id,
+      version: manifest.version,
+      sdk: 1,
+      ...(manifest.compatibility?.minAppVersion ? { minAppVersion: manifest.compatibility.minAppVersion } : {}),
+      publishedAt,
+      archiveSha256,
+      dirSha256,
+    }
+    const metaSig = sign(null, canonicalReleaseMetaPayload(metaBody), privateKey).toString('base64')
+    const signedMeta = { ...metaBody, algorithm: 'ed25519', keyId, signature: metaSig }
+    writeFileSync(absMeta, `${JSON.stringify(signedMeta, null, 2)}\n`, 'utf8')
+
+    const changelogPath = join(pkgDir, 'CHANGELOG.md')
+    const changelog = existsSync(changelogPath) ? readFileSync(changelogPath, 'utf8').trim() : '官方正式版发布'
+    const hasAdapterJs = existsSync(join(pkgDir, 'adapter.js'))
+    const versionEntry = {
+      version: manifest.version,
+      sdk: 1,
+      ...(manifest.compatibility?.minAppVersion ? { minAppVersion: manifest.compatibility.minAppVersion } : {}),
+      publishedAt,
+      changelog,
+      artifactUrl: relArtifact,
+      metaUrl: relMeta,
+      sizeBytes: archive.length,
+      archiveSha256,
+      dirSha256,
+      summary: {
+        origins: manifest.origins ?? [],
+        permissions: manifest.permissions ?? [],
+        downloadHosts: manifest.download?.allowedHosts ?? [],
+        writeActions: [],
+        hasAdapterJs,
+      },
+    }
+
+    const list = grouped.get(manifest.id) ?? []
+    list.push({ manifest, versionEntry })
+    grouped.set(manifest.id, list)
+
+    if (includePluginAssets && pluginsRoot) {
+      const runtimesDir = join(pluginsRoot, manifest.id, 'dist', 'runtimes')
+      if (existsSync(runtimesDir)) {
+        const outRuntimesDir = join(outRoot, 'runtimes')
+        mkdirSync(outRuntimesDir, { recursive: true })
+        for (const rt of readdirSync(runtimesDir, { withFileTypes: true })) {
+          if (rt.name.startsWith('.') || rt.name.endsWith('.json')) continue
+          const srcFile = join(runtimesDir, rt.name)
+          const st = lstatSync(srcFile)
+          if (st.isSymbolicLink() || !st.isFile()) {
+            throw new Error(`禁止在插件 runtimes 目录放置符号链接或子目录：${manifest.id}/${rt.name}`)
+          }
+          copyFileSync(srcFile, join(outRuntimesDir, rt.name))
+        }
+      }
+    }
+  }
+
+  const packages = []
+  for (const id of [...grouped.keys()].sort()) {
+    const items = grouped.get(id).sort((a, b) => compareSemver(b.manifest.version, a.manifest.version))
+    const latest = items[0]
+    packages.push({
+      id,
+      kind: latest.manifest.kind,
+      latest: latest.manifest.version,
+      display: {
+        name: latest.manifest.display.name,
+        shortBadge: latest.manifest.display.shortBadge,
+        accent: latest.manifest.display.accent,
+        description: latest.manifest.display.description,
+        category: latest.manifest.display.category ?? 'tools',
+        ...(latest.manifest.display.comingSoon === true ? { comingSoon: true } : {}),
+        portals: latest.manifest.display.portals,
+        ...(latest.manifest.display.scripts ? { scripts: latest.manifest.display.scripts } : {}),
+      },
+      versions: items.map((item) => item.versionEntry),
+    })
+  }
+
+  const catalog = { schemaVersion: 1, seq, publishedAt, packages }
+  const catalogBytes = Buffer.from(`${JSON.stringify(catalog, null, 2)}\n`, 'utf8')
+  const catalogSig = sign(null, catalogBytes, privateKey).toString('base64')
+  writeFileSync(join(outRoot, 'catalog.json'), catalogBytes)
+  writeFileSync(
+    join(outRoot, 'catalog.json.sig'),
+    `${JSON.stringify({ algorithm: 'ed25519', keyId, signature: catalogSig }, null, 2)}\n`,
+    'utf8',
+  )
+  console.log(`pkg-tool build-registry: 输出 ${packages.length} 个官方插件（seq=${seq}）→ ${outRoot}`)
+}
+
+function runVerifyRegistry(flags) {
+  const dir = resolve(flags.dir ?? join(ROOT, 'dist-registry/v1'))
+  const pubPem = readFileSync(resolve(flags.pub), 'utf8')
+  const pubKey = createPublicKey(pubPem)
+
+  const catalogBytes = readFileSync(join(dir, 'catalog.json'))
+  const catalogSig = JSON.parse(readFileSync(join(dir, 'catalog.json.sig'), 'utf8'))
+  if (!verify(null, catalogBytes, pubKey, Buffer.from(catalogSig.signature, 'base64'))) {
+    throw new Error('catalog.json Ed25519 签名校验失败')
+  }
+  const catalog = JSON.parse(catalogBytes.toString('utf8'))
+  let verifiedVersions = 0
+  for (const pkg of catalog.packages) {
+    for (const ver of pkg.versions) {
+      const meta = JSON.parse(readFileSync(join(dir, ver.metaUrl), 'utf8'))
+      if (!verify(null, canonicalReleaseMetaPayload(meta), pubKey, Buffer.from(meta.signature, 'base64'))) {
+        throw new Error(`${pkg.id}@${ver.version} meta.json Ed25519 签名校验失败`)
+      }
+      const archive = readFileSync(join(dir, ver.artifactUrl))
+      const actualSha = createHash('sha256').update(archive).digest('hex')
+      if (actualSha !== meta.archiveSha256 || actualSha !== ver.archiveSha256) {
+        throw new Error(`${pkg.id}@${ver.version} archiveSha256 不匹配`)
+      }
+      verifiedVersions += 1
+    }
+  }
+  console.log(`pkg-tool verify-registry: ok（seq=${catalog.seq}，已验签 ${verifiedVersions} 个版本）`)
+}
+
+const { command, flags } = parseArgs(process.argv.slice(2))
+if (command === 'keygen') runKeygen(flags)
+else if (command === 'build-registry') runBuildRegistry(flags)
+else if (command === 'verify-registry') runVerifyRegistry(flags)
+else {
+  console.error('用法：node scripts/pkg-tool.mjs <keygen|build-registry|verify-registry> ...')
+  process.exit(1)
+}

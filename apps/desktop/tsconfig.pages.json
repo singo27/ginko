@@ -1,0 +1,8 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": [],
+    "tsBuildInfoFile": "../../node_modules/.cache/tsbuildinfo/desktop.pages.tsbuildinfo"
+  },
+  "include": ["src/pages/**/*.ts"]
+}

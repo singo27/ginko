@@ -1,0 +1,25 @@
+{
+  "name": "@ginko/browser-core",
+  "private": true,
+  "version": "0.1.0",
+  "license": "MPL-2.0",
+  "description": "浏览器纯 TypeScript 领域层：会话、标签、租约、双锁、存储端口与 SQLite schema、Chrome 迁移解析。不 import electron。",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "lint": "oxlint -c .oxlintrc.jsonc --deny-warnings src tests",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@ginko/contracts": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.6",
+    "oxlint": "^1.94.0",
+    "typescript": "5.9.3",
+    "vitest": "4.1.12"
+  }
+}

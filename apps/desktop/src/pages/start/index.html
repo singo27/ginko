@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; form-action 'self'"
+    />
+    <title>新标签页</title>
+    <link rel="stylesheet" href="/start/start.css" />
+    <script type="module" src="/start/start.ts"></script>
+  </head>
+  <body class="start-page">
+    <div class="wrap">
+      <div class="hero">
+        <!--slot:emblem-open--><button
+          type="button"
+          id="brand-emblem"
+          class="emblem-btn"
+          data-auto-animate="1"
+          aria-label="重播银杏扇展动画"
+          title="点击重播动画"
+        >
+          <!--/slot:emblem-open-->
+          <svg class="emblem-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 432 276" aria-hidden="true">
+            <defs>
+              <path
+                id="ginko-blade"
+                d="M 0,-72 C -26,-98 -66,-132 -94,-168 C -105,-182 -100,-202 -82,-216 C -62,-231 -34,-236 -19,-225 C -11,-219 -7,-206 -4,-196 C 0,-209 8,-234 28,-242 C 56,-252 88,-238 101,-216 C 111,-200 105,-181 92,-164 C 64,-128 26,-96 0,-72 Z"
+              />
+              <path
+                id="ginko-stem"
+                d="M 0,0 C -2,-26 -1,-50 0,-75"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="6.5"
+                stroke-linecap="round"
+              />
+              <g id="ginko-veins" fill="none" stroke="var(--bg)" stroke-linecap="round">
+                <path d="M -1,-80 C -11,-108 -27,-132 -46,-150" stroke-width="5.2" />
+                <path d="M 1,-80 C 6,-112 12,-144 16,-172" stroke-width="5.2" />
+              </g>
+            </defs>
+            <g transform="translate(216 262)">
+              <g transform="rotate(-35) scale(0.92)">
+                <g class="emblem-ghost emblem-ghost-0">
+                  <use href="#ginko-stem" stroke-opacity="0.25" />
+                  <use href="#ginko-blade" fill="currentColor" fill-opacity="0.21" />
+                  <use href="#ginko-veins" stroke-opacity="0.72" />
+                </g>
+              </g>
+              <g transform="rotate(-12) scale(1.00)">
+                <g class="emblem-ghost emblem-ghost-1">
+                  <use href="#ginko-stem" stroke-opacity="0.44" />
+                  <use href="#ginko-blade" fill="currentColor" fill-opacity="0.40" />
+                  <use href="#ginko-veins" stroke-opacity="0.78" />
+                </g>
+              </g>
+              <g transform="rotate(12) scale(0.99)">
+                <g class="emblem-ghost emblem-ghost-2">
+                  <use href="#ginko-stem" stroke-opacity="0.66" />
+                  <use href="#ginko-blade" fill="currentColor" fill-opacity="0.64" />
+                  <use href="#ginko-veins" stroke-opacity="0.82" />
+                </g>
+              </g>
+              <g class="emblem-main">
+                <path
+                  class="emblem-stem"
+                  pathLength="1"
+                  d="M 0,0 C -2,-26 -1,-50 0,-75"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-opacity="0.90"
+                  stroke-width="6.5"
+                  stroke-linecap="round"
+                />
+                <use class="emblem-blade" href="#ginko-blade" fill="currentColor" fill-opacity="0.90" />
+                <g fill="none" stroke="var(--bg)" stroke-opacity="0.88" stroke-linecap="round">
+                  <path
+                    class="emblem-vein"
+                    pathLength="1"
+                    d="M -1,-80 C -11,-108 -27,-132 -46,-150"
+                    stroke-width="5.2"
+                  />
+                  <path class="emblem-vein" pathLength="1" d="M 1,-80 C 6,-112 12,-144 16,-172" stroke-width="5.2" />
+                </g>
+              </g>
+            </g>
+          </svg>
+        </button>
+      </div>
+      <!--slot:form-open-->
+      <form
+        id="search-form"
+        class="search-form"
+        action="/search"
+        method="GET"
+        data-session="preview"
+        data-token="preview"
+      >
+        <!--/slot:form-open-->
+        <!--slot:form-hidden--><input type="hidden" name="session" value="preview" /><!--/slot:form-hidden-->
+        <div class="search-shell">
+          <div class="engine-wrap" id="engine-picker">
+            <select id="search-engine" class="engine-select" name="engine" aria-hidden="true" tabindex="-1">
+              <!--slot:engine-options-->
+              <option value="bing" data-label="Bing" selected>Bing</option>
+              <option value="google" data-label="Google">Google</option>
+              <option value="baidu" data-label="百度">百度</option>
+              <option value="duckduckgo" data-label="DuckDuckGo">DuckDuckGo</option>
+              <!--/slot:engine-options-->
+            </select>
+            <button
+              type="button"
+              id="engine-trigger"
+              class="engine-trigger"
+              aria-label="搜索引擎"
+              aria-haspopup="listbox"
+              aria-expanded="false"
+              aria-controls="engine-menu"
+            >
+              <span class="engine-trigger-label"><!--slot:engine-label-->Bing<!--/slot:engine-label--></span>
+              <svg
+                class="engine-chevron"
+                width="12"
+                height="12"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                aria-hidden="true"
+              >
+                <polyline points="6 9 12 15 18 9" />
+              </svg>
+            </button>
+            <div id="engine-menu" class="engine-menu" role="listbox" aria-label="选择搜索引擎" hidden></div>
+          </div>
+          <span class="search-divider" aria-hidden="true"></span>
+          <!--slot:search-input--><input
+            id="search-input"
+            class="search-input"
+            type="search"
+            name="q"
+            autocomplete="off"
+            autofocus
+            placeholder="在 Bing 中搜索…"
+            aria-label="搜索"
+          /><!--/slot:search-input-->
+          <button class="search-submit" type="submit" title="搜索" aria-label="搜索">
+            <svg
+              width="15"
+              height="15"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              aria-hidden="true"
+            >
+              <circle cx="11" cy="11" r="7" />
+              <line x1="20" y1="20" x2="16.65" y2="16.65" />
+            </svg>
+          </button>
+        </div>
+      </form>
+      <!--slot:migration-hint-->
+      <p class="hint">
+        <a class="hint-link" href="ginko://migration">从 Chrome 迁移书签与历史 →</a>
+      </p>
+      <!--/slot:migration-hint-->
+    </div>
+  </body>
+</html>

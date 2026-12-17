@@ -1,0 +1,61 @@
+# push / PR 仓内门禁：文档 → 能力面 → 宿主组合 → UI 规则 → 依赖图 → lint / format → 类型 → 单测 → 构建。
+#
+# 边界（docs/archive/README.md `0002`）：CI **不跑**真实 Electron E2E 与安装包——真机三阶段自测
+# （`pnpm m1:check`）与 `--stress` / `--bench` 需要真实图形栈，仍由本机 `pnpm m1:report --full`
+# 承担；安装包属 M1c/M2。因此安装依赖时跳过 Electron 二进制下载。
+name: test
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      ELECTRON_OVERRIDE_DIST_PATH: /tmp/ginko-electron-ci-stub
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      - name: 构建跨仓协议契约（@ginko/contracts）
+        run: node scripts/build-contracts.mjs
+
+      - name: 文档门禁（索引 / 链接 / § 引用 / 状态枚举 / 预算 / 决策与归档索引）
+        run: node scripts/check-docs.mjs
+
+      - name: 能力面交叉校验（注册表 ↔ mcp-protocol §3.1 ↔ status 暴露数）
+        run: node scripts/check-capabilities.mjs
+
+      - name: 平台包目录与示例插件契约校验
+        run: node scripts/check-packages.mjs --require-assets
+
+      - name: 宿主组合层契约（ginko:* 事件声明/使用/文档词汇一致；Bedrock/插件行数上限）
+        run: node scripts/check-host-composition.mjs
+
+      - name: UI 样式纪律（无 style 块 / 颜色单一真源 / cn()）
+        run: node scripts/check-ui-rules.mjs
+
+      - name: 依赖图门禁（包边界与跨层单向依赖）
+        run: pnpm run depcruise
+
+      - name: lint（oxlint）
+        run: pnpm run lint
+
+      - name: format（oxfmt --check）
+        run: pnpm run format:check
+
+      - name: 类型检查（tsc + vue-tsc）
+        run: pnpm run typecheck
+
+      - name: 单元测试（全部 workspace 包）
+        run: pnpm run test
+
+      - name: 构建（main / preload / shield / probe / mcp / shell）
+        run: pnpm run build

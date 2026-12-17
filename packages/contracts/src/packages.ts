@@ -1,0 +1,225 @@
+/**
+ * 官方托管插件商店与已安装平台包契约（跨 main / renderer 共享的纯类型与纯函数）。
+ *
+ * 权威出处：`docs/decisions/05-packages-rpa-and-data.md`、`docs/decisions/0032`、
+ * `docs/design/03-packages/packages.md` §4 / §7。
+ *
+ * - **纯净底座零内置**：取消旧 `BUILTIN_PLATFORM_PACKAGES` 静态目录硬编码，壳层完全由
+ *   main 投影的 `app.installedPackages` 与 `app.packageStore` 驱动渲染（I9）；
+ * - **安装 ≠ 启动**：商店安装仅落盘并记录 `registry.json` v2，启用仍需人在设置页显式调用
+ *   `pkg.start`（`human-only`）；
+ * - **零特权桥深度链接**：`parsePackageDeepLink` 仅提取严格白名单 `id` 与可选 `version`，
+ *   丢弃任何外部 URL 或额外参数。
+ */
+import type { ScriptPermission } from './platform-declarations'
+import type {
+  PackageAccent,
+  PackageCategory,
+  PackagePermissionDiff,
+  PlatformPackageDisplayPortal,
+  PlatformPackageDisplayScript,
+} from './platform-package'
+
+/** 平台包 id（小写字母开头，允许小写字母、数字与连字符）。 */
+export type PlatformPackageId = string
+
+/** `.gpkg` 归档与解包安全上限（宿主 `archive.ts` 与打包工具 `pkg-tool.mjs` 单一真源）。 */
+export const MAX_PACKAGE_ARCHIVE_BYTES = 10 * 1024 * 1024
+export const MAX_PACKAGE_UNPACKED_BYTES = 25 * 1024 * 1024
+export const MAX_PACKAGE_FILES = 200
+
+/** 平台工作台内的常用后台入口。 */
+export type PlatformPackagePortal = PlatformPackageDisplayPortal
+
+/** 平台包声明的内置采集 / 受控动作条目。 */
+export type PlatformPackageScript = PlatformPackageDisplayScript
+
+/** 合法包 id 正则（与目录加载器与门禁口径一致）。 */
+export const PACKAGE_ID_PATTERN = /^[a-z][a-z0-9-]*$/
+
+/** 合法 semver 正则。 */
+export const PACKAGE_SEMVER_PATTERN = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/
+
+/** 默认官方静态托管源根地址（可通过环境变量 `GINKO_PACKAGE_REGISTRY_URL` 覆盖）。 */
+export const DEFAULT_PACKAGE_REGISTRY_URL = 'https://packages.ginko.app/v1'
+
+/** 默认官方网页版商店地址（可通过环境变量 `GINKO_PACKAGE_STORE_WEB_URL` 覆盖）。 */
+export const DEFAULT_PACKAGE_STORE_WEB_URL = 'https://store.ginko.app'
+
+/** 校验是否为合法包 id。 */
+export function isValidPackageId(id: string): boolean {
+  return PACKAGE_ID_PATTERN.test(id)
+}
+
+/** 语义色板 → 壳层徽标样式类（定义在 `apps/desktop/src/shell/styles.css`）。 */
+export function packageAccentBadgeClass(accent: PackageAccent): string {
+  return `shell-package-badge-${accent}`
+}
+
+/** 商店 / 安装包共享展示元数据。 */
+export type StorePackageDisplay = {
+  name: string
+  shortBadge: string
+  accent: PackageAccent
+  description: string
+  category: PackageCategory
+  comingSoon?: boolean
+  portals: readonly PlatformPackagePortal[]
+  scripts?: readonly PlatformPackageScript[]
+}
+
+/** 商店版本条目里的声明式风险摘要（供浏览；安装/升级确认时仍以实际 manifest 与签名校验为准）。 */
+export type StorePackageRiskSummary = {
+  origins: readonly string[]
+  permissions: readonly ScriptPermission[]
+  downloadHosts: readonly string[]
+  writeActions: readonly string[]
+  hasAdapterJs: boolean
+}
+
+/** 官方静态源中单个包版本条目。 */
+export type StoreVersionEntry = {
+  version: string
+  sdk: 1
+  minAppVersion?: string
+  publishedAt: string
+  changelog: string
+  /** 相对于官方源根路径的包体路径（严禁绝对 URL / `..` 穿越）。 */
+  artifactUrl: string
+  /** 相对于官方源根路径的签名元信息路径。 */
+  metaUrl: string
+  sizeBytes: number
+  archiveSha256: string
+  dirSha256: string
+  summary: StorePackageRiskSummary
+}
+
+/** 官方静态源中单个包条目。 */
+export type StorePackageEntry = {
+  id: PlatformPackageId
+  kind: 'platform' | 'domain'
+  latest: string
+  display: StorePackageDisplay
+  versions: readonly StoreVersionEntry[]
+}
+
+/** 官方静态源 `catalog.json` 载荷。 */
+export type StoreCatalog = {
+  schemaVersion: 1
+  /** 单调递增发布序号：客户端持久化已见最大值以防回滚重放旧目录。 */
+  seq: number
+  publishedAt: string
+  packages: readonly StorePackageEntry[]
+}
+
+/** 已安装平台包快照投影（由 main 读取 `<userData>/packages/` + `registry.json` v2 投影）。 */
+export type InstalledPackageView = {
+  id: PlatformPackageId
+  /** 展示标签 `<id>@<activeVersion>`。 */
+  version: string
+  activeVersion: string
+  /** 磁盘上保留的全部已校验本地版本（按 semver 降序，用于一键回滚）。 */
+  availableLocalVersions: readonly string[]
+  hash: string
+  source: 'official-store' | 'local'
+  installedAt: string
+  name: string
+  shortBadge: string
+  accent: PackageAccent
+  badgeClass: string
+  description: string
+  category: PackageCategory
+  portals: readonly PlatformPackagePortal[]
+  scripts: readonly PlatformPackageScript[]
+  origins: readonly string[]
+  permissions: readonly ScriptPermission[]
+  hasUpdate: boolean
+  latestCompatibleVersion?: string
+}
+
+/** UI 兼容别名：壳层侧栏、设置页与工作台直接消费 `InstalledPackageView`。 */
+export type PlatformPackageDef = InstalledPackageView
+
+/** 商店目录拉取与更新检测状态（投影进 `ShellSnapshot.app.packageStore`）。 */
+export type PackageStoreStatus = 'idle' | 'loading' | 'ready' | 'error'
+
+export type PackageStoreState = {
+  status: PackageStoreStatus
+  registryUrl: string
+  webStoreUrl: string
+  lastCheckedAt?: string
+  catalogSeq?: number
+  updateCount: number
+  errorMessage?: string
+  catalog?: StoreCatalog
+}
+
+/** 安装 / 升级前的预览载荷（供确认弹窗渲染版本、兼容性与机械权限 Diff）。 */
+export type PackageInstallPreview = {
+  packageId: PlatformPackageId
+  kind: 'platform' | 'domain'
+  currentVersion?: string
+  targetVersion: string
+  display: StorePackageDisplay
+  changelog: string
+  publishedAt: string
+  sizeBytes: number
+  compatible: boolean
+  minAppVersion?: string
+  appVersion: string
+  archiveSha256: string
+  dirSha256: string
+  diff: PackagePermissionDiff
+}
+
+/** `ginko://pkg/install?id=<id>[&version=<ver>]` 深度链接解析结果。 */
+export type PackageDeepLink = {
+  action: 'install'
+  packageId: PlatformPackageId
+  version?: string
+}
+
+/**
+ * 解析 `ginko://` 插件安装深度链接（零信任入参：只接受白名单 `id` 与可选 `version`）。
+ *
+ * 非法协议、未知路径、非法 id/version 或携带任意外部 URL 均返回 `null`（fail-closed）。
+ */
+export function parsePackageDeepLink(rawUrl: string): PackageDeepLink | null {
+  let parsed: URL
+  try {
+    parsed = new URL(rawUrl)
+  } catch {
+    return null
+  }
+  if (parsed.protocol !== 'ginko:') return null
+  const host = parsed.hostname.toLowerCase()
+  const path = parsed.pathname.replace(/^\/+|\/+$/g, '').toLowerCase()
+  if (host !== 'pkg' || path !== 'install') return null
+
+  const id = parsed.searchParams.get('id')?.trim() ?? ''
+  if (!isValidPackageId(id)) return null
+
+  const rawVersion = parsed.searchParams.get('version')?.trim()
+  if (rawVersion !== undefined && rawVersion !== '') {
+    if (!PACKAGE_SEMVER_PATTERN.test(rawVersion)) return null
+    return { action: 'install', packageId: id, version: rawVersion }
+  }
+  return { action: 'install', packageId: id }
+}
+
+/**
+ * 归一化「已启动平台包 id」列表：
+ * - 非数组 / 非法元素 → 丢弃（fail-safe：宁可少启动，绝不多注册能力）；
+ * - 传入 `allowedIds`（本地已安装包集合）时仅保留其中的 id；
+ * - 去重并按字母序稳定输出（跨窗口 / 重启顺序确定）。
+ */
+export function normalizeStartedPackageIds(value: unknown, allowedIds?: ReadonlySet<string>): PlatformPackageId[] {
+  if (!Array.isArray(value)) return []
+  const started = new Set<string>()
+  for (const item of value) {
+    if (typeof item !== 'string' || !isValidPackageId(item)) continue
+    if (allowedIds !== undefined && !allowedIds.has(item)) continue
+    started.add(item)
+  }
+  return [...started].sort()
+}

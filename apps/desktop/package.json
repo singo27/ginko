@@ -1,0 +1,53 @@
+{
+  "name": "@ginko/desktop",
+  "private": true,
+  "version": "0.1.0",
+  "license": "MPL-2.0",
+  "description": "Ginko 桌面应用：Electron main、壳层、适配层、MCP 薄桥与端到端自测。",
+  "type": "module",
+  "main": "dist/electron/main.cjs",
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "dev:pages": "vite --config vite.pages.config.ts",
+    "build": "node scripts/build.mjs",
+    "dist:linux": "node scripts/package-linux.mjs",
+    "dist:deb": "node scripts/package-linux.mjs --target deb",
+    "dist:mac": "node scripts/package-mac.mjs",
+    "dist:win": "node scripts/package-win.mjs",
+    "start": "node scripts/start.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.main.json && tsc --noEmit -p tsconfig.pages.json && vue-tsc --noEmit -p tsconfig.shell.json",
+    "lint": "oxlint -c .oxlintrc.jsonc --deny-warnings src tests scripts",
+    "format": "oxfmt -c ../../.oxfmtrc.jsonc --write \"src/**/*.{ts,vue}\" \"src/pages/**/*.{html,css}\" \"tests/**/*.ts\" \"scripts/**/*.mjs\" \"*.config.ts\"",
+    "format:check": "oxfmt -c ../../.oxfmtrc.jsonc --check \"src/**/*.{ts,vue}\" \"src/pages/**/*.{html,css}\" \"tests/**/*.ts\" \"scripts/**/*.mjs\" \"*.config.ts\"",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "m1:check": "node scripts/m1-check.mjs",
+    "m1:report": "node scripts/m1-report.mjs",
+    "bench": "node scripts/bench.mjs",
+    "bench:gate": "node scripts/bench.mjs --gate"
+  },
+  "dependencies": {
+    "@ginko/browser-core": "workspace:*",
+    "@ginko/contracts": "workspace:*",
+    "@ginko/control-plane": "workspace:*",
+    "@ginko/cordis": "workspace:*",
+    "clsx": "^2.1.1",
+    "js-yaml": "4.3.2",
+    "pinia": "4.1.0",
+    "tailwind-merge": "^3.7.0",
+    "vue": "3.5.45"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "4.3.5",
+    "@types/node": "26.6.6",
+    "@vitejs/plugin-vue": "6.0.11",
+    "electron": "45.3.3",
+    "electron-builder": "26.18.0",
+    "oxlint": "^1.94.0",
+    "tailwindcss": "4.3.5",
+    "typescript": "5.9.3",
+    "vite": "7.3.8",
+    "vitest": "4.1.12",
+    "vue-tsc": "^3.3.14"
+  }
+}

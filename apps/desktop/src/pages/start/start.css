@@ -1,0 +1,437 @@
+@import '../shared/theme.css';
+
+body.start-page {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 24px clamp(56px, 15vh, 148px);
+}
+
+.wrap {
+  width: min(580px, 100%);
+}
+
+.hero {
+  display: flex;
+  justify-content: center;
+  margin: 0 0 22px;
+}
+
+.emblem-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--fg);
+  cursor: pointer;
+  outline: none;
+  user-select: none;
+  transition: transform 150ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.emblem-btn:hover {
+  transform: translateY(-1px);
+}
+
+.emblem-btn:active {
+  transform: translateY(0) scale(0.98);
+}
+
+.emblem-btn:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 65%, transparent);
+  outline-offset: 2px;
+}
+
+.emblem-svg {
+  display: block;
+  width: 116px;
+  height: 74px;
+  overflow: visible;
+}
+
+.emblem-main {
+  transform-origin: 0px 0px;
+  transform: rotate(35deg) scale(0.91);
+}
+
+.emblem-blade {
+  transform-origin: 0px -72px;
+}
+
+.emblem-btn.is-pending-intro .emblem-ghost,
+.emblem-btn.is-pending-intro .emblem-main {
+  opacity: 0;
+}
+
+.emblem-btn.is-animating .emblem-stem {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: draw-stem 240ms cubic-bezier(0.22, 1, 0.36, 1) 0ms both;
+}
+
+.emblem-btn.is-animating .emblem-blade {
+  animation: open-blade 290ms cubic-bezier(0.22, 1, 0.36, 1) 150ms both;
+}
+
+.emblem-btn.is-animating .emblem-vein {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: carve-vein 260ms cubic-bezier(0.22, 1, 0.36, 1) 200ms both;
+}
+
+.emblem-btn.is-animating .emblem-main {
+  animation: fan-main 720ms cubic-bezier(0.22, 1, 0.36, 1) 400ms both;
+}
+
+.emblem-btn.is-animating .emblem-ghost {
+  opacity: 0;
+  animation: reveal-ghost 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.emblem-btn.is-animating .emblem-ghost-0 {
+  animation-delay: 420ms;
+}
+
+.emblem-btn.is-animating .emblem-ghost-1 {
+  animation-delay: 590ms;
+}
+
+.emblem-btn.is-animating .emblem-ghost-2 {
+  animation-delay: 760ms;
+}
+
+@keyframes draw-stem {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes open-blade {
+  from {
+    opacity: 0;
+    transform: scale(0.16);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes carve-vein {
+  from {
+    stroke-dashoffset: 1;
+    opacity: 0;
+  }
+  to {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+@keyframes fan-main {
+  0% {
+    transform: rotate(-35deg) scale(0.92);
+  }
+  84% {
+    transform: rotate(36.2deg) scale(0.91);
+  }
+  100% {
+    transform: rotate(35deg) scale(0.91);
+  }
+}
+
+@keyframes reveal-ghost {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .emblem-btn {
+    transition: none;
+  }
+  .emblem-btn.is-pending-intro .emblem-ghost,
+  .emblem-btn.is-pending-intro .emblem-main {
+    opacity: 1;
+  }
+  .emblem-btn.is-animating .emblem-stem,
+  .emblem-btn.is-animating .emblem-blade,
+  .emblem-btn.is-animating .emblem-vein,
+  .emblem-btn.is-animating .emblem-main,
+  .emblem-btn.is-animating .emblem-ghost {
+    animation: none !important;
+  }
+}
+
+.search-form {
+  margin: 0;
+}
+
+.search-shell {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 48px;
+  padding: 0 6px;
+  border-radius: 9999px;
+  background: var(--well);
+  border: 1px solid var(--border);
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    box-shadow 120ms ease;
+}
+
+.search-shell:hover {
+  background: var(--well-hover);
+}
+
+.search-shell:focus-within {
+  background: var(--bg);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.engine-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.engine-select {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.engine-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 36px;
+  padding: 0 10px 0 13px;
+  border: 0;
+  border-radius: 9999px;
+  background: transparent;
+  color: var(--fg);
+  font: 500 13px/18px var(--font-sans);
+  white-space: nowrap;
+  cursor: pointer;
+  outline: none;
+  user-select: none;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+
+.engine-trigger:hover {
+  background: color-mix(in srgb, var(--fg) 7%, transparent);
+}
+
+.engine-trigger[aria-expanded='true'] {
+  background: color-mix(in srgb, var(--fg) 10%, transparent);
+}
+
+.engine-trigger:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 65%, transparent);
+  outline-offset: 1px;
+}
+
+.engine-chevron {
+  flex-shrink: 0;
+  color: var(--muted);
+  transition: transform 150ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.engine-trigger[aria-expanded='true'] .engine-chevron {
+  transform: rotate(180deg);
+}
+
+.engine-menu {
+  position: absolute;
+  top: calc(100% + 12px);
+  left: 0;
+  z-index: 20;
+  min-width: 152px;
+  max-width: 240px;
+  padding: 4px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg);
+  box-shadow: var(--shadow-popover);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  transform-origin: top left;
+  animation: engine-menu-in 130ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.engine-menu[hidden] {
+  display: none;
+}
+
+@keyframes engine-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.engine-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fg);
+  font: 13px/18px var(--font-sans);
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  outline: none;
+  user-select: none;
+  transition:
+    background-color 100ms ease,
+    color 100ms ease;
+}
+
+.engine-option:hover,
+.engine-option.is-active {
+  background: color-mix(in srgb, var(--fg) 7%, transparent);
+}
+
+.engine-option[aria-selected='true'] {
+  font-weight: 500;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.engine-option[aria-selected='true']:hover,
+.engine-option[aria-selected='true'].is-active {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.engine-option:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 65%, transparent);
+  outline-offset: -2px;
+}
+
+.engine-option-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.engine-option-check {
+  flex-shrink: 0;
+  color: var(--accent);
+  opacity: 0;
+}
+
+.engine-option[aria-selected='true'] .engine-option-check {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .engine-chevron,
+  .engine-menu {
+    transition: none;
+    animation: none;
+  }
+}
+
+.search-divider {
+  width: 1px;
+  height: 20px;
+  background: var(--border);
+  flex-shrink: 0;
+  margin: 0 2px;
+}
+
+.search-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  font: 14px/20px var(--font-sans);
+  padding: 0 4px;
+  outline: none;
+}
+
+.search-input::placeholder {
+  color: var(--muted);
+}
+
+.search-input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+}
+
+.search-submit {
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 9999px;
+  background: transparent;
+  color: var(--secondary);
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+
+.search-submit:hover {
+  background: var(--well-hover);
+  color: var(--fg);
+}
+
+.search-submit:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 65%, transparent);
+  outline-offset: 1px;
+}
+
+.hint {
+  margin: 14px 0 0;
+  text-align: center;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.hint-link {
+  color: var(--muted);
+  text-decoration: none;
+  transition: color 120ms ease;
+}
+
+.hint-link:hover {
+  color: var(--fg);
+}

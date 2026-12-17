@@ -1,0 +1,13 @@
+node_modules/
+dist/
+test-results/
+release/
+*.log
+.DS_Store
+*.tsbuildinfo
+temp/
+.data/
+.cursor/mcp.json
+.agents/mcp_config.json
+dist-registry/
+apps/store-web/v1/

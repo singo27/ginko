@@ -1,0 +1,218 @@
+import { describe, expect, it } from 'vitest'
+
+import { ManualClock, MemoryBrowserStore } from '@ginko/browser-core'
+import type { CapabilitySpec } from '@ginko/contracts'
+import {
+  ALL_CAPABILITY_SCHEMAS,
+  COMPANION_COLLECT_CAPABILITIES,
+  COMPANION_HEARTBEAT_CAPABILITIES,
+  evaluatePolicy,
+  GrantService,
+  M1_CAPABILITY_SPECS,
+  TOOL_INPUT_SCHEMAS,
+} from '../src'
+
+const SPECS: readonly CapabilitySpec[] = M1_CAPABILITY_SPECS
+
+describe('companion-rpa capabilities & minimal collect grant（0026 Phase 1）', () => {
+  it('能力目录为 148 条、MCP 暴露 46 条，包含 7 条伴生与声明式只读能力且零内置 data.*', () => {
+    expect(SPECS).toHaveLength(148)
+    const exposed = SPECS.filter((spec) => spec.humanOnly !== true && spec.viewAction !== true)
+    expect(exposed).toHaveLength(46)
+    expect(Object.keys(TOOL_INPUT_SCHEMAS)).toHaveLength(46)
+
+    const byId = new Map<string, CapabilitySpec>(SPECS.map((spec) => [spec.id, spec]))
+    expect(byId.get('platform.identityProbe')?.tier).toBe('read')
+    expect(byId.get('platform.signedFetch')?.tier).toBe('act')
+    expect(byId.get('platform.downloadFile')?.tier).toBe('act')
+    expect(byId.get('rpa.companion.reportState')?.tier).toBe('act')
+    expect(byId.get('rpa.companion.syncBindings')?.tier).toBe('act')
+    expect(byId.get('rpa.companion.control')?.humanOnly).toBe(true)
+    expect(byId.get('rpa.companion.status')?.humanOnly).toBe(true)
+
+    for (const id of [
+      'platform.identityProbe',
+      'platform.signedFetch',
+      'platform.downloadFile',
+      'rpa.companion.reportState',
+      'rpa.companion.syncBindings',
+      'rpa.companion.control',
+      'rpa.companion.status',
+    ] as const) {
+      expect(ALL_CAPABILITY_SCHEMAS[id]).toBeDefined()
+    }
+  })
+
+  it('COMPANION_COLLECT_CAPABILITIES 守最小权限红线：零 page.evaluate、零 platform.write、零系统写、零 humanOnly', () => {
+    const byId = new Map<string, CapabilitySpec>(SPECS.map((spec) => [spec.id, spec]))
+
+    expect(COMPANION_COLLECT_CAPABILITIES).not.toContain('page.evaluate')
+    expect(COMPANION_COLLECT_CAPABILITIES).not.toContain('settings.update')
+    expect(COMPANION_COLLECT_CAPABILITIES).not.toContain('history.clear')
+    expect(COMPANION_COLLECT_CAPABILITIES).not.toContain('rpa.companion.control')
+    expect(COMPANION_COLLECT_CAPABILITIES).not.toContain('rpa.companion.status')
+
+    for (const capId of COMPANION_COLLECT_CAPABILITIES) {
+      const spec = byId.get(capId)
+      expect(spec, `unknown capability in preset: ${capId}`).toBeDefined()
+      expect(spec?.humanOnly, `preset must not include humanOnly: ${capId}`).not.toBe(true)
+      expect(spec?.tier, `preset must not include platform.write: ${capId}`).not.toBe('platform.write')
+      expect(spec?.tier, `preset must not include system tier: ${capId}`).not.toBe('system')
+    }
+  })
+
+  it('GrantService.createCompanionCollectGrant 仅放行目标身份/白名单站点/绑定实体且拒绝越界与高危能力', () => {
+    const store = new MemoryBrowserStore()
+    const clock = new ManualClock(1_700_000_000_000)
+    const grants = new GrantService({ store, clock })
+
+    expect(() =>
+      grants.createCompanionCollectGrant({
+        clientId: 'harness:comp1',
+        sessions: ['*'],
+        origins: ['https://compass.portal-alpha.com'],
+        entities: ['workspace:alpha:shop_1'],
+      }),
+    ).toThrow(/sessionId/)
+
+    expect(() =>
+      grants.createCompanionCollectGrant({
+        clientId: 'harness:comp1',
+        sessions: ['ses_1'],
+        origins: [],
+        entities: ['workspace:alpha:shop_1'],
+      }),
+    ).toThrow(/origin/)
+
+    expect(() =>
+      grants.createCompanionCollectGrant({
+        clientId: 'harness:comp1',
+        sessions: ['ses_1'],
+        origins: ['https://compass.portal-alpha.com'],
+        entities: [],
+      }),
+    ).toThrow(/entityRef/)
+
+    const grant = grants.createCompanionCollectGrant({
+      clientId: 'harness:comp1',
+      sessions: ['ses_1'],
+      origins: ['https://compass.portal-alpha.com', 'https://adcenter.portal-alpha.com'],
+      entities: ['workspace:alpha:shop_1'],
+    })
+    const active = grants.listForClient('harness:comp1')
+    expect(active).toHaveLength(1)
+    expect(grant.capabilities).toEqual([...COMPANION_COLLECT_CAPABILITIES])
+
+    expect(
+      evaluatePolicy(
+        {
+          clientId: 'harness:comp1',
+          clientKind: 'harness',
+          capability: 'platform.signedFetch',
+          tier: 'act',
+          requiresTarget: true,
+          target: { sessionId: 'ses_1', origin: 'https://compass.portal-alpha.com' },
+          now: clock.now(),
+        },
+        active,
+      ).decision,
+    ).toBe('allow')
+
+    expect(
+      evaluatePolicy(
+        {
+          clientId: 'harness:comp1',
+          clientKind: 'harness',
+          capability: 'rpa.companion.syncBindings',
+          tier: 'act',
+          requiresTarget: false,
+          now: clock.now(),
+        },
+        active,
+      ).decision,
+    ).toBe('allow')
+
+    expect(
+      evaluatePolicy(
+        {
+          clientId: 'harness:comp1',
+          clientKind: 'harness',
+          capability: 'page.evaluate',
+          tier: 'act',
+          requiresTarget: true,
+          target: { sessionId: 'ses_1', origin: 'https://compass.portal-alpha.com' },
+          now: clock.now(),
+        },
+        active,
+      ).decision,
+    ).toBe('confirmation')
+
+    expect(
+      evaluatePolicy(
+        {
+          clientId: 'harness:comp1',
+          clientKind: 'harness',
+          capability: 'platform.signedFetch',
+          tier: 'act',
+          requiresTarget: true,
+          target: { sessionId: 'ses_other', origin: 'https://compass.portal-alpha.com' },
+          now: clock.now(),
+        },
+        active,
+      ).decision,
+    ).toBe('confirmation')
+  })
+
+  it('GrantService.createCompanionHeartbeatGrant 放行 reportState 与 syncBindings 且零会话/站点/实体权限', () => {
+    const store = new MemoryBrowserStore()
+    const clock = new ManualClock(1_700_000_000_000)
+    const grants = new GrantService({ store, clock })
+
+    expect(COMPANION_HEARTBEAT_CAPABILITIES).toEqual(['rpa.companion.reportState', 'rpa.companion.syncBindings'])
+    grants.createCompanionHeartbeatGrant('harness:comp_hb')
+    const active = grants.listForClient('harness:comp_hb')
+
+    expect(
+      evaluatePolicy(
+        {
+          clientId: 'harness:comp_hb',
+          clientKind: 'harness',
+          capability: 'rpa.companion.reportState',
+          tier: 'act',
+          requiresTarget: false,
+          now: clock.now(),
+        },
+        active,
+      ).decision,
+    ).toBe('allow')
+
+    expect(
+      evaluatePolicy(
+        {
+          clientId: 'harness:comp_hb',
+          clientKind: 'harness',
+          capability: 'rpa.companion.syncBindings',
+          tier: 'act',
+          requiresTarget: false,
+          now: clock.now(),
+        },
+        active,
+      ).decision,
+    ).toBe('allow')
+
+    expect(
+      evaluatePolicy(
+        {
+          clientId: 'harness:comp_hb',
+          clientKind: 'harness',
+          capability: 'platform.identityProbe',
+          tier: 'read',
+          requiresTarget: true,
+          target: { sessionId: 'ses_1' },
+          now: clock.now(),
+        },
+        active,
+      ).decision,
+    ).toBe('deny')
+  })
+})

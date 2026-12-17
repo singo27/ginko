@@ -1,0 +1,143 @@
+{
+  "$schema": "../../node_modules/oxlint/configuration_schema.json",
+  "extends": ["../../.oxlintrc.jsonc"],
+  "plugins": ["vue", "typescript"],
+  "ignorePatterns": ["dist/**", "node_modules/**", "test-results/**"],
+  "overrides": [
+    {
+      "files": ["src/preload/**"],
+      "excludeFiles": ["**/*.d.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["node:*"],
+                "message": "preload 是沙箱化产物：node 内建会以 externalized 形式进入产物，启动即报错（I9）"
+              },
+              {
+                "group": ["@ginko/browser-core", "@ginko/control-plane", "@ginko/cordis"],
+                "message": "preload 只允许 electron 与 @ginko/contracts，不得依赖领域层、控制面与 cordis"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/shell/**"],
+      "excludeFiles": ["**/*.d.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["node:*"],
+                "message": "壳层是纯快照渲染层：不得 import node 内建（I9）"
+              },
+              {
+                "group": ["electron"],
+                "message": "壳层不得直接 import electron；原生能力全部封装在 src/adapters/"
+              },
+              {
+                "group": [
+                  "@ginko/browser-core",
+                  "@ginko/browser-core/**",
+                  "@ginko/control-plane",
+                  "@ginko/control-plane/**",
+                  "@ginko/cordis",
+                  "@ginko/cordis/**"
+                ],
+                "message": "壳层只允许依赖 @ginko/contracts（纯快照与协议），不得直接依赖领域层、控制面与 cordis"
+              },
+              {
+                "group": [
+                  "../main",
+                  "../main/**",
+                  "../**/main",
+                  "../**/main/**",
+                  "../adapters",
+                  "../adapters/**",
+                  "../**/adapters",
+                  "../**/adapters/**",
+                  "../preload",
+                  "../preload/**",
+                  "../**/preload",
+                  "../**/preload/**",
+                  "../probe",
+                  "../probe/**",
+                  "../**/probe",
+                  "../**/probe/**",
+                  "../mcp",
+                  "../mcp/**",
+                  "../**/mcp",
+                  "../**/mcp/**"
+                ],
+                "message": "壳层（含 .vue）不得跨边界相对导入 main / adapters / preload / probe / mcp（I9）"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/probe/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["node:*", "@ginko/browser-core", "@ginko/control-plane", "@ginko/cordis"],
+                "message": "页面探针是沙箱化单文件 preload：只允许 electron 的 ipcRenderer 与 @ginko/contracts"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/pages/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "node:*",
+                  "electron",
+                  "vue",
+                  "pinia",
+                  "@ginko/contracts",
+                  "@ginko/browser-core",
+                  "@ginko/control-plane",
+                  "@ginko/cordis"
+                ],
+                "message": "内置网页跑在零特权 WebContentsView 中：保持原生零依赖，禁止 import Node / Electron / 框架与内部包"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/mcp/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["electron", "@ginko/browser-core", "@ginko/control-plane", "@ginko/cordis"],
+                "message": "ginko-mcp 是纯 Node 薄桥 CLI：禁止 electron、浏览器领域、控制面与 cordis"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

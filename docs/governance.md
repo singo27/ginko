@@ -1,0 +1,34 @@
+# 文档治理宪章
+
+> **定位**：`docs/` 分层、元信息、生命周期与门禁矩阵唯一正文。**不管**：契约（`design/`）、决策（`decisions/`）、进度（`state/status.md`）。**上游**：`../AGENTS.md`。**下游**：`scripts/check-{docs,capabilities,host-composition}.mjs`、`doc-budgets.json`。
+
+状态：现行（2026-12-16 全仓与活跃文档双减半整合）。
+
+## 1. L0–L3 分层与体积纪律
+
+| 层 | 范围 | 加载与体积纪律 |
+| --- | --- | --- |
+| **L0** | `AGENTS.md` | 常驻；≤ 2.8KB |
+| **L1** | `overview.md`、地图、`product/`、`design/` | overview → 地图 §3 → 目标 §0 → 节；从严按 `doc-budgets.json` 控体积 |
+| **L2** | `decisions/`（索引+5 主题合集）、`research/README.md`、`archive/README.md` | 按主题/编号查阅；完整历史过程稿存 git，工作树不留冗余副本 |
+| **L3** | `specs/`、`state/status.md`、`temp/` | 规格验收即移出并登 `archive/README.md`；`temp/` 不入库且正式文档禁引用 |
+
+`product/` 与 `design/`（除 `README.md`）须带 `## 0. 速览`（400–1600B，含 `§` 路由）；代码已承载的 DDL/TS/CSS 不手抄。
+
+## 2. 元数据、生命周期与门禁矩阵
+
+受管目录（`product/`、`design/`、`specs/` 除 `README.md`）前 10 行必含 `定位`/`不管` 与 `状态：<草案|现行|待开工|进行中|已完成|已归档|冻结>`（`specs/` 出现 `已完成` 即由门禁阻断，须退役清理）。
+
+| 执行者 | 校验项与失败条件 |
+| --- | --- |
+| `check:docs` | 主地图/决策索引唯一覆盖与篇数一致；相对链接/`§N`/反引号引用/源码注释可解析；元信息/状态/§0/集合预算/任务路由合规；`specs/` 禁 `已完成`；禁 `temp/` 与主机路径；字节预算零超限（**禁调大预算过关**） |
+| `check:caps` | `capability-catalog.ts` / `tool-schemas.ts` ↔ `mcp-protocol.md` §3.1 ↔ `status.md` 数字及 16+1 插件能力归属一致 |
+| `check:host` | `bedrock/types.ts` ↔ `host-composition.md` §5.2 事件双向一致；Bedrock ≤400 / 插件 ≤350 行；I1/I14 零违规 |
+
+可观测性：`pnpm run docs:report`。外部材料：`../v1` 基线不写主机路径，`temp/` 与 `apps/desktop/test-results/` 不入库。
+
+## 3. 瘦身记录
+
+1. **2026-11-20**：建 §0 速览、`overview.md`、任务路由与集合预算。
+2. **2026-12-10**：活跃文档首轮压缩（477KB → 226KB）并清理过程快照。
+3. **2026-12-16**：全仓与活跃文档双减半结构整合（退役规格 `0024`–`0030` 与 git 已留痕的 `archive/specs/`/`research/` 长稿，62 篇 `decisions/` 提炼为 5 篇主题合集，合并碎片设计文档，同步收紧预算）。

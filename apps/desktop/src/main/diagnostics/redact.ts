@@ -1,0 +1,100 @@
+/**
+ * 诊断日志出口脱敏（`decisions/0041` / `security.md` §2）。
+ *
+ * 纪律：脱敏发生在**写入口**，且对 `shell.renderer` / MCP 桥消息在 main 侧再脱敏一次。
+ * 只保留定位所需信息：URL 仅 origin + pathname（长数字 / UUID / 32+ hex 段掩码），
+ * 禁止页面标题、元素文本、请求 / 响应 body 与 header；错误只留 name / message / code 与栈前 3 帧。
+ */
+import type { LogErrorSummary, LogRecord } from '@ginko/contracts'
+
+const SENSITIVE_KEY_PATTERN = /(cookie|authorization|password|passwd|secret|token|credential|api[-_]?key|ginko_pat)/i
+const SENSITIVE_VALUE_PREFIX = /^(bearer\s+|basic\s+|ginko_pat_|sk-|ghp_|xox[baprs]-)/i
+const URL_PATTERN = /https?:\/\/[^\s"'<>]+/g
+const UUID_PATTERN = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi
+const LONG_HEX_PATTERN = /\b[0-9a-f]{32,}\b/gi
+const LONG_DIGITS_PATTERN = /\b\d{6,}\b/g
+const MASK = '***'
+const REDACTED = '[REDACTED]'
+
+function maskSegment(segment: string): string {
+  return segment.replace(UUID_PATTERN, MASK).replace(LONG_HEX_PATTERN, MASK).replace(LONG_DIGITS_PATTERN, MASK)
+}
+
+function maskUrl(raw: string): string {
+  try {
+    const url = new URL(raw)
+    const path = url.pathname
+      .split('/')
+      .map((segment) => maskSegment(segment))
+      .join('/')
+    return `${url.origin}${path}`
+  } catch {
+    // 非法 URL：丢弃 query / fragment，再按通用规则掩码。
+    return maskSensitiveText(raw.replace(/[?#].*$/, ''), false)
+  }
+}
+
+/** 文本级脱敏（不做键名判断）；`maskUrls=false` 时用于已剥离 query 的兜底。 */
+export function maskSensitiveText(input: string, maskUrls = true): string {
+  let output = maskUrls ? input.replace(URL_PATTERN, (raw) => maskUrl(raw)) : input
+  output = output.replace(UUID_PATTERN, MASK).replace(LONG_HEX_PATTERN, MASK).replace(LONG_DIGITS_PATTERN, MASK)
+  return output
+}
+
+function redactError(error: LogErrorSummary): LogErrorSummary {
+  const stack = error.stack
+    ?.slice(0, 3)
+    .map((frame) => maskSensitiveText(frame))
+    .filter((frame) => frame !== '')
+  return {
+    name: maskSensitiveText(error.name),
+    message: maskSensitiveText(error.message),
+    ...(error.code !== undefined ? { code: error.code } : {}),
+    ...(stack !== undefined && stack.length > 0 ? { stack } : {}),
+  }
+}
+
+function redactValue(value: unknown, key: string | undefined, depth: number): unknown {
+  if (key !== undefined && SENSITIVE_KEY_PATTERN.test(key)) return REDACTED
+  if (typeof value === 'string') {
+    if (SENSITIVE_VALUE_PREFIX.test(value.trim())) return REDACTED
+    return maskSensitiveText(value)
+  }
+  if (typeof value === 'number' || typeof value === 'boolean' || value === null) return value
+  if (typeof value === 'bigint') return value.toString()
+  if (depth >= 4) return '[depth-limit]'
+  if (Array.isArray(value)) return value.slice(0, 20).map((item) => redactValue(item, undefined, depth + 1))
+  if (typeof value === 'object') {
+    const output: Record<string, unknown> = {}
+    for (const [childKey, child] of Object.entries(value as Record<string, unknown>).slice(0, 30)) {
+      output[childKey] = redactValue(child, childKey, depth + 1)
+    }
+    return output
+  }
+  return String(value)
+}
+
+/** 对完整信封出口脱敏；返回新对象，不修改入参。 */
+export function redactRecord(record: LogRecord): LogRecord {
+  return {
+    ...record,
+    msg: maskSensitiveText(record.msg),
+    ...(record.data !== undefined ? { data: redactValue(record.data, undefined, 0) as Record<string, unknown> } : {}),
+    ...(record.err !== undefined ? { err: redactError(record.err) } : {}),
+  }
+}
+
+/** 供错误对象转摘要：只取 name / message / code 与栈前 3 帧。 */
+export function toErrorSummary(error: unknown): LogErrorSummary {
+  if (error instanceof Error) {
+    const stack = error.stack?.split('\n').slice(1, 4)
+    const code = (error as Error & { code?: unknown }).code
+    return {
+      name: error.name,
+      message: error.message,
+      ...(typeof code === 'string' ? { code } : {}),
+      ...(stack !== undefined && stack.length > 0 ? { stack } : {}),
+    }
+  }
+  return { name: 'Error', message: maskSensitiveText(String(error)) }
+}

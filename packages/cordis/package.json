@@ -1,0 +1,22 @@
+{
+  "name": "@ginko/cordis",
+  "private": true,
+  "version": "0.1.0",
+  "license": "MIT",
+  "description": "内聚组合运行时（MIT vendored cordisjs/cordis 4.x）：可逆 effect、声明式 inject、服务隔离与类型化事件总线。零 node / electron / vue 依赖。",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.tests.json",
+    "lint": "oxlint -c .oxlintrc.jsonc --deny-warnings src tests",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.6",
+    "oxlint": "^1.94.0",
+    "typescript": "5.9.3",
+    "vitest": "4.1.12"
+  }
+}

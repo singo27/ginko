@@ -1,0 +1,38 @@
+{
+  "note": "文档体积预算（字节）。超出即失败：优先压缩冗余表达或拆分；禁调大预算过关（规则见 docs/governance.md §2）。docs/archive/** 豁免预算；sets 为入口层集合预算。2026-12-16 随全仓与活跃文档双减半整合收紧。",
+  "defaults": {
+    "AGENTS.md": 2800,
+    "README.md": 2600,
+    "docs/README.md": 5500,
+    "docs/governance.md": 3200,
+    "docs/overview.md": 2500,
+    "docs/state/status.md": 4000,
+    "docs/product/*.md": 7000,
+    "docs/design/*.md": 8200,
+    "docs/design/*/*.md": 9000,
+    "docs/specs/*.md": 10000,
+    "docs/decisions/*.md": 15000,
+    "docs/research/*.md": 3000
+  },
+  "overrides": {
+    "docs/product/glossary.md": 4800,
+    "docs/design/architecture.md": 6800,
+    "docs/design/event-plane.md": 5200,
+    "docs/design/host-composition.md": 7000,
+    "docs/design/01-browser/session-model.md": 7000,
+    "docs/design/01-browser/tab-model.md": 8500,
+    "docs/design/01-browser/browser-shell.md": 8500,
+    "docs/design/01-browser/window-and-surface.md": 10000,
+    "docs/design/02-control/control-plane.md": 12000,
+    "docs/design/02-control/mcp-protocol.md": 9500,
+    "docs/design/02-control/security.md": 5800,
+    "docs/design/03-packages/packages.md": 7200,
+    "docs/design/03-packages/companion-rpa.md": 6200
+  },
+  "sets": {
+    "new-session": {
+      "files": ["AGENTS.md", "docs/overview.md", "docs/README.md"],
+      "limit": 10752
+    }
+  }
+}

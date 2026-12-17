@@ -1,0 +1,12 @@
+@import '../shared/theme.css';
+@import '../shared/status-card.css';
+
+.status-card.crash-card {
+  border-color: color-mix(in srgb, var(--danger) 35%, var(--border));
+}
+
+.status-badge.crash-badge {
+  border-color: color-mix(in srgb, var(--danger) 42%, var(--border));
+  background: color-mix(in srgb, var(--danger) 12%, var(--well));
+  color: var(--danger);
+}

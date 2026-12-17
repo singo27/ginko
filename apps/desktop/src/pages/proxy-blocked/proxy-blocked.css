@@ -1,0 +1,12 @@
+@import '../shared/theme.css';
+@import '../shared/status-card.css';
+
+.status-card.proxy-card {
+  border-color: color-mix(in srgb, var(--warning) 35%, var(--border));
+}
+
+.status-badge.proxy-badge {
+  border-color: color-mix(in srgb, var(--warning) 42%, var(--border));
+  background: color-mix(in srgb, var(--warning) 12%, var(--well));
+  color: var(--warning);
+}
