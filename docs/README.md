@@ -13,7 +13,8 @@
 | `docs/governance.md` | L0–L3 治理、生命周期与门禁矩阵 |
 | `docs/product/product-design.md` | 定位、七原则、里程碑、验收 S1–S17、非目标 N1–N9 |
 | `docs/product/glossary.md` | UI/内部术语权威与禁用混称 |
-| `docs/specs/README.md` | 施工规格规则（`specs/` 共 1 篇，当前无在建规格） |
+| `docs/specs/README.md` | 施工规格规则（`specs/` 共 2 篇，含 1 篇在建） |
+| `docs/specs/0032-mcp-activation-and-skills.md` | MCP 冷启动激活、工具面净化与协议化 Skill 体系施工规格 |
 | `docs/state/status.md` | 活进度、路线图、门禁数字、缺口、P1–P6 与待测 V |
 | `docs/decisions/README.md` | 决策总索引与 5 篇主题合集入口 |
 | `docs/research/README.md` | 外部研究提炼索引 |
