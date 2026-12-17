@@ -240,7 +240,7 @@ export function listAsarEntries({ desktopRoot, asarPath }) {
   return new Set(
     loadAsarApi(desktopRoot)
       .listPackage(asarPath)
-      .map((entry) => entry.replace(/^\/+/, '')),
+      .map((entry) => entry.replace(/\\/g, '/').replace(/^\/+/, '')),
   )
 }
 
