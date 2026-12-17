@@ -9,26 +9,6 @@
   Var GinkoPathDialog
   Var GinkoPathCheckbox
   Var GinkoAddToPath
-
-  Function ginkoCliPathPageCreate
-    ${If} ${isUpdated}
-      Abort
-    ${EndIf}
-    nsDialogs::Create 1018
-    Pop $GinkoPathDialog
-    ${If} $GinkoPathDialog == error
-      Abort
-    ${EndIf}
-    !insertmacro MUI_HEADER_TEXT "命令行工具配置" "选择是否将 ginko 命令行工具加入当前用户 PATH"
-    ${NSD_CreateCheckbox} 0 12u 100% 14u "将 ginko 添加到当前用户 PATH（推荐，用于终端唤醒与 MCP 兼容桥）"
-    Pop $GinkoPathCheckbox
-    ${NSD_SetState} $GinkoPathCheckbox $GinkoAddToPath
-    nsDialogs::Show
-  FunctionEnd
-
-  Function ginkoCliPathPageLeave
-    ${NSD_GetState} $GinkoPathCheckbox $GinkoAddToPath
-  FunctionEnd
 !endif
 
 !macro customInit
@@ -39,6 +19,27 @@
 
 !macro customPageAfterChangeDir
   !ifndef BUILD_UNINSTALLER
+    ; 将 Function 定义放在宏内，确保在 electron-builder 注入 `!addplugindir`（StdUtils）之后才编译
+    Function ginkoCliPathPageCreate
+      ${If} ${isUpdated}
+        Abort
+      ${EndIf}
+      nsDialogs::Create 1018
+      Pop $GinkoPathDialog
+      ${If} $GinkoPathDialog == error
+        Abort
+      ${EndIf}
+      !insertmacro MUI_HEADER_TEXT "命令行工具配置" "选择是否将 ginko 命令行工具加入当前用户 PATH"
+      ${NSD_CreateCheckbox} 0 12u 100% 14u "将 ginko 添加到当前用户 PATH（推荐，用于终端唤醒与 MCP 兼容桥）"
+      Pop $GinkoPathCheckbox
+      ${NSD_SetState} $GinkoPathCheckbox $GinkoAddToPath
+      nsDialogs::Show
+    FunctionEnd
+
+    Function ginkoCliPathPageLeave
+      ${NSD_GetState} $GinkoPathCheckbox $GinkoAddToPath
+    FunctionEnd
+
     Page custom ginkoCliPathPageCreate ginkoCliPathPageLeave
   !endif
 !macroend
