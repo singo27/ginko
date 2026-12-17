@@ -38,7 +38,9 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import {
+  ensureElectronDist,
   officialPackagesExtraResources,
+  resolveElectronBuilderCli,
   stageLegalFiles,
   trayIconExtraResource,
   verifyExtraResourcesCopied,
@@ -91,11 +93,18 @@ function copyAppBundle(src, dest) {
 }
 
 if (electronVersion === '') fail('apps/desktop/package.json 缺少 devDependencies.electron')
-const electronDist = join(desktopRoot, 'node_modules', 'electron', 'dist')
-if (!existsSync(join(electronDist, 'Electron.app'))) fail(`找不到本机 Electron 发行版：${electronDist}`)
-const builderBin = join(desktopRoot, 'node_modules', '.bin', 'electron-builder')
-if (!existsSync(builderBin))
-  fail('缺少 electron-builder，请先运行：pnpm --filter @ginko/desktop add -D electron-builder')
+let electronDist
+let builderCli
+try {
+  builderCli = resolveElectronBuilderCli(desktopRoot)
+  electronDist = ensureElectronDist({
+    desktopRoot,
+    executableRelativePath: join('Electron.app', 'Contents', 'MacOS', 'Electron'),
+    log: (message) => console.log(`[mac] ${message}`),
+  })
+} catch (error) {
+  fail(error instanceof Error ? error.message : String(error))
+}
 const icns = join(desktopRoot, 'build', 'icon.icns')
 if (!existsSync(icns)) fail('缺少 build/icon.icns')
 
@@ -195,8 +204,8 @@ try {
   writeFileSync(join(stage, 'electron-builder.json'), `${JSON.stringify(builderConfig, null, 2)}\n`)
 
   const result = spawnSync(
-    builderBin,
-    ['--mac', 'dmg', '--publish', 'never', '--config', join(stage, 'electron-builder.json')],
+    process.execPath,
+    [builderCli, '--mac', 'dmg', '--publish', 'never', '--config', join(stage, 'electron-builder.json')],
     {
       cwd: stage,
       stdio: 'inherit',

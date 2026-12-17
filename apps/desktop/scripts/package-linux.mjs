@@ -46,9 +46,11 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import {
+  ensureElectronDist,
   findUnpackedResourcesDir,
   listAsarEntries,
   officialPackagesExtraResources,
+  resolveElectronBuilderCli,
   stageLegalFiles,
   trayIconExtraResource,
   verifyExtraResourcesCopied,
@@ -135,11 +137,18 @@ function fail(message) {
 }
 
 if (electronVersion === '') fail('apps/desktop/package.json 缺少 devDependencies.electron')
-const electronDist = join(desktopRoot, 'node_modules', 'electron', 'dist')
-if (!existsSync(join(electronDist, 'electron'))) fail(`找不到本机 Electron 发行版：${electronDist}`)
-const builderBin = join(desktopRoot, 'node_modules', '.bin', 'electron-builder')
-if (!existsSync(builderBin))
-  fail('缺少 electron-builder，请先运行：pnpm --filter @ginko/desktop add -D electron-builder')
+let electronDist
+let builderCli
+try {
+  builderCli = resolveElectronBuilderCli(desktopRoot)
+  electronDist = ensureElectronDist({
+    desktopRoot,
+    executableRelativePath: 'electron',
+    log: (message) => console.log(`[${targetName}] ${message}`),
+  })
+} catch (error) {
+  fail(error instanceof Error ? error.message : String(error))
+}
 
 assertIconAssets()
 
@@ -240,8 +249,16 @@ try {
   writeFileSync(join(stage, 'electron-builder.json'), `${JSON.stringify(builderConfig, null, 2)}\n`)
 
   const result = spawnSync(
-    builderBin,
-    ['--linux', target.electronTarget, '--publish', 'never', '--config', join(stage, 'electron-builder.json')],
+    process.execPath,
+    [
+      builderCli,
+      '--linux',
+      target.electronTarget,
+      '--publish',
+      'never',
+      '--config',
+      join(stage, 'electron-builder.json'),
+    ],
     {
       cwd: stage,
       stdio: 'inherit',

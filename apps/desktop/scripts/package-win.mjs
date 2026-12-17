@@ -43,8 +43,10 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import {
+  ensureElectronDist,
   findUnpackedResourcesDir,
   officialPackagesExtraResources,
+  resolveElectronBuilderCli,
   stageLegalFiles,
   trayIconExtraResource,
   verifyExtraResourcesCopied,
@@ -84,9 +86,12 @@ function commandAvailable(command) {
 }
 
 if (electronVersion === '') fail('apps/desktop/package.json 缺少 devDependencies.electron')
-const builderBin = join(desktopRoot, 'node_modules', '.bin', 'electron-builder')
-if (!existsSync(builderBin))
-  fail('缺少 electron-builder，请先运行：pnpm --filter @ginko/desktop add -D electron-builder')
+let builderCli
+try {
+  builderCli = resolveElectronBuilderCli(desktopRoot)
+} catch (error) {
+  fail(error instanceof Error ? error.message : String(error))
+}
 const iconIco = join(desktopRoot, 'build', 'icon.ico')
 if (!existsSync(iconIco)) fail('缺少 build/icon.ico：Windows 图标资产不完整，拒绝打包')
 
@@ -163,8 +168,11 @@ try {
   ].join('\n')
   const nsisProtocolUninstall = '  DeleteRegKey HKCU "Software\\Classes\\ginko"'
   const mergedNsis = nsisSource
-    .replace('!macro customInstall\n', `!macro customInstall\n${nsisProtocolInstall}\n`)
-    .replace('!macro customUnInstall\n', `!macro customUnInstall\n${nsisProtocolUninstall}\n`)
+    .replace(/!macro customInstall\r?\n/, (match) => `${match}${nsisProtocolInstall}\n`)
+    .replace(/!macro customUnInstall\r?\n/, (match) => `${match}${nsisProtocolUninstall}\n`)
+  if (!mergedNsis.includes(nsisProtocolInstall) || !mergedNsis.includes(nsisProtocolUninstall)) {
+    fail('build/nsis-path.nsh 缺少 customInstall / customUnInstall 宏，无法注入 ginko:// 协议注册')
+  }
   writeFileSync(stagedNsis, mergedNsis, 'utf8')
   const stagedGinkoCmd = join(stage, 'build', 'ginko.cmd')
   const ginkoCmdTemplate = readFileSync(join(desktopRoot, 'build', 'ginko.cmd'), 'utf8')
@@ -185,6 +193,18 @@ try {
    * 当 Windows app 打进 NSIS（装出来直接起不来）。
    */
   const useLocalElectronDist = process.platform === 'win32' && process.arch === 'x64'
+  let localElectronDist
+  if (useLocalElectronDist) {
+    try {
+      localElectronDist = ensureElectronDist({
+        desktopRoot,
+        executableRelativePath: 'electron.exe',
+        log: (message) => console.log(`[win] ${message}`),
+      })
+    } catch (error) {
+      fail(error instanceof Error ? error.message : String(error))
+    }
+  }
   const builderConfig = {
     appId: 'com.ginko.browser',
     productName: 'Ginko',
@@ -196,7 +216,7 @@ try {
       },
     ],
     electronVersion,
-    ...(useLocalElectronDist ? { electronDist: join(desktopRoot, 'node_modules', 'electron', 'dist') } : {}),
+    ...(localElectronDist ? { electronDist: localElectronDist } : {}),
     directories: { output: 'release', buildResources: join(stage, 'build') },
     files: ['dist/**/*', 'package.json', 'LICENSE', 'THIRD_PARTY_NOTICES.txt'],
     asar: true,
@@ -228,10 +248,10 @@ try {
   writeFileSync(join(stage, 'electron-builder.json'), `${JSON.stringify(builderConfig, null, 2)}\n`)
 
   const result = spawnSync(
-    builderBin,
+    process.execPath,
     // 目标（nsis / portable / x64）由上面的 builderConfig.win.target 声明，CLI 只选平台，
     // 避免两处列表漂移。
-    ['--win', '--publish', 'never', '--config', join(stage, 'electron-builder.json')],
+    [builderCli, '--win', '--publish', 'never', '--config', join(stage, 'electron-builder.json')],
     {
       cwd: stage,
       stdio: 'inherit',

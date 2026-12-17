@@ -9,6 +9,7 @@
  * - `dist/mcp/{ginko-mcp,ginko-cli}.cjs` 经 `asarUnpack: ['dist/mcp/**']` 解包成真实文件供外部 harness 调用；
  * - 托盘图标经 `extraResources` 打入 `<resources>/`。
  */
+import { spawnSync } from 'node:child_process'
 import { copyFileSync, existsSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, relative, resolve } from 'node:path'
@@ -39,6 +40,55 @@ Bundled runtime artifacts incorporate the following MIT-licensed works:
    Copyright (c) Electron contributors & The Chromium Authors
    License: MIT / BSD-3-Clause
 `
+
+/**
+ * 解析 electron-builder 的 Node CLI 入口，避免 Windows 下直接 spawn `.bin/electron-builder` 失败。
+ *
+ * @param {string} desktopRoot
+ * @returns {string}
+ */
+export function resolveElectronBuilderCli(desktopRoot) {
+  const require = createRequire(join(desktopRoot, 'package.json'))
+  try {
+    return require.resolve('electron-builder/cli.js')
+  } catch {
+    throw new Error('缺少 electron-builder，请先运行：pnpm --filter @ginko/desktop add -D electron-builder')
+  }
+}
+
+/**
+ * 确保当前平台的本机 Electron 发行版已落盘（Electron 45 不再在 postinstall 下载二进制，
+ * 全新 Runner / 新克隆环境首次打包需主动触发 `electron/install.js`）。
+ *
+ * @param {{ desktopRoot: string; executableRelativePath: string; log?: (message: string) => void }} options
+ * @returns {string}
+ */
+export function ensureElectronDist({ desktopRoot, executableRelativePath, log = defaultLog }) {
+  const electronDist = join(desktopRoot, 'node_modules', 'electron', 'dist')
+  const executablePath = join(electronDist, executableRelativePath)
+  if (existsSync(executablePath)) return electronDist
+
+  const require = createRequire(join(desktopRoot, 'package.json'))
+  let installScript
+  try {
+    installScript = require.resolve('electron/install.js')
+  } catch {
+    throw new Error(`找不到 electron/install.js 且本机 Electron 发行版缺失：${electronDist}`)
+  }
+
+  log('[打包] 未检测到本机 Electron 二进制，正在运行 electron/install.js 下载...')
+  const installEnv = { ...process.env }
+  delete installEnv.ELECTRON_OVERRIDE_DIST_PATH
+  const installed = spawnSync(process.execPath, [installScript], {
+    cwd: desktopRoot,
+    stdio: 'inherit',
+    env: installEnv,
+  })
+  if (installed.status !== 0 || !existsSync(executablePath)) {
+    throw new Error(`下载本机 Electron 发行版失败：${executablePath}`)
+  }
+  return electronDist
+}
 
 /**
  * 将仓库根 `LICENSE`（MPL-2.0）与内联第三方依赖版权声明写入 staging 目录，满足 MPL-2.0 §3.2 与 MIT 二进制分发要求。

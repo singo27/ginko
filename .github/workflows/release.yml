@@ -1,0 +1,231 @@
+# 桌面端三端发布流水线：
+# - 推送 `v*.*.*` git tag：先跑全套仓内门禁（verify），再在 Linux x64 / macOS arm64 / Windows x64 原生并行打包，
+#   汇总生成 SHA256SUMS.txt 并自动发布 GitHub Release（含 `-` 后缀的 tag 自动标记为 Prerelease）。
+# - 手动触发（workflow_dispatch）：验证三端打包与产物自检，仅上传 Workflow Artifacts，不创建 Release。
+name: release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]*.[0-9]*.[0-9]*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '试跑打包版本号（不带 v 前缀，如 0.1.0-rc.1；留空自动取最近 tag；仅产出 Artifacts 不发 Release）'
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: 门禁校验与版本解析
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+      is_prerelease: ${{ steps.meta.outputs.is_prerelease }}
+      publish_release: ${{ steps.meta.outputs.publish_release }}
+    env:
+      ELECTRON_OVERRIDE_DIST_PATH: /tmp/ginko-electron-ci-stub
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: 解析并校验发布版本号
+        id: meta
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          REF_FULL: ${{ github.ref }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          node --input-type=module <<'EOF'
+          import { appendFileSync } from 'node:fs'
+          import { resolveAppVersion } from './apps/desktop/scripts/resolve-app-version.mjs'
+
+          const isTagPush = process.env.EVENT_NAME === 'push' && (process.env.REF_FULL || '').startsWith('refs/tags/')
+          const rawExplicit = isTagPush
+            ? (process.env.REF_NAME || '').trim()
+            : (process.env.INPUT_VERSION || '').trim() || undefined
+
+          const version = resolveAppVersion({
+            cwd: process.cwd(),
+            explicit: rawExplicit,
+          })
+          const tag = isTagPush ? process.env.REF_NAME.trim() : `v${version}`
+          const isPrerelease = version.includes('-')
+
+          const out = [
+            `version=${version}`,
+            `tag=${tag}`,
+            `is_prerelease=${isPrerelease}`,
+            `publish_release=${isTagPush}`,
+          ].join('\n') + '\n'
+          appendFileSync(process.env.GITHUB_OUTPUT, out, 'utf8')
+          console.log(`[release] resolved: version=${version} tag=${tag} prerelease=${isPrerelease} publish=${isTagPush}`)
+          EOF
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: 构建跨仓协议契约（@ginko/contracts）
+        run: node scripts/build-contracts.mjs
+
+      - name: 全量静态与单测门禁
+        run: pnpm run check
+
+      - name: 构建桌面产物
+        run: pnpm run build
+
+  package:
+    name: 打包 (${{ matrix.id }})
+    needs: verify
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - id: linux-x64
+            os: ubuntu-24.04
+            artifact_name: ginko-linux-x64
+            files: |
+              apps/desktop/release/*.AppImage
+              apps/desktop/release/*.deb
+          - id: macos-arm64
+            os: macos-15
+            artifact_name: ginko-macos-arm64
+            files: |
+              apps/desktop/release/*.dmg
+          - id: windows-x64
+            os: windows-latest
+            artifact_name: ginko-windows-x64
+            files: |
+              apps/desktop/release/*.exe
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: 构建契约与桌面产物
+        run: pnpm run build
+
+      - name: 打包 Linux x64（AppImage + deb）
+        if: matrix.id == 'linux-x64'
+        shell: bash
+        env:
+          GINKO_RELEASE_VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          node apps/desktop/scripts/package-linux.mjs --skip-build --version "$GINKO_RELEASE_VERSION"
+          node apps/desktop/scripts/package-linux.mjs --target deb --skip-build --version "$GINKO_RELEASE_VERSION"
+          ls -lh apps/desktop/release
+
+      - name: 打包 macOS arm64（dmg）
+        if: matrix.id == 'macos-arm64'
+        shell: bash
+        env:
+          GINKO_RELEASE_VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          node apps/desktop/scripts/package-mac.mjs --skip-build --version "$GINKO_RELEASE_VERSION"
+          ls -lh apps/desktop/release
+
+      - name: 打包 Windows x64（NSIS + portable）
+        if: matrix.id == 'windows-x64'
+        shell: bash
+        env:
+          GINKO_RELEASE_VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          node apps/desktop/scripts/package-win.mjs --skip-build --version "$GINKO_RELEASE_VERSION"
+          ls -lh apps/desktop/release
+
+      - name: 上传安装包 Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: ${{ matrix.files }}
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: 发布 GitHub Release
+    needs: [verify, package]
+    if: needs.verify.outputs.publish_release == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: 下载全平台安装包
+        uses: actions/download-artifact@v4
+        with:
+          path: release-artifacts
+          merge-multiple: true
+
+      - name: 校验产物完整性并生成 SHA256SUMS.txt
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd release-artifacts
+          ls -lh
+          shopt -s nullglob
+          appimages=(*.AppImage)
+          debs=(*.deb)
+          dmgs=(*.dmg)
+          setups=(*-setup.exe)
+          portables=(*-portable.exe)
+          (( ${#appimages[@]} == 1 )) || { echo "预期 1 个 AppImage，实际 ${#appimages[@]}" >&2; exit 1; }
+          (( ${#debs[@]} == 1 )) || { echo "预期 1 个 deb，实际 ${#debs[@]}" >&2; exit 1; }
+          (( ${#dmgs[@]} == 1 )) || { echo "预期 1 个 dmg，实际 ${#dmgs[@]}" >&2; exit 1; }
+          (( ${#setups[@]} == 1 )) || { echo "预期 1 个 setup.exe，实际 ${#setups[@]}" >&2; exit 1; }
+          (( ${#portables[@]} == 1 )) || { echo "预期 1 个 portable.exe，实际 ${#portables[@]}" >&2; exit 1; }
+          LC_ALL=C sha256sum "${appimages[@]}" "${debs[@]}" "${dmgs[@]}" "${setups[@]}" "${portables[@]}" > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: 创建或更新 GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ needs.verify.outputs.tag }}
+          IS_PRERELEASE: ${{ needs.verify.outputs.is_prerelease }}
+        run: |
+          set -euo pipefail
+          files=(release-artifacts/*)
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" "${files[@]}" --clobber
+          else
+            args=(
+              release create "$RELEASE_TAG"
+              "${files[@]}"
+              --title "Ginko $RELEASE_TAG"
+              --generate-notes
+              --verify-tag
+            )
+            if [[ "$IS_PRERELEASE" == "true" ]]; then
+              args+=(--prerelease)
+            fi
+            gh "${args[@]}"
+          fi

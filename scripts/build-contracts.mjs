@@ -5,14 +5,13 @@
 // 3. 原子切换至 `dist/`（若并发兄弟进程已率先落盘则安全复用并清理临时目录）。
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const pkgRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'packages', 'contracts')
 const distDir = join(pkgRoot, 'dist')
-const tscBin = existsSync(join(pkgRoot, 'node_modules', '.bin', 'tsc'))
-  ? join(pkgRoot, 'node_modules', '.bin', 'tsc')
-  : join(pkgRoot, '..', '..', 'node_modules', '.bin', 'tsc')
+const tscScript = createRequire(join(pkgRoot, 'package.json')).resolve('typescript/bin/tsc')
 
 const stageDir = mkdtempSync(join(pkgRoot, `.dist-tmp-${String(process.pid)}-`))
 const trashDir = join(pkgRoot, `.dist-old-${String(process.pid)}-${String(Date.now())}`)
@@ -39,7 +38,10 @@ function rewriteDir(dir) {
 }
 
 try {
-  execFileSync(tscBin, ['-p', 'tsconfig.build.json', '--outDir', stageDir], { cwd: pkgRoot, stdio: 'inherit' })
+  execFileSync(process.execPath, [tscScript, '-p', 'tsconfig.build.json', '--outDir', stageDir], {
+    cwd: pkgRoot,
+    stdio: 'inherit',
+  })
   rewriteDir(stageDir)
 
   if (existsSync(distDir)) {
