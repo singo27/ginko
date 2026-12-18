@@ -6,11 +6,15 @@
  * - `ginko` / `ginko open`        启动或唤醒本机 Ginko 应用；
  * - `ginko mcp status [--json]`   查询本机 MCP Streamable HTTP 与 Socket 监听状态（不含任何令牌）；
  * - `ginko mcp [--no-launch]`     stdio → 本机 Socket MCP 兼容桥（未运行时自动按需拉起 Ginko）；
+ * - `ginko skill status [--json]` 探测本机常见 Agent 目录的 Ginko Router Skill 同步状态；
+ * - `ginko skill sync [...]`      预览或显式同步（`--yes`）极薄 Ginko Router Skill；
  * - `ginko --version` / `--help`  版本与用法说明。
  */
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
+import type { RouterSkillAgentId, RouterSkillTargetStatus } from '@ginko/contracts'
 import { runStdioBridge } from './ginko-mcp'
+import { inspectRouterSkillTargets, isRouterSkillAgentId, syncRouterSkillTargets } from './router-skill'
 import { isProcessAlive, readMcpRuntimeInfo, resolveDefaultUserDataDir } from './runtime-info'
 
 export type CliCommand =
@@ -19,7 +23,60 @@ export type CliCommand =
   | { kind: 'launch' }
   | { kind: 'mcp-status'; json: boolean }
   | { kind: 'mcp-stdio'; autoLaunch: boolean }
+  | { kind: 'skill-status'; json: boolean }
+  | {
+      kind: 'skill-sync'
+      yes: boolean
+      all: boolean
+      force: boolean
+      json: boolean
+      targets: RouterSkillAgentId[]
+    }
   | { kind: 'unknown'; args: string[] }
+
+function parseSkillArgs(rest: readonly string[], fullArgs: string[]): CliCommand {
+  if (rest.length === 0 || rest.includes('-h') || rest.includes('--help')) return { kind: 'help' }
+  const sub = rest[0]
+  if (sub === 'status') {
+    const flags = rest.slice(1)
+    if (flags.every((flag) => flag === '--json')) {
+      return { kind: 'skill-status', json: flags.includes('--json') }
+    }
+    return { kind: 'unknown', args: fullArgs }
+  }
+  if (sub === 'sync') {
+    let yes = false
+    let all = false
+    let force = false
+    let json = false
+    const targets: RouterSkillAgentId[] = []
+    for (let i = 1; i < rest.length; i += 1) {
+      const token = rest[i] as string
+      if (token === '--yes' || token === '-y') {
+        yes = true
+      } else if (token === '--all') {
+        all = true
+      } else if (token === '--force') {
+        force = true
+      } else if (token === '--json') {
+        json = true
+      } else if (token === '--target') {
+        const next = rest[i + 1]
+        if (next === undefined || !isRouterSkillAgentId(next)) return { kind: 'unknown', args: fullArgs }
+        if (!targets.includes(next)) targets.push(next)
+        i += 1
+      } else if (token.startsWith('--target=')) {
+        const value = token.slice('--target='.length)
+        if (!isRouterSkillAgentId(value)) return { kind: 'unknown', args: fullArgs }
+        if (!targets.includes(value)) targets.push(value)
+      } else {
+        return { kind: 'unknown', args: fullArgs }
+      }
+    }
+    return { kind: 'skill-sync', yes, all, force, json, targets }
+  }
+  return { kind: 'unknown', args: fullArgs }
+}
 
 export function parseCliArgs(argv: readonly string[]): CliCommand {
   const args = argv.map((arg) => arg.trim()).filter((arg) => arg !== '')
@@ -38,6 +95,9 @@ export function parseCliArgs(argv: readonly string[]): CliCommand {
       return { kind: 'mcp-stdio', autoLaunch: !rest.includes('--no-launch') }
     }
   }
+  if (first === 'skill') {
+    return parseSkillArgs(args.slice(1), args)
+  }
   return { kind: 'unknown', args }
 }
 
@@ -45,11 +105,14 @@ export const CLI_HELP_TEXT = [
   'Ginko 命令行工具（本机浏览器与 MCP 接入互补）',
   '',
   '用法：',
-  '  ginko                       启动或唤醒 Ginko 浏览器',
-  '  ginko mcp status [--json]   查看本机 MCP 服务地址、端口与运行状态',
-  '  ginko mcp [--no-launch]     以 stdio MCP 兼容桥连接本机 Ginko（需 GINKO_PAIRING_TOKEN）',
-  '  ginko --version             输出版本号',
-  '  ginko --help                显示本帮助',
+  '  ginko                                        启动或唤醒 Ginko 浏览器',
+  '  ginko mcp status [--json]                    查看本机 MCP 服务地址、端口与运行状态',
+  '  ginko mcp [--no-launch]                      以 stdio MCP 兼容桥连接本机 Ginko（需 GINKO_PAIRING_TOKEN）',
+  '  ginko skill status [--json]                  探测本机 Agent 目录的 Ginko Router Skill 状态',
+  '  ginko skill sync [--yes] [--all] [--target <id>] [--force] [--json]',
+  '                                               预览或确认写入极薄 Ginko Router Skill（默认仅预览不落盘）',
+  '  ginko --version                              输出版本号',
+  '  ginko --help                                 显示本帮助',
 ].join('\n')
 
 export function launchGinkoDesktop(env: NodeJS.ProcessEnv = process.env): { ok: boolean; detail: string } {
@@ -93,11 +156,25 @@ export function launchGinkoDesktop(env: NodeJS.ProcessEnv = process.env): { ok: 
 export type CliDeps = {
   env?: NodeJS.ProcessEnv
   platform?: NodeJS.Platform
+  homeDir?: string
   stdout?: (text: string) => void
   stderr?: (text: string) => void
   launch?: (env: NodeJS.ProcessEnv) => { ok: boolean; detail: string }
   checkAlive?: (pid: number) => boolean
   runBridge?: (options: { onWakeApp?: () => void }) => Promise<void>
+}
+
+function statusLabel(status: RouterSkillTargetStatus['status']): string {
+  if (status === 'synced') return '已同步'
+  if (status === 'outdated') return '待更新'
+  if (status === 'conflict') return '已保护跳过（存在非托管文件）'
+  return '未安装'
+}
+
+function previewAction(target: RouterSkillTargetStatus, force: boolean): 'unchanged' | 'skipped_conflict' | 'write' {
+  if (target.status === 'synced') return 'unchanged'
+  if (target.status === 'conflict' && !force) return 'skipped_conflict'
+  return 'write'
 }
 
 export async function runGinkoCli(argv: readonly string[], deps: CliDeps = {}): Promise<number> {
@@ -174,6 +251,83 @@ export async function runGinkoCli(argv: readonly string[], deps: CliDeps = {}): 
         : {}),
     })
     return 0
+  }
+
+  if (cmd.kind === 'skill-status') {
+    const targets = inspectRouterSkillTargets(deps.homeDir !== undefined ? { homeDir: deps.homeDir } : undefined)
+    if (cmd.json) {
+      stdout(JSON.stringify({ targets }, null, 2))
+    } else {
+      const lines = ['本机 Ginko Router Skill 探测结果：']
+      for (const target of targets) {
+        const detectTag = target.detected ? '已探测' : '未探测'
+        lines.push(
+          `- [${target.agentId}] ${target.label}（${detectTag} / ${statusLabel(target.status)}）：${target.targetPath}`,
+        )
+      }
+      stdout(lines.join('\n'))
+    }
+    return 0
+  }
+  if (cmd.kind === 'skill-sync') {
+    const skillOpts = deps.homeDir !== undefined ? { homeDir: deps.homeDir } : undefined
+    const currentTargets = inspectRouterSkillTargets(skillOpts)
+    const selectedTargets =
+      cmd.targets.length > 0
+        ? currentTargets.filter((item) => cmd.targets.includes(item.agentId))
+        : cmd.all
+          ? currentTargets
+          : currentTargets.filter((item) => item.detected)
+
+    if (!cmd.yes) {
+      const plan = selectedTargets.map((target) => ({
+        agentId: target.agentId,
+        label: target.label,
+        targetPath: target.targetPath,
+        detected: target.detected,
+        status: target.status,
+        action: previewAction(target, cmd.force),
+      }))
+      if (cmd.json) {
+        stdout(JSON.stringify({ dryRun: true, plan, targets: currentTargets }, null, 2))
+      } else if (plan.length === 0) {
+        stdout(
+          '未探测到常见本机 Agent 目录。如需指定目录，请传入 `--all` 或 `--target <id>`，并追加 `--yes` 确认写入。',
+        )
+      } else {
+        const lines = ['预览 Ginko Router Skill 同步计划（未写入磁盘）：']
+        for (const item of plan) {
+          const actionText =
+            item.action === 'write'
+              ? '将写入'
+              : item.action === 'unchanged'
+                ? '已同步（无需改动）'
+                : '将跳过（存在非 Ginko 文件）'
+          lines.push(`- [${item.agentId}] ${item.label}：${actionText} → ${item.targetPath}`)
+        }
+        lines.push('请追加 `--yes` 确认写入所选目录。')
+        stdout(lines.join('\n'))
+      }
+      return 0
+    }
+
+    const { results, targets } = syncRouterSkillTargets(
+      selectedTargets.map((item) => item.agentId),
+      { ...(deps.homeDir !== undefined ? { homeDir: deps.homeDir } : {}), force: cmd.force },
+    )
+    if (cmd.json) {
+      stdout(JSON.stringify({ dryRun: false, results, targets }, null, 2))
+    } else if (results.length === 0) {
+      stdout('未选中任何目标目录（可传 `--all` 或 `--target <id>` 指定）。')
+    } else {
+      const lines = ['Ginko Router Skill 同步完成：']
+      for (const res of results) {
+        const detail = res.message !== undefined ? `（${res.message}）` : ''
+        lines.push(`- [${res.agentId}] ${res.outcome} → ${res.targetPath}${detail}`)
+      }
+      stdout(lines.join('\n'))
+    }
+    return results.some((item) => item.outcome === 'error') ? 1 : 0
   }
 
   stderr(`[ginko] 未知参数：${cmd.args.join(' ')}\n运行 \`ginko --help\` 查看用法。`)

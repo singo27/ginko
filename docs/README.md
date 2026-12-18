@@ -26,7 +26,7 @@
 | `docs/design/architecture.md` | 三铁律、单向拓扑、技术栈、多进程、存储与数据流 |
 | `docs/design/invariants.md` | 跨域不变量 I1–I27 索引与验证 |
 | `docs/design/event-plane.md` | 四类信息、信封、单出站流 `ginko:out`、因果与 E1–E9 |
-| `docs/design/host-composition.md` | A1–A6、Bedrock、16+1 插件、Seam、`ginko:*`、150 归属 |
+| `docs/design/host-composition.md` | A1–A6、Bedrock、16+1 插件、Seam、`ginko:*`、152 归属 |
 | `docs/design/01-browser/session-model.md` | 会话、分区/墓碑、健康机、并发锁与常量 §5.2 |
 | `docs/design/01-browser/tab-model.md` | 三类标签、借出收回、保活/`watch`、OSR、原生 UI |
 | `docs/design/01-browser/browser-shell.md` | 壳层骨架、锁定尺寸、视觉护栏、浏览、防错号、配对与路由 |

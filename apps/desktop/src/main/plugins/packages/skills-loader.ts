@@ -111,8 +111,14 @@ export function createPackageSkillsSyncer(
       if (!isDisposed() && seq === generation) ctx.core.onWarning(msg, data)
     })
       .then((entries) => {
-        if (!isDisposed() && seq === generation) ctx.mcpServer?.syncPackageSkills?.(entries)
+        if (isDisposed() || seq !== generation) return
+        const mcpServer = typeof ctx.get === 'function' ? ctx.get('mcpServer') : ctx.mcpServer
+        mcpServer?.syncPackageSkills?.(entries)
       })
-      .catch(() => undefined)
+      .catch((error) => {
+        if (!isDisposed() && seq === generation) {
+          ctx.core.onWarning('同步插件技能失败', { error: error instanceof Error ? error.message : String(error) })
+        }
+      })
   }
 }

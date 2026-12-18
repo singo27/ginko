@@ -987,6 +987,21 @@ export const M1_CAPABILITY_SPECS = [
     description: '卸载由 Ginko 托管的 ~/.local/bin/ginko 命令行包装脚本（0025）',
   },
   {
+    id: 'skill.sync.status',
+    tier: 'human-only',
+    humanOnly: true,
+    targetKind: 'none',
+    description: '探测本机常见 AI Agent 目录的 Ginko Router Skill 同步状态（0032）',
+  },
+  {
+    id: 'skill.sync.apply',
+    tier: 'human-only',
+    humanOnly: true,
+    targetKind: 'none',
+    auditFields: ['agentIds'],
+    description: '经用户显式确认后将极薄 Ginko Router Skill 写入所选本机 Agent 目录（不覆盖非托管文件，0032）',
+  },
+  {
     id: 'confirmation.status',
     tier: 'read',
     targetKind: 'none',

@@ -24,7 +24,7 @@ import { GinkoError } from '@ginko/browser-core'
 import type { CapabilityRegistry, ControlGate, GrantService, PairingService } from '@ginko/control-plane'
 import { buildToolList, isCompanionPairing } from '@ginko/control-plane'
 
-import type { ErrorPayloadView } from '@ginko/contracts'
+import { BUILTIN_GINKO_SKILLS, toSkillSummary, type ErrorPayloadView, type SkillDocument } from '@ginko/contracts'
 import { isUnixSocketPath } from '../../mcp/socket-path'
 import { DEFAULT_MCP_HTTP_PORT, McpHttpTransport, type JsonRpcRequest, type McpRpcSession } from './http-transport'
 import {
@@ -119,6 +119,8 @@ export function discoverResult(options: {
     instructions: options.instructions ?? GINKO_MCP_INSTRUCTIONS,
     capabilities: {
       tools: { listChanged: true },
+      prompts: { listChanged: true },
+      resources: { listChanged: true },
       ...(options.tasksEnabled ? { extensions: { 'io.modelcontextprotocol/tasks': {} } } : {}),
     },
   }
@@ -157,6 +159,12 @@ export type McpServerOptions = {
   tasks?: McpTasksOptions
   /** 动态生成握手 `instructions`（按已启用插件与技能目录热拼接；缺省回退 `GINKO_MCP_INSTRUCTIONS`）。 */
   getInstructions?: () => string
+  /** 列出当前可用协议化技能文档（默认回退 `BUILTIN_GINKO_SKILLS`）。 */
+  listSkillDocuments?: () => readonly SkillDocument[]
+  /** 按 `skillId` 查询单条完整技能文档（默认从 `listSkillDocuments()` 查找）。 */
+  getSkillDocument?: (skillId: string) => SkillDocument | null
+  /** 构造 `ginko://context` 资源负载（默认仅含技能摘要）。 */
+  getOverviewContext?: (clientId: string) => unknown
   /** 客户端连接建立 / 断开（借出断连转 suspended、重连恢复）。 */
   onClientConnected?: (clientId: string) => void
   /** 非致命告警（确认卡回收失败等）：不得静默吞错（H4(b)）。 */
@@ -325,6 +333,16 @@ export class McpServer {
   /** 向已认证且支持服务端推送的持久连接广播 `notifications/tools/list_changed`（无持久流安全 no-op）。 */
   notifyToolsListChanged(): void {
     const notification = { jsonrpc: '2.0', method: 'notifications/tools/list_changed' }
+    this.broadcastNotification(notification)
+  }
+
+  /** 技能目录热变更时向持久连接广播 `notifications/prompts/list_changed` 与 `notifications/resources/list_changed`。 */
+  notifySkillsListChanged(): void {
+    this.broadcastNotification({ jsonrpc: '2.0', method: 'notifications/prompts/list_changed' })
+    this.broadcastNotification({ jsonrpc: '2.0', method: 'notifications/resources/list_changed' })
+  }
+
+  private broadcastNotification(notification: Record<string, unknown>): void {
     for (const connection of this.connections) {
       if (connection.clientId === null) continue
       if (connection.socket.destroyed || !connection.socket.writable) continue
@@ -596,6 +614,8 @@ export class McpServer {
               protocolVersion: negotiateMcpProtocolVersion(request.params?.['protocolVersion']),
               capabilities: {
                 tools: { listChanged: true },
+                prompts: { listChanged: true },
+                resources: { listChanged: true },
                 ...(this.tasksEnabled() ? { extensions: { 'io.modelcontextprotocol/tasks': {} } } : {}),
               },
               serverInfo: { name: 'ginko', version: this.options.version },
@@ -623,6 +643,34 @@ export class McpServer {
             jsonrpc: '2.0',
             id: request.id,
             result: await this.callTool(session, request.params ?? {}),
+          }
+        case 'prompts/list':
+          if (session.clientId !== null) this.options.onClientActivity?.(session.clientId)
+          return {
+            jsonrpc: '2.0',
+            id: request.id,
+            result: { prompts: this.listPrompts() },
+          }
+        case 'prompts/get':
+          if (session.clientId !== null) this.options.onClientActivity?.(session.clientId)
+          return {
+            jsonrpc: '2.0',
+            id: request.id,
+            ...this.getPrompt(request.params ?? {}),
+          }
+        case 'resources/list':
+          if (session.clientId !== null) this.options.onClientActivity?.(session.clientId)
+          return {
+            jsonrpc: '2.0',
+            id: request.id,
+            result: { resources: this.listResources() },
+          }
+        case 'resources/read':
+          if (session.clientId !== null) this.options.onClientActivity?.(session.clientId)
+          return {
+            jsonrpc: '2.0',
+            id: request.id,
+            ...this.readResource(session, request.params ?? {}),
           }
         case 'tasks/get':
           return {
@@ -863,6 +911,156 @@ export class McpServer {
 
   private currentInstructions(): string {
     return this.options.getInstructions?.() ?? GINKO_MCP_INSTRUCTIONS
+  }
+
+  private skillDocuments(): readonly SkillDocument[] {
+    return this.options.listSkillDocuments?.() ?? BUILTIN_GINKO_SKILLS
+  }
+
+  private findSkillDocument(skillId: string): SkillDocument | null {
+    if (this.options.getSkillDocument !== undefined) {
+      return this.options.getSkillDocument(skillId)
+    }
+    return this.skillDocuments().find((doc) => doc.id === skillId) ?? null
+  }
+
+  // ── prompts/* & resources/*（一源四出协议化技能通道，0032 P1） ────────────
+
+  private listPrompts(): Array<{
+    name: string
+    title: string
+    description: string
+    arguments: Array<{ name: string; description: string; required: boolean }>
+  }> {
+    return this.skillDocuments().map((doc) => ({
+      name: doc.id,
+      title: doc.name,
+      description: doc.whenToUse,
+      arguments: [
+        {
+          name: 'task',
+          description: '你想让 AI 执行的具体任务或上下文（可选）',
+          required: false,
+        },
+      ],
+    }))
+  }
+
+  private getPrompt(params: Record<string, unknown>): Record<string, unknown> {
+    const name = typeof params['name'] === 'string' ? params['name'].trim() : ''
+    if (name === '') {
+      return { error: { code: -32602, message: 'prompts/get 缺少 name' } }
+    }
+    const doc = this.findSkillDocument(name)
+    if (doc === null) {
+      return { error: { code: -32602, message: `未找到技能提示词：${name}` } }
+    }
+    const rawArgs = params['arguments']
+    const task =
+      typeof rawArgs === 'object' && rawArgs !== null && !Array.isArray(rawArgs)
+        ? typeof (rawArgs as Record<string, unknown>)['task'] === 'string'
+          ? ((rawArgs as Record<string, unknown>)['task'] as string).trim()
+          : ''
+        : ''
+    const parts = [
+      `请遵循以下 Ginko 技能剧本（${doc.id} — ${doc.name}）执行任务：`,
+      `适用场景：${doc.whenToUse}`,
+      ...(doc.avoidWhen !== undefined ? [`避免使用：${doc.avoidWhen}`] : []),
+      `常用工具：${doc.tools.join(', ')}`,
+      '',
+      doc.body,
+    ]
+    if (task !== '') {
+      parts.push('', '## 用户具体任务', task)
+    }
+    return {
+      result: {
+        description: doc.name,
+        messages: [
+          {
+            role: 'user',
+            content: { type: 'text', text: parts.join('\n') },
+          },
+        ],
+      },
+    }
+  }
+
+  private listResources(): Array<{ uri: string; name: string; description: string; mimeType: string }> {
+    const docs = this.skillDocuments()
+    return [
+      {
+        uri: 'ginko://context',
+        name: 'Ginko 当前上下文总览',
+        description: '当前身份列表、本客户端授权摘要、已启用插件与全部可用技能 L1 路由目录（JSON）',
+        mimeType: 'application/json',
+      },
+      {
+        uri: 'ginko://skills',
+        name: 'Ginko 可用技能目录',
+        description: '底座通用技能与已启用插件技能的 L1 摘要索引（JSON）',
+        mimeType: 'application/json',
+      },
+      ...docs.map((doc) => ({
+        uri: `ginko://skills/${doc.id}`,
+        name: doc.name,
+        description: doc.whenToUse,
+        mimeType: 'text/markdown',
+      })),
+    ]
+  }
+
+  private readResource(session: McpRpcSession, params: Record<string, unknown>): Record<string, unknown> {
+    const uri = typeof params['uri'] === 'string' ? params['uri'].trim() : ''
+    if (uri === '') {
+      return { error: { code: -32602, message: 'resources/read 缺少 uri' } }
+    }
+    if (uri === 'ginko://context') {
+      const clientId = session.clientId ?? 'unknown'
+      const payload =
+        this.options.getOverviewContext !== undefined
+          ? this.options.getOverviewContext(clientId)
+          : { skills: this.skillDocuments().map(toSkillSummary) }
+      return {
+        result: {
+          contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(payload, null, 2) }],
+        },
+      }
+    }
+    if (uri === 'ginko://skills') {
+      const payload = { skills: this.skillDocuments().map(toSkillSummary) }
+      return {
+        result: {
+          contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(payload, null, 2) }],
+        },
+      }
+    }
+    if (uri.startsWith('ginko://skills/')) {
+      const skillId = uri.slice('ginko://skills/'.length)
+      const doc = this.findSkillDocument(skillId)
+      if (doc === null) {
+        return { error: { code: -32602, message: `未找到技能资源：${uri}` } }
+      }
+      const markdown = [
+        '---',
+        `id: ${doc.id}`,
+        `name: ${doc.name}`,
+        `source: ${doc.source}`,
+        ...(doc.packageId !== undefined ? [`packageId: ${doc.packageId}`] : []),
+        `whenToUse: ${doc.whenToUse}`,
+        ...(doc.avoidWhen !== undefined ? [`avoidWhen: ${doc.avoidWhen}`] : []),
+        `tools: [${doc.tools.join(', ')}]`,
+        '---',
+        '',
+        doc.body,
+      ].join('\n')
+      return {
+        result: {
+          contents: [{ uri, mimeType: 'text/markdown', text: markdown }],
+        },
+      }
+    }
+    return { error: { code: -32602, message: `未知资源 URI：${uri}` } }
   }
 
   private clientRoleOf(clientId: string | null): 'companion' | 'external' {

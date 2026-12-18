@@ -1,5 +1,5 @@
 /**
- * 控制面配对 / 确认卡 / Grant 与本机 MCP Server（Tier A，19 条能力，`provide: mcpServer`）。
+ * 控制面配对 / 确认卡 / Grant 与本机 MCP Server（Tier A，23 条能力，`provide: mcpServer`）。
  */
 import { FiberState, type Context, type Plugin } from '@ginko/cordis'
 import { isCompanionPairing } from '@ginko/control-plane'
@@ -20,7 +20,7 @@ import {
 } from './grants'
 import { buildMcpHttpStatus, clearMcpRuntimeFile, setMcpHttpPort, syncMcpRuntimeFile } from './http-port'
 import { createPairing, deletePairing, listPairings, revokePairing } from './pairing'
-import { buildGinkoOverview, getPkgSkill, SkillCatalog } from './skills'
+import { applyRouterSkillSync, buildGinkoOverview, getPkgSkill, getRouterSkillSyncStatus, SkillCatalog } from './skills'
 
 export const CONTROL_MCP_CAPABILITIES = [
   'pairing.list',
@@ -44,6 +44,8 @@ export const CONTROL_MCP_CAPABILITIES = [
   'cli.status',
   'cli.installPath',
   'cli.uninstallPath',
+  'skill.sync.status',
+  'skill.sync.apply',
 ] as const satisfies readonly CommandName[]
 
 const NOOP_MCP: McpServerService = {
@@ -69,6 +71,9 @@ function createMcpServer(ctx: Context, recentActivityAt: Map<string, number>, sk
     gate: controlGate,
     version: appVersion,
     getInstructions: () => skillCatalog.buildDynamicInstructions(),
+    listSkillDocuments: () => skillCatalog.listDocuments(),
+    getSkillDocument: (skillId) => skillCatalog.getSkill(skillId),
+    getOverviewContext: (clientId) => buildGinkoOverview(ctx, clientId, skillCatalog),
     // 非致命告警落诊断日志：确认卡回收失败不得静默吞错（H4(b)）。
     onWarning: (event, data) => {
       logger?.write(logRecord({ level: 'warn', subsystem: 'mcp.server', event, msg: '确认卡回收失败', data }))
@@ -172,16 +177,23 @@ export const controlMcpPlugin: Plugin = {
       ctx.core.paths.mcpSocketPath !== '' ||
       (ctx.core.paths.mcpHttpPort !== undefined && ctx.core.paths.mcpHttpPort !== null)
     const realMcpServer = shouldStartMcp ? createMcpServer(ctx, recentActivityAt, skillCatalog) : null
+    const syncPackageSkills = (entries: Parameters<SkillCatalog['syncPackageSkills']>[0]): void => {
+      const changed = skillCatalog.syncPackageSkills(entries)
+      if (!changed) return
+      realMcpServer?.notifySkillsListChanged()
+      if (ctx.fiber.state === FiberState.ACTIVE || ctx.fiber.state === FiberState.LOADING) {
+        ctx.windowManager.broadcastAll()
+      }
+    }
     const mcpServer: McpServerService =
       realMcpServer !== null
         ? Object.assign(realMcpServer, {
-            syncPackageSkills: (entries: Parameters<SkillCatalog['syncPackageSkills']>[0]) =>
-              skillCatalog.syncPackageSkills(entries),
+            syncPackageSkills,
             listSkills: () => skillCatalog.listSummaries(),
           })
         : {
             ...NOOP_MCP,
-            syncPackageSkills: (entries) => skillCatalog.syncPackageSkills(entries),
+            syncPackageSkills,
             listSkills: () => skillCatalog.listSummaries(),
           }
     ctx.provide('mcpServer', mcpServer)
@@ -203,6 +215,7 @@ export const controlMcpPlugin: Plugin = {
       return {
         mcpHttp: buildMcpHttpStatus(ctx, mcpServer),
         activeMcpClientIds: [...activeIds].sort(),
+        skills: skillCatalog.listSummaries(),
       }
     })
 
@@ -240,6 +253,8 @@ export const controlMcpPlugin: Plugin = {
       ctx.core.onAudit({ type: 'cli_path_uninstalled', targetPath: cli.targetPath })
       return { cli }
     })
+    ctx.capabilities.bind('skill.sync.status', () => getRouterSkillSyncStatus())
+    ctx.capabilities.bind('skill.sync.apply', (input) => applyRouterSkillSync(ctx, input.agentIds))
 
     if (mcpServer instanceof McpServer) {
       const { paths, logger } = ctx.core

@@ -1361,6 +1361,22 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
   'cli.status': emptyInputSchema(),
   'cli.installPath': emptyInputSchema(),
   'cli.uninstallPath': emptyInputSchema(),
+  'skill.sync.status': emptyInputSchema(),
+  'skill.sync.apply': {
+    type: 'object',
+    properties: {
+      agentIds: {
+        type: 'array',
+        items: {
+          type: 'string',
+          enum: ['claude-code', 'codex', 'cursor', 'antigravity', 'agents-shared'],
+        },
+        description: '要写入极薄 Ginko Router Skill 的本机 Agent 目录标识列表',
+      },
+    },
+    required: ['agentIds'],
+    additionalProperties: false,
+  },
   'confirmation.list': emptyInputSchema(),
   'confirmation.approve': {
     type: 'object',

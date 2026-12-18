@@ -33,7 +33,14 @@ import type { PointDelta, Size, ViewportRect } from './geometry'
 import type { ProbeFrameInfo, ProbeSnapshotNode } from './probe-protocol'
 import type { NoticeSeverity, SurfaceRequest, SurfaceSpec } from './surface'
 import type { CloseBehavior } from './system-integration'
-import type { GinkoOverviewOutput, PkgSkillOutput } from './skills'
+import type {
+  GinkoOverviewOutput,
+  PkgSkillOutput,
+  RouterSkillAgentId,
+  RouterSkillSyncResult,
+  RouterSkillTargetStatus,
+  SkillSummary,
+} from './skills'
 import type { ThemePreference } from './theme'
 import type { DevicePermissionKind } from './permissions'
 import type { DevToolsDockMode, DevToolsStateView, WindowContentMode } from './window'
@@ -455,6 +462,8 @@ export type ShellSnapshot = {
     trayAvailable: boolean
     /** 伴生 RPA 采集器只读运行态与计划卡投影（`decisions/0065`、`companion-rpa.md` §5）。 */
     companionStates?: readonly CompanionRuntimeState[]
+    /** 底座通用与已启用插件技能 L1 摘要目录（0032：设置页「AI 已掌握的技能」只读展示）。 */
+    skills?: SkillSummary[]
   }
   sessions: SessionSummary[]
   /** 全应用窗口摘要（跨窗口寻址、身份「已在另一窗口」提示）。 */
@@ -1316,6 +1325,14 @@ export type CommandMap = {
   'cli.uninstallPath': {
     input: Record<string, never>
     output: { cli: CliPathStatus }
+  }
+  'skill.sync.status': {
+    input: Record<string, never>
+    output: { targets: RouterSkillTargetStatus[] }
+  }
+  'skill.sync.apply': {
+    input: { agentIds: RouterSkillAgentId[] }
+    output: { results: RouterSkillSyncResult[]; targets: RouterSkillTargetStatus[] }
   }
   'confirmation.status': {
     input: { confirmationId: string }

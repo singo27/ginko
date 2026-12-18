@@ -130,12 +130,13 @@ function createHost(root: string, options: HostOptions = {}): FakeHost {
     },
   }
 
-  const ctx = new Context().extend({
+  const rootCtx = new Context()
+  rootCtx.provide('mcpServer', mcpServer as unknown as Context['mcpServer'])
+  const ctx = rootCtx.extend({
     core,
     capabilities,
     windowManager,
     projection,
-    mcpServer,
   } as unknown as Partial<Context>)
   ctx.on('ginko:packages/changed', (ids: unknown) => {
     changes.push(ids)

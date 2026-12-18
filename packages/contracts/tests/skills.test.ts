@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { BUILTIN_GINKO_SKILLS, parseSkillMarkdown, toSkillSummary } from '../src/skills'
+import {
+  BUILTIN_GINKO_SKILLS,
+  buildGinkoRouterSkillMarkdown,
+  GINKO_ROUTER_SKILL_MARKER,
+  parseSkillMarkdown,
+  ROUTER_SKILL_AGENT_IDS,
+  toSkillSummary,
+} from '../src/skills'
 
 describe('protocolized skills contract (0032 / 0067)', () => {
   it('parses valid frontmatter (block and inline lists) and validates expected namespace', () => {
@@ -96,5 +103,18 @@ describe('protocolized skills contract (0032 / 0067)', () => {
       expect('body' in summary).toBe(false)
       expect(summary.samplePrompts.length).toBeGreaterThan(0)
     }
+  })
+
+  it('builds thin managed router skill markdown with routing entrypoints and zero commercial terms', () => {
+    const markdown = buildGinkoRouterSkillMarkdown()
+    expect(markdown).toContain('name: ginko')
+    expect(markdown).toContain('description:')
+    expect(markdown).toContain(GINKO_ROUTER_SKILL_MARKER)
+    expect(markdown).toContain('ginko.overview')
+    expect(markdown).toContain('pkg.skill')
+    expect(markdown).toContain('ginko://skills')
+    expect(ROUTER_SKILL_AGENT_IDS).toEqual(['claude-code', 'codex', 'cursor', 'antigravity', 'agents-shared'])
+    expect(markdown).not.toMatch(/data\.(query|import)/)
+    expect(markdown.length).toBeLessThan(2_000)
   })
 })

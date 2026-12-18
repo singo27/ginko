@@ -236,3 +236,10 @@ export function startSilentCatalogCheckTimer(
     if (interval !== undefined) clearInterval(interval)
   }
 }
+
+export function assertValidPackageId(packageId: unknown, validator: (id: string) => boolean): string {
+  if (typeof packageId !== 'string' || !validator(packageId)) {
+    throw new GinkoError('INVALID_INPUT', `非法平台包 id：${String(packageId)}`)
+  }
+  return packageId
+}

@@ -11,9 +11,9 @@ import { M1_CAPABILITY_SPECS } from '../src/capability-catalog'
 import { ALL_CAPABILITY_SCHEMAS, assertAllCapabilitySchemas } from '../src/tool-schemas'
 
 describe('能力静态目录与审计字段', () => {
-  it('底座目录精确 150 条且不含任何静态 data.* 能力', () => {
+  it('底座目录精确 152 条且不含任何静态 data.* 能力', () => {
     const specs: readonly CapabilitySpec[] = M1_CAPABILITY_SPECS
-    expect(specs).toHaveLength(150)
+    expect(specs).toHaveLength(152)
     expect(specs.filter((spec) => spec.id.startsWith('data.'))).toEqual([])
     const tabLend = specs.find((spec) => spec.id === 'tab.lend')
     expect(tabLend).toMatchObject({

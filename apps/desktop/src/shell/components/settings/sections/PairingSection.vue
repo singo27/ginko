@@ -419,6 +419,9 @@
       </button>
     </div>
   </section>
+
+  <!-- 5. AI 已掌握的技能与双轨本机 Router Skill 同步 -->
+  <SkillsOverviewCard />
 </template>
 
 <script setup lang="ts">
@@ -432,6 +435,7 @@ import { usePairing } from '../../../composables/usePairing'
 import { useShellStore } from '../../../store'
 import GrantEditorPanel from './GrantEditorPanel.vue'
 import PairingOnboardingCard from './PairingOnboardingCard.vue'
+import SkillsOverviewCard from './SkillsOverviewCard.vue'
 
 const store = useShellStore()
 const {

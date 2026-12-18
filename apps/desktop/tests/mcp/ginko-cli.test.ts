@@ -12,7 +12,9 @@ import {
   writeMcpRuntimeInfo,
 } from '../../src/mcp/runtime-info'
 import { parseCliArgs, launchGinkoDesktop, runGinkoCli } from '../../src/mcp/ginko-cli'
+import { inspectRouterSkillTargets, syncRouterSkillTargets } from '../../src/mcp/router-skill'
 import { resolveMcpSocketPath } from '../../src/mcp/ginko-mcp'
+import { buildGinkoRouterSkillMarkdown, GINKO_ROUTER_SKILL_MARKER } from '@ginko/contracts'
 import {
   buildPosixCliWrapper,
   GINKO_CLI_WRAPPER_MARKER,
@@ -80,6 +82,30 @@ describe('ginko CLI 参数解析与子命令', () => {
     expect(parseCliArgs(['mcp', 'status', '--json'])).toEqual({ kind: 'mcp-status', json: true })
     expect(parseCliArgs(['mcp'])).toEqual({ kind: 'mcp-stdio', autoLaunch: true })
     expect(parseCliArgs(['mcp', '--no-launch'])).toEqual({ kind: 'mcp-stdio', autoLaunch: false })
+    expect(parseCliArgs(['skill', 'status'])).toEqual({ kind: 'skill-status', json: false })
+    expect(parseCliArgs(['skill', 'status', '--json'])).toEqual({ kind: 'skill-status', json: true })
+    expect(parseCliArgs(['skill', 'sync'])).toEqual({
+      kind: 'skill-sync',
+      yes: false,
+      all: false,
+      force: false,
+      json: false,
+      targets: [],
+    })
+    expect(
+      parseCliArgs(['skill', 'sync', '--yes', '--all', '--target', 'codex', '--target=cursor', '--force', '--json']),
+    ).toEqual({
+      kind: 'skill-sync',
+      yes: true,
+      all: true,
+      force: true,
+      json: true,
+      targets: ['codex', 'cursor'],
+    })
+    expect(parseCliArgs(['skill', 'sync', '--target', 'invalid-agent'])).toEqual({
+      kind: 'unknown',
+      args: ['skill', 'sync', '--target', 'invalid-agent'],
+    })
     expect(parseCliArgs(['--help'])).toEqual({ kind: 'help' })
     expect(parseCliArgs(['--version'])).toEqual({ kind: 'version' })
     expect(parseCliArgs(['nope'])).toEqual({ kind: 'unknown', args: ['nope'] })
@@ -240,5 +266,103 @@ describe('cli-path 跨平台 PATH 安装器', () => {
     expect(conflicted.installed).toBe(false)
     expect(() => installCliPath(baseCfg)).toThrow(/已被其他程序占用/)
     expect(() => uninstallCliPath(baseCfg)).toThrow(/不是由 Ginko 托管/)
+  })
+})
+
+describe('ginko skill status / sync 极薄 Router Skill 探测与安全写入（0032 P1）', () => {
+  it('默认仅预览不落盘，传 --yes 仅写入已探测目录，重复执行幂等，并保护非托管冲突文件', async () => {
+    const homeDir = makeTempDir('ginko-router-skill-')
+    mkdirSync(join(homeDir, '.claude'), { recursive: true })
+    mkdirSync(join(homeDir, '.codex', 'skills', 'ginko'), { recursive: true })
+    mkdirSync(join(homeDir, '.cursor', 'skills', 'ginko'), { recursive: true })
+
+    // codex 放一个旧版托管文件（含 marker → outdated）
+    const codexSkillPath = join(homeDir, '.codex', 'skills', 'ginko', 'SKILL.md')
+    writeFileSync(codexSkillPath, `${GINKO_ROUTER_SKILL_MARKER}\n# old content\n`, 'utf8')
+
+    // cursor 放一个非 Ginko 托管文件（不含 marker → conflict）
+    const cursorSkillPath = join(homeDir, '.cursor', 'skills', 'ginko', 'SKILL.md')
+    writeFileSync(cursorSkillPath, '# custom user skill\n', 'utf8')
+
+    // 1. status 探测结果精确
+    const statusOut: string[] = []
+    const statusCode = await runGinkoCli(['skill', 'status', '--json'], {
+      homeDir,
+      stdout: (t) => statusOut.push(t),
+      stderr: () => {},
+    })
+    expect(statusCode).toBe(0)
+    const statusPayload = JSON.parse(statusOut[0] ?? '{}') as {
+      targets: Array<{ agentId: string; detected: boolean; status: string; targetPath: string }>
+    }
+    expect(statusPayload.targets).toHaveLength(5)
+    expect(statusPayload.targets.find((t) => t.agentId === 'claude-code')).toMatchObject({
+      detected: true,
+      status: 'missing',
+    })
+    expect(statusPayload.targets.find((t) => t.agentId === 'codex')).toMatchObject({
+      detected: true,
+      status: 'outdated',
+    })
+    expect(statusPayload.targets.find((t) => t.agentId === 'cursor')).toMatchObject({
+      detected: true,
+      status: 'conflict',
+    })
+    expect(statusPayload.targets.find((t) => t.agentId === 'antigravity')).toMatchObject({
+      detected: false,
+      status: 'missing',
+    })
+
+    // 2. sync 不带 --yes 绝不落盘
+    const claudeSkillPath = join(homeDir, '.claude', 'skills', 'ginko', 'SKILL.md')
+    const dryOut: string[] = []
+    const dryCode = await runGinkoCli(['skill', 'sync', '--json'], {
+      homeDir,
+      stdout: (t) => dryOut.push(t),
+      stderr: () => {},
+    })
+    expect(dryCode).toBe(0)
+    expect(JSON.parse(dryOut[0] ?? '{}')).toMatchObject({ dryRun: true })
+    expect(existsSync(claudeSkillPath)).toBe(false)
+    expect(readFileSync(codexSkillPath, 'utf8')).toContain('# old content')
+    expect(readFileSync(cursorSkillPath, 'utf8')).toBe('# custom user skill\n')
+
+    // 3. sync --yes 写入已探测且非冲突目标，跳过 conflict，不碰未探测目录
+    const applyOut: string[] = []
+    const applyCode = await runGinkoCli(['skill', 'sync', '--yes', '--json'], {
+      homeDir,
+      stdout: (t) => applyOut.push(t),
+      stderr: () => {},
+    })
+    expect(applyCode).toBe(0)
+    const applyPayload = JSON.parse(applyOut[0] ?? '{}') as {
+      dryRun: boolean
+      results: Array<{ agentId: string; outcome: string }>
+    }
+    expect(applyPayload.dryRun).toBe(false)
+    expect(applyPayload.results).toEqual([
+      expect.objectContaining({ agentId: 'claude-code', outcome: 'written' }),
+      expect.objectContaining({ agentId: 'codex', outcome: 'written' }),
+      expect.objectContaining({ agentId: 'cursor', outcome: 'skipped_conflict' }),
+    ])
+    expect(readFileSync(claudeSkillPath, 'utf8')).toBe(buildGinkoRouterSkillMarkdown())
+    expect(readFileSync(codexSkillPath, 'utf8')).toBe(buildGinkoRouterSkillMarkdown())
+    expect(readFileSync(cursorSkillPath, 'utf8')).toBe('# custom user skill\n')
+    expect(existsSync(join(homeDir, '.gemini', 'antigravity', 'skills', 'ginko', 'SKILL.md'))).toBe(false)
+
+    // 4. 重复执行幂等返回 unchanged
+    const rerun = syncRouterSkillTargets(['claude-code', 'codex'], { homeDir })
+    expect(rerun.results.map((r) => r.outcome)).toEqual(['unchanged', 'unchanged'])
+
+    // 5. 显式 --target + --force --yes 才覆写冲突文件
+    const forceOut: string[] = []
+    const forceCode = await runGinkoCli(['skill', 'sync', '--yes', '--target', 'cursor', '--force', '--json'], {
+      homeDir,
+      stdout: (t) => forceOut.push(t),
+      stderr: () => {},
+    })
+    expect(forceCode).toBe(0)
+    expect(readFileSync(cursorSkillPath, 'utf8')).toBe(buildGinkoRouterSkillMarkdown())
+    expect(inspectRouterSkillTargets({ homeDir }).find((t) => t.agentId === 'cursor')?.status).toBe('synced')
   })
 })

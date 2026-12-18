@@ -27,7 +27,7 @@ import { PackageRuntime } from './runtime'
 import { createPackageSkillsSyncer } from './skills-loader'
 import { packagesRoot, startPackageFromDisk } from './start'
 import { PackageStoreService, type PackageStoreConfig } from './store'
-import { startSilentCatalogCheckTimer } from './store-helpers'
+import { assertValidPackageId as checkPackageId, startSilentCatalogCheckTimer } from './store-helpers'
 
 export const PACKAGES_CAPABILITIES: readonly CommandName[] = [
   'pkg.start',
@@ -55,12 +55,7 @@ export type PackagesPluginConfig = {
   companion?: Partial<CompanionHostOptions>
 }
 
-function assertValidPackageId(packageId: unknown): string {
-  if (typeof packageId !== 'string' || !isValidPackageId(packageId)) {
-    throw new GinkoError('INVALID_INPUT', `非法平台包 id：${String(packageId)}`)
-  }
-  return packageId
-}
+const assertValidPackageId = (packageId: unknown): string => checkPackageId(packageId, isValidPackageId)
 
 export const packagesPlugin: Plugin.Object<PackagesPluginConfig | undefined> = {
   name: 'packages',
@@ -121,8 +116,9 @@ export const packagesPlugin: Plugin.Object<PackagesPluginConfig | undefined> = {
       () => pluginDisposed,
       runtime,
     )
+    const mcp = ctx.get('mcpServer')
     ctx.effect(
-      () => () => ((pluginDisposed = true), ctx.mcpServer?.syncPackageSkills?.([]), companionHost.dispose()),
+      () => () => ((pluginDisposed = true), mcp?.syncPackageSkills?.([]), companionHost.dispose()),
       'packages.companionHost',
     )
     ctx.on('ginko:packages/changed', (ids) => (void companionHost.syncStartedPackages(ids), syncSkills(ids)))

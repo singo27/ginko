@@ -9,11 +9,15 @@ import {
   type GinkoOverviewOutput,
   type PackageSkillEntry,
   type PkgSkillOutput,
+  type RouterSkillAgentId,
+  type RouterSkillSyncResult,
+  type RouterSkillTargetStatus,
   type SkillDocument,
   type SkillSummary,
 } from '@ginko/contracts'
 import { PLUGIN_READ_CAPABILITY } from '@ginko/control-plane'
 import { buildMcpInstructions } from '../../../adapters/mcp/mcp-server'
+import { inspectRouterSkillTargets, syncRouterSkillTargets } from '../../../mcp/router-skill'
 
 export type { PackageSkillEntry }
 
@@ -21,11 +25,28 @@ export type { PackageSkillEntry }
 export class SkillCatalog {
   private readonly packages = new Map<string, PackageSkillEntry>()
 
-  syncPackageSkills(entries: readonly PackageSkillEntry[]): void {
+  /** 更新外部插件技能集合；返回是否发生实质变更，用于按需触发 MCP 通知与壳层投影刷新。 */
+  syncPackageSkills(entries: readonly PackageSkillEntry[]): boolean {
+    const before = this.fingerprint()
     this.packages.clear()
     for (const entry of entries) {
       this.packages.set(entry.id, entry)
     }
+    return this.fingerprint() !== before
+  }
+
+  private fingerprint(): string {
+    return JSON.stringify(
+      [...this.packages.values()]
+        .sort((a, b) => a.id.localeCompare(b.id))
+        .map((pkg) => ({
+          id: pkg.id,
+          name: pkg.name,
+          version: pkg.version,
+          summary: pkg.summary,
+          skills: pkg.skills,
+        })),
+    )
   }
 
   clearPackageSkills(): void {
@@ -164,4 +185,25 @@ export function getPkgSkill(catalog: SkillCatalog, skillId: string): PkgSkillOut
     throw new GinkoError('NOT_FOUND', `未找到技能：${skillId}（当前可用：${available}）`)
   }
   return { skill }
+}
+
+/** `skill.sync.status`（human-only）：只读探测本机常见 Agent 技能目录状态。 */
+export function getRouterSkillSyncStatus(): { targets: RouterSkillTargetStatus[] } {
+  return { targets: inspectRouterSkillTargets() }
+}
+
+/** `skill.sync.apply`（human-only）：显式将极薄 Router Skill 写入用户确认的本机 Agent 目录并落审计。 */
+export function applyRouterSkillSync(
+  ctx: Context,
+  agentIds: readonly RouterSkillAgentId[],
+): { results: RouterSkillSyncResult[]; targets: RouterSkillTargetStatus[] } {
+  const output = syncRouterSkillTargets(agentIds)
+  ctx.core.onAudit({
+    type: 'router_skill_synced',
+    agentIds: [...agentIds],
+    written: output.results.filter((item) => item.outcome === 'written').map((item) => item.agentId),
+    unchanged: output.results.filter((item) => item.outcome === 'unchanged').map((item) => item.agentId),
+    skippedConflict: output.results.filter((item) => item.outcome === 'skipped_conflict').map((item) => item.agentId),
+  })
+  return output
 }

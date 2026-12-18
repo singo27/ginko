@@ -1,9 +1,9 @@
 # MCP 协议面（传输、工具表、Tasks 与错误码）
 
-> **定位**：`02-control` MCP 对外契约——回环 HTTP/薄桥/CLI、调用铁律、48 静态工具表、动态网关、Tasks 双模、返回值防误读与 31 错误码。
-> **不管**：Grant/确认卡/闸门/审计（`control-plane.md`）；标签（`../01-browser/tab-model.md`）；插件伴生协议（`../03-packages/companion-rpa.md`）。
+> **定位**：`02-control` MCP 契约——HTTP/薄桥/CLI、铁律、48 工具、动态网关、技能通道、Tasks 与 31 错误码。
+> **不管**：Grant/确认卡/闸门/审计（`control-plane.md`）；标签（`../01-browser/tab-model.md`）；伴生协议（`../03-packages/companion-rpa.md`）。
 
-状态：现行（回环 HTTP、stdio 薄桥/`ginko` CLI、48 静态工具、动态 `<pkg>.*` 网关与 Tasks 已落地）。
+状态：现行（HTTP、薄桥/`ginko` CLI、48 静态工具、动态 `<pkg>.*`、技能通道与 Tasks 已落地）。
 
 ## 0. 速览
 
@@ -13,8 +13,8 @@
 
 ## 1. 传输、配对握手与 `ginko` CLI
 
-- **回环 Streamable HTTP**：默认 `http://127.0.0.1:47821/mcp`（冷启占口退随机并置 `portFallback` 告警；`mcp.setHttpPort` 热重绑 1024–65535 占口返 `CAPACITY` 保原监听不断流；`GINKO_MCP_HTTP_PORT` 覆写/`off`），`POST` JSON-RPC / `DELETE` 结束 / `GET` `405`；仅绑 `127.0.0.1`，严校精确 `Host` 防 DNS Rebinding，拒 `Origin` 无 CORS 防 CSRF；`Mcp-Session-Id` 强绑 `clientId`（跨端 `403 GRANT_DENIED`，上限 64/进程、16/端、空闲 30m、在途 8/会话、批处理 ≤32）；错令牌 `401 PAIRING_INVALID`，吊销即时断连清会话与 Tasks。
-- **stdio 薄桥与 `ginko` CLI**：走 UDS `0600`（`<userData>/mcp.sock`）或 Win 命名管道 `\\.\pipe\ginko-mcp-<installId>`，读 `GINKO_PAIRING_TOKEN`/`_FILE` 握手。轻量 `ginko` CLI 提供 `ginko`（唤起/启动）、`ginko mcp status`（读 `mcp-runtime.json` `0600` 零 Token 运行态）、`ginko mcp`（自动发现通道并在未启动时拉起，上限 15s）。同 OS 用户恶意进程不在边界。
+- **回环 Streamable HTTP**：默认 `http://127.0.0.1:47821/mcp`（冷启占口退随机并置 `portFallback`；`mcp.setHttpPort` 热重绑 1024–65535 占口返 `CAPACITY` 保原监听；`GINKO_MCP_HTTP_PORT` 覆写/`off`），`POST` JSON-RPC / `DELETE` 结束 / `GET` `405`；仅绑 `127.0.0.1`，严校 `Host`、拒 `Origin` 无 CORS；`Mcp-Session-Id` 强绑 `clientId`（跨端 `403 GRANT_DENIED`，上限 64/进程、16/端、空闲 30m、在途 8/会话、批 ≤32）；错令牌 `401 PAIRING_INVALID`，吊销即断连清会话与 Tasks。
+- **stdio 薄桥与 `ginko` CLI**：走 UDS `0600`（`<userData>/mcp.sock`）或 Win 管道 `\\.\pipe\ginko-mcp-<installId>`，读 `GINKO_PAIRING_TOKEN`/`_FILE` 握手。`ginko` CLI 提供 `ginko`（唤起）、`ginko mcp status`（读 `mcp-runtime.json` 零 Token 运行态）、`ginko mcp`（自动发现按需拉起，≤15s）与 `ginko skill status|sync`（探测 Agent 目录，默认预览不落盘，`--yes` 写托管 Router Skill 并保护冲突文件）。同 OS 用户恶意进程不在边界。
 
 ## 2. 通用调用铁律
 
@@ -55,11 +55,11 @@
 
 ## 4. 可见性与放行解耦
 
-`tools/list` 按凭据角色切分：外部 Agent 暴露非 `human-only`/`companionOnly` 工具（43 静态 + 动态 `<pkg>.*`），不重复拼接授权后缀（授权概览收敛至握手动态 `instructions` 与 `ginko.overview` / `grant.list`）；`companion` 凭据另可见 5 项内部伴生工具，`ControlGate` 拦截非伴生直调。调用期越界非 `read` 出卡、越界 `read` 返 `GRANT_DENIED`。WebMCP 挂 `webmcp.<sessionId>.<tool>`；`page.evaluate` 恒可见但默认关、绑实体永久锁死（I21）。
+`tools/list` 按凭据角色切分：外部 Agent 暴露 43 静态 + 动态 `<pkg>.*`（去冗余授权后缀，收敛至 `instructions` 与 `ginko.overview`/`grant.list`）；`companion` 另可见 5 伴生工具，`ControlGate` 拒非伴生直调。越界非 `read` 出卡、`read` 返 `GRANT_DENIED`。WebMCP 挂 `webmcp.<sessionId>.<tool>`；`page.evaluate` 默认关、绑实体永久锁死（I21）。
 
 ## 5. Tasks 双模与轮询降级
 
-MCP `2026-07-28`（`io.modelcontextprotocol/tasks`）：modern `server/discover` 带 `resultType`，`tools/list` 带 `ttlMs`/`cacheScope`，握手均内建核心 `instructions`。
+MCP `2026-07-28`（`io.modelcontextprotocol/tasks`）：modern `server/discover` 带 `resultType`，`tools/list` 带 `ttlMs`/`cacheScope`，握手含动态 `instructions` 与 `prompts`/`resources` `listChanged:true`：`prompts/{list,get}` 暴露技能提示词，`resources/{list,read}` 暴露 `ginko://context`、`ginko://skills` 与 `ginko://skills/<id>`，技能变更广播 `notifications/{prompts,resources}/list_changed`。
 1. **Tasks**：工具声明 `taskSupport: 'optional'` 且客户端 `_meta` 支持时启用；`working ⇄ input_required(confirmationId) → completed|failed|cancelled`，经 `tasks/{get,update,cancel}` 推进，等卡不占槽与写锁，工具级拒收 `completed+isError`；限 4/连接、32/进程、30m 超时。
 2. **轮询降级**：返 `CONFIRMATION_REQUIRED({ confirmationId, inboxHint, precheck? })`，轮询 `confirmation.status` 后带 ID 原参重调一次（单次 CAS，重复 `CONFIRMATION_ALREADY_CONSUMED`）。
 

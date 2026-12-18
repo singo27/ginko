@@ -145,6 +145,9 @@ describe('0032 P0: MCP activation, companion isolation & protocolized skills', (
       gate,
       version: '0.1.1-test',
       getInstructions: () => skillCatalog.buildDynamicInstructions(),
+      listSkillDocuments: () => skillCatalog.listDocuments(),
+      getSkillDocument: (skillId) => skillCatalog.getSkill(skillId),
+      getOverviewContext: (clientId) => buildGinkoOverview(fakeCtx, clientId, skillCatalog),
     })
     await server.start()
     cleanups.push(() => server.stop())
@@ -225,9 +228,100 @@ describe('0032 P0: MCP activation, companion isolation & protocolized skills', (
       method: 'initialize',
       params: { protocolVersion: '2025-11-25' },
     })
-    const instructions = (initRes.json['result'] as { instructions: string }).instructions
-    expect(instructions).toContain('hello/echo-check')
-    expect(instructions).toContain('ginko.overview')
+    const initResult = initRes.json['result'] as {
+      instructions: string
+      capabilities: {
+        tools?: { listChanged?: boolean }
+        prompts?: { listChanged?: boolean }
+        resources?: { listChanged?: boolean }
+      }
+    }
+    expect(initResult.instructions).toContain('hello/echo-check')
+    expect(initResult.instructions).toContain('ginko.overview')
+    expect(initResult.capabilities.prompts).toEqual({ listChanged: true })
+    expect(initResult.capabilities.resources).toEqual({ listChanged: true })
+
+    // 4a. prompts/list 与 prompts/get（含可选 task 参数）
+    const promptsListRes = await postRpc(port, external.token, {
+      jsonrpc: '2.0',
+      id: 51,
+      method: 'prompts/list',
+      params: {},
+    })
+    const prompts = (
+      promptsListRes.json['result'] as { prompts: Array<{ name: string; title: string; description: string }> }
+    ).prompts
+    expect(prompts.map((p) => p.name)).toContain('ginko/multi-account-browse')
+    expect(prompts.map((p) => p.name)).toContain('hello/echo-check')
+
+    const promptGetRes = await postRpc(port, external.token, {
+      jsonrpc: '2.0',
+      id: 52,
+      method: 'prompts/get',
+      params: { name: 'hello/echo-check', arguments: { task: '核验示例回显' } },
+    })
+    const promptGetResult = promptGetRes.json['result'] as {
+      description: string
+      messages: Array<{ role: string; content: { type: string; text: string } }>
+    }
+    expect(promptGetResult.messages[0]?.role).toBe('user')
+    expect(promptGetResult.messages[0]?.content.text).toContain('hello.ping')
+    expect(promptGetResult.messages[0]?.content.text).toContain('核验示例回显')
+
+    // 4b. resources/list 与 resources/read（ginko://context、ginko://skills、ginko://skills/hello/echo-check）
+    const resListResp = await postRpc(port, external.token, {
+      jsonrpc: '2.0',
+      id: 53,
+      method: 'resources/list',
+      params: {},
+    })
+    const resources = (resListResp.json['result'] as { resources: Array<{ uri: string; mimeType: string }> }).resources
+    expect(resources.map((r) => r.uri)).toContain('ginko://context')
+    expect(resources.map((r) => r.uri)).toContain('ginko://skills')
+    expect(resources.map((r) => r.uri)).toContain('ginko://skills/hello/echo-check')
+
+    const ctxReadResp = await postRpc(port, external.token, {
+      jsonrpc: '2.0',
+      id: 54,
+      method: 'resources/read',
+      params: { uri: 'ginko://context' },
+    })
+    const ctxText = (ctxReadResp.json['result'] as { contents: Array<{ uri: string; mimeType: string; text: string }> })
+      .contents[0]!
+    expect(ctxText.mimeType).toBe('application/json')
+    const ctxParsed = JSON.parse(ctxText.text) as {
+      sessions: Array<{ id: string }>
+      enabledPackages: Array<{ id: string }>
+      skills: Array<{ id: string }>
+    }
+    expect(ctxParsed.sessions).toHaveLength(1)
+    expect(ctxParsed.enabledPackages.map((p) => p.id)).toEqual(['hello'])
+    expect(ctxParsed.skills.map((s) => s.id)).toContain('hello/echo-check')
+
+    const skillsReadResp = await postRpc(port, external.token, {
+      jsonrpc: '2.0',
+      id: 55,
+      method: 'resources/read',
+      params: { uri: 'ginko://skills' },
+    })
+    const skillsText = (skillsReadResp.json['result'] as { contents: Array<{ mimeType: string; text: string }> })
+      .contents[0]!
+    expect(skillsText.mimeType).toBe('application/json')
+    const skillsParsed = JSON.parse(skillsText.text) as { skills: Array<{ id: string }> }
+    expect(skillsParsed.skills.map((s) => s.id)).toContain('hello/echo-check')
+    expect(skillsParsed.skills.map((s) => s.id)).toContain('ginko/multi-account-browse')
+
+    const skillDocReadResp = await postRpc(port, external.token, {
+      jsonrpc: '2.0',
+      id: 56,
+      method: 'resources/read',
+      params: { uri: 'ginko://skills/hello/echo-check' },
+    })
+    const skillDocText = (skillDocReadResp.json['result'] as { contents: Array<{ mimeType: string; text: string }> })
+      .contents[0]!
+    expect(skillDocText.mimeType).toBe('text/markdown')
+    expect(skillDocText.text).toContain('id: hello/echo-check')
+    expect(skillDocText.text).toContain('hello.ping')
 
     const overviewRes = await postRpc(port, external.token, {
       jsonrpc: '2.0',
@@ -265,7 +359,7 @@ describe('0032 P0: MCP activation, companion isolation & protocolized skills', (
     expect(skillPayload.data.skill.id).toBe('hello/echo-check')
     expect(skillPayload.data.skill.body).toContain('hello.ping')
 
-    // 停包卸载后自动消失
+    // 停包卸载后自动消失（pkg.skill 返 NOT_FOUND，prompts/get 与 resources/read 返 -32602）
     skillCatalog.syncPackageSkills([])
     const missingSkillRes = await postRpc(port, external.token, {
       jsonrpc: '2.0',
@@ -277,6 +371,22 @@ describe('0032 P0: MCP activation, companion isolation & protocolized skills', (
       ((missingSkillRes.json['result'] as { content: Array<{ text: string }> }).content[0] as { text: string }).text,
     ) as { error: { code: string } }
     expect(missingErr.error.code).toBe('NOT_FOUND')
+
+    const missingPromptRes = await postRpc(port, external.token, {
+      jsonrpc: '2.0',
+      id: 81,
+      method: 'prompts/get',
+      params: { name: 'hello/echo-check' },
+    })
+    expect((missingPromptRes.json['error'] as { code: number }).code).toBe(-32602)
+
+    const missingResourceRes = await postRpc(port, external.token, {
+      jsonrpc: '2.0',
+      id: 82,
+      method: 'resources/read',
+      params: { uri: 'ginko://skills/hello/echo-check' },
+    })
+    expect((missingResourceRes.json['error'] as { code: number }).code).toBe(-32602)
 
     // 5. grant.capabilities / grant.request 伴生隔离与 scheduler 拦截
     const extGrantCapsRes = await postRpc(port, external.token, {
@@ -509,7 +619,13 @@ describe('0032 P0: MCP activation, companion isolation & protocolized skills', (
       sessionRuntime: { allRuntimes: () => [] },
       getWriteGateStatus: () => ({ status: 'unprotected' as const }),
     } as never)
-    rootCtx.provide('windowManager', { broadcastAll: () => undefined, windowIdShowingSession: () => null } as never)
+    let broadcastCount = 0
+    rootCtx.provide('windowManager', {
+      broadcastAll: () => {
+        broadcastCount += 1
+      },
+      windowIdShowingSession: () => null,
+    } as never)
     rootCtx.provide('writeGateSource', {} as never)
     rootCtx.provide('projection', {
       contributeApp: (fn: () => Partial<ShellSnapshot['app']>) => projections.push(fn),
@@ -534,6 +650,21 @@ describe('0032 P0: MCP activation, companion isolation & protocolized skills', (
 
     const appSlice = projections[0]!()
     expect(appSlice.activeMcpClientIds).toEqual([ext.pairing.clientId])
+    expect(appSlice.skills?.map((s) => s.id)).toContain('ginko/multi-account-browse')
+
+    // 热同步插件技能后：app 投影立即包含新技能且广播壳层刷新，重复同步相同内容不重复广播
+    const beforeBroadcast = broadcastCount
+    const helloSkills = await loadPackageSkills(HELLO_PACKAGE_DIR, 'hello')
+    rootCtx.mcpServer.syncPackageSkills?.([
+      { id: 'hello', name: '示例工作台', version: '1.0.0', summary: '示例插件', skills: helloSkills },
+    ])
+    expect(broadcastCount).toBeGreaterThan(beforeBroadcast)
+    expect(projections[0]!().skills?.map((s) => s.id)).toContain('hello/echo-check')
+    const afterFirstSync = broadcastCount
+    rootCtx.mcpServer.syncPackageSkills?.([
+      { id: 'hello', name: '示例工作台', version: '1.0.0', summary: '示例插件', skills: helloSkills },
+    ])
+    expect(broadcastCount).toBe(afterFirstSync)
   })
 
   it('shows ginko://pairing hint on start page when only companion pairings exist and hides after external pairing', async () => {
