@@ -62,4 +62,13 @@ describe('Layer 4 / Layer 5 透明视图底板隔离', () => {
     expect(appearanceVue).toContain('v-if="platform === \'macos\'"')
     expect(appearanceVue).toContain('data-testid="shell-transparency"')
   })
+
+  it('密码自动填充与保存浮层采用实色 bg-card 不透底，且自动填充卡片清零默认内边距防行高裁切', () => {
+    const autofillVue = readShell('components/dialogs/PasswordAutofillDialog.vue')
+    expect(autofillVue).toContain('!bg-card')
+    expect(autofillVue).toContain('!p-0')
+
+    const saveVue = readShell('components/dialogs/PasswordSaveDialog.vue')
+    expect(saveVue).toContain('!bg-card')
+  })
 })

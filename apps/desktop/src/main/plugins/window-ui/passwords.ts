@@ -11,6 +11,7 @@ import { GinkoError } from '@ginko/browser-core'
 import { PasswordBridge } from '../../../adapters/electron/password-bridge'
 import { runSystemEventFrame } from '../../event/cause'
 import { PasswordRuntime, type PasswordTabTarget } from '../../password-runtime'
+import { setBaseFocus } from '../../window-focus'
 
 function resolvePasswordTarget(ctx: Context, webContentsId: number): PasswordTabTarget | null {
   for (const runtime of ctx.sessionHost.sessionRuntime.allRuntimes()) {
@@ -71,6 +72,15 @@ export function bindPasswords(ctx: Context): void {
     getWindowUiScale: (windowId) => windows.windows.get(windowId)?.uiScale ?? 1,
     openSurface: (windowId, request) => {
       try {
+        const winState = windows.windows.get(windowId)
+        if (
+          request.content.key === 'password-autofill' &&
+          winState !== undefined &&
+          winState.viewMode.kind === 'browse'
+        ) {
+          // 用户在页面输入框内触发聚焦时同步将窗口基焦点归位到 page，防止旧的 chrome 基焦点把焦点抢回地址栏导致闪烁
+          setBaseFocus(winState, winState.host?.shieldTab ? 'shield' : 'page')
+        }
         if (request.band === 'float' && request.parentId === undefined) {
           windows.surfaces.closeDisjointFloats(windowId, request)
         }
@@ -93,9 +103,9 @@ export function bindPasswords(ctx: Context): void {
 
   ctx.effect(() => {
     bridge?.start()
-    const offSurfaceClose = windows.surfaces.onDidClose((surface) => {
+    const offSurfaceClose = windows.surfaces.onDidClose((surface, reason) => {
       if (surface.content.key === 'password-save' || surface.content.key === 'password-autofill') {
-        runtime.onSurfaceClosed(surface.surfaceId)
+        runtime.onSurfaceClosed(surface.surfaceId, reason)
       }
     })
     const offTabNav = ctx.on('ginko:tab/did-navigate', (sessionId, tabId, _url, _title, isTopLevel) => {

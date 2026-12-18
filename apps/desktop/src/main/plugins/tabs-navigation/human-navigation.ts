@@ -5,6 +5,7 @@ import type { Context } from '@ginko/cordis'
 import { GinkoError } from '@ginko/browser-core'
 import { SURFACE_DEFAULT_FIND_SIZE, type DecisionResolution } from '@ginko/contracts'
 import { originOf } from '../../bedrock/api'
+import { setBaseFocus } from '../../window-focus'
 import { requireActiveSessionId, windowRuntime } from './tab-commands'
 
 async function applyPasteDecision(
@@ -86,6 +87,9 @@ export function bindHumanNavigation(ctx: Context): void {
       return { kind: 'confirm-paste' as const, fromSessionId, url: raw, decisionId }
     }
     const result = windowRuntime(ctx, state).navigateActive(raw)
+    if (state.viewMode.kind === 'browse') {
+      setBaseFocus(state, state.host?.shieldTab ? 'shield' : 'page')
+    }
     windows.broadcast(invocation.windowId)
     return result.kind === 'url'
       ? { kind: 'navigated' as const, url: result.url }

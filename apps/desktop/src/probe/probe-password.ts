@@ -365,7 +365,9 @@ export function installPasswordProbe(options: PasswordProbeOptions): PasswordPro
   }
 
   const onFocusIn = (event: Event): void => {
-    if (!enabled) return
+    if (!enabled || suppressCapture) return
+    // 页面 WebContents 未获原生焦点时（如用户正在地址栏输入），忽略网页脚本主动触发的 el.focus()
+    if (typeof doc.hasFocus === 'function' && !doc.hasFocus()) return
     const input = eventTargetInput(event)
     if (input === null) return
     const origin = getHttpOrigin(loc)
@@ -394,7 +396,7 @@ export function installPasswordProbe(options: PasswordProbeOptions): PasswordPro
   }
 
   const onFocusOut = (event: Event): void => {
-    if (!enabled) return
+    if (!enabled || suppressCapture) return
     const input = eventTargetInput(event)
     if (input === null || input !== lastFocusedInput) return
     emit({ kind: 'field-blur' })

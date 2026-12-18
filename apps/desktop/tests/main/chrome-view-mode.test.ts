@@ -38,11 +38,18 @@ describe('chrome.setViewMode kind:data（0055）', () => {
     expect(state.viewMode).toEqual({ kind: 'browse' })
   })
 
-  it('已启动则接受 kind:data 并记下 panel', async () => {
+  it('已启动则接受 kind:data 并记下 panel，切回 browse 时基焦点恢复为 page（防地址栏抢焦闪烁）', async () => {
     const { ctx, state } = makeCtx(['alpha'])
     await expect(setViewMode(ctx, 'win-1', { kind: 'data', panel: 'coverage' })).resolves.toEqual({ ok: true })
     expect(state.viewMode).toEqual({ kind: 'data', panel: 'coverage' })
     expect(state.record.focus[0]).toBe('chrome')
+
+    await expect(setViewMode(ctx, 'win-1', { kind: 'settings', section: 'passwords' })).resolves.toEqual({ ok: true })
+    expect(state.record.focus[0]).toBe('chrome')
+
+    await expect(setViewMode(ctx, 'win-1', { kind: 'browse' })).resolves.toEqual({ ok: true })
+    expect(state.viewMode).toEqual({ kind: 'browse' })
+    expect(state.record.focus[0]).toBe('page')
   })
 
   it('ui.setContent route=data 同样受零启动约束', async () => {

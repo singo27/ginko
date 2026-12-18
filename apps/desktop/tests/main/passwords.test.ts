@@ -513,4 +513,86 @@ describe('PasswordRuntime 自动填充、首次保存与受控标签硬隔离', 
 
     runtime.dispose()
   })
+
+  it('同位置重复聚焦零抖动广播；从账号框切到密码框平滑换锚点；点 × 关闭后抑制焦点归还瞬时重弹', async () => {
+    const store = new MemoryBrowserStore()
+    const clock = new ManualClock(30_000)
+    const ses = newId('ses', 3000)
+    seedSession(store, ses, '防闪烁身份')
+    const vault = new PasswordVault({ store, clock, safeStorage: createFakeSafeStorage(true) })
+    await vault.save({
+      scope: 'global',
+      sessionId: null,
+      origin: 'http://crm.example.com',
+      username: '张杰',
+      password: 'crm-password',
+    })
+
+    let openCalls = 0
+    const surfaces = new SurfaceManager({ clock, onChanged: () => {} })
+    const runtime = new PasswordRuntime({
+      vault,
+      clock,
+      resolveTarget: () => ({
+        tabId: 'tab_crm',
+        sessionId: ses,
+        windowId: 'win_crm',
+        owner: 'human',
+        controlled: false,
+        activeInWindow: true,
+        zoomFactor: 1,
+      }),
+      getSessionName: () => '防闪烁身份',
+      getWindowPageRect: () => ({ x: 0, y: 88, width: 1280, height: 720 }),
+      openSurface: (windowId, request) => {
+        openCalls += 1
+        return surfaces.open(windowId, request)
+      },
+      closeSurface: (windowId, surfaceId) => {
+        surfaces.close(windowId, surfaceId)
+      },
+      sendCommand: () => {},
+    })
+    surfaces.onDidClose((surface, reason) => runtime.onSurfaceClosed(surface.surfaceId, reason))
+
+    // 1) 同一输入框重复触发 focusin → 不重复重建浮层（零多余广播）
+    const focusUsername = {
+      kind: 'field-focus' as const,
+      origin: 'http://crm.example.com',
+      topLevel: true,
+      fieldKind: 'username' as const,
+      anchorRect: { x: 200, y: 260, width: 280, height: 38 },
+    }
+    await runtime.handlePageEvent(101, 1, focusUsername)
+    await runtime.handlePageEvent(101, 1, focusUsername)
+    expect(openCalls).toBe(1)
+    expect(surfaces.list('win_crm')[0]!.geometry).toMatchObject({
+      kind: 'floating',
+      size: { width: 280, height: 94 },
+    })
+
+    // 2) 从账号框切到下方密码框（reason='replace'）→ 正常更新位置不被误抑制
+    await runtime.handlePageEvent(101, 1, {
+      ...focusUsername,
+      fieldKind: 'password',
+      anchorRect: { x: 200, y: 316, width: 280, height: 38 },
+    })
+    expect(openCalls).toBe(2)
+    expect(surfaces.list('win_crm')).toHaveLength(1)
+
+    // 3) 用户点 × 或按 Esc 关闭（reason='close'）→ 焦点归还 pageView 瞬时触发的 focusin 被抑制，600ms 后恢复可点开
+    const currentSurfaceId = surfaces.list('win_crm')[0]!.surfaceId
+    surfaces.close('win_crm', currentSurfaceId)
+    expect(surfaces.list('win_crm')).toEqual([])
+
+    clock.advance(100)
+    await runtime.handlePageEvent(101, 1, focusUsername)
+    expect(surfaces.list('win_crm')).toEqual([])
+
+    clock.advance(600)
+    await runtime.handlePageEvent(101, 1, focusUsername)
+    expect(surfaces.list('win_crm')).toHaveLength(1)
+
+    runtime.dispose()
+  })
 })

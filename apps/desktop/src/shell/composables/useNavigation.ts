@@ -78,8 +78,11 @@ export function useNavigation() {
       return
     }
     // 跨身份粘贴时 main 会直接生成决定浮层（返回 confirm-paste），壳层无需再弹窗；
-    // 失败提示由 store.invoke 统一经 notice 通道投递。
-    await store.invoke('nav.go', { input })
+    // 正常导航提交后释放地址栏输入框焦点，避免地址栏残留聚焦高亮并与网页输入框争抢焦点。
+    const res = await store.invoke('nav.go', { input })
+    if (res !== null && res.kind !== 'confirm-paste') {
+      addressInput.value?.blur()
+    }
   }
 
   function selectAllOnFocus(event: FocusEvent): void {

@@ -77,7 +77,13 @@ describe('probe-password 隔离世界捕捉与填充', () => {
         },
       ])
 
-      // 2) 聚焦账号框上报 field-focus 与输入框坐标
+      // 2a) 当页面 WebContents 未获原生焦点（如用户正在地址栏输入）时，网页脚本触发 focusin 不得弹出候选框
+      ;(document as unknown as { hasFocus?: () => boolean }).hasFocus = () => false
+      dispatchDoc('focusin', { target: userInput, composedPath: () => [userInput] })
+      expect(events).toHaveLength(1)
+
+      // 2b) 页面获得原生焦点后聚焦账号框上报 field-focus 与输入框坐标
+      ;(document as unknown as { hasFocus?: () => boolean }).hasFocus = () => true
       dispatchDoc('focusin', { target: userInput, composedPath: () => [userInput] })
       expect(events[1]).toEqual({
         kind: 'field-focus',

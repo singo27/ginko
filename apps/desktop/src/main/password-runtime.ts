@@ -21,11 +21,12 @@ import type { PasswordVault } from './password-vault'
 
 const PENDING_CAPTURE_TTL_MS = 60_000
 const BLUR_CLOSE_DELAY_MS = 220
+const SUPPRESS_AUTOFILL_REOPEN_MS = 600
 const AUTOFILL_POPUP_MIN_WIDTH = 260
 const AUTOFILL_POPUP_MAX_WIDTH = 340
-const AUTOFILL_ITEM_HEIGHT = 48
-const AUTOFILL_HEADER_HEIGHT = 34
-const AUTOFILL_POPUP_MAX_HEIGHT = 260
+const AUTOFILL_CHROME_HEIGHT = 48
+const AUTOFILL_ITEM_HEIGHT = 46
+const AUTOFILL_POPUP_MAX_HEIGHT = 278
 const SAVE_PROMPT_WIDTH = 324
 const SAVE_PROMPT_HEIGHT = 252
 
@@ -83,6 +84,7 @@ type ActiveAutofillSession = {
   frameTreeNodeId: number | null
   origin: string
   surfaceId: string
+  geometrySignature: string
 }
 
 export class PasswordRuntime {
@@ -94,6 +96,7 @@ export class PasswordRuntime {
   private readonly autofillById = new Map<string, ActiveAutofillSession>()
   private readonly autofillByWindow = new Map<string, ActiveAutofillSession>()
   private readonly autofillBySurfaceId = new Map<string, string>()
+  private readonly autofillSuppressedUntilByTab = new Map<string, number>()
   private readonly blurTimersByWindow = new Map<string, ReturnType<typeof setTimeout>>()
   private readonly closingSurfaces = new Set<string>()
   private disposed = false
@@ -195,6 +198,11 @@ export class PasswordRuntime {
       this.closeAutofillForWindow(windowId)
       return
     }
+    const suppressedUntil = this.autofillSuppressedUntilByTab.get(target.tabId)
+    if (suppressedUntil !== undefined) {
+      if (this.options.clock.now() < suppressedUntil) return
+      this.autofillSuppressedUntilByTab.delete(target.tabId)
+    }
     const candidates = this.options.vault.listForOrigin(target.sessionId, origin)
     if (candidates.length === 0) {
       this.closeAutofillForWindow(windowId)
@@ -212,7 +220,7 @@ export class PasswordRuntime {
     )
     const rawUiHeight = Math.min(
       AUTOFILL_POPUP_MAX_HEIGHT,
-      AUTOFILL_HEADER_HEIGHT + candidates.length * AUTOFILL_ITEM_HEIGHT,
+      AUTOFILL_CHROME_HEIGHT + candidates.length * AUTOFILL_ITEM_HEIGHT,
     )
     const height = Math.ceil(rawUiHeight * uiScale)
     const originX = Math.max(pageRect.x + 8, Math.round(pageRect.x + event.anchorRect.x * zoom))
@@ -220,6 +228,11 @@ export class PasswordRuntime {
       pageRect.y + 4,
       Math.round(pageRect.y + (event.anchorRect.y + event.anchorRect.height) * zoom + 4),
     )
+    const geometrySignature = `${target.tabId}|${frameTreeNodeId ?? 'main'}|${origin}|${originX},${originY},${width},${height}|${candidates.map((c) => `${c.id}:${c.updatedAt}`).join(',')}`
+    const existing = this.autofillByWindow.get(windowId)
+    if (existing !== undefined && existing.geometrySignature === geometrySignature) {
+      return
+    }
 
     const items: PasswordAutofillCandidateView[] = candidates.map((record) => ({
       credentialId: record.id,
@@ -262,6 +275,7 @@ export class PasswordRuntime {
       frameTreeNodeId,
       origin,
       surfaceId: surface.surfaceId,
+      geometrySignature,
     }
     this.autofillById.set(requestId, active)
     this.autofillByWindow.set(windowId, active)
@@ -377,6 +391,7 @@ export class PasswordRuntime {
       throw new GinkoError('INVALID_INPUT', '所选凭据与当前站点或身份不匹配')
     }
     this.autoFilledByTab.set(active.tabId, { sessionId: active.sessionId, origin: active.origin })
+    this.autofillSuppressedUntilByTab.set(active.tabId, this.options.clock.now() + SUPPRESS_AUTOFILL_REOPEN_MS)
     this.options.sendCommand(active.webContentsId, active.frameTreeNodeId, {
       kind: 'fill',
       origin: active.origin,
@@ -423,6 +438,7 @@ export class PasswordRuntime {
 
   async onTabNavigated(tabId: string, windowId: string | null): Promise<void> {
     this.autoFilledByTab.delete(tabId)
+    this.autofillSuppressedUntilByTab.delete(tabId)
     if (windowId !== null) {
       const autofill = this.autofillByWindow.get(windowId)
       if (autofill?.tabId === tabId) this.closeAutofillForWindow(windowId)
@@ -442,6 +458,7 @@ export class PasswordRuntime {
   invalidateTab(tabId: string): void {
     this.pendingByTab.delete(tabId)
     this.autoFilledByTab.delete(tabId)
+    this.autofillSuppressedUntilByTab.delete(tabId)
     for (const active of [...this.autofillById.values()]) {
       if (active.tabId === tabId) this.closeAutofillForWindow(active.windowId)
     }
@@ -462,6 +479,7 @@ export class PasswordRuntime {
     for (const [tabId, entry] of [...this.autoFilledByTab.entries()]) {
       if (entry.sessionId === sessionId && !liveUncontrolledHumanTabIds.has(tabId)) {
         this.autoFilledByTab.delete(tabId)
+        this.autofillSuppressedUntilByTab.delete(tabId)
       }
     }
     for (const active of [...this.autofillById.values()]) {
@@ -492,7 +510,7 @@ export class PasswordRuntime {
     this.clearPromptsForWindow(windowId, null, false)
   }
 
-  onSurfaceClosed(surfaceId: string): void {
+  onSurfaceClosed(surfaceId: string, reason?: string): void {
     if (this.closingSurfaces.has(surfaceId)) return
     const promptId = this.promptBySurfaceId.get(surfaceId)
     if (promptId !== undefined) {
@@ -505,8 +523,14 @@ export class PasswordRuntime {
       const active = this.autofillById.get(requestId)
       this.autofillBySurfaceId.delete(surfaceId)
       this.autofillById.delete(requestId)
-      if (active !== undefined && this.autofillByWindow.get(active.windowId)?.requestId === requestId) {
-        this.autofillByWindow.delete(active.windowId)
+      if (active !== undefined) {
+        if (reason === undefined || reason === 'close') {
+          // 用户主动点 × 或按 Esc 关闭后，抑制焦点归还 pageView 引发的瞬时重弹
+          this.autofillSuppressedUntilByTab.set(active.tabId, this.options.clock.now() + SUPPRESS_AUTOFILL_REOPEN_MS)
+        }
+        if (this.autofillByWindow.get(active.windowId)?.requestId === requestId) {
+          this.autofillByWindow.delete(active.windowId)
+        }
       }
     }
   }
@@ -517,6 +541,7 @@ export class PasswordRuntime {
     this.blurTimersByWindow.clear()
     this.pendingByTab.clear()
     this.autoFilledByTab.clear()
+    this.autofillSuppressedUntilByTab.clear()
     this.promptsById.clear()
     this.promptBySurfaceId.clear()
     this.autofillById.clear()

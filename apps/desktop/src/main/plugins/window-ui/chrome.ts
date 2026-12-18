@@ -63,8 +63,8 @@ export async function setViewMode(ctx: Context, windowId: string, mode: WindowVi
     setBaseFocus(state, 'plugin')
   } else if (mode.kind !== 'browse') {
     setBaseFocus(state, 'chrome')
-  } else if (state.record.focus.includes('plugin')) {
-    setBaseFocus(state, 'page')
+  } else {
+    setBaseFocus(state, state.host?.shieldTab ? 'shield' : 'page')
   }
   if (mode.kind !== 'browse') {
     for (const surface of windows.surfaces.list(windowId)) {

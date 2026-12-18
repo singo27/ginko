@@ -2,7 +2,7 @@
 <template>
   <div
     data-testid="password-save-dialog"
-    class="shell-popover-card flex h-full w-full flex-col gap-2.5 p-3.5 text-xs text-text-primary"
+    class="shell-popover-card !bg-card flex h-full w-full flex-col gap-2.5 p-3.5 text-xs text-text-primary"
   >
     <div class="flex items-center justify-between gap-2">
       <div class="flex min-w-0 items-center gap-1.5">
