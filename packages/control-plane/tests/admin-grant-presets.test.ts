@@ -602,7 +602,7 @@ describe('0025 人工权限预设与护栏', () => {
           rawInput: { sessionId: 'ses_shop_a', packageId: 'alpha', url: 'https://fxg.portal-alpha.com/a.csv' },
         })
         expect(staticDownloadDenied.ok).toBe(false)
-        if (!staticDownloadDenied.ok) expect(staticDownloadDenied.error.code).toBe('CONFIRMATION_REQUIRED')
+        if (!staticDownloadDenied.ok) expect(staticDownloadDenied.error.code).toBe('GRANT_DENIED')
       }
 
       // 2. 全浏览器只读 & 全浏览器操作（排除 ses_bank）：放行非排除实体，严格拒绝隐私排除会话与跨隐私会话实体，拒绝 data.write

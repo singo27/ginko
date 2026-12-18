@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { Context, type Plugin } from '@ginko/cordis'
 import { GinkoError } from '@ginko/browser-core'
-import type { ShellSnapshot } from '@ginko/contracts'
+import type { PackageSkillEntry, ShellSnapshot } from '@ginko/contracts'
 import { afterEach, describe, expect, it } from 'vitest'
 import { STARTED_PACKAGES_SETTING_KEY } from '../../src/main/bedrock/api'
 import { packagesPlugin } from '../../src/main/plugins/packages'
@@ -24,6 +24,7 @@ type FakeHost = {
   warnings: Warning[]
   handlers: Map<string, PackageHandler>
   projections: AppProjectionRead[]
+  syncedSkillPackages: PackageSkillEntry[][]
   broadcasts: () => number
 }
 
@@ -84,6 +85,7 @@ function createHost(root: string, options: HostOptions = {}): FakeHost {
   const warnings: Warning[] = []
   const handlers = new Map<string, PackageHandler>()
   const projections: AppProjectionRead[] = []
+  const syncedSkillPackages: PackageSkillEntry[][] = []
   let broadcasts = 0
 
   const core = {
@@ -120,8 +122,21 @@ function createHost(root: string, options: HostOptions = {}): FakeHost {
       projections.push(read)
     },
   }
+  const mcpServer = {
+    disconnectClient: () => undefined,
+    stop: async () => undefined,
+    syncPackageSkills: (entries: readonly PackageSkillEntry[]) => {
+      syncedSkillPackages.push([...entries])
+    },
+  }
 
-  const ctx = new Context().extend({ core, capabilities, windowManager, projection } as unknown as Partial<Context>)
+  const ctx = new Context().extend({
+    core,
+    capabilities,
+    windowManager,
+    projection,
+    mcpServer,
+  } as unknown as Partial<Context>)
   ctx.on('ginko:packages/changed', (ids: unknown) => {
     changes.push(ids)
   })
@@ -137,6 +152,7 @@ function createHost(root: string, options: HostOptions = {}): FakeHost {
     warnings,
     handlers,
     projections,
+    syncedSkillPackages,
     broadcasts: () => broadcasts,
   }
 }
@@ -194,13 +210,44 @@ describe('packages 插件启动重放与零内置边界（D6b / 0064）', () => 
     expect(host.warnings).toEqual([])
   })
 
-  it('两个 started、其中一个包目录损坏：好的仍挂载，坏的失败只记录 app.warning 不阻断其它包', async () => {
+  it('两个 started、其中一个包目录损坏：好的仍挂载，坏的失败只记录 app.warning 不阻断其它包，且仅同步成功运行包的技能', async () => {
     const root = createTempDir()
-    writePackage(root, 'alpha')
-    writePackage(root, 'mentor', 'components: [\n')
+    const alphaDir = writePackage(root, 'alpha')
+    writeFile(
+      alphaDir,
+      'skills/alpha.md',
+      [
+        '---',
+        'id: alpha/check',
+        'name: Alpha Check',
+        'whenToUse: When checking alpha',
+        'tools: [alpha.ping]',
+        'samplePrompts: ["Check alpha"]',
+        '---',
+        '# Alpha Check',
+      ].join('\n'),
+    )
+    const mentorDir = writePackage(root, 'mentor', 'components: [\n')
+    writeFile(
+      mentorDir,
+      'skills/mentor.md',
+      [
+        '---',
+        'id: mentor/broken',
+        'name: Mentor Broken',
+        'whenToUse: Should never load',
+        'tools: [mentor.ping]',
+        'samplePrompts: ["Check mentor"]',
+        '---',
+        '# Mentor Broken',
+      ].join('\n'),
+    )
     const host = createHost(root, { started: ['alpha', 'mentor'] })
 
-    await waitFor(() => host.warnings.length === 1, '坏包重放失败告警')
+    await waitFor(
+      () => host.warnings.length === 1 && host.syncedSkillPackages.length > 0,
+      '坏包重放失败告警与技能同步完成',
+    )
     const graphs = readAppProjection(host).packageGraphs ?? []
     expect(graphs.map((graph) => graph.id)).toEqual(['alpha'])
     expect(host.warnings[0]).toMatchObject({
@@ -208,6 +255,9 @@ describe('packages 插件启动重放与零内置边界（D6b / 0064）', () => 
       details: { packageId: 'mentor', code: 'PACKAGE_INVALID', packageCode: 'INVALID_YAML' },
     })
     expect(host.settings.get(STARTED_PACKAGES_SETTING_KEY)).toEqual(['alpha', 'mentor'])
+    const latestSkills = host.syncedSkillPackages.at(-1) ?? []
+    expect(latestSkills.map((pkg) => pkg.id)).toEqual(['alpha'])
+    expect(latestSkills[0]?.skills.map((skill) => skill.id)).toEqual(['alpha/check'])
   })
 
   it('无 started：重放是 no-op，不读坏包、不告警、不写设置', async () => {

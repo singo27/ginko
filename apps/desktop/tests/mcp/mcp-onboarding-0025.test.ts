@@ -249,8 +249,13 @@ describe('0025 MCP 握手 instructions 与端口管理', () => {
     const toolsResp = await postRpc(port, token, { jsonrpc: '2.0', id: 10, method: 'tools/list', params: {} })
     const tools = (toolsResp.json['result'] as { tools: Array<{ name: string; description: string }> }).tools
     expect(tools.some((t) => t.name === 'grant.admin.create')).toBe(false)
-    expect(tools[0]?.description).toContain('all sessions (except 1 excluded)')
+    // 0032 / 决策 0067：外部 Agent tools/list 不再重复拼接授权后缀，且隐藏伴生专用内部工具
+    expect(tools.some((t) => t.name === 'rpa.companion.reportState')).toBe(false)
+    expect(tools.some((t) => t.name === 'platform.signedFetch')).toBe(false)
+    expect(tools.some((t) => t.name === 'ginko.overview')).toBe(true)
+    expect(tools.some((t) => t.name === 'pkg.skill')).toBe(true)
     expect(tools[0]?.description).not.toContain('no sessions authorized')
+    expect(tools[0]?.description).not.toContain('other scopes require inbox confirmation')
 
     // 撤销 Grant 即时生效
     await revokeAdminGrant(ctx, created.grant.grantId)

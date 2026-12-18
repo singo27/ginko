@@ -34,6 +34,8 @@ export type StartPageTemplateInput = {
   initialEngineLabel: string
   initialPlaceholder: string
   firstRun: boolean
+  /** 尚无外部 Agent 配对时展示轻量首屏接入入口（配对首个外部 Agent 后自动收起）。 */
+  showPairingHint?: boolean
 }
 
 export function escapeHtml(value: string): string {
@@ -252,9 +254,18 @@ export function renderStartPageHtml(
     'search-input': `<input id="search-input" class="search-input" type="search" name="q" autocomplete="off" autofocus placeholder="${escapeHtml(
       input.initialPlaceholder,
     )}" aria-label="搜索">`,
-    'migration-hint': input.firstRun
-      ? `<p class="hint"><a class="hint-link" href="ginko://migration">从 Chrome 迁移书签与历史 →</a></p>`
-      : '',
+    'migration-hint': (() => {
+      const links: string[] = []
+      if (input.firstRun) {
+        links.push('<a class="hint-link" href="ginko://migration">从 Chrome 迁移书签与历史 →</a>')
+      }
+      if (input.showPairingHint === true) {
+        links.push('<a class="hint-link" href="ginko://pairing">连接你的 AI（Claude / Codex / Cursor…）→</a>')
+      }
+      return links.length === 0
+        ? ''
+        : `<p class="hint">${links.join('<span class="hint-sep" aria-hidden="true">·</span>')}</p>`
+    })(),
   })
 }
 

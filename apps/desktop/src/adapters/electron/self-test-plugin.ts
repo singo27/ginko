@@ -135,6 +135,51 @@ export async function runPluginSelfTestCases(deps: PluginSelfTestDeps): Promise<
         for (const toolId of EXPECTED_HELLO_TOOLS) {
           assert(toolNames.includes(toolId), `MCP tools/list 缺少动态工具：${toolId}`)
         }
+        assert(
+          !toolNames.includes('rpa.companion.reportState'),
+          '外部 Agent 的 MCP tools/list 不应暴露伴生专用工具 rpa.companion.reportState',
+        )
+
+        let overviewData:
+          | {
+              enabledPackages?: Array<{ id: string }>
+              skills?: Array<{ id: string }>
+            }
+          | undefined
+        const skillsSynced = await waitFor(async () => {
+          const overview = parseMcpToolCall(
+            await mcp.request('tools/call', {
+              name: 'ginko.overview',
+              arguments: {},
+            }),
+          )
+          if (overview.isError || !overview.payload.ok) return false
+          overviewData = overview.payload.data as {
+            enabledPackages?: Array<{ id: string }>
+            skills?: Array<{ id: string }>
+          }
+          return (
+            (overviewData.enabledPackages ?? []).some((pkg) => pkg.id === 'hello') &&
+            (overviewData.skills ?? []).some((skill) => skill.id === 'hello/echo-check')
+          )
+        }, 5_000)
+        assert(
+          skillsSynced,
+          `0 预授下 ginko.overview 未返回 hello 插件与 hello/echo-check 技能：${JSON.stringify(overviewData)}`,
+        )
+
+        const skillCall = parseMcpToolCall(
+          await mcp.request('tools/call', {
+            name: 'pkg.skill',
+            arguments: { skillId: 'hello/echo-check' },
+          }),
+        )
+        assert(
+          !skillCall.isError && skillCall.payload.ok,
+          `0 预授下 pkg.skill(hello/echo-check) 调用失败：${JSON.stringify(skillCall.payload)}`,
+        )
+        const skillBody = (skillCall.payload.data as { skill?: { body?: string } } | undefined)?.skill?.body ?? ''
+        assert(skillBody.includes('hello.ping'), `pkg.skill(hello/echo-check) 正文缺少 hello.ping：${skillBody}`)
       } finally {
         mcp.close()
       }

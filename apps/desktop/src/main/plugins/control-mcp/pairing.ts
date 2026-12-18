@@ -3,18 +3,23 @@
  */
 import type { Context } from '@ginko/cordis'
 import type { PairingRecord } from '@ginko/browser-core'
+import type { ExternalHarnessKind } from '@ginko/contracts'
+import { isCompanionPairing } from '@ginko/control-plane'
 import type { McpServerService } from '../../bedrock/api'
 
 export async function listPairings(ctx: Context): Promise<{ pairings: import('@ginko/contracts').PairingSummary[] }> {
   return {
-    pairings: ctx.core.pairing.list().map((record: PairingRecord) => ({
-      clientId: record.clientId,
-      displayName: record.displayName,
-      harnessKind: record.harnessKind,
-      createdAt: record.createdAt,
-      lastSeenAt: record.lastSeenAt,
-      revokedAt: record.revokedAt,
-    })),
+    pairings: ctx.core.pairing
+      .list()
+      .filter((record: PairingRecord) => !isCompanionPairing(record))
+      .map((record: PairingRecord) => ({
+        clientId: record.clientId,
+        displayName: record.displayName,
+        harnessKind: record.harnessKind,
+        createdAt: record.createdAt,
+        lastSeenAt: record.lastSeenAt,
+        revokedAt: record.revokedAt,
+      })),
   }
 }
 
@@ -22,7 +27,7 @@ export async function createPairing(
   ctx: Context,
   input: {
     displayName: string
-    harnessKind: PairingRecord['harnessKind']
+    harnessKind: ExternalHarnessKind
   },
 ): Promise<{ clientId: string; token: string; tokenSha256: string }> {
   const created = ctx.core.pairing.create(input)

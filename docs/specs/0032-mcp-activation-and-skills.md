@@ -3,7 +3,7 @@
 > **定位**：开源底座 MCP 可用性与 Agent 体验（UX/AX）施工规格——解决「新用户不知道怎么用、外部 AI 不知道何时用与怎么组合工具」的双侧冷启动问题。
 > **不管**：外部插件领域技能正文（归属插件包）；既有传输与闸门契约（`docs/design/02-control/mcp-protocol.md`、`docs/design/02-control/control-plane.md`）。
 
-状态：待开工（决策已由 `docs/decisions/04-control-mcp-and-security.md` §7 `0067` 拍板，按 P0 → P1 → P2 推进）。
+状态：进行中（决策 `0067` 已拍板；P0 已落地，待推进 P1/P2）。
 
 ## 1. 现状诊断与三层能力模型
 

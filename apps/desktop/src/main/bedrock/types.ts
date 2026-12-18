@@ -18,8 +18,10 @@ import type {
   LogSink,
   NoticeProjection,
   OverlayProjection,
+  PackageSkillEntry,
   ShellPreferences,
   ShellSnapshot,
+  SkillSummary,
   ThemePreference,
   ViewKind,
 } from '@ginko/contracts'
@@ -268,6 +270,8 @@ export type McpServerService = {
   httpPortFallback?: boolean
   httpUrl?: string
   activeClientIds?(): string[]
+  syncPackageSkills?(entries: readonly PackageSkillEntry[]): void
+  listSkills?(): SkillSummary[]
 }
 
 export type TestHarnessService = {

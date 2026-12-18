@@ -217,3 +217,22 @@ export function mapStoreError(error: unknown): GinkoError {
 export function trimTrailingSlash(url: string): string {
   return url.replace(/\/+$/, '')
 }
+
+/** 启动后台延迟与周期静默目录检查（返回清理函数；零影响启动 readyMs）。 */
+export function startSilentCatalogCheckTimer(
+  initialDelayMs: number,
+  intervalMs: number,
+  runCheck: () => void,
+): () => void {
+  let interval: NodeJS.Timeout | undefined
+  const initialTimer = setTimeout(() => {
+    runCheck()
+    interval = setInterval(runCheck, intervalMs)
+    interval.unref?.()
+  }, initialDelayMs)
+  initialTimer.unref?.()
+  return () => {
+    clearTimeout(initialTimer)
+    if (interval !== undefined) clearInterval(interval)
+  }
+}

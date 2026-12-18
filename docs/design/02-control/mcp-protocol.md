@@ -1,14 +1,14 @@
 # MCP 协议面（传输、工具表、Tasks 与错误码）
 
-> **定位**：`02-control` MCP 对外契约——回环 HTTP/薄桥/CLI、调用铁律、46 静态工具表、动态网关、Tasks 双模、返回值防误读与 31 错误码。
+> **定位**：`02-control` MCP 对外契约——回环 HTTP/薄桥/CLI、调用铁律、48 静态工具表、动态网关、Tasks 双模、返回值防误读与 31 错误码。
 > **不管**：Grant/确认卡/闸门/审计（`control-plane.md`）；标签（`../01-browser/tab-model.md`）；插件伴生协议（`../03-packages/companion-rpa.md`）。
 
-状态：现行（回环 HTTP、stdio 薄桥/`ginko` CLI、46 静态工具、动态 `<pkg>.*` 网关与 Tasks 已落地）。
+状态：现行（回环 HTTP、stdio 薄桥/`ginko` CLI、48 静态工具、动态 `<pkg>.*` 网关与 Tasks 已落地）。
 
 ## 0. 速览
 
 - **传输与防线**：回环 Streamable HTTP（`127.0.0.1:<port>/mcp`+Bearer）为主入口，兼容 `ginko mcp` stdio→UDS/管道；严校 `Host`、拒 `Origin`、令牌只存 `sha256`（§1）。
-- **工具面**：非 `human-only` 全可见、调用期走策略（§2、§4）；§3.1 交付 46 静态工具（`check:caps` 校验），启用插件伴生动态注册 `<pkg>.*`。
+- **工具面**：非 `human-only` 按角色隔离（外部 43 + 伴生专用 5）、调用期走策略（§2、§4）；§3.1 交付 48 静态工具（`check:caps` 校验），启用插件伴生动态注册 `<pkg>.*`。
 - **长任务与错误**：Tasks 按 `taskSupport: 'optional'` 动态启用否则轮询（§5）；返回值防误读（§6）；全量错误码见 §7。
 
 ## 1. 传输、配对握手与 `ginko` CLI
@@ -24,7 +24,7 @@
 
 已启用平台插件伴生经 `rpa.companion.reportState` 动态注册 `<packageId>.*`（如示例插件 `hello.*`，校验 `${packageId}.` 前缀、禁 `human-only` 与覆写静态能力，变更发 `notifications/tools/list_changed`），经 `ControlGate` 审批与审计后转发伴生，停包卸载。
 
-### 3.1 M1 交付工具集（46 静态工具，`check:caps` 校验一致）
+### 3.1 M1/M2 交付工具集（48 静态工具，`check:caps` 校验一致；带 `[伴生专用]` 仅对 `companion` 凭据可见）
 
 | 工具名 | 要点 | 档位 |
 | --- | --- | --- |
@@ -41,13 +41,13 @@
 | `bookmark.createFolder` / `bookmark.update` / `bookmark.move` / `bookmark.add` / `bookmark.remove` | 书签与文件夹增改移删（写全局必卡仅这次） | `system` |
 | `history.search` / `download.list` | 历史搜索与下载列表 | `read` |
 | `history.clear` / `settings.update` | 清理历史 / 更新非敏感配置 | `system` |
-| `settings.get` / `grant.list` / `grant.capabilities` / `grant.request` / `grant.revoke` / `confirmation.status` | 恒放行：配置、Grant、目录、申权、撤权、查卡 | `read` |
-| `platform.identityProbe` | 声明式登录/风控/身份探针（fail-closed，零明文 Cookie） | `read` |
-| `platform.signedFetch` / `platform.downloadFile` / `rpa.companion.reportState` / `rpa.companion.syncBindings` | 只读签名抓取 / 白名单流式下载 / 伴生上报与动态工具 / 会话锁同步 | `act` |
+| `settings.get` / `grant.list` / `grant.capabilities` / `ginko.overview` / `pkg.skill` / `grant.request` / `grant.revoke` / `confirmation.status` | 恒放行：配置、Grant、目录、总览与技能 L1/L2、申权、撤权、查卡 | `read` |
+| `platform.identityProbe` | `[伴生专用]` 声明式登录/风控/身份探针（fail-closed，零明文 Cookie） | `read` |
+| `platform.signedFetch` / `platform.downloadFile` / `rpa.companion.reportState` / `rpa.companion.syncBindings` | `[伴生专用]` 只读签名抓取 / 白名单流式下载 / 伴生上报与动态工具 / 会话锁同步 | `act` |
 
 ### 3.2 M3 扩展工具集（占位）
 
-不参 `check:caps`（平台数据与实体工具已归伴生动态 `<pkg>.*`）：`script.*`、`pkg.{list,describe,skill,draft,test,trial,submit}`、`data.{plan,connector}.*`、`system.*` 与平台包结构化 `action`（`pkg.start/stop` 恒 `human-only`）。
+不参 `check:caps`（平台数据与实体工具已归伴生动态 `<pkg>.*`）：`script.*`、`pkg.{list,describe,draft,test,trial,submit}`、`data.{plan,connector}.*`、`system.*` 与平台包结构化 `action`（`pkg.start/stop` 恒 `human-only`）。
 
 ### 3.3 `page.snapshot` / `page.read` 裁剪与多帧聚合
 
@@ -55,7 +55,7 @@
 
 ## 4. 可见性与放行解耦
 
-`tools/list` 全暴露非 `human-only`（含 `<pkg>.*`），`description` 附当前授权范围；调用期越界非 `read` 出卡、越界 `read` 返 `GRANT_DENIED`。WebMCP 挂 `webmcp.<sessionId>.<tool>`；`page.evaluate` 恒可见但默认关、绑实体永久锁死（I21）。
+`tools/list` 按凭据角色切分：外部 Agent 暴露非 `human-only`/`companionOnly` 工具（43 静态 + 动态 `<pkg>.*`），不重复拼接授权后缀（授权概览收敛至握手动态 `instructions` 与 `ginko.overview` / `grant.list`）；`companion` 凭据另可见 5 项内部伴生工具，`ControlGate` 拦截非伴生直调。调用期越界非 `read` 出卡、越界 `read` 返 `GRANT_DENIED`。WebMCP 挂 `webmcp.<sessionId>.<tool>`；`page.evaluate` 恒可见但默认关、绑实体永久锁死（I21）。
 
 ## 5. Tasks 双模与轮询降级
 

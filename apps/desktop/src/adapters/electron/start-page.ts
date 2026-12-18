@@ -219,6 +219,9 @@ export async function startStartPageServer(deps: StartPageDeps): Promise<StartPa
       }
       const history = deps.store.searchHistory({ sessionId, limit: 1 })
       const firstRun = history.length === 0
+      const hasExternalPairing = deps.store
+        .listPairings()
+        .some((item) => item.revokedAt === null && item.harnessKind !== 'companion')
       const shouldAutoAnimate = !animatedSessions.has(sessionId)
       if (shouldAutoAnimate) animatedSessions.add(sessionId)
       const currentTemplate = readCurrentSearchEngineTemplate(deps.store)
@@ -244,6 +247,7 @@ export async function startStartPageServer(deps: StartPageDeps): Promise<StartPa
           initialEngineLabel,
           initialPlaceholder,
           firstRun,
+          showPairingHint: !hasExternalPairing,
         },
         assetOptions,
       )

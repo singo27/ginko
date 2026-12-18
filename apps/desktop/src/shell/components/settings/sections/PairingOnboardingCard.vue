@@ -115,7 +115,7 @@
           </div>
         </div>
 
-        <!-- 第 4 步：可选快速授权（默认折叠，保持 0 预授安全基线） -->
+        <!-- 第 4 步：起步权限（未连接默认折叠；绿灯接通后自动展开三选一，默认推荐只看不动 + plugin:*:read） -->
         <div class="rounded-lg border border-border-subtle">
           <button
             type="button"
@@ -124,21 +124,86 @@
             @click="quickGrantOpen = !quickGrantOpen"
           >
             <div class="flex items-center gap-2">
-              <span>可选：配置起步权限</span>
+              <span>起步权限（三选一）</span>
               <span class="rounded bg-well px-1.5 py-0.5 text-2xs font-normal text-text-muted">
-                {{ quickGrantDone ? '已添加起步权限' : '当前默认 0 预授（仅可发现身份）' }}
+                {{
+                  quickGrantDone
+                    ? '已配置起步权限'
+                    : strictModeChosen
+                      ? '已选择严格模式（0 预授）'
+                      : '当前默认 0 预授（连接绿灯后自动展开）'
+                }}
               </span>
             </div>
             <span class="text-2xs text-text-muted">{{ quickGrantOpen ? '收起' : '展开' }}</span>
           </button>
 
-          <div v-if="quickGrantOpen" class="space-y-2.5 border-t border-border-subtle bg-well/35 p-3">
-            <p class="text-2xs text-text-muted">
-              选中 1 个常用身份即可免弹窗开始干活，其他身份保持物理隔离；之后随时可在下方凭据列表增删改。
-            </p>
+          <div v-if="quickGrantOpen" class="space-y-3 border-t border-border-subtle bg-well/35 p-3">
+            <div class="grid gap-2 sm:grid-cols-3" data-testid="starter-grant-choices">
+              <button
+                type="button"
+                :class="
+                  cn(
+                    'rounded-lg border p-2.5 text-left transition',
+                    quickPreset === 'readonly'
+                      ? 'border-accent bg-accent/10'
+                      : 'border-border-subtle bg-surface hover:bg-well/60',
+                  )
+                "
+                data-testid="starter-choice-readonly"
+                @click="quickPreset = 'readonly'"
+              >
+                <div class="flex items-center justify-between gap-1">
+                  <span class="text-xs font-semibold text-text-primary">只看不动</span>
+                  <span class="rounded bg-accent/15 px-1.5 py-0.5 text-2xs font-medium text-accent">推荐</span>
+                </div>
+                <p class="mt-1 text-2xs leading-4 text-text-muted">
+                  授予所选 1 身份只读浏览 + 已启用插件数据只读，零阻塞体验查询与阅读。
+                </p>
+              </button>
+
+              <button
+                type="button"
+                :class="
+                  cn(
+                    'rounded-lg border p-2.5 text-left transition',
+                    quickPreset === 'operate'
+                      ? 'border-accent bg-accent/10'
+                      : 'border-border-subtle bg-surface hover:bg-well/60',
+                  )
+                "
+                data-testid="starter-choice-operate"
+                @click="quickPreset = 'operate'"
+              >
+                <div class="text-xs font-semibold text-text-primary">允许操作网页</div>
+                <p class="mt-1 text-2xs leading-4 text-text-muted">
+                  所选身份只读 + 自有标签交互 + 插件只读（借用人标签与高危写仍走收件箱确认）。
+                </p>
+              </button>
+
+              <button
+                type="button"
+                :class="
+                  cn(
+                    'rounded-lg border p-2.5 text-left transition',
+                    quickPreset === 'strict'
+                      ? 'border-accent bg-accent/10'
+                      : 'border-border-subtle bg-surface hover:bg-well/60',
+                  )
+                "
+                data-testid="starter-choice-strict"
+                @click="quickPreset = 'strict'"
+              >
+                <div class="text-xs font-semibold text-text-primary">严格模式（0 预授）</div>
+                <p class="mt-1 text-2xs leading-4 text-text-muted">
+                  保持 0 预授基线，仅可发现身份与技能，所有读写按需逐次经收件箱确认。
+                </p>
+              </button>
+            </div>
+
             <div class="flex flex-wrap items-end gap-2">
-              <div class="min-w-[160px] flex-1">
-                <label class="mb-1 block text-2xs text-text-secondary">身份</label>
+              <div v-if="quickPreset !== 'strict'" class="min-w-[160px] flex-1">
+                <label class="mb-1 block text-2xs text-text-secondary">授权身份</label>
                 <select v-model="quickSessionId" class="shell-field !mb-0 !h-[30px] !text-xs">
                   <option value="" disabled>选择身份</option>
                   <option v-for="session in sessions" :key="session.id" :value="session.id">
@@ -146,14 +211,7 @@
                   </option>
                 </select>
               </div>
-              <div class="w-[140px]">
-                <label class="mb-1 block text-2xs text-text-secondary">深度</label>
-                <select v-model="quickDepth" class="shell-field !mb-0 !h-[30px] !text-xs">
-                  <option value="readonly">只读（看）</option>
-                  <option value="operate">操作（看 + 动）</option>
-                </select>
-              </div>
-              <div class="w-[120px]">
+              <div v-if="quickPreset !== 'strict'" class="w-[120px]">
                 <label class="mb-1 block text-2xs text-text-secondary">有效期</label>
                 <select v-model="quickTtl" class="shell-field !mb-0 !h-[30px] !text-xs">
                   <option value="today">仅今天</option>
@@ -164,11 +222,19 @@
               <button
                 type="button"
                 class="shell-btn-primary !h-[30px] shrink-0"
-                :disabled="quickSessionId === '' || quickSubmitting"
+                :disabled="(quickPreset !== 'strict' && quickSessionId === '') || quickSubmitting"
                 data-testid="quick-grant-submit"
                 @click="applyQuickGrant"
               >
-                {{ quickSubmitting ? '授权中…' : '立即授权' }}
+                {{
+                  quickSubmitting
+                    ? '授权中…'
+                    : quickPreset === 'strict'
+                      ? '保持 0 预授'
+                      : quickPreset === 'readonly'
+                        ? '开启只读起步'
+                        : '授予操作权限'
+                }}
               </button>
             </div>
           </div>
@@ -291,8 +357,9 @@ const { createGrant } = useGrants()
 
 const quickGrantOpen = ref(false)
 const quickGrantDone = ref(false)
+const strictModeChosen = ref(false)
 const quickSessionId = ref(props.defaultSessionId || props.sessions[0]?.id || '')
-const quickDepth = ref<GrantAdminDepth>('operate')
+const quickPreset = ref<'readonly' | 'operate' | 'strict'>('readonly')
 const quickTtl = ref<GrantAdminTtl>('30d')
 const quickSubmitting = ref(false)
 const manualOpen = ref(false)
@@ -307,8 +374,16 @@ watch(
   { immediate: true },
 )
 
+watch(isCreatedClientConnected, (connected) => {
+  if (connected && !quickGrantDone.value && !strictModeChosen.value) {
+    quickGrantOpen.value = true
+  }
+})
+
 async function onGenerate(): Promise<void> {
   quickGrantDone.value = false
+  strictModeChosen.value = false
+  quickPreset.value = 'readonly'
   quickGrantOpen.value = false
   manualOpen.value = false
   await createPairing()
@@ -316,13 +391,20 @@ async function onGenerate(): Promise<void> {
 
 async function applyQuickGrant(): Promise<void> {
   const pairing = createdPairing.value
-  if (pairing === null || quickSessionId.value === '' || quickSubmitting.value) return
+  if (pairing === null || quickSubmitting.value) return
+  if (quickPreset.value === 'strict') {
+    strictModeChosen.value = true
+    quickGrantOpen.value = false
+    return
+  }
+  if (quickSessionId.value === '') return
   quickSubmitting.value = true
   try {
+    const depth: GrantAdminDepth = quickPreset.value
     const grant = await createGrant({
       clientId: pairing.clientId,
       scopeKind: 'session',
-      depth: quickDepth.value,
+      depth,
       sessionId: quickSessionId.value,
       ttl: quickTtl.value,
     })

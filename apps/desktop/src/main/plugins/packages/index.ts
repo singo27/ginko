@@ -24,8 +24,10 @@ import {
 import { scanInstalledPackages } from './installed'
 import { replayStartedPackages } from './replay'
 import { PackageRuntime } from './runtime'
+import { createPackageSkillsSyncer } from './skills-loader'
 import { packagesRoot, startPackageFromDisk } from './start'
 import { PackageStoreService, type PackageStoreConfig } from './store'
+import { startSilentCatalogCheckTimer } from './store-helpers'
 
 export const PACKAGES_CAPABILITIES: readonly CommandName[] = [
   'pkg.start',
@@ -95,7 +97,7 @@ export const packagesPlugin: Plugin.Object<PackagesPluginConfig | undefined> = {
       issuePairingToken: async (manifest) => {
         const created = ctx.core.pairing.create({
           displayName: manifest.displayName ?? `Companion:${manifest.companionId}`,
-          harnessKind: 'generic',
+          harnessKind: 'companion',
         })
         ctx.core.grants.createCompanionHeartbeatGrant(created.pairing.clientId)
         ensureCompanionCollectGrantForBindings(ctx, runtime, created.pairing.clientId, manifest.packageId)
@@ -113,8 +115,17 @@ export const packagesPlugin: Plugin.Object<PackagesPluginConfig | undefined> = {
       onWarning: (message, details) => !pluginDisposed && ctx.core.onWarning(message, details),
       ...config?.companion,
     })
-    ctx.effect(() => () => ((pluginDisposed = true), companionHost.dispose()), 'packages.companionHost')
-    ctx.on('ginko:packages/changed', (startedIds) => void companionHost.syncStartedPackages(startedIds))
+    const syncSkills = createPackageSkillsSyncer(
+      ctx,
+      () => installedPackages,
+      () => pluginDisposed,
+      runtime,
+    )
+    ctx.effect(
+      () => () => ((pluginDisposed = true), ctx.mcpServer?.syncPackageSkills?.([]), companionHost.dispose()),
+      'packages.companionHost',
+    )
+    ctx.on('ginko:packages/changed', (ids) => (void companionHost.syncStartedPackages(ids), syncSkills(ids)))
     bindCompanionCapabilities(ctx, runtime, companionHost)
     store = new PackageStoreService(ctx, runtime, {
       isPackaged: ctx.core.isPackaged ?? true,
@@ -138,11 +149,10 @@ export const packagesPlugin: Plugin.Object<PackagesPluginConfig | undefined> = {
 
     const detachStoppedWorkspaceViews = (id: string, nextStarted: readonly string[]): void => {
       for (const state of ctx.windowManager.windows.values()) {
-        if (state.viewMode.kind === 'workspace' && state.viewMode.packageId === id) {
-          state.viewMode = { kind: 'browse' }
-          ctx.windowManager.applyPlan(state.host.windowId)
-        }
-        if (state.viewMode.kind === 'data' && nextStarted.length === 0) {
+        if (
+          (state.viewMode.kind === 'workspace' && state.viewMode.packageId === id) ||
+          (state.viewMode.kind === 'data' && nextStarted.length === 0)
+        ) {
           state.viewMode = { kind: 'browse' }
           ctx.windowManager.applyPlan(state.host.windowId)
         }
@@ -160,7 +170,9 @@ export const packagesPlugin: Plugin.Object<PackagesPluginConfig | undefined> = {
               if (pluginDisposed) return
               void refreshInstalled().then(() => {
                 if (pluginDisposed) return
-                void companionHost.syncStartedPackages(getStartedPackageIds())
+                const ids = getStartedPackageIds()
+                void companionHost.syncStartedPackages(ids)
+                syncSkills(ids)
                 ctx.windowManager.broadcastAll()
               })
             }),
@@ -171,26 +183,17 @@ export const packagesPlugin: Plugin.Object<PackagesPluginConfig | undefined> = {
     const enableAutoCheck =
       config?.store?.autoCheck ?? (process.env['VITEST'] === undefined && process.env['GINKO_SELF_TEST'] !== '1')
     if (enableAutoCheck) {
-      ctx.effect(() => {
-        let interval: NodeJS.Timeout | undefined
-        const runSilentCheck = (): void => {
-          void store
-            .refreshCatalog()
-            .then(() => refreshInstalled())
-            .then(() => ctx.windowManager.broadcastAll())
-            .catch(() => undefined)
-        }
-        const initialTimer = setTimeout(() => {
-          runSilentCheck()
-          interval = setInterval(runSilentCheck, UPDATE_CHECK_INTERVAL_MS)
-          interval.unref?.()
-        }, UPDATE_CHECK_INITIAL_DELAY_MS)
-        initialTimer.unref?.()
-        return () => {
-          clearTimeout(initialTimer)
-          if (interval !== undefined) clearInterval(interval)
-        }
-      }, 'packages.autoUpdateCheck')
+      ctx.effect(
+        () =>
+          startSilentCatalogCheckTimer(UPDATE_CHECK_INITIAL_DELAY_MS, UPDATE_CHECK_INTERVAL_MS, () => {
+            void store
+              .refreshCatalog()
+              .then(() => refreshInstalled())
+              .then(() => ctx.windowManager.broadcastAll())
+              .catch(() => undefined)
+          }),
+        'packages.autoUpdateCheck',
+      )
     }
 
     ctx.on('ginko:tab/internal-link', (sessionId, action) => {

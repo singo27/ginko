@@ -186,6 +186,32 @@ describe('grant.request 确认卡与审计闭环', () => {
       expect(missingSession.error.code).toBe('INVALID_INPUT')
       expect(missingSession.error.message).toContain('身份不存在')
     }
+
+    const companionOnlyReq = await gate.execute({
+      caller: { kind: 'client', clientId: CLIENT, displayName: 'Harness', clientRole: 'external' },
+      capabilityId: 'grant.request',
+      rawInput: {
+        capabilities: ['rpa.companion.reportState'],
+        scope: { sessions: [SES_A], origins: ['https://example.com'] },
+        reason: 'try companion tool',
+      },
+    })
+    expect(companionOnlyReq.ok).toBe(false)
+    if (!companionOnlyReq.ok) expect(companionOnlyReq.error.code).toBe('INVALID_INPUT')
+
+    const schedulerCompanionCall = await gate.execute({
+      caller: { kind: 'scheduler', planId: 'plan_1' },
+      capabilityId: 'rpa.companion.reportState',
+      rawInput: {
+        companionId: 'comp_1',
+        packageId: 'demo',
+        version: '1.0.0',
+        heartbeatAt: 1_700_000_000_000,
+        plans: [],
+      },
+    })
+    expect(schedulerCompanionCall.ok).toBe(false)
+    if (!schedulerCompanionCall.ok) expect(schedulerCompanionCall.error.code).toBe('GRANT_DENIED')
   })
 
   it('点 once 被 INVALID_INPUT 拒绝；拒绝卡闭合 audit.result 且 traceId 一致', async () => {

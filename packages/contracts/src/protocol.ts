@@ -33,6 +33,7 @@ import type { PointDelta, Size, ViewportRect } from './geometry'
 import type { ProbeFrameInfo, ProbeSnapshotNode } from './probe-protocol'
 import type { NoticeSeverity, SurfaceRequest, SurfaceSpec } from './surface'
 import type { CloseBehavior } from './system-integration'
+import type { GinkoOverviewOutput, PkgSkillOutput } from './skills'
 import type { ThemePreference } from './theme'
 import type { DevicePermissionKind } from './permissions'
 import type { DevToolsDockMode, DevToolsStateView, WindowContentMode } from './window'
@@ -584,11 +585,14 @@ export type ChromeImportResult = {
   messages: string[]
 }
 
+/** 外部 AI Agent 的配对类型（不含内部伴生凭据）。 */
+export type ExternalHarnessKind = 'claude-code' | 'codex' | 'cursor' | 'generic'
+
 /** 配对（harness 接入）摘要；明文令牌只在创建当次返回一次。 */
 export type PairingSummary = {
   clientId: string
   displayName: string
-  harnessKind: 'claude-code' | 'codex' | 'cursor' | 'generic'
+  harnessKind: ExternalHarnessKind | 'companion'
   createdAt: number
   lastSeenAt: number | null
   revokedAt: number | null
@@ -1172,7 +1176,7 @@ export type CommandMap = {
   // 配对与收件箱（human-only；MCP 工具面物理不存在）
   'pairing.list': { input: Record<string, never>; output: { pairings: PairingSummary[] } }
   'pairing.create': {
-    input: { displayName: string; harnessKind: PairingSummary['harnessKind'] }
+    input: { displayName: string; harnessKind: ExternalHarnessKind }
     output: { clientId: string; token: string; tokenSha256: string }
   }
   'pairing.revoke': { input: { clientId: string }; output: { ok: true } }
@@ -1260,6 +1264,14 @@ export type CommandMap = {
         targetKind: string
       }>
     }
+  }
+  'ginko.overview': {
+    input: Record<string, never>
+    output: GinkoOverviewOutput
+  }
+  'pkg.skill': {
+    input: { skillId: string }
+    output: PkgSkillOutput
   }
   'grant.request': {
     input: {

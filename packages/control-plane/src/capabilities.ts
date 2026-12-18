@@ -81,6 +81,7 @@ export type CapabilityInfo = {
   description: string
   humanOnly: boolean
   viewAction: boolean
+  companionOnly: boolean
   targetKind: CapabilityTargetKind
   tabAccess?: TabAccess
   auditFields?: readonly string[]
@@ -105,6 +106,7 @@ function resolveSpec(spec: CapabilitySpec, id: string): CapabilityInfo {
     description: spec.description,
     humanOnly: spec.humanOnly === true,
     viewAction: spec.viewAction === true,
+    companionOnly: spec.companionOnly === true,
     targetKind: spec.targetKind,
     ...(spec.tabAccess !== undefined ? { tabAccess: spec.tabAccess } : {}),
     ...(spec.auditFields !== undefined ? { auditFields: spec.auditFields } : {}),

@@ -252,8 +252,8 @@ describe('动态 <packageId>.* 工具注册 → buildToolList 导出 → 可逆�
   it('动态工具进入 tools/list（保留嵌套 inputSchema、taskSupport 与非 read 的 confirmationId），卸载后立即消失', async () => {
     const { registry, gate, disposers } = setup()
     const tools = buildToolList(registry.list())
-    // 46 条静态暴露工具 + 4 条动态插件工具 = 50 条
-    expect(tools).toHaveLength(50)
+    // 48 条静态暴露工具 + 4 条动态插件工具 = 52 条
+    expect(tools).toHaveLength(52)
 
     const queryTool = tools.find((t) => t.name === DYNAMIC_QUERY_ID)
     expect(queryTool).toBeDefined()
@@ -266,13 +266,13 @@ describe('动态 <packageId>.* 工具注册 → buildToolList 导出 → 可逆�
     expect(Object.hasOwn(importTool!.inputSchema.properties, 'confirmationId')).toBe(true)
     expect(importTool?.inputSchema.required).toEqual(['entityRef'])
 
-    // 卸载动态工具后，buildToolList 回到 46 条静态工具，ControlGate 调用返回 NOT_FOUND
+    // 卸载动态工具后，buildToolList 回到 48 条静态工具，ControlGate 调用返回 NOT_FOUND
     disposers.disposeQuery()
     disposers.disposeImport()
     disposers.disposeRevert()
     disposers.disposeEntityUpdate()
 
-    expect(buildToolList(registry.list())).toHaveLength(46)
+    expect(buildToolList(registry.list())).toHaveLength(48)
     const afterDispose = await gate.execute({
       caller: human,
       capabilityId: DYNAMIC_QUERY_ID,

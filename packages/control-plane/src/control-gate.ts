@@ -36,7 +36,7 @@ import { ALL_CAPABILITY_SCHEMAS, toolRequiresTarget } from './tool-schemas'
 
 export type ControlCaller =
   | { kind: 'human'; windowId: string; viewKind: ViewKind }
-  | { kind: 'client'; clientId: string; displayName: string }
+  | { kind: 'client'; clientId: string; displayName: string; clientRole?: 'external' | 'companion' }
   | { kind: 'scheduler'; planId: string }
 
 export type ControlGateExecuteInput = {
@@ -304,6 +304,13 @@ export class ControlGate {
     if (input.caller.kind !== 'human' && (definition.humanOnly || definition.viewAction)) {
       throw new GinkoError('GRANT_DENIED', `工具不存在或不可编程：${input.capabilityId}`)
     }
+    if (
+      definition.companionOnly &&
+      input.caller.kind !== 'human' &&
+      (input.caller.kind !== 'client' || input.caller.clientRole !== 'companion')
+    ) {
+      throw new GinkoError('GRANT_DENIED', `工具仅对插件伴生进程开放：${input.capabilityId}`)
+    }
     if (input.caller.kind === 'human' && !isCapabilityAllowedForViewKind(input.caller.viewKind, definition.id)) {
       const viewKind = input.caller.viewKind
       const deniedCause = this.newCause()
@@ -368,7 +375,7 @@ export class ControlGate {
     }
     validateAgainstJsonSchema(schema, filled)
     if (definition.id === 'grant.request') {
-      this.assertGrantRequestInput(filled)
+      this.assertGrantRequestInput(filled, input.caller)
     }
 
     // 3. 权威目标反查：`system` 域只读（纵深防御第一层）——写类能力不得以 `system.*` 为目标。
@@ -958,11 +965,12 @@ export class ControlGate {
     return {}
   }
 
-  private assertGrantRequestInput(args: NormalizedArgs): void {
+  private assertGrantRequestInput(args: NormalizedArgs, caller: ControlCaller): void {
     const capabilities = args.capabilities
     if (!Array.isArray(capabilities) || capabilities.length === 0) {
       throw new GinkoError('INVALID_INPUT', 'capabilities 不能为空')
     }
+    const isCompanionCaller = caller.kind === 'client' && caller.clientRole === 'companion'
     const requestable = new Set<string>(
       this.registry
         .list()
@@ -970,6 +978,7 @@ export class ControlGate {
           (capability) =>
             !capability.humanOnly &&
             !capability.viewAction &&
+            (!capability.companionOnly || isCompanionCaller) &&
             !isWriteTierCapability(capability.id, () => capability.tier as PolicyTier),
         )
         .map((capability) => capability.id),

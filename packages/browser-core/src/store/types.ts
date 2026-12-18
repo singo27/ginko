@@ -192,7 +192,7 @@ export type MaintenanceStateRecord = {
 export type PairingRecord = {
   clientId: string
   displayName: string
-  harnessKind: 'claude-code' | 'codex' | 'cursor' | 'generic'
+  harnessKind: 'claude-code' | 'codex' | 'cursor' | 'generic' | 'companion'
   tokenSha256: string
   createdAt: number
   lastSeenAt: number | null

@@ -9,6 +9,7 @@ import { GinkoError } from '@ginko/browser-core'
 import {
   PLUGIN_READ_CAPABILITY,
   assertAllowedGrantOriginPattern,
+  isCompanionPairing,
   isWriteTierCapability,
   openGrantRequestConfirmation,
   type Grant,
@@ -55,14 +56,19 @@ export function listClientGrants(ctx: Context, clientId: string): CommandOutput<
   }
 }
 
-export function listExposedGrantCapabilities(ctx: Context): CommandOutput<'grant.capabilities'> {
+export function listExposedGrantCapabilities(ctx: Context, clientId?: string): CommandOutput<'grant.capabilities'> {
+  const isExternalClient =
+    clientId !== undefined && clientId !== 'human' && !isCompanionPairing(ctx.core.pairing.get(clientId))
   return {
-    capabilities: ctx.core.registry.listExposedCapabilities().map((capability) => ({
-      id: capability.id,
-      tier: capability.tier,
-      description: capability.description,
-      targetKind: capability.targetKind,
-    })),
+    capabilities: ctx.core.registry
+      .listExposedCapabilities()
+      .filter((capability) => !(isExternalClient && capability.companionOnly))
+      .map((capability) => ({
+        id: capability.id,
+        tier: capability.tier,
+        description: capability.description,
+        targetKind: capability.targetKind,
+      })),
   }
 }
 
@@ -102,9 +108,14 @@ export async function requestGrant(
       throw new GinkoError('INVALID_INPUT', 'scope.entities 含非法 entityRef')
     }
   }
+  const pairing = ctx.core.pairing.get(clientId)
+  const isCompanionClient = isCompanionPairing(pairing)
   const specById = new Map(ctx.core.registry.list().map((item) => [item.id as string, item]))
   for (const cap of input.capabilities) {
     const spec = specById.get(cap)
+    if (spec !== undefined && spec.companionOnly && !isCompanionClient) {
+      throw new GinkoError('INVALID_INPUT', `不可申请伴生内部能力：${cap}`)
+    }
     if (
       spec === undefined ||
       spec.humanOnly ||
@@ -124,7 +135,6 @@ export async function requestGrant(
       (sessionId) => ctx.sessionHost.getWriteGateStatus(sessionId).status === 'entity_bound_no_endpoints',
     )
   const writeGateStatus = hasBoundSessionWithoutEndpoints ? ('entity_bound_no_endpoints' as const) : undefined
-  const pairing = ctx.core.pairing.get(clientId)
   const opened = openGrantRequestConfirmation({
     confirmations: ctx.core.confirmations,
     audit: ctx.core.auditLog,

@@ -229,7 +229,13 @@ function readDownloadState(value: unknown): DownloadState {
 }
 
 function readHarnessKind(value: unknown): PairingRecord['harnessKind'] {
-  if (value === 'claude-code' || value === 'codex' || value === 'cursor' || value === 'generic') {
+  if (
+    value === 'claude-code' ||
+    value === 'codex' ||
+    value === 'cursor' ||
+    value === 'generic' ||
+    value === 'companion'
+  ) {
     return value
   }
   throw storageUnavailable(`browser.db 中出现未知 harness_kind：${String(value)}`)

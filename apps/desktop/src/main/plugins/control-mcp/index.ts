@@ -2,6 +2,7 @@
  * 控制面配对 / 确认卡 / Grant 与本机 MCP Server（Tier A，19 条能力，`provide: mcpServer`）。
  */
 import { FiberState, type Context, type Plugin } from '@ginko/cordis'
+import { isCompanionPairing } from '@ginko/control-plane'
 import type { CommandName } from '@ginko/contracts'
 import { McpServer } from '../../../adapters/mcp/mcp-server'
 import { logRecord } from '../../diagnostics'
@@ -19,6 +20,7 @@ import {
 } from './grants'
 import { buildMcpHttpStatus, clearMcpRuntimeFile, setMcpHttpPort, syncMcpRuntimeFile } from './http-port'
 import { createPairing, deletePairing, listPairings, revokePairing } from './pairing'
+import { buildGinkoOverview, getPkgSkill, SkillCatalog } from './skills'
 
 export const CONTROL_MCP_CAPABILITIES = [
   'pairing.list',
@@ -31,6 +33,8 @@ export const CONTROL_MCP_CAPABILITIES = [
   'confirmation.status',
   'grant.list',
   'grant.capabilities',
+  'ginko.overview',
+  'pkg.skill',
   'grant.request',
   'grant.revoke',
   'grant.admin.list',
@@ -47,7 +51,7 @@ const NOOP_MCP: McpServerService = {
   async stop() {},
 }
 
-function createMcpServer(ctx: Context, recentActivityAt: Map<string, number>): McpServer {
+function createMcpServer(ctx: Context, recentActivityAt: Map<string, number>, skillCatalog: SkillCatalog): McpServer {
   // 提前捕获核心服务引用：停机时 socket.destroy() 的异步 close 回调可能在 fiber 进入 UNLOADING/DISPOSED 后触发，
   // 若此时再读取 ctx.core 会触发 Cordis "cannot get required service in inactive context" 未捕获异常。
   const { paths, registry, pairing, grants, controlGate, appVersion, logger, confirmations, clock } = ctx.core
@@ -64,6 +68,7 @@ function createMcpServer(ctx: Context, recentActivityAt: Map<string, number>): M
     grants,
     gate: controlGate,
     version: appVersion,
+    getInstructions: () => skillCatalog.buildDynamicInstructions(),
     // 非致命告警落诊断日志：确认卡回收失败不得静默吞错（H4(b)）。
     onWarning: (event, data) => {
       logger?.write(logRecord({ level: 'warn', subsystem: 'mcp.server', event, msg: '确认卡回收失败', data }))
@@ -162,19 +167,35 @@ export const controlMcpPlugin: Plugin = {
   provide: ['mcpServer'],
   async apply(ctx: Context) {
     const recentActivityAt = new Map<string, number>()
+    const skillCatalog = new SkillCatalog()
     const shouldStartMcp =
       ctx.core.paths.mcpSocketPath !== '' ||
       (ctx.core.paths.mcpHttpPort !== undefined && ctx.core.paths.mcpHttpPort !== null)
-    const mcpServer: McpServerService = shouldStartMcp ? createMcpServer(ctx, recentActivityAt) : NOOP_MCP
+    const realMcpServer = shouldStartMcp ? createMcpServer(ctx, recentActivityAt, skillCatalog) : null
+    const mcpServer: McpServerService =
+      realMcpServer !== null
+        ? Object.assign(realMcpServer, {
+            syncPackageSkills: (entries: Parameters<SkillCatalog['syncPackageSkills']>[0]) =>
+              skillCatalog.syncPackageSkills(entries),
+            listSkills: () => skillCatalog.listSummaries(),
+          })
+        : {
+            ...NOOP_MCP,
+            syncPackageSkills: (entries) => skillCatalog.syncPackageSkills(entries),
+            listSkills: () => skillCatalog.listSummaries(),
+          }
     ctx.provide('mcpServer', mcpServer)
 
     ctx.projection.contributeApp(() => {
       const now = ctx.core.clock.now()
-      const activeIds = new Set<string>(mcpServer.activeClientIds?.() ?? [])
+      const activeIds = new Set<string>()
+      for (const clientId of mcpServer.activeClientIds?.() ?? []) {
+        if (!isCompanionPairing(ctx.core.pairing.get(clientId))) activeIds.add(clientId)
+      }
       for (const [clientId, ts] of recentActivityAt.entries()) {
         if (now - ts <= RECENT_ACTIVITY_WINDOW_MS) {
           const rec = ctx.core.pairing.get(clientId)
-          if (rec !== null && rec.revokedAt === null) activeIds.add(clientId)
+          if (rec !== null && rec.revokedAt === null && !isCompanionPairing(rec)) activeIds.add(clientId)
         } else {
           recentActivityAt.delete(clientId)
         }
@@ -199,7 +220,9 @@ export const controlMcpPlugin: Plugin = {
       confirmationStatus(ctx, inv.clientId, input.confirmationId),
     )
     ctx.capabilities.bind('grant.list', (_input, inv) => listClientGrants(ctx, inv.clientId))
-    ctx.capabilities.bind('grant.capabilities', () => listExposedGrantCapabilities(ctx))
+    ctx.capabilities.bind('grant.capabilities', (_input, inv) => listExposedGrantCapabilities(ctx, inv.clientId))
+    ctx.capabilities.bind('ginko.overview', (_input, inv) => buildGinkoOverview(ctx, inv.clientId, skillCatalog))
+    ctx.capabilities.bind('pkg.skill', (input) => getPkgSkill(skillCatalog, input.skillId))
     ctx.capabilities.bind('grant.request', (input, inv) => requestGrant(ctx, inv.clientId, input))
     ctx.capabilities.bind('grant.revoke', (input, inv) => revokeGrant(ctx, inv.clientId, input.grantId))
     ctx.capabilities.bind('grant.admin.list', (input) => listAdminGrants(ctx, input.clientId))

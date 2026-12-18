@@ -435,3 +435,9 @@ body.start-page {
 .hint-link:hover {
   color: var(--fg);
 }
+
+.hint-sep {
+  margin: 0 10px;
+  color: var(--border-strong);
+  user-select: none;
+}

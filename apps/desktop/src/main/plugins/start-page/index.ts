@@ -19,15 +19,17 @@ export const startPagePlugin: Plugin = {
       const uiCommand =
         action === 'migration'
           ? ({ type: 'open-migration' } as const)
-          : action === 'identities'
-            ? ({ type: 'open-settings', section: 'identities' } as const)
-            : action === 'diagnostics'
-              ? ({ type: 'open-settings', section: 'diagnostics' } as const)
-              : action === 'system'
-                ? ({ type: 'open-settings', section: 'system' } as const)
-                : action === 'settings'
-                  ? ({ type: 'open-settings' } as const)
-                  : null
+          : action === 'pairing'
+            ? ({ type: 'open-settings', section: 'pairing' } as const)
+            : action === 'identities'
+              ? ({ type: 'open-settings', section: 'identities' } as const)
+              : action === 'diagnostics'
+                ? ({ type: 'open-settings', section: 'diagnostics' } as const)
+                : action === 'system'
+                  ? ({ type: 'open-settings', section: 'system' } as const)
+                  : action === 'settings'
+                    ? ({ type: 'open-settings' } as const)
+                    : null
       if (uiCommand !== null) ctx.windowManager.sendUiCommand(windowId, uiCommand)
     })
 

@@ -64,6 +64,7 @@ function fakeCapability(overrides: Pick<CapabilityInfo, 'id'> & Partial<Omit<Cap
     description: '测试用假能力',
     humanOnly: false,
     viewAction: false,
+    companionOnly: false,
     targetKind: 'none',
     ...overrides,
   }
@@ -76,9 +77,10 @@ const EMPTY_INPUT_CAPABILITIES = [
   'settings.get',
   'grant.list',
   'grant.capabilities',
+  'ginko.overview',
 ]
 
-/** 纯净底座静态交付 MCP 工具集（46 条，零内置 `data.*`）。 */
+/** 纯净底座静态交付 MCP 工具集（48 条，含 5 条 companionOnly，零内置 `data.*`）。 */
 const M1_PROTOCOL_TOOLS = [
   'session.list',
   'session.status',
@@ -118,6 +120,8 @@ const M1_PROTOCOL_TOOLS = [
   'settings.update',
   'grant.list',
   'grant.capabilities',
+  'ginko.overview',
+  'pkg.skill',
   'grant.request',
   'grant.revoke',
   'confirmation.status',
@@ -545,6 +549,8 @@ describe('MCP 工具清单（tools/list 派生）', () => {
       'settings.update',
       'grant.list',
       'grant.capabilities',
+      'ginko.overview',
+      'pkg.skill',
       'grant.request',
       'grant.revoke',
       'confirmation.status',

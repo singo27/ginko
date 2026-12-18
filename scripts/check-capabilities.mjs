@@ -7,7 +7,7 @@
  *   3. `docs/design/02-control/mcp-protocol.md` §3.1 表首列工具名（兼容 `` `a.b` `` 与 `` `a.b` / `c.d` ``）；
  *   4. `docs/state/status.md` 声称的「精确暴露 **N** 工具」与「注册表 **N** 能力」（找不到则跳过）；
  *   5. `apps/desktop/src/main/plugins/mount.ts` 的 16+1 插件装配与各插件 `ownedCapabilities`：
- *      并集必须恰等于目录 148 条、无跨插件重复，且 8 `required` + 8 `optional` + 1 自测；
+ *      并集必须恰等于目录 150 条、无跨插件重复，且 8 `required` + 8 `optional` + 1 自测；
  *   6. `mcp-protocol.md` §3.1 末列「档位」与目录 `tier` 逐行一致。
  *
  * 解析纪律（宁可报「解析异常」硬失败，也不静默放过）：
@@ -31,8 +31,8 @@ const SCHEMAS_FILE = 'packages/control-plane/src/tool-schemas.ts'
 const PROTOCOL_FILE = 'docs/design/02-control/mcp-protocol.md'
 const STATUS_FILE = 'docs/state/status.md'
 const MIN_CAPABILITY_BLOCKS = 90
-/** 能力目录精确条数（`docs/design/host-composition.md` §6.2 的 148 分解）；删改能力必须同步改这里。 */
-const EXPECTED_CAPABILITIES = 148
+/** 能力目录精确条数（`docs/design/host-composition.md` §6.2 的 150 分解）；删改能力必须同步改这里。 */
+const EXPECTED_CAPABILITIES = 150
 const TOOL_NAME_PATTERN = /^[a-z][A-Za-z0-9]*(\.[A-Za-z0-9]+)+$/
 const MOUNT_FILE = 'apps/desktop/src/main/plugins/mount.ts'
 const PLUGINS_DIR = 'apps/desktop/src/main/plugins'

@@ -28,17 +28,17 @@ let loaded = false
 
 export function buildAiSetupPrompt(url: string, token: string): string {
   return [
-    '请帮我把本机正在运行的 Ginko 浏览器接入为你的 MCP 工具（Streamable HTTP）：',
+    '请帮我把本机正在运行的 Ginko 浏览器接入为你的 MCP 工具（Streamable HTTP），并完成初始化自检：',
     '',
     '- 服务名称：ginko',
     '- 传输协议：Streamable HTTP',
     `- URL：${url}`,
     `- 请求头：Authorization: Bearer ${token}`,
     '',
-    '请按以下步骤完成接入：',
-    '1. 如果你可以修改自己的 MCP 配置或执行 CLI（如 claude mcp add / codex mcp add / 编辑配置文件），请直接用上面的 URL 与 Bearer 令牌添加 ginko MCP 服务；',
-    '2. 如果你无法自动修改宿主配置，请直接输出适配你当前客户端的确切配置片段与粘贴步骤给我；',
-    '3. 配置完成后，请调用一次 session.list 验证连接是否成功，并告诉我你看到的身份列表（如需重启客户端生效请提示我）。',
+    '请依次完成以下三件事：',
+    '1. **配通 MCP**：如果你可以修改自己的 MCP 配置或执行 CLI（如 claude mcp add / codex mcp add / 编辑配置文件），请直接用上面的 URL 与 Bearer 令牌添加 ginko MCP 服务；如无法自动修改，请直接输出适配你当前客户端的确切配置片段与粘贴步骤。',
+    '2. **安装极薄 Router Skill（可选）**：如果你支持本机技能目录（如 ~/.claude/skills、~/.codex/skills、~/.cursor/skills、~/.agents/skills），请在 `ginko/SKILL.md` 写入一份极薄引导技能：说明“当任务需要访问用户已登录多账号网页、协同当前标签或使用 Ginko 已启用插件能力时优先使用 ginko MCP，先调 `ginko.overview` 再按需用 `pkg.skill` 拉取具体技能 SOP”。',
+    '3. **首轮总览与现成示例**：连接成功后立即调用一次 `ginko.overview`（恒放行只读），汇报你看到的身份列表、授权状态与已启用插件技能，并结合我的当前环境主动给我 **3 条马上就能直接发给你的现成指令示例**（如需重启客户端生效请提示我）。',
     '',
     '安全提示：该令牌仅作用于本机 127.0.0.1 回环地址，可随时在 Ginko「设置 → Agent 配对与授权」中吊销。',
   ].join('\n')

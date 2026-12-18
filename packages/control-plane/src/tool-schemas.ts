@@ -32,9 +32,15 @@ export type ToolListCapability = {
   description: string
   humanOnly: boolean
   viewAction: boolean
+  companionOnly?: boolean
   targetKind: CapabilityTargetKind
   inputSchema?: JsonSchema
   taskSupport?: 'optional'
+}
+
+export type BuildToolListOptions = {
+  /** 是否包含伴生内部工具（缺省 true 用于全量目录校验；外部对话 Agent 传 false 隐藏）。 */
+  includeCompanionOnly?: boolean
 }
 
 export type {
@@ -516,6 +522,18 @@ export const TOOL_INPUT_SCHEMAS: Record<string, JsonSchema> = {
   'settings.get': emptyInputSchema(),
   'grant.list': emptyInputSchema(),
   'grant.capabilities': emptyInputSchema(),
+  'ginko.overview': emptyInputSchema(),
+  'pkg.skill': {
+    type: 'object',
+    properties: {
+      skillId: {
+        type: 'string',
+        description: '技能唯一标识（<namespace>/<slug>，如 ginko/multi-account-browse）',
+      },
+    },
+    required: ['skillId'],
+    additionalProperties: false,
+  },
   'grant.request': {
     type: 'object',
     properties: {
@@ -1571,9 +1589,16 @@ export function assertTargetFieldInSchema(capability: ToolListCapability, schema
  * 由能力注册表派生 `tools/list`：过滤 `human-only` 与纯视图动作，其余每个能力必须有
  * `inputSchema`，且 `targetKind !== 'none'` 时目标 ID 必须在 `required` 中。
  */
-export function buildToolList(capabilities: ToolListCapability[]): McpToolDefinition[] {
+export function buildToolList(
+  capabilities: ToolListCapability[],
+  options: BuildToolListOptions = {},
+): McpToolDefinition[] {
+  const includeCompanionOnly = options.includeCompanionOnly ?? true
   return capabilities
-    .filter((capability) => !capability.humanOnly && !capability.viewAction)
+    .filter(
+      (capability) =>
+        !capability.humanOnly && !capability.viewAction && (includeCompanionOnly || capability.companionOnly !== true),
+    )
     .map((capability) => {
       const inputSchema =
         capability.inputSchema ?? ALL_CAPABILITY_SCHEMAS[capability.id] ?? TOOL_INPUT_SCHEMAS[capability.id]

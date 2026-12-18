@@ -910,6 +910,19 @@ export const M1_CAPABILITY_SPECS = [
     description: '返回注册表全部可申请能力目录及档位说明',
   },
   {
+    id: 'ginko.overview',
+    tier: 'read',
+    targetKind: 'none',
+    description: '恒放行只读总览：返回当前身份列表、本客户端授权摘要、已启用插件与全部可用技能 L1 路由目录',
+  },
+  {
+    id: 'pkg.skill',
+    tier: 'read',
+    targetKind: 'none',
+    auditFields: ['skillId'],
+    description: '恒放行只读技能拉取：按 skillId 返回底座通用技能或已启用插件技能的完整 L2 操作剧本（SOP）',
+  },
+  {
     id: 'grant.request',
     tier: 'read',
     targetKind: 'none',
@@ -1017,12 +1030,14 @@ export const M1_CAPABILITY_SPECS = [
   {
     id: 'platform.identityProbe',
     tier: 'read',
+    companionOnly: true,
     targetKind: 'session',
     description: '只读探测指定身份在目标平台包下的登录/风控健康与账号实体身份（不返 Cookie，异常 fail-closed unknown）',
   },
   {
     id: 'platform.signedFetch',
     tier: 'act',
+    companionOnly: true,
     targetKind: 'tab',
     tabAccess: 'owned-or-lent',
     auditFields: ['tabId', 'packageId', 'endpointId'],
@@ -1031,6 +1046,7 @@ export const M1_CAPABILITY_SPECS = [
   {
     id: 'platform.downloadFile',
     tier: 'act',
+    companionOnly: true,
     targetKind: 'session',
     auditFields: ['sessionId', 'packageId', 'expectedSourceId'],
     description:
@@ -1039,6 +1055,7 @@ export const M1_CAPABILITY_SPECS = [
   {
     id: 'rpa.companion.reportState',
     tier: 'act',
+    companionOnly: true,
     targetKind: 'none',
     auditFields: ['companionId', 'packageId'],
     description: '伴生 RPA 进程上报心跳与采集计划只读投影（仅写运行投影，不碰权威业务表）',
@@ -1046,6 +1063,7 @@ export const M1_CAPABILITY_SPECS = [
   {
     id: 'rpa.companion.syncBindings',
     tier: 'act',
+    companionOnly: true,
     targetKind: 'none',
     auditFields: ['companionId', 'packageId'],
     description:

@@ -26,8 +26,13 @@ export type CreatedPairing = {
   token: string
 }
 
-const HARNESS_KINDS: readonly HarnessKind[] = ['claude-code', 'codex', 'cursor', 'generic']
+const HARNESS_KINDS: readonly HarnessKind[] = ['claude-code', 'codex', 'cursor', 'generic', 'companion']
 const DISPLAY_NAME_MAX = 64
+
+/** 判定配对记录是否为插件伴生进程内部凭据（0032 / 决策 0067）。 */
+export function isCompanionPairing(pairing: Pick<PairingRecord, 'harnessKind'> | null | undefined): boolean {
+  return pairing?.harnessKind === 'companion'
+}
 
 export type PairingServiceOptions = {
   store: BrowserStore
