@@ -1,8 +1,8 @@
 @import 'tailwindcss';
 
-/* ── 设计基础 Token（Mac 轻液态玻璃 + 身份弥散底光 + 悬浮圆角主卡片 + html 16px 全整数标尺）──
- * 物理空间语义面：canvas（弥散环境光底面）/ control（玻璃态底面控件）/ card（高清晰悬浮主卡片）/ well（轻内凹输入槽）。
- * 默认深色熏黑液态玻璃，.theme-light 切换浅色冰川液态玻璃；10 色身份色板仍经 :root + .identity-* 注入。
+/* ── 设计基础 Token（macOS 原生毛玻璃材质 + 纯中性双主题 + 悬浮圆角主卡片 + html 16px 全整数标尺）──
+ * 物理空间语义面：canvas（macOS 原生毛玻璃薄纱 / Win·Linux 中性实底）/ control（克制毛玻璃控件）/ card（高清晰悬浮主卡片）/ well（轻内凹输入槽）。
+ * 默认深色中性毛玻璃，.theme-light 切换浅色中性毛玻璃；10 色身份色板仍经 :root + .identity-* 注入。
  */
 @theme {
   --font-sans:
@@ -75,16 +75,14 @@
   --sidebar-duration: 220ms;
   --sidebar-ease: cubic-bezier(0.22, 1, 0.36, 1);
 
-  /* 液态玻璃光学层（仅在 chrome 同渲染器内启用 backdrop-filter；跨视图浮层走高不透明磨砂底 + 折射高光边） */
-  --glass-blur: blur(16px) saturate(165%);
-  --glass-surface: rgba(34, 39, 50, 0.76);
-  --glass-surface-hover: rgba(255, 255, 255, 0.1);
-  --glass-rim: inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 0 0 0.5px rgba(255, 255, 255, 0.06);
-  --glass-rim-subtle: inset 0 1px 0 rgba(255, 255, 255, 0.09);
-  --ambient-top-sheen: rgba(255, 255, 255, 0.032);
-  --ambient-identity-top: 8%;
-  --ambient-identity-bottom: 5%;
-  --overlay-surface: linear-gradient(180deg, rgba(35, 40, 51, 0.97), rgba(26, 30, 38, 0.98));
+  /* macOS 原生毛玻璃极薄中性纱层与克制边缘（跨视图浮层走高不透明纯色磨砂底，去渐变） */
+  --vibrancy-veil: 10%;
+  --glass-blur: blur(12px) saturate(120%);
+  --glass-surface: rgba(34, 39, 50, 0.72);
+  --glass-surface-hover: rgba(255, 255, 255, 0.085);
+  --glass-rim: inset 0 0.5px 0 rgba(255, 255, 255, 0.14), inset 0 0 0 0.5px rgba(255, 255, 255, 0.06);
+  --glass-rim-subtle: inset 0 0.5px 0 rgba(255, 255, 255, 0.08);
+  --overlay-surface: rgba(28, 32, 41, 0.96);
 
   --shadow-card: 0 10px 28px rgba(0, 0, 0, 0.44), 0 2px 8px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.08);
   --shadow-settings-card: 0 1px 2px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.05);
@@ -97,7 +95,7 @@
   --shadow-modal: 0 22px 52px rgba(0, 0, 0, 0.6), 0 6px 16px rgba(0, 0, 0, 0.36);
 
   /* 标准滚动条色值（WCAG 1.4.11 非文本对比度 ≥ 3:1） */
-  --scrollbar-thumb: color-mix(in srgb, var(--color-text-muted) 75%, var(--color-card));
+  --scrollbar-thumb: color-mix(in oklab, var(--color-text-muted) 75%, var(--color-card));
   --scrollbar-track: transparent;
   scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 }
@@ -132,14 +130,12 @@
   --color-warning-ink: #b45309;
   --color-success: #16a34a;
 
-  --glass-surface: rgba(255, 255, 255, 0.84);
-  --glass-surface-hover: rgba(255, 255, 255, 0.68);
-  --glass-rim: inset 0 1px 0 rgba(255, 255, 255, 0.96), inset 0 0 0 0.5px rgba(255, 255, 255, 0.6);
-  --glass-rim-subtle: inset 0 1px 0 rgba(255, 255, 255, 0.78);
-  --ambient-top-sheen: rgba(255, 255, 255, 0.45);
-  --ambient-identity-top: 9%;
-  --ambient-identity-bottom: 6%;
-  --overlay-surface: linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(245, 248, 253, 0.98));
+  --vibrancy-veil: 8%;
+  --glass-surface: rgba(255, 255, 255, 0.78);
+  --glass-surface-hover: rgba(255, 255, 255, 0.56);
+  --glass-rim: inset 0 0.5px 0 rgba(255, 255, 255, 0.9), inset 0 0 0 0.5px rgba(255, 255, 255, 0.5);
+  --glass-rim-subtle: inset 0 0.5px 0 rgba(255, 255, 255, 0.7);
+  --overlay-surface: rgba(250, 251, 254, 0.96);
 
   --shadow-card: 0 8px 24px rgba(15, 23, 42, 0.08), 0 1px 4px rgba(15, 23, 42, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.92);
   --shadow-settings-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 3px 10px rgba(15, 23, 42, 0.025);
@@ -151,7 +147,7 @@
   --shadow-floating: 0 12px 32px rgba(15, 23, 42, 0.14), 0 2px 8px rgba(15, 23, 42, 0.07);
   --shadow-modal: 0 20px 48px rgba(15, 23, 42, 0.18), 0 4px 12px rgba(15, 23, 42, 0.08);
 
-  --scrollbar-thumb: color-mix(in srgb, var(--color-text-muted) 76%, var(--color-card));
+  --scrollbar-thumb: color-mix(in oklab, var(--color-text-muted) 76%, var(--color-card));
   --scrollbar-track: transparent;
   scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 }
@@ -183,6 +179,13 @@ body,
 body {
   font-size: var(--text-sm);
   line-height: 20px;
+}
+
+/* macOS 原生毛玻璃宿主：文档根节点必须透明，完整透出系统 NSVisualEffectView 磨砂质感 */
+:root:has(.shell-vibrancy),
+:root:has(.shell-vibrancy) body,
+:root:has(.shell-vibrancy) #app {
+  background: transparent;
 }
 
 /* Layer 4 / Layer 5 独立透明视图根节点：必须完全透明，保证底下 Layer 1 网页原尺寸实时透出 */
@@ -289,7 +292,7 @@ textarea {
   .shell-session-action-btn:focus-visible,
   .shell-notice-close:focus-visible,
   .shell-notice-more:focus-visible {
-    outline: 2px solid color-mix(in srgb, var(--color-accent) 65%, transparent);
+    outline: 2px solid color-mix(in oklab, var(--color-accent) 65%, transparent);
     outline-offset: 1px;
   }
 
@@ -298,21 +301,25 @@ textarea {
     --identity-color: var(--color-id-crimson);
   }
 
-  /* 主壳层画布：多层环境弥散光（仅 chrome 视图启用，overlay / notice 透明视图保持透出；右上角平滑回归 --color-canvas，确保 Win/Linux WCO 按钮无缝融底）。 */
+  /* 主壳层画布：去渐变设计——Win/Linux 走纯净中性实底（与 WCO 按钮无缝融底），macOS 仅叠极薄中性纱层完整透出原生 sidebar 毛玻璃。 */
   html:not(.shell-overlay-document) .shell-root {
     background-color: var(--color-canvas);
-    background-image:
-      radial-gradient(
-        ellipse 660px 420px at 8% 0%,
-        color-mix(in srgb, var(--identity-color) var(--ambient-identity-top), transparent),
-        transparent 68%
-      ),
-      radial-gradient(
-        ellipse 460px 520px at 0% 96%,
-        color-mix(in srgb, var(--identity-color) var(--ambient-identity-bottom), transparent),
-        transparent 66%
-      ),
-      radial-gradient(ellipse 520px 200px at 42% 0%, var(--ambient-top-sheen), transparent 72%);
+  }
+  html:not(.shell-overlay-document) .shell-root.shell-vibrancy {
+    --glass-surface: rgba(255, 255, 255, 0.13);
+    --glass-surface-hover: rgba(255, 255, 255, 0.075);
+    background-color: color-mix(in oklab, var(--color-canvas) var(--vibrancy-veil), transparent);
+  }
+  html:not(.shell-overlay-document) .shell-root.shell-vibrancy.theme-light {
+    --color-control: rgba(255, 255, 255, 0.34);
+    --color-control-hover: rgba(255, 255, 255, 0.54);
+    --glass-surface: rgba(255, 255, 255, 0.62);
+    --glass-surface-hover: rgba(255, 255, 255, 0.42);
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    html:not(.shell-overlay-document) .shell-root.shell-vibrancy {
+      background-color: var(--color-canvas);
+    }
   }
 
   /* 右侧唯一悬浮主卡片：Mac 式高清晰实色面板 + 柔和悬浮影 + 顶部折射高光 */
@@ -463,7 +470,7 @@ textarea {
     margin: 4px 12px;
   }
   .shell-session-pin-divider.active {
-    background: color-mix(in srgb, var(--color-accent) 55%, transparent);
+    background: color-mix(in oklab, var(--color-accent) 55%, transparent);
   }
 
   /* 展开态 40px 会话行：激活液态玻璃卡 + 左缘 3×24 身份竖条 + 无框原位图钉与更多菜单 */
@@ -500,7 +507,7 @@ textarea {
     height: 24px;
     border-radius: 2px;
     background: var(--identity-color);
-    box-shadow: 0 0 6px color-mix(in srgb, var(--identity-color) 35%, transparent);
+    box-shadow: 0 0 6px color-mix(in oklab, var(--identity-color) 35%, transparent);
   }
 
   /* 已固定行常态为右侧原位图钉留出 24px，长店名与状态徽标永不碰撞 */
@@ -511,7 +518,6 @@ textarea {
   .shell-session-row:hover:not(.shell-session-dragging) .shell-session-content,
   .shell-session-row:focus-within:not(.shell-session-dragging) .shell-session-content {
     mask-image: linear-gradient(90deg, #000 calc(100% - 66px), transparent calc(100% - 48px));
-    -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 66px), transparent calc(100% - 48px));
   }
   .shell-session-status {
     transition: opacity 110ms ease;
@@ -714,7 +720,7 @@ textarea {
   }
 
   .shell-lend-banner {
-    background: color-mix(in srgb, var(--identity-color) 13%, var(--color-card));
+    background: color-mix(in oklab, var(--identity-color) 13%, var(--color-card));
   }
   .shell-color-swatch {
     border-color: transparent;
@@ -816,7 +822,7 @@ textarea {
   .shell-omnibox:focus-within {
     background: var(--color-card);
     border-color: var(--color-accent);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent) 20%, transparent);
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-accent) 20%, transparent);
   }
   .shell-omnibox.danger {
     border-color: var(--color-danger);
@@ -825,25 +831,25 @@ textarea {
   /* 地址栏 / 工作区页头动态零抖动图标状态与角标（Agent 受控 + 授权待确认） */
   .shell-nav-btn.shell-nav-btn-agent-active {
     color: var(--color-accent);
-    background: color-mix(in srgb, var(--color-accent) 11%, transparent);
+    background: color-mix(in oklab, var(--color-accent) 11%, transparent);
   }
   .shell-nav-btn.shell-nav-btn-agent-active:hover:not(:disabled),
   .shell-nav-btn.shell-nav-btn-agent-active.active {
     color: var(--color-accent);
-    background: color-mix(in srgb, var(--color-accent) 18%, transparent);
+    background: color-mix(in oklab, var(--color-accent) 18%, transparent);
   }
 
   .shell-nav-btn.shell-nav-btn-agent-warn,
   .shell-nav-btn.shell-nav-btn-inbox-alert {
     color: var(--color-warning-ink);
-    background: color-mix(in srgb, var(--color-warning) 14%, transparent);
+    background: color-mix(in oklab, var(--color-warning) 14%, transparent);
   }
   .shell-nav-btn.shell-nav-btn-agent-warn:hover:not(:disabled),
   .shell-nav-btn.shell-nav-btn-agent-warn.active,
   .shell-nav-btn.shell-nav-btn-inbox-alert:hover:not(:disabled),
   .shell-nav-btn.shell-nav-btn-inbox-alert.active {
     color: var(--color-warning-ink);
-    background: color-mix(in srgb, var(--color-warning) 22%, transparent);
+    background: color-mix(in oklab, var(--color-warning) 22%, transparent);
   }
 
   /* 28×28 工具图标右上数字角标（稳态清晰，cutout 细环贴合 card 底面） */
@@ -956,7 +962,7 @@ textarea {
     width: 12px;
     height: 12px;
     border-radius: 9999px;
-    border: 1.75px solid color-mix(in srgb, var(--color-accent) 25%, transparent);
+    border: 1.75px solid color-mix(in oklab, var(--color-accent) 25%, transparent);
     border-top-color: var(--color-accent);
     animation: shell-spin 750ms linear infinite;
   }
@@ -995,25 +1001,25 @@ textarea {
     color: var(--color-text-primary);
   }
 
-  /* 标签栏横向滚动区：隐藏粗滚动条 + 左右 16px canvas 渐隐遮罩 */
-  .shell-bookmark-scroll {
-    scrollbar-width: none;
-  }
-  .shell-bookmark-scroll::-webkit-scrollbar {
-    display: none;
-  }
-
+  /* 标签栏横向滚动区：隐藏滚动条 + alpha mask-image 渐隐（原生毛玻璃底面下零色块接缝） */
+  .shell-bookmark-scroll,
   .shell-tabstrip-scroll {
     scrollbar-width: none;
   }
-  .shell-tabstrip-scroll::-webkit-scrollbar {
-    display: none;
+  @supports not (scrollbar-width: none) {
+    .shell-bookmark-scroll::-webkit-scrollbar,
+    .shell-tabstrip-scroll::-webkit-scrollbar {
+      display: none;
+    }
   }
-  .shell-tabstrip-fade-left {
-    background: linear-gradient(90deg, var(--color-canvas), transparent);
+  .shell-tabstrip-mask-left {
+    mask-image: linear-gradient(90deg, transparent, #000 18px);
   }
-  .shell-tabstrip-fade-right {
-    background: linear-gradient(270deg, var(--color-canvas), transparent);
+  .shell-tabstrip-mask-right {
+    mask-image: linear-gradient(270deg, transparent, #000 18px);
+  }
+  .shell-tabstrip-mask-left.shell-tabstrip-mask-right {
+    mask-image: linear-gradient(90deg, transparent, #000 18px, #000 calc(100% - 18px), transparent);
   }
 
   /* 侧栏过渡动画（与顶栏左段宽度 220ms cubic-bezier(0.22, 1, 0.36, 1) 同步 + 固定轨原地交叉编排） */
@@ -1302,8 +1308,8 @@ textarea {
   }
   .shell-btn-primary {
     background: var(--color-accent);
-    border-color: color-mix(in srgb, var(--color-accent) 85%, #ffffff);
-    box-shadow: 0 2px 6px color-mix(in srgb, var(--color-accent) 28%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.24);
+    border-color: color-mix(in oklab, var(--color-accent) 85%, #ffffff);
+    box-shadow: 0 2px 6px color-mix(in oklab, var(--color-accent) 28%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.24);
     color: #ffffff;
   }
   .shell-btn-primary:hover:not(:disabled) {
@@ -1311,11 +1317,11 @@ textarea {
   }
   .shell-btn-danger {
     color: var(--color-danger);
-    border-color: color-mix(in srgb, var(--color-danger) 45%, transparent);
-    background: color-mix(in srgb, var(--color-danger) 10%, var(--color-card));
+    border-color: color-mix(in oklab, var(--color-danger) 45%, transparent);
+    background: color-mix(in oklab, var(--color-danger) 10%, var(--color-card));
   }
   .shell-btn-danger:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--color-danger) 16%, var(--color-card));
+    background: color-mix(in oklab, var(--color-danger) 16%, var(--color-card));
   }
   .shell-btn:disabled,
   .shell-btn-primary:disabled,
@@ -1478,11 +1484,11 @@ textarea {
       color 120ms ease;
   }
   .shell-settings-nav-item:hover {
-    background: color-mix(in srgb, var(--color-well) 70%, transparent);
+    background: color-mix(in oklab, var(--color-well) 70%, transparent);
     color: var(--color-text-primary);
   }
   .shell-settings-nav-item.active {
-    background: color-mix(in srgb, var(--color-accent) 10%, var(--color-card));
+    background: color-mix(in oklab, var(--color-accent) 10%, var(--color-card));
     color: var(--color-text-primary);
     font-weight: 600;
   }
@@ -1504,7 +1510,7 @@ textarea {
   .shell-radio-option:focus-within,
   .shell-segmented-item:focus-visible,
   .shell-switch:focus-within .shell-switch-track {
-    outline: 2px solid color-mix(in srgb, var(--color-accent) 65%, transparent);
+    outline: 2px solid color-mix(in oklab, var(--color-accent) 65%, transparent);
     outline-offset: 1px;
   }
 
@@ -1551,8 +1557,8 @@ textarea {
     gap: 12px;
     padding: 12px 16px;
     border-radius: var(--radius-well);
-    border: 1px solid color-mix(in srgb, var(--color-warning) 38%, var(--color-border-subtle));
-    background: color-mix(in srgb, var(--color-warning) 10%, var(--color-settings-card));
+    border: 1px solid color-mix(in oklab, var(--color-warning) 38%, var(--color-border-subtle));
+    background: color-mix(in oklab, var(--color-warning) 10%, var(--color-settings-card));
     box-shadow: var(--shadow-settings-card);
   }
 
@@ -1582,10 +1588,10 @@ textarea {
     border-top: 0;
   }
   .shell-radio-option:hover:not(.is-disabled) {
-    background: color-mix(in srgb, var(--color-well) 50%, transparent);
+    background: color-mix(in oklab, var(--color-well) 50%, transparent);
   }
   .shell-radio-option.active {
-    background: color-mix(in srgb, var(--color-accent) 6%, var(--color-settings-card));
+    background: color-mix(in oklab, var(--color-accent) 6%, var(--color-settings-card));
   }
   .shell-radio-option.is-disabled {
     opacity: 0.5;
@@ -1642,8 +1648,8 @@ textarea {
     color: var(--color-text-secondary);
   }
   .shell-scope-badge-identity {
-    border-color: color-mix(in srgb, var(--identity-color) 42%, var(--color-border-subtle));
-    background: color-mix(in srgb, var(--identity-color) 12%, var(--color-card));
+    border-color: color-mix(in oklab, var(--identity-color) 42%, var(--color-border-subtle));
+    background: color-mix(in oklab, var(--identity-color) 12%, var(--color-card));
     color: var(--color-text-primary);
   }
 
@@ -1741,7 +1747,7 @@ textarea {
   }
   .shell-theme-card.active {
     border-color: var(--color-accent);
-    background: color-mix(in srgb, var(--color-accent) 8%, var(--color-card));
+    background: color-mix(in oklab, var(--color-accent) 8%, var(--color-card));
   }
 
   .shell-theme-preview {
@@ -1753,9 +1759,7 @@ textarea {
     overflow: hidden;
   }
   .shell-theme-preview-dark {
-    background:
-      radial-gradient(ellipse 90px 60px at 12% 10%, rgba(91, 155, 255, 0.12), transparent 72%),
-      #12141a;
+    background: #12141a;
     border-color: rgba(255, 255, 255, 0.14);
   }
   .shell-theme-preview-dark .shell-theme-preview-top {
@@ -1772,9 +1776,7 @@ textarea {
   }
 
   .shell-theme-preview-light {
-    background:
-      radial-gradient(ellipse 90px 60px at 12% 10%, rgba(0, 122, 255, 0.11), transparent 72%),
-      #e6ebf2;
+    background: #e6ebf2;
     border-color: rgba(15, 23, 42, 0.14);
   }
   .shell-theme-preview-light .shell-theme-preview-top {
@@ -1863,7 +1865,7 @@ textarea {
   }
 
   .shell-data-table tbody tr:hover {
-    background: color-mix(in srgb, var(--color-well) 65%, transparent);
+    background: color-mix(in oklab, var(--color-well) 65%, transparent);
   }
 
   .shell-data-table tfoot td {
@@ -1886,27 +1888,27 @@ textarea {
     height: 18px;
     padding: 0 6px;
     border-radius: 999px;
-    border: 1px solid color-mix(in srgb, var(--color-warning) 40%, var(--color-border-subtle));
-    background: color-mix(in srgb, var(--color-warning) 12%, var(--color-card));
+    border: 1px solid color-mix(in oklab, var(--color-warning) 40%, var(--color-border-subtle));
+    background: color-mix(in oklab, var(--color-warning) 12%, var(--color-card));
     color: var(--color-text-secondary);
     font-size: var(--text-2xs);
     white-space: nowrap;
   }
 
   .shell-data-chip-danger {
-    border-color: color-mix(in srgb, var(--color-danger) 40%, var(--color-border-subtle));
-    background: color-mix(in srgb, var(--color-danger) 12%, var(--color-card));
+    border-color: color-mix(in oklab, var(--color-danger) 40%, var(--color-border-subtle));
+    background: color-mix(in oklab, var(--color-danger) 12%, var(--color-card));
   }
 
   .shell-data-chip-success {
-    border-color: color-mix(in srgb, var(--color-success) 42%, var(--color-border-subtle));
-    background: color-mix(in srgb, var(--color-success) 12%, var(--color-card));
+    border-color: color-mix(in oklab, var(--color-success) 42%, var(--color-border-subtle));
+    background: color-mix(in oklab, var(--color-success) 12%, var(--color-card));
     color: var(--color-text-primary);
   }
 
   .shell-data-chip-accent {
-    border-color: color-mix(in srgb, var(--color-accent) 42%, var(--color-border-subtle));
-    background: color-mix(in srgb, var(--color-accent) 12%, var(--color-card));
+    border-color: color-mix(in oklab, var(--color-accent) 42%, var(--color-border-subtle));
+    background: color-mix(in oklab, var(--color-accent) 12%, var(--color-card));
     color: var(--color-text-primary);
   }
 
@@ -1916,8 +1918,8 @@ textarea {
     gap: 6px;
     padding: 14px 16px;
     border-radius: var(--radius-well);
-    border: 1px solid color-mix(in srgb, var(--color-accent) 36%, var(--color-border-subtle));
-    background: color-mix(in srgb, var(--color-accent) 8%, var(--color-card));
+    border: 1px solid color-mix(in oklab, var(--color-accent) 36%, var(--color-border-subtle));
+    background: color-mix(in oklab, var(--color-accent) 8%, var(--color-card));
   }
 
   .shell-data-preset-btn {
@@ -1942,8 +1944,8 @@ textarea {
   }
 
   .shell-data-preset-btn-active {
-    border-color: color-mix(in srgb, var(--color-accent) 52%, var(--color-border-subtle));
-    background: color-mix(in srgb, var(--color-accent) 14%, var(--color-card));
+    border-color: color-mix(in oklab, var(--color-accent) 52%, var(--color-border-subtle));
+    background: color-mix(in oklab, var(--color-accent) 14%, var(--color-card));
     color: var(--color-text-primary);
     font-weight: 600;
   }
@@ -1958,7 +1960,7 @@ textarea {
     z-index: 2;
     background: var(--color-card);
     border-right: 1px solid var(--color-border-subtle);
-    box-shadow: 4px 0 10px -6px color-mix(in srgb, var(--color-border-strong) 45%, transparent);
+    box-shadow: 4px 0 10px -6px color-mix(in oklab, var(--color-border-strong) 45%, transparent);
   }
 
   .shell-data-table thead th.shell-data-sticky-col {
@@ -1975,7 +1977,7 @@ textarea {
     height: 4px;
     width: 100%;
     border-radius: 999px;
-    background: color-mix(in srgb, var(--color-border-strong) 40%, transparent);
+    background: color-mix(in oklab, var(--color-border-strong) 40%, transparent);
     overflow: hidden;
   }
 
@@ -2015,7 +2017,7 @@ textarea {
     flex-direction: column;
     border-left: 1px solid var(--color-border-strong);
     background: var(--color-card);
-    box-shadow: -8px 0 24px -10px color-mix(in srgb, var(--color-border-strong) 55%, transparent);
+    box-shadow: -8px 0 24px -10px color-mix(in oklab, var(--color-border-strong) 55%, transparent);
   }
 
   .shell-data-reason {
@@ -2076,23 +2078,23 @@ textarea {
   }
 
   .shell-data-cov-uncovered {
-    border-color: color-mix(in srgb, var(--color-danger) 34%, var(--color-border-subtle));
-    background: color-mix(in srgb, var(--color-danger) 10%, var(--color-card));
+    border-color: color-mix(in oklab, var(--color-danger) 34%, var(--color-border-subtle));
+    background: color-mix(in oklab, var(--color-danger) 10%, var(--color-card));
   }
 
   .shell-data-cov-zero {
-    border-color: color-mix(in srgb, var(--color-text-muted) 30%, var(--color-border-subtle));
+    border-color: color-mix(in oklab, var(--color-text-muted) 30%, var(--color-border-subtle));
     background: var(--color-well);
   }
 
   .shell-data-cov-fact {
-    border-color: color-mix(in srgb, var(--color-success) 38%, var(--color-border-subtle));
-    background: color-mix(in srgb, var(--color-success) 10%, var(--color-card));
+    border-color: color-mix(in oklab, var(--color-success) 38%, var(--color-border-subtle));
+    background: color-mix(in oklab, var(--color-success) 10%, var(--color-card));
   }
 
   .shell-data-cov-missing_input {
-    border-color: color-mix(in srgb, var(--color-warning) 40%, var(--color-border-subtle));
-    background: color-mix(in srgb, var(--color-warning) 12%, var(--color-card));
+    border-color: color-mix(in oklab, var(--color-warning) 40%, var(--color-border-subtle));
+    background: color-mix(in oklab, var(--color-warning) 12%, var(--color-card));
   }
 
   .shell-data-cov-partial {
@@ -2109,23 +2111,23 @@ textarea {
   }
 
   .shell-data-legend-dot-uncovered {
-    border-color: color-mix(in srgb, var(--color-danger) 34%, var(--color-border-subtle));
-    background: color-mix(in srgb, var(--color-danger) 18%, var(--color-card));
+    border-color: color-mix(in oklab, var(--color-danger) 34%, var(--color-border-subtle));
+    background: color-mix(in oklab, var(--color-danger) 18%, var(--color-card));
   }
 
   .shell-data-legend-dot-zero {
-    border-color: color-mix(in srgb, var(--color-text-muted) 30%, var(--color-border-subtle));
+    border-color: color-mix(in oklab, var(--color-text-muted) 30%, var(--color-border-subtle));
     background: var(--color-well);
   }
 
   .shell-data-legend-dot-fact {
-    border-color: color-mix(in srgb, var(--color-success) 38%, var(--color-border-subtle));
-    background: color-mix(in srgb, var(--color-success) 22%, var(--color-card));
+    border-color: color-mix(in oklab, var(--color-success) 38%, var(--color-border-subtle));
+    background: color-mix(in oklab, var(--color-success) 22%, var(--color-card));
   }
 
   .shell-data-legend-dot-missing_input {
-    border-color: color-mix(in srgb, var(--color-warning) 40%, var(--color-border-subtle));
-    background: color-mix(in srgb, var(--color-warning) 24%, var(--color-card));
+    border-color: color-mix(in oklab, var(--color-warning) 40%, var(--color-border-subtle));
+    background: color-mix(in oklab, var(--color-warning) 24%, var(--color-card));
   }
 
   .shell-data-step {
@@ -2141,8 +2143,8 @@ textarea {
   }
 
   .shell-data-step-active {
-    border-color: color-mix(in srgb, var(--color-accent) 45%, var(--color-border-subtle));
-    background: color-mix(in srgb, var(--color-accent) 12%, var(--color-card));
+    border-color: color-mix(in oklab, var(--color-accent) 45%, var(--color-border-subtle));
+    background: color-mix(in oklab, var(--color-accent) 12%, var(--color-card));
     color: var(--color-text-primary);
   }
 
@@ -2154,9 +2156,29 @@ textarea {
     padding: 40px 20px;
     border-radius: var(--radius-well);
     border: 1px dashed var(--color-border-subtle);
-    background: color-mix(in srgb, var(--color-well) 60%, transparent);
+    background: color-mix(in oklab, var(--color-well) 60%, transparent);
     text-align: center;
     color: var(--color-text-muted);
     font-size: var(--text-xs);
+  }
+
+  /* Windows 高对比度（Forced Colors Mode）：阴影与毛玻璃失效时以系统关键字边框保底边界与激活态 */
+  @media (forced-colors: active) {
+    .shell-main-card,
+    .shell-modal,
+    .shell-popover,
+    .shell-floating-find,
+    .shell-floating-inbox {
+      border: 1px solid CanvasText;
+    }
+    .shell-tab.active,
+    .shell-session-row.active,
+    .shell-platform-row.active {
+      border: 1px solid Highlight;
+    }
+    .shell-identity-dot,
+    .shell-color-swatch {
+      forced-color-adjust: none;
+    }
   }
 }

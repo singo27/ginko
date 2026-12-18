@@ -14,7 +14,13 @@
         data-testid="tabstrip-scroll"
         role="tablist"
         aria-label="标签栏"
-        class="shell-tabstrip-scroll flex h-full min-w-0 items-center gap-1.5 overflow-x-auto"
+        :class="
+          cn(
+            'shell-tabstrip-scroll flex h-full min-w-0 items-center gap-1.5 overflow-x-auto',
+            canScrollLeft && 'shell-tabstrip-mask-left',
+            canScrollRight && 'shell-tabstrip-mask-right',
+          )
+        "
         @wheel="onWheelScroll"
         @scroll="updateScrollFades"
       >
@@ -114,18 +120,6 @@
           </template>
         </div>
       </div>
-
-      <!-- 横向滚动左右 16px canvas 渐隐提示 -->
-      <div
-        v-if="canScrollLeft"
-        class="shell-tabstrip-fade-left pointer-events-none absolute inset-y-0 left-0 w-4"
-        aria-hidden="true"
-      />
-      <div
-        v-if="canScrollRight"
-        class="shell-tabstrip-fade-right pointer-events-none absolute inset-y-0 right-0 w-4"
-        aria-hidden="true"
-      />
     </div>
 
     <button

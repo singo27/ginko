@@ -13,8 +13,7 @@
 <template>
   <div
     ref="rootEl"
-    class="shell-root flex h-full flex-col bg-canvas text-text-primary"
-    :class="rootClass"
+    :class="cn('shell-root flex h-full flex-col text-text-primary', rootClass)"
     @pointerdown="onChromePointerDown"
   >
     <!-- Win/Linux 无边框窗口：顶边 4px 命中带（系统 CSD 负责缩放，这里只隔离拖拽手势） -->
@@ -70,9 +69,13 @@ const { activePackage } = usePackages()
 const { openFind } = useNavigation()
 const { ensureLoaded: ensureInboxLoaded } = useInbox()
 
-/** 根容器类：主题 + 当前身份色（身份色只经 .identity-* 类切换，不写内联 style）。 */
+/** 根容器类：主题 + 平台原生毛玻璃态 + 当前身份色（身份色只经 .identity-* 类切换，不写内联 style）。 */
 const rootClass = computed(() =>
-  cn(ui.value.theme === 'light' && 'theme-light', identityClass(activeSession.value?.color ?? 'crimson')),
+  cn(
+    ui.value.theme === 'light' && 'theme-light',
+    platform.value === 'macos' && 'shell-vibrancy',
+    identityClass(activeSession.value?.color ?? 'crimson'),
+  ),
 )
 
 function chromeOwnsKeyboard(): boolean {

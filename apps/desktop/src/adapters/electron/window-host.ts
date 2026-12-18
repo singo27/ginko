@@ -175,6 +175,7 @@ export class WindowHost {
     const initial = options.initialBounds
     const initialTheme: EffectiveTheme = options.initialTheme ?? (nativeTheme.shouldUseDarkColors ? 'dark' : 'light')
     this.currentChromePalette = THEME_CHROME_PALETTE[initialTheme]
+    const isMac = process.platform === 'darwin'
     this.window = new BaseWindow({
       x: initial?.x,
       y: initial?.y,
@@ -183,12 +184,14 @@ export class WindowHost {
       minWidth: 960,
       minHeight: 620,
       title: options.title,
-      backgroundColor: THEME_WINDOW_BACKGROUND[initialTheme],
+      backgroundColor: isMac ? '#00000000' : THEME_WINDOW_BACKGROUND[initialTheme],
+      ...(isMac ? { vibrancy: 'hud' as const, visualEffectState: 'followWindow' as const } : {}),
       ...buildWindowChromeOptions(process.platform, this.currentChromePalette),
       show: false,
     })
 
     this.shellView = this.createPrivilegedView('chrome')
+    if (isMac) this.shellView.setBackgroundColor('#00000000')
     this.window.contentView.addChildView(this.shellView)
     this.overlayView = this.createPrivilegedView('overlay')
     this.overlayView.setBackgroundColor('#00000000')
@@ -525,7 +528,11 @@ export class WindowHost {
   applyTheme(theme: EffectiveTheme): void {
     if (this.closed) return
     this.currentChromePalette = THEME_CHROME_PALETTE[theme]
-    this.window.setBackgroundColor(THEME_WINDOW_BACKGROUND[theme])
+    // macOS 原生毛玻璃（vibrancy: 'hud'）随 nativeTheme.themeSource 自动切换深浅，
+    // 若覆盖为不透明 backgroundColor 会遮断系统磨砂材质。
+    if (process.platform !== 'darwin') {
+      this.window.setBackgroundColor(THEME_WINDOW_BACKGROUND[theme])
+    }
     this.syncTitleBarOverlay()
   }
 

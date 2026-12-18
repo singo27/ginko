@@ -1,7 +1,7 @@
 /**
  * 透明平面底板防回归测试（Layer 4 `overlayView` / Layer 5 `noticeView`）：
- * 锁定 `html.shell-overlay-document .shell-root` 必须保持透明，且主壳层弥散渐变背景
- * 仅作用于 `html:not(.shell-overlay-document) .shell-root`，防止通知/浮层出现不透明渐变底板。
+ * 锁定 `html.shell-overlay-document .shell-root` 必须保持透明，且主壳层底色与 macOS
+ * 原生毛玻璃薄纱仅作用于 `html:not(.shell-overlay-document) .shell-root`，防止通知/浮层出现不透明底板。
  */
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -32,7 +32,12 @@ describe('Layer 4 / Layer 5 透明视图底板隔离', () => {
     const chromeCanvasMatch = css.match(/html:not\(\.shell-overlay-document\)\s+\.shell-root\s*\{([^}]*)\}/)
     expect(chromeCanvasMatch).not.toBeNull()
     expect(chromeCanvasMatch?.[1]).toContain('background-color: var(--color-canvas);')
-    expect(chromeCanvasMatch?.[1]).toContain('background-image:')
+
+    const vibrancyCanvasMatch = css.match(
+      /html:not\(\.shell-overlay-document\)\s+\.shell-root\.shell-vibrancy\s*\{([^}]*)\}/,
+    )
+    expect(vibrancyCanvasMatch).not.toBeNull()
+    expect(vibrancyCanvasMatch?.[1]).toContain('var(--vibrancy-veil)')
   })
 
   it('NoticeApp 与 OverlayApp 根节点不挂 bg-canvas', () => {

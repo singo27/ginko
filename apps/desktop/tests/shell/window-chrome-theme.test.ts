@@ -27,7 +27,8 @@ type FakeWebContents = EventEmitter & {
 
 type FakeWebContentsView = {
   webContents: FakeWebContents
-  setBackgroundColor: () => void
+  backgroundColors: string[]
+  setBackgroundColor: (color: string) => void
   setBounds: () => void
   getBounds: () => { x: number; y: number; width: number; height: number }
   setVisible: () => void
@@ -65,6 +66,7 @@ vi.mock('electron', async () => {
 
   class MockWebContentsView {
     readonly webContents: FakeWebContents
+    readonly backgroundColors: string[] = []
 
     constructor() {
       const emitter = new NodeEventEmitter()
@@ -94,7 +96,9 @@ vi.mock('electron', async () => {
       electronHarness.createdViews.push(this as unknown as FakeWebContentsView)
     }
 
-    setBackgroundColor(): void {}
+    setBackgroundColor(color: string): void {
+      this.backgroundColors.push(color)
+    }
     setBounds(): void {}
     getBounds(): { x: number; y: number; width: number; height: number } {
       return { x: 0, y: 0, width: 1280, height: 860 }
@@ -391,5 +395,29 @@ describe('WindowHost 系统窗口按钮（titleBarOverlay）主题同步', () =>
     expect(invokeSpy).toHaveBeenCalledTimes(2)
 
     scope.stop()
+  })
+
+  it('macOS 启用原生毛玻璃 vibrancy 并保持窗口与壳层视图透明，切主题不刷回不透明底色', () => {
+    vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin')
+    const host = new WindowHost({
+      windowId: 'win_mac_vibrancy',
+      shellEntry: { type: 'url', url: 'https://ginko.local/shell' },
+      preloadPath: '/tmp/preload.cjs',
+      title: 'Ginko',
+      initialTheme: 'light',
+      onClosed: () => {},
+      onRendererGone: () => {},
+    })
+
+    const win = electronHarness.createdWindows[0]!
+    const chromeView = electronHarness.createdViews[0]!
+    expect(win.ctorOptions['vibrancy']).toBe('hud')
+    expect(win.ctorOptions['visualEffectState']).toBe('followWindow')
+    expect(win.ctorOptions['backgroundColor']).toBe('#00000000')
+    expect(chromeView.backgroundColors).toEqual(['#00000000'])
+
+    host.applyTheme('dark')
+    expect(win.backgroundColors).toEqual([])
+    expect(win.overlayCalls).toEqual([])
   })
 })
