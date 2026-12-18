@@ -18,6 +18,7 @@ import {
   renderProxyBlockedPage,
 } from '../../adapters/electron/page-assets'
 import { runSystemEventFrame } from '../event/cause'
+import { persistedUrlForTab } from './internal-url'
 import { syncTabCachedFavicon, wireTabFaviconEvents } from './tab-favicon'
 import { createClientTabView } from './tab-view-factory'
 import type { BoundWindowHost, SessionTabRuntimeDeps, TabViewEntry } from './types'
@@ -137,8 +138,9 @@ export function wireTabPageEvents(host: TabPageHost, entry: TabViewEntry, _sessi
         )
       }
     }
+    const persistedUrl = persistedUrlForTab(host.deps, url)
     host.deps.tabs.updateTabState(current.tabId, {
-      url,
+      url: persistedUrl,
       loading: false,
       title: current.title,
       crashed: current.crashed,

@@ -9,6 +9,7 @@
  * - 激活、上窗、历史前进后退、重载、借出批准或受控只读（`page.snapshot` / `page.read`）时按需水合。
  */
 import { tryNormalizeOrigin } from '@ginko/browser-core'
+import { sanitizeRestoredTabUrl } from './internal-url'
 import { syncTabCachedFavicon } from './tab-favicon'
 import { createHumanTabView } from './tab-view-factory'
 import { ZOOM_SETTING_KEY, type SessionTabRuntimeDeps, type TabViewEntry } from './types'
@@ -58,13 +59,13 @@ export function applyResolvedSessionUserAgent(
 }
 
 export function resolveHydrationTargetUrl(deps: SessionTabRuntimeDeps, sessionId: string, rawUrl: string): string {
-  const trimmed = rawUrl.trim()
-  if (trimmed === '' || trimmed === 'about:blank') {
+  const sanitized = sanitizeRestoredTabUrl(rawUrl, deps)
+  if (sanitized === '' || sanitized === 'about:blank') {
     const startUrl = deps.startPageUrl?.(sessionId)?.trim() ?? ''
     if (startUrl !== '' && startUrl !== 'about:blank') return startUrl
     return 'about:blank'
   }
-  return /^https?:/i.test(trimmed) ? trimmed : 'about:blank'
+  return /^https?:/i.test(sanitized) ? sanitized : 'about:blank'
 }
 
 export function isEntryHydrated(entry: TabViewEntry): boolean {

@@ -6,7 +6,16 @@
 import type { WebContentsView } from 'electron'
 import { AUTOMATION_IDLE_FPS, AUTOMATION_WATCH_FPS, GinkoError } from '@ginko/browser-core'
 import type { TabRender } from '@ginko/browser-core'
+import { persistedUrlForTab } from './internal-url'
 import type { BoundWindowHost, SessionTabRuntimeDeps, TabViewEntry } from './types'
+
+/** 仅用外部可恢复地址更新会话 `last_active_tab_url`，杜绝把随机端口起始页或错误页写脏进库。 */
+function recordLastActiveTabUrl(host: TabBindingHost, entry: TabViewEntry): void {
+  const persisted = persistedUrlForTab(host.deps, entry.url)
+  if (persisted !== 'about:blank') {
+    host.deps.sessions.setLastActiveTabUrl(entry.sessionId, persisted)
+  }
+}
 
 export type TabBindingHost = {
   deps: SessionTabRuntimeDeps
@@ -162,7 +171,7 @@ export function activateTab(host: TabBindingHost, tabId: string): void {
   host.activeTabId = tabId
   if (bound === null) {
     parkOrIdle(host, entry)
-    host.deps.sessions.setLastActiveTabUrl(entry.sessionId, entry.url)
+    recordLastActiveTabUrl(host, entry)
     host.deps.sessions.touch(entry.sessionId)
     host.deps.onTabActivated?.(tabId)
     host.deps.onChanged()
@@ -177,7 +186,7 @@ export function activateTab(host: TabBindingHost, tabId: string): void {
   // 保活期间被静音过的标签，回到窗口时恢复用户自己的静音设置。
   host.webContentsOf(entry).setAudioMuted(entry.muted)
   host.deps.tabs.setMount(tabId, 'active_in_window')
-  host.deps.sessions.setLastActiveTabUrl(entry.sessionId, entry.url)
+  recordLastActiveTabUrl(host, entry)
   host.deps.sessions.touch(entry.sessionId)
   host.applyZoom(entry)
   host.deps.onTabActivated?.(tabId)
@@ -197,7 +206,7 @@ export function releaseFromWindow(host: TabBindingHost): void {
   if (entry !== null) entry.lastActiveAt = host.deps.clock.now()
   if (entry !== null && entry.view !== null) parkOrIdle(host, entry)
   if (entry !== null) {
-    host.deps.sessions.setLastActiveTabUrl(entry.sessionId, entry.url)
+    recordLastActiveTabUrl(host, entry)
     host.persistOpenTabs(entry.sessionId)
     host.stopFind(false)
   }

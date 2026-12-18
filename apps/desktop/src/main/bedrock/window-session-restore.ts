@@ -3,7 +3,7 @@
  */
 import { isAllowedNavigationUrl } from '@ginko/browser-core'
 import type { Context } from '@ginko/cordis'
-import type { SessionTabRuntime, TabViewEntry } from '../session-runtime'
+import { sanitizeRestoredTabUrl, type SessionTabRuntime, type TabViewEntry } from '../session-runtime'
 import type { WindowManagerService, WindowState } from './types-host'
 
 export function restoreSessionTabs(
@@ -15,7 +15,27 @@ export function restoreSessionTabs(
   lastUrl: string | null,
 ): { candidates: TabViewEntry[]; targetTabId: string | null } {
   const host = ctx.sessionHost
-  const saved = ctx.core.store.listSessionTabsState(sessionId, 'open').sort((a, b) => a.position - b.position)
+  const startPage = typeof ctx.get === 'function' ? ctx.get('startPage') : undefined
+  const urlDeps =
+    startPage === undefined
+      ? undefined
+      : {
+          isStartPageUrl: (url: string) => startPage.isStartPageUrl(url),
+          isInternalPageUrl: (url: string) => startPage.isInternalPageUrl(url),
+        }
+  const sanitizedLastUrl = lastUrl === null ? null : sanitizeRestoredTabUrl(lastUrl, urlDeps)
+  if (lastUrl !== null && sanitizedLastUrl !== lastUrl) {
+    // 自愈历史遗留的旧随机端口起始页 / 内置页记录，避免后续重启继续命中死端口。
+    host.sessions.setLastActiveTabUrl(sessionId, sanitizedLastUrl === 'about:blank' ? null : sanitizedLastUrl)
+  }
+  const effectiveLastUrl = sanitizedLastUrl === 'about:blank' ? null : sanitizedLastUrl
+  const saved = ctx.core.store
+    .listSessionTabsState(sessionId, 'open')
+    .sort((a, b) => a.position - b.position)
+    .map((item) => {
+      const cleanUrl = sanitizeRestoredTabUrl(item.url, urlDeps)
+      return cleanUrl === item.url ? item : { ...item, url: cleanUrl }
+    })
   const maxVisible = host.tabs.limitsSnapshot.MAX_VISIBLE_TABS_PER_SESSION
   const currentClientVisible = runtime.listClientTabs(sessionId).filter((t) => t.render === 'visible').length
   const budget = Math.max(1, maxVisible - currentClientVisible)
@@ -25,7 +45,7 @@ export function restoreSessionTabs(
     for (const item of saved) {
       if (item.pinned && mustKeep.size < budget) mustKeep.add(item.id)
     }
-    const activeSaved = lastUrl === null ? undefined : saved.find((item) => item.url === lastUrl)
+    const activeSaved = effectiveLastUrl === null ? undefined : saved.find((item) => item.url === effectiveLastUrl)
     if (activeSaved !== undefined && mustKeep.size < budget) mustKeep.add(activeSaved.id)
     for (const item of saved) {
       if (mustKeep.size >= budget) break
@@ -38,7 +58,9 @@ export function restoreSessionTabs(
       message: `已按单身份上限恢复前 ${restorable.length} 个标签（省略 ${omitted} 个）`,
     })
   }
-  const activeRecord = restorable.find((record) => record.url === lastUrl) ?? restorable[restorable.length - 1]
+  const activeRecord =
+    (effectiveLastUrl === null ? undefined : restorable.find((record) => record.url === effectiveLastUrl)) ??
+    restorable[restorable.length - 1]
   let candidates: TabViewEntry[] = []
   let targetTabId: string | null = null
   for (const record of restorable) {
@@ -62,11 +84,14 @@ export function restoreSessionTabs(
     }
   }
   if (candidates.length === 0) {
-    const fallbackUrl = host.sessions.getLastActiveTabUrl(sessionId)
+    const rawFallback = host.sessions.getLastActiveTabUrl(sessionId)
+    const fallbackUrl = rawFallback === null ? null : sanitizeRestoredTabUrl(rawFallback, urlDeps)
     candidates = [
       runtime.openTab(
         sessionId,
-        fallbackUrl !== null && isAllowedNavigationUrl(fallbackUrl) ? fallbackUrl : 'about:blank',
+        fallbackUrl !== null && fallbackUrl !== 'about:blank' && isAllowedNavigationUrl(fallbackUrl)
+          ? fallbackUrl
+          : 'about:blank',
         { activate: false },
       ),
     ]

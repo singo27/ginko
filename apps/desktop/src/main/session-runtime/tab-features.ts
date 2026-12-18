@@ -5,7 +5,13 @@
  */
 import { tryNormalizeOrigin } from '@ginko/browser-core'
 import type { FindStateView } from '@ginko/contracts'
-import { applyResolvedSessionUserAgent } from './tab-hydration'
+import { applyResolvedSessionUserAgent, resolveHydrationTargetUrl } from './tab-hydration'
+import {
+  isAnyInternalUrl,
+  persistedUrlForTab,
+  recoverableUrlForInternalPage,
+  sanitizeRestoredTabUrl,
+} from './internal-url'
 import { createRestoredTabView } from './tab-view-factory'
 import { ZOOM_SETTING_KEY, ZOOM_STEPS, type SessionTabRuntimeDeps, type TabViewEntry } from './types'
 
@@ -172,26 +178,6 @@ export function stopFind(host: TabFeatureHost, clearSelection: boolean): void {
   host.findState = { open: false, query: host.findState.query, matches: 0, activeMatchOrdinal: 0 }
 }
 
-function isAnyInternalUrl(deps: SessionTabRuntimeDeps, url: string): boolean {
-  return deps.isStartPageUrl?.(url) === true || deps.isInternalPageUrl?.(url) === true
-}
-
-function recoverableUrlForInternalPage(deps: SessionTabRuntimeDeps, url: string): string | null {
-  if (deps.isStartPageUrl?.(url) === true) return null
-  if (deps.isInternalPageUrl?.(url) !== true) return null
-  try {
-    const parsed = new URL(url)
-    const rawTarget = parsed.searchParams.get('url')
-    if (rawTarget === null || rawTarget === '') return null
-    const target = new URL(rawTarget)
-    if ((target.protocol !== 'http:' && target.protocol !== 'https:') || target.host === '') return null
-    if (isAnyInternalUrl(deps, rawTarget)) return null
-    return rawTarget
-  } catch {
-    return null
-  }
-}
-
 const persistedOpenFingerprints = new WeakMap<TabFeatureHost, Map<string, string>>()
 
 function openFingerprintMapOf(host: TabFeatureHost): Map<string, string> {
@@ -217,9 +203,7 @@ export function persistOpenTabs(
     id: entry.tabId,
     sessionId,
     state: 'open' as const,
-    url: isAnyInternalUrl(host.deps, entry.url)
-      ? (recoverableUrlForInternalPage(host.deps, entry.url) ?? 'about:blank')
-      : entry.url,
+    url: persistedUrlForTab(host.deps, entry.url),
     title: entry.title,
     position: index,
     pinned: entry.pinned,
@@ -287,7 +271,12 @@ export function restoreRecentlyClosed(host: TabFeatureHost, sessionId: string): 
   host.registerOrder(sessionId, entry.tabId)
   host.wirePageEvents(entry, host.deps.sessions.get(sessionId).name)
   host.activateTab(entry.tabId)
-  host.navigateEntry(entry, restored.url)
+  const restoredTarget = resolveHydrationTargetUrl(
+    host.deps,
+    sessionId,
+    sanitizeRestoredTabUrl(restored.url, host.deps),
+  )
+  host.navigateEntry(entry, restoredTarget)
   invalidatePersistedTabsFingerprint(host, sessionId)
   persistOpenTabs(host, sessionId)
   host.deps.onChanged()
