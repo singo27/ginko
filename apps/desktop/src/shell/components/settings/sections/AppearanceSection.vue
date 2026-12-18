@@ -141,7 +141,7 @@
           class="shell-field !mb-0 flex-1"
           placeholder="内置起始页"
           spellcheck="false"
-          @keydown.enter.prevent="commitHomeUrl"
+          @keydown.enter="onImeSafeEnter($event, commitHomeUrl)"
           @blur="commitHomeUrl"
         />
         <button
@@ -213,6 +213,7 @@ import {
   type UiScale,
 } from '@ginko/contracts'
 import { cn } from '../../../cn'
+import { onImeSafeEnter } from '../../../ime'
 import { useNavigation } from '../../../composables/useNavigation'
 import { useShellStore } from '../../../store'
 

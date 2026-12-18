@@ -42,11 +42,13 @@ body.status-page {
   font-weight: 600;
   margin: 0 0 8px;
   color: var(--fg);
+  text-wrap: balance;
 }
 
 .status-desc {
   color: var(--secondary);
   margin: 8px 0;
+  text-wrap: pretty;
 }
 
 .status-url {

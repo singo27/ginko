@@ -61,6 +61,7 @@ import { computed, nextTick, onMounted, ref } from 'vue'
 import type { SurfaceSpec } from '@ginko/contracts'
 import { cn } from '../../cn'
 import { healthClass, healthLabel, identityClass } from '../../identity'
+import { isImeComposing } from '../../ime'
 import { identitySubtitle } from '../../labels'
 import { useIdentities } from '../../composables/useIdentities'
 import { useShellStore } from '../../store'
@@ -95,6 +96,7 @@ async function choose(sessionId: string, newWindow: boolean): Promise<void> {
 }
 
 function onFilterKeydown(event: KeyboardEvent): void {
+  if (isImeComposing(event)) return
   if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
     event.preventDefault()
     const delta = event.key === 'ArrowDown' ? 1 : -1

@@ -3,6 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
     <meta
       http-equiv="Content-Security-Policy"
       content="default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; form-action 'self'"
@@ -103,7 +104,23 @@
         <!--slot:form-hidden--><input type="hidden" name="session" value="preview" /><!--/slot:form-hidden-->
         <div class="search-shell">
           <div class="engine-wrap" id="engine-picker">
-            <select id="search-engine" class="engine-select" name="engine" aria-hidden="true" tabindex="-1">
+            <label for="search-engine" class="visually-hidden">搜索引擎</label>
+            <select id="search-engine" class="engine-select" name="engine">
+              <button type="button">
+                <selectedcontent><!--slot:engine-label-->Bing<!--/slot:engine-label--></selectedcontent>
+                <svg
+                  class="engine-chevron"
+                  width="12"
+                  height="12"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  aria-hidden="true"
+                >
+                  <polyline points="6 9 12 15 18 9" />
+                </svg>
+              </button>
               <!--slot:engine-options-->
               <option value="bing" data-label="Bing" selected>Bing</option>
               <option value="google" data-label="Google">Google</option>
@@ -111,30 +128,6 @@
               <option value="duckduckgo" data-label="DuckDuckGo">DuckDuckGo</option>
               <!--/slot:engine-options-->
             </select>
-            <button
-              type="button"
-              id="engine-trigger"
-              class="engine-trigger"
-              aria-label="搜索引擎"
-              aria-haspopup="listbox"
-              aria-expanded="false"
-              aria-controls="engine-menu"
-            >
-              <span class="engine-trigger-label"><!--slot:engine-label-->Bing<!--/slot:engine-label--></span>
-              <svg
-                class="engine-chevron"
-                width="12"
-                height="12"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                aria-hidden="true"
-              >
-                <polyline points="6 9 12 15 18 9" />
-              </svg>
-            </button>
-            <div id="engine-menu" class="engine-menu" role="listbox" aria-label="选择搜索引擎" hidden></div>
           </div>
           <span class="search-divider" aria-hidden="true"></span>
           <!--slot:search-input--><input

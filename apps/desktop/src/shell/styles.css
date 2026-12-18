@@ -56,6 +56,10 @@
 
 /* 10 色身份色板、液态玻璃光学变量与浮层阴影挂在 :root，防止被 Tailwind v4 按静态类名摇树剔除 */
 :root {
+  color-scheme: dark;
+  accent-color: var(--color-accent);
+  interpolate-size: allow-keywords;
+
   --color-id-crimson: #f2556b;
   --color-id-tangerine: #ff8a3d;
   --color-id-amber: #f2c14e;
@@ -91,10 +95,22 @@
   --shadow-popover: 0 10px 28px rgba(0, 0, 0, 0.46), 0 2px 8px rgba(0, 0, 0, 0.3);
   --shadow-floating: 0 14px 36px rgba(0, 0, 0, 0.52), 0 3px 10px rgba(0, 0, 0, 0.32);
   --shadow-modal: 0 22px 52px rgba(0, 0, 0, 0.6), 0 6px 16px rgba(0, 0, 0, 0.36);
+
+  /* 标准滚动条色值（WCAG 1.4.11 非文本对比度 ≥ 3:1） */
+  --scrollbar-thumb: color-mix(in srgb, var(--color-text-muted) 75%, var(--color-card));
+  --scrollbar-track: transparent;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+:root:has(.theme-light) {
+  color-scheme: light;
 }
 
 /* 浅色 Mac 冰川液态玻璃主题（柔光银蓝玻璃底托起晶莹白卡，与浅底电商后台无缝融合） */
 .theme-light {
+  color-scheme: light;
+  accent-color: var(--color-accent);
+
   --color-canvas: #e6ebf2;
   --color-control: rgba(255, 255, 255, 0.52);
   --color-control-hover: rgba(255, 255, 255, 0.78);
@@ -134,6 +150,17 @@
   --shadow-popover: 0 8px 24px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.06);
   --shadow-floating: 0 12px 32px rgba(15, 23, 42, 0.14), 0 2px 8px rgba(15, 23, 42, 0.07);
   --shadow-modal: 0 20px 48px rgba(15, 23, 42, 0.18), 0 4px 12px rgba(15, 23, 42, 0.08);
+
+  --scrollbar-thumb: color-mix(in srgb, var(--color-text-muted) 76%, var(--color-card));
+  --scrollbar-track: transparent;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+@media (prefers-contrast: more) {
+  :root,
+  .theme-light {
+    --scrollbar-thumb: var(--color-text-secondary);
+  }
 }
 
 html {
@@ -197,20 +224,28 @@ textarea {
   -webkit-app-region: no-drag;
 }
 
-/* 细滚动条 */
-::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+/* 可滚面板边界隔离与标准滚动条渐进回退 */
+.overflow-y-auto,
+.overflow-auto,
+.overflow-x-auto {
+  overscroll-behavior: contain;
 }
-::-webkit-scrollbar-thumb {
-  background: color-mix(in srgb, var(--color-text-muted) 35%, transparent);
-  border-radius: 8px;
-  border: 2px solid transparent;
-  background-clip: content-box;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: color-mix(in srgb, var(--color-text-muted) 55%, transparent);
-  background-clip: content-box;
+
+@supports not (scrollbar-color: auto) {
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 8px;
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--color-text-secondary);
+    background-clip: content-box;
+  }
 }
 
 @keyframes shell-spin {
@@ -1060,7 +1095,7 @@ textarea {
     display: flex;
     justify-content: center;
     overflow: hidden;
-    max-height: 0;
+    block-size: 0;
     margin-top: 0;
     opacity: 0;
     transform: scale(0.86);
@@ -1068,11 +1103,11 @@ textarea {
     transition:
       opacity 80ms ease,
       transform 100ms ease,
-      max-height 160ms var(--sidebar-ease),
+      block-size 160ms var(--sidebar-ease),
       margin-top 160ms var(--sidebar-ease);
   }
   .shell-sidebar-transition.is-collapsed .shell-sidebar-collapsed-add {
-    max-height: 36px;
+    block-size: auto;
     margin-top: 6px;
     opacity: 1;
     transform: scale(1);
@@ -1080,7 +1115,7 @@ textarea {
     transition:
       opacity 145ms ease 65ms,
       transform 180ms var(--sidebar-ease) 45ms,
-      max-height 200ms var(--sidebar-ease),
+      block-size 200ms var(--sidebar-ease),
       margin-top 200ms var(--sidebar-ease);
   }
 
@@ -1196,6 +1231,23 @@ textarea {
     font-size: var(--text-lg);
     line-height: 26px;
     font-weight: 600;
+    text-wrap: balance;
+  }
+
+  /* 文本域按内容自动纵高伸缩（固定水平宽度防抖动，保留垂直拖拽调节可达性） */
+  .shell-textarea-autogrow {
+    field-sizing: content;
+    height: auto;
+    width: 100%;
+    min-block-size: 4rem;
+    max-block-size: 10rem;
+    resize: vertical;
+  }
+
+  /* 长列表离屏延迟渲染：仅跳过首屏（前 19 项）之后的离屏行布局与绘制，并用 auto 记忆实测行高 */
+  .shell-deferred-row:nth-child(n + 20) {
+    content-visibility: auto;
+    contain-intrinsic-size: auto none auto 38px;
   }
 
   .shell-field-label {

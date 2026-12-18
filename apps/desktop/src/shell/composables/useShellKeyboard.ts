@@ -4,6 +4,7 @@
  * 并由调用方按 `focusOwner` 决定其余按键消费（tab-model.md §3.3 / browser-shell.md §2.4）。
  */
 import { onBeforeUnmount, onMounted } from 'vue'
+import { isImeComposing } from '../ime'
 import { useShellStore } from '../store'
 
 export const DOUBLE_ESC_RECLAIM_WINDOW_MS = 600
@@ -24,6 +25,7 @@ export function isEditableEventTarget(target: KeyboardTargetLike): boolean {
 export type DoubleEscReclaimEvent = {
   key: string
   isComposing?: boolean
+  keyCode?: number
   repeat?: boolean
   metaKey?: boolean
   ctrlKey?: boolean
@@ -51,7 +53,7 @@ export function createDoubleEscReclaimTracker(
   let lastEscTabId: string | null = null
 
   return (event: DoubleEscReclaimEvent): boolean => {
-    if (event.isComposing === true) return false
+    if (isImeComposing(event)) return false
     if (event.key !== 'Escape') {
       lastEscAt = 0
       lastEscTabId = null
@@ -111,7 +113,7 @@ export function useShellKeyboard(handler: (event: KeyboardEvent) => void): void 
   })
 
   function onKeyDown(event: KeyboardEvent): void {
-    if (event.isComposing) return
+    if (isImeComposing(event)) return
     if (handleDoubleEsc(event)) return
     handler(event)
   }

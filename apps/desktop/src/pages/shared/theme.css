@@ -11,6 +11,8 @@
 
 :root {
   color-scheme: light dark;
+  accent-color: var(--accent);
+  interpolate-size: allow-keywords;
   --bg: #1c1f26;
   --well: #15181f;
   --well-hover: #1a1e27;

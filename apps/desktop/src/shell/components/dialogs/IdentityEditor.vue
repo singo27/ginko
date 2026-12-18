@@ -14,7 +14,7 @@
         class="shell-field"
         maxlength="64"
         placeholder="如：工作身份 · 主账号"
-        @keydown.enter="onSave"
+        @keydown.enter="onImeSafeEnter($event, onSave)"
       />
       <label class="shell-field-label">身份色</label>
       <div class="mb-3 flex flex-wrap gap-2">
@@ -84,6 +84,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import type { SurfaceSpec } from '@ginko/contracts'
 import { cn } from '../../cn'
 import { identityClass, identityColorLabel } from '../../identity'
+import { onImeSafeEnter } from '../../ime'
 import { useIdentities } from '../../composables/useIdentities'
 import { identityEditorOf } from '../../surfaces'
 import { useShellStore } from '../../store'

@@ -61,7 +61,7 @@
           class="shell-field !mb-0 !h-[30px] min-w-[160px] flex-1 !text-xs"
           placeholder="traceId"
           spellcheck="false"
-          @keydown.enter.prevent="refresh()"
+          @keydown.enter="onImeSafeEnter($event, () => void refresh())"
         />
         <input
           v-model="keyword"
@@ -70,7 +70,7 @@
           class="shell-field !mb-0 !h-[30px] min-w-[140px] flex-1 !text-xs"
           placeholder="关键词（event / msg）"
           spellcheck="false"
-          @keydown.enter.prevent="refresh()"
+          @keydown.enter="onImeSafeEnter($event, () => void refresh())"
         />
         <button
           type="button"
@@ -95,7 +95,7 @@
           v-for="(record, index) in records"
           :key="rowKey(record, index)"
           data-testid="diagnostic-row"
-          class="hover:bg-well/55"
+          class="shell-deferred-row hover:bg-well/55"
         >
           <button
             type="button"
@@ -193,6 +193,7 @@ import {
 } from '@ginko/contracts'
 import { cn } from '../../../cn'
 import { formatClock } from '../../../format'
+import { onImeSafeEnter } from '../../../ime'
 import { platformSystemLabel } from '../../../labels'
 import { useRecords } from '../../../composables/useRecords'
 import { useShellStore } from '../../../store'

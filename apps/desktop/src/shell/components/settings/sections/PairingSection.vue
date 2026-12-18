@@ -580,7 +580,7 @@ const activeCount = computed(() => pairings.value.filter((item) => item.revokedA
 const revokedCount = computed(() => pairings.value.filter((item) => item.revokedAt !== null).length)
 
 const sortedPairings = computed(() =>
-  [...pairings.value].sort((left, right) => {
+  pairings.value.toSorted((left, right) => {
     const leftRevoked = left.revokedAt !== null ? 1 : 0
     const rightRevoked = right.revokedAt !== null ? 1 : 0
     if (leftRevoked !== rightRevoked) return leftRevoked - rightRevoked

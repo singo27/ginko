@@ -138,8 +138,8 @@
         "
         placeholder="搜索或输入网址"
         spellcheck="false"
-        @keydown.enter.prevent="submitAddress"
-        @keydown.esc.prevent="resetAddressValue"
+        @keydown.enter="onImeSafeEnter($event, () => void submitAddress())"
+        @keydown.esc="onImeSafeEscape($event, resetAddressValue)"
         @focus="onAddressFocus"
         @blur="addressFocused = false"
       />
@@ -335,6 +335,7 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import type { AddressBarPinKey, CommandName } from '@ginko/contracts'
 import { cn } from '../../cn'
+import { onImeSafeEnter, onImeSafeEscape } from '../../ime'
 import { useInbox } from '../../composables/useInbox'
 import { useNavigation } from '../../composables/useNavigation'
 import { usePermissions } from '../../composables/usePermissions'

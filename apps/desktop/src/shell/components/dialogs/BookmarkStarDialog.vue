@@ -54,7 +54,7 @@
           data-testid="bookmark-star-title"
           class="shell-field !mb-0 !h-7 !text-xs"
           placeholder="书签标题"
-          @keydown.enter.prevent="save"
+          @keydown.enter="onImeSafeEnter($event, () => void save())"
         />
       </label>
 
@@ -129,6 +129,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import type { BookmarkNodeView, BookmarkScope, OverlayAnchorRect, SurfaceSpec } from '@ginko/contracts'
 import { cn } from '../../cn'
 import { identityClass } from '../../identity'
+import { onImeSafeEnter } from '../../ime'
 import { useRecords } from '../../composables/useRecords'
 import { useShellStore } from '../../store'
 import PopoverSurface from '../overlay/PopoverSurface.vue'

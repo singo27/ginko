@@ -64,9 +64,7 @@ export function useRecords() {
     (timelineFilterTier.value === 'all'
       ? timelineLines.value
       : timelineLines.value.filter((line) => line.tier === timelineFilterTier.value)
-    )
-      .slice()
-      .sort((a, b) => b.auditSeq - a.auditSeq),
+    ).toSorted((a, b) => b.auditSeq - a.auditSeq),
   )
   const pairedTimeline = computed(() => pairAuditLines(filteredTimeline.value))
 

@@ -34,7 +34,7 @@
         理由（必填）
         <textarea
           v-model="reason"
-          class="mt-1 h-16 w-full resize-none rounded border border-border-subtle bg-well p-2 text-xs text-text-primary"
+          class="shell-textarea-autogrow mt-1 rounded border border-border-subtle bg-well p-2 text-xs text-text-primary"
           data-testid="decision-reason"
           :placeholder="reasonPlaceholder"
         />

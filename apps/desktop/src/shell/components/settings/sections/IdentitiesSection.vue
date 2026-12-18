@@ -305,7 +305,7 @@
         placeholder="https://app.example.com"
         spellcheck="false"
         @input="resetClearConfirm"
-        @keydown.enter.prevent="clearSiteData"
+        @keydown.enter="onImeSafeEnter($event, () => void clearSiteData())"
       />
       <button
         type="button"
@@ -391,6 +391,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { devicePermissionLabel, type SessionSummary } from '@ginko/contracts'
 import { cn } from '../../../cn'
 import { computeSessionDropPlan, healthClass, healthLabel, identityClass } from '../../../identity'
+import { onImeSafeEnter } from '../../../ime'
 import { identitySubtitle, proxyModeLabel } from '../../../labels'
 import { useIdentities } from '../../../composables/useIdentities'
 import { useMigration } from '../../../composables/useMigration'

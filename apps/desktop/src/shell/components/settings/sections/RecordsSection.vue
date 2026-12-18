@@ -52,7 +52,12 @@
           v-for="row in pairedTimeline"
           :key="row.key"
           data-testid="timeline-line"
-          :class="cn('border-b border-border-subtle text-xs last:border-b-0', row.pendingOrOrphan && 'bg-warning/10')"
+          :class="
+            cn(
+              'shell-deferred-row border-b border-border-subtle text-xs last:border-b-0',
+              row.pendingOrOrphan && 'bg-warning/10',
+            )
+          "
         >
           <button
             type="button"
@@ -136,7 +141,7 @@
           v-for="line in filteredTimeline"
           :key="line.auditId"
           data-testid="timeline-line"
-          class="border-b border-border-subtle text-xs last:border-b-0"
+          class="shell-deferred-row border-b border-border-subtle text-xs last:border-b-0"
         >
           <button
             type="button"

@@ -13,8 +13,8 @@
       class="min-w-0 flex-1 bg-transparent text-sm text-text-primary outline-none placeholder:text-text-muted"
       placeholder="页内查找"
       @input="onFindInput"
-      @keydown.enter.prevent="onFindEnter($event.shiftKey)"
-      @keydown.esc.prevent="stopFind"
+      @keydown.enter="onImeSafeEnter($event, (e) => void onFindEnter(e.shiftKey))"
+      @keydown.esc="onImeSafeEscape($event, () => void stopFind())"
     />
     <span v-if="findHint !== ''" data-testid="find-count" class="shrink-0 pr-1 text-2xs tabular-nums text-text-muted">
       {{ findHint }}
@@ -55,6 +55,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, watch } from 'vue'
 import type { SurfaceSpec } from '@ginko/contracts'
+import { onImeSafeEnter, onImeSafeEscape } from '../../ime'
 import { useNavigation } from '../../composables/useNavigation'
 
 defineProps<{ surface: SurfaceSpec }>()

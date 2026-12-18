@@ -225,7 +225,7 @@ function applyViewMode(ui: UiState, mode: WindowViewModeView, startedPackageIds:
 }
 
 function deriveFocusOwner(surfaces: SurfaceSpec[], shieldActive: boolean, rightView: RightViewMode): FocusOwner {
-  const topModal = [...surfaces].reverse().find((surface) => surface.modality === 'window')
+  const topModal = surfaces.findLast((surface) => surface.modality === 'window')
   if (topModal !== undefined) return { surface: topModal.surfaceId }
   if (shieldActive) return 'shield'
   if (rightView === 'package') return 'plugin'

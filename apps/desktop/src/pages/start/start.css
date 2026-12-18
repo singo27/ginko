@@ -208,7 +208,7 @@ body.start-page {
   flex-shrink: 0;
 }
 
-.engine-select {
+.visually-hidden {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -218,10 +218,14 @@ body.start-page {
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
-  pointer-events: none;
 }
 
-.engine-trigger {
+.engine-select,
+.engine-select::picker(select) {
+  appearance: base-select;
+}
+
+.engine-select {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -241,15 +245,31 @@ body.start-page {
     color 120ms ease;
 }
 
-.engine-trigger:hover {
+.engine-select::picker-icon {
+  display: none;
+}
+
+.engine-select > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: inherit;
+}
+
+.engine-select:hover {
   background: color-mix(in srgb, var(--fg) 7%, transparent);
 }
 
-.engine-trigger[aria-expanded='true'] {
+.engine-select:open {
   background: color-mix(in srgb, var(--fg) 10%, transparent);
 }
 
-.engine-trigger:focus-visible {
+.engine-select:focus-visible {
   outline: 2px solid color-mix(in srgb, var(--accent) 65%, transparent);
   outline-offset: 1px;
 }
@@ -260,58 +280,54 @@ body.start-page {
   transition: transform 150ms cubic-bezier(0.2, 0, 0, 1);
 }
 
-.engine-trigger[aria-expanded='true'] .engine-chevron {
+.engine-select:open .engine-chevron {
   transform: rotate(180deg);
 }
 
-.engine-menu {
-  position: absolute;
-  top: calc(100% + 12px);
-  left: 0;
-  z-index: 20;
-  min-width: 152px;
-  max-width: 240px;
+.engine-select::picker(select) {
+  min-inline-size: 152px;
+  max-inline-size: 240px;
+  margin-block-start: 10px;
   padding: 4px;
   border-radius: 10px;
   border: 1px solid var(--border-strong);
   background: var(--bg);
+  color: var(--fg);
   box-shadow: var(--shadow-popover);
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+  opacity: 0;
+  transform: translateY(-4px) scale(0.98);
   transform-origin: top left;
-  animation: engine-menu-in 130ms cubic-bezier(0.2, 0, 0, 1);
+  transition:
+    display 130ms,
+    overlay 130ms,
+    opacity 130ms cubic-bezier(0.2, 0, 0, 1),
+    transform 130ms cubic-bezier(0.2, 0, 0, 1);
+  transition-behavior: allow-discrete;
 }
 
-.engine-menu[hidden] {
-  display: none;
+.engine-select:open::picker(select) {
+  opacity: 1;
+  transform: translateY(0) scale(1);
 }
 
-@keyframes engine-menu-in {
-  from {
+@starting-style {
+  .engine-select:open::picker(select) {
     opacity: 0;
     transform: translateY(-4px) scale(0.98);
   }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
 }
 
-.engine-option {
+.engine-select option {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  width: 100%;
   height: 32px;
   padding: 0 10px;
-  border: 0;
   border-radius: 6px;
   background: transparent;
   color: var(--fg);
   font: 13px/18px var(--font-sans);
-  text-align: left;
   white-space: nowrap;
   cursor: pointer;
   outline: none;
@@ -321,46 +337,38 @@ body.start-page {
     color 100ms ease;
 }
 
-.engine-option:hover,
-.engine-option.is-active {
+.engine-select option + option {
+  margin-block-start: 2px;
+}
+
+.engine-select option:hover {
   background: color-mix(in srgb, var(--fg) 7%, transparent);
 }
 
-.engine-option[aria-selected='true'] {
-  font-weight: 500;
+.engine-select option:checked {
+  font-weight: 600;
   background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 
-.engine-option[aria-selected='true']:hover,
-.engine-option[aria-selected='true'].is-active {
+.engine-select option:checked:hover {
   background: color-mix(in srgb, var(--accent) 18%, transparent);
 }
 
-.engine-option:focus-visible {
+.engine-select option:focus-visible {
   outline: 2px solid color-mix(in srgb, var(--accent) 65%, transparent);
   outline-offset: -2px;
 }
 
-.engine-option-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.engine-option-check {
-  flex-shrink: 0;
+.engine-select option::checkmark {
+  order: 1;
+  margin-inline-start: auto;
   color: var(--accent);
-  opacity: 0;
-}
-
-.engine-option[aria-selected='true'] .engine-option-check {
-  opacity: 1;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .engine-chevron,
-  .engine-menu {
-    transition: none;
-    animation: none;
+  .engine-select::picker(select) {
+    transition: none !important;
   }
 }
 
