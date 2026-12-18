@@ -11,13 +11,19 @@ import {
   DEFAULT_ADDRESS_BAR_PINS,
   DEFAULT_CLOSE_BEHAVIOR,
   DEFAULT_SEARCH_ENGINE_TEMPLATE,
+  DEFAULT_SHELL_TRANSPARENCY,
   DEFAULT_THEME_PREFERENCE,
+  isSettingsSectionView,
+  normalizeAddressBarPins,
+  normalizeCloseBehavior,
+  normalizeShellTransparency,
   normalizeUiScale,
   type DevToolsDockMode,
   type DevToolsStateView,
   type SettingsSectionView,
   type ShellPreferences,
   type TabSummary,
+  type ThemePreference,
   type UiScale,
   type ViewportRect,
 } from '@ginko/contracts'
@@ -43,6 +49,7 @@ export const DEFAULT_PREFERENCES: ShellPreferences = {
   addressBarPins: { ...DEFAULT_ADDRESS_BAR_PINS },
   searchEngineTemplate: DEFAULT_SEARCH_ENGINE_TEMPLATE,
   themePreference: DEFAULT_THEME_PREFERENCE,
+  shellTransparency: DEFAULT_SHELL_TRANSPARENCY,
   homeUrl: '',
   uiScale: 1,
   closeBehavior: DEFAULT_CLOSE_BEHAVIOR,
@@ -65,6 +72,32 @@ export function readHomeUrl(value: unknown): string {
     return DEFAULT_PREFERENCES.homeUrl
   }
   return trimmed
+}
+
+/** 归一化持久化 `preferences` 记录，缺省或非法字段一律回退 DEFAULT_PREFERENCES。 */
+export function normalizeStoredPreferences(
+  raw: unknown,
+  themePreference: ThemePreference,
+  uiScale: UiScale,
+): ShellPreferences {
+  const value = (typeof raw === 'object' && raw !== null ? raw : {}) as Partial<ShellPreferences>
+  return {
+    bookmarkBarVisible:
+      typeof value.bookmarkBarVisible === 'boolean' ? value.bookmarkBarVisible : DEFAULT_PREFERENCES.bookmarkBarVisible,
+    defaultBookmarkScope: value.defaultBookmarkScope === 'session' ? 'session' : 'global',
+    addressBarPins: normalizeAddressBarPins(value.addressBarPins),
+    searchEngineTemplate:
+      typeof value.searchEngineTemplate === 'string' &&
+      value.searchEngineTemplate.startsWith('https://') &&
+      value.searchEngineTemplate.includes('%s')
+        ? value.searchEngineTemplate
+        : DEFAULT_PREFERENCES.searchEngineTemplate,
+    themePreference,
+    shellTransparency: normalizeShellTransparency(value.shellTransparency),
+    homeUrl: readHomeUrl(value.homeUrl),
+    uiScale,
+    closeBehavior: normalizeCloseBehavior(value.closeBehavior),
+  }
 }
 
 /** fail-closed 黑洞：无 `direct://` 故障转移，连不上即 ERR_PROXY_*。 */
@@ -125,22 +158,9 @@ export function offsetGeometry(geometry: WindowGeometry): WindowGeometry {
   }
 }
 
-/** 设置分栏白名单（viewMode 校验）。 */
+/** 设置分栏白名单（viewMode 校验，直连 `@ginko/contracts` 单一真源）。 */
 export function isSettingsSection(value: unknown): value is SettingsSectionView {
-  return (
-    value === 'packages' ||
-    value === 'pairing' ||
-    value === 'identities' ||
-    value === 'appearance' ||
-    value === 'downloads' ||
-    value === 'history' ||
-    value === 'bookmarks' ||
-    value === 'records' ||
-    value === 'migration' ||
-    value === 'diagnostics' ||
-    value === 'system' ||
-    value === 'about'
-  )
+  return isSettingsSectionView(value)
 }
 
 /** 设备权限的中文名（决定浮层文案）。 */

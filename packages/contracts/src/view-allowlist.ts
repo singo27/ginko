@@ -27,6 +27,8 @@ const OVERLAY_CAPABILITIES = [
   'ui.moveSurface',
   'ui.resolveDecision',
   'ui.submitHttpAuth',
+  'password.resolvePrompt',
+  'password.applyAutofill',
   'decision.listPending',
   'ui.pointerDown',
   'ui.setViewMode',

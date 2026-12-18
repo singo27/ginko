@@ -44,4 +44,22 @@ describe('Layer 4 / Layer 5 透明视图底板隔离', () => {
     expect(readShell('NoticeApp.vue')).not.toContain('bg-canvas')
     expect(readShell('OverlayApp.vue')).not.toContain('bg-canvas')
   })
+
+  it('macOS 毛玻璃默认采用低透纱层，并支持四档透明度切换与设置项入口', () => {
+    const css = readShell('styles.css')
+    expect(css).toContain('--vibrancy-veil: 64%;')
+    expect(css).toContain('--vibrancy-veil: 66%;')
+    expect(css).toContain('.shell-root.shell-vibrancy.shell-vibrancy-medium')
+    expect(css).toContain('.shell-root.shell-vibrancy.shell-vibrancy-high')
+    expect(css).toContain('.shell-root.shell-vibrancy.theme-light.shell-vibrancy-medium')
+    expect(css).toContain('.shell-root.shell-vibrancy.theme-light.shell-vibrancy-high')
+
+    const appVue = readShell('App.vue')
+    expect(appVue).toContain("shellTransparency.value !== 'opaque'")
+    expect(appVue).toContain('shell-vibrancy-${shellTransparency.value}')
+
+    const appearanceVue = readShell('components/settings/sections/AppearanceSection.vue')
+    expect(appearanceVue).toContain('v-if="platform === \'macos\'"')
+    expect(appearanceVue).toContain('data-testid="shell-transparency"')
+  })
 })

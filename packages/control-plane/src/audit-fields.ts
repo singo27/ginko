@@ -57,8 +57,12 @@ const RULE_BY_FIELD: Readonly<Record<string, AuditFieldRule>> = Object.freeze({
   companionId: 'id',
   packageId: 'id',
   endpointId: 'id',
+  credentialId: 'id',
+  promptId: 'id',
+  requestId: 'id',
   // 枚举 / 短文本
   platform: 'text',
+  scope: 'text',
   actionId: 'text',
   action: 'text',
   kind: 'text',

@@ -17,6 +17,8 @@ describe('SurfaceContentMap', () => {
     expect(Object.keys(SURFACE_CONTENT_MAP)).toEqual([
       'decision',
       'http-auth',
+      'password-save',
+      'password-autofill',
       'inbox',
       'find',
       'identity-switcher',

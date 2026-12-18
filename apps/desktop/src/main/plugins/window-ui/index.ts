@@ -5,6 +5,7 @@ import type { Plugin } from '@ginko/cordis'
 import type { CommandName } from '@ginko/contracts'
 import { bindChrome } from './chrome'
 import { bindHttpAuth } from './http-auth'
+import { bindPasswords } from './passwords'
 import { bindSurfaces } from './surfaces'
 
 export const WINDOW_UI_CAPABILITIES: readonly CommandName[] = [
@@ -19,6 +20,13 @@ export const WINDOW_UI_CAPABILITIES: readonly CommandName[] = [
   'ui.pointerDown',
   'ui.resolveDecision',
   'ui.submitHttpAuth',
+  'password.list',
+  'password.save',
+  'password.update',
+  'password.remove',
+  'password.reveal',
+  'password.resolvePrompt',
+  'password.applyAutofill',
   'decision.listPending',
   'notice.raise',
   'notice.dismiss',
@@ -33,6 +41,7 @@ export const windowUiPlugin: Plugin = {
   apply(ctx) {
     bindSurfaces(ctx)
     bindHttpAuth(ctx)
+    bindPasswords(ctx)
     bindChrome(ctx)
   },
 }

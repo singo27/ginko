@@ -75,6 +75,38 @@ export type SiteFaviconRecord = {
   updatedAt: number
 }
 
+export type SavedCredentialScope = 'global' | 'session'
+
+/** 已保存站点凭据落库行（passwordCiphertext 为 safeStorage 托管密钥加密后的密文）。 */
+export type SavedCredentialRecord = {
+  id: string
+  scope: SavedCredentialScope
+  sessionId: string | null
+  origin: string
+  username: string
+  passwordCiphertext: string
+  createdAt: number
+  updatedAt: number
+}
+
+export type SavedCredentialFilter = {
+  scope?: SavedCredentialScope | 'all'
+  sessionId?: string | null
+  origin?: string
+  query?: string
+}
+
+export type SavedCredentialKey = { scope: 'global'; sessionId?: null } | { scope: 'session'; sessionId: string }
+
+export type SavedCredentialUpdatePatch = {
+  scope?: SavedCredentialScope
+  sessionId?: string | null
+  origin?: string
+  username?: string
+  passwordCiphertext?: string
+  updatedAt: number
+}
+
 /** 新建节点的入参（id / position / 时间缺省时由存储端口补全）。 */
 export type NewBookmarkNode = {
   id?: string
@@ -371,6 +403,16 @@ export interface SiteFaviconStore {
   listSiteFavicons(sessionId: string, origins?: readonly string[]): Record<string, string>
 }
 
+export interface SavedCredentialStore {
+  listSavedCredentials(filter?: SavedCredentialFilter): SavedCredentialRecord[]
+  getSavedCredential(id: string): SavedCredentialRecord | null
+  findSavedCredentialByKey(key: SavedCredentialKey, origin: string, username: string): SavedCredentialRecord | null
+  /** 按 `(scope, sessionId, origin, username)` 幂等插入或覆盖更新。 */
+  upsertSavedCredential(record: SavedCredentialRecord): { record: SavedCredentialRecord; updated: boolean }
+  updateSavedCredential(id: string, patch: SavedCredentialUpdatePatch): SavedCredentialRecord
+  deleteSavedCredential(id: string): boolean
+}
+
 export interface HistoryStore {
   /** 追加一条历史；返回自增 id。 */
   insertHistoryEntry(entry: Omit<HistoryEntryRecord, 'id'>): number
@@ -447,6 +489,7 @@ export interface BrowserStore
     SessionTabStateStore,
     BookmarkStore,
     SiteFaviconStore,
+    SavedCredentialStore,
     HistoryStore,
     DownloadStore,
     SettingsStore,

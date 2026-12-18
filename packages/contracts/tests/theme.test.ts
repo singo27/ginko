@@ -1,7 +1,11 @@
 /** 主题偏好 / 生效主题纯函数单测（默认浅色）。 */
 import { describe, expect, it } from 'vitest'
 import {
+  DEFAULT_SHELL_TRANSPARENCY,
   DEFAULT_THEME_PREFERENCE,
+  SHELL_TRANSPARENCY_LEVELS,
+  isShellTransparency,
+  normalizeShellTransparency,
   parseThemePreference,
   resolveEffectiveTheme,
   THEME_CHROME_PALETTE,
@@ -33,5 +37,19 @@ describe('壳层主题偏好', () => {
     expect(THEME_CHROME_PALETTE.dark).toEqual({ color: '#12141a', symbolColor: '#adb5c4' })
     expect(THEME_CHROME_PALETTE.light).toEqual({ color: '#e6ebf2', symbolColor: '#434c5d' })
     expect(DEFAULT_DARK_CHROME_PALETTE).toEqual(THEME_CHROME_PALETTE.dark)
+  })
+
+  it('壳层毛玻璃透明度默认低透，严格校验并归一化非法值', () => {
+    expect(DEFAULT_SHELL_TRANSPARENCY).toBe('low')
+    expect(SHELL_TRANSPARENCY_LEVELS).toEqual(['opaque', 'low', 'medium', 'high'])
+    for (const level of SHELL_TRANSPARENCY_LEVELS) {
+      expect(isShellTransparency(level)).toBe(true)
+      expect(normalizeShellTransparency(level)).toBe(level)
+    }
+    expect(isShellTransparency('transparent')).toBe(false)
+    expect(isShellTransparency(undefined)).toBe(false)
+    expect(normalizeShellTransparency('transparent')).toBe('low')
+    expect(normalizeShellTransparency(undefined)).toBe('low')
+    expect(normalizeShellTransparency(null)).toBe('low')
   })
 })

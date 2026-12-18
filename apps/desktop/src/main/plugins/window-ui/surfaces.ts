@@ -49,6 +49,9 @@ export function bindSurfaces(ctx: Context): void {
     if (request?.content?.key === 'http-auth') {
       throw new GinkoError('INVALID_INPUT', 'HTTP 认证浮层只能由 main 发起')
     }
+    if (request?.content?.key === 'password-save' || request?.content?.key === 'password-autofill') {
+      throw new GinkoError('INVALID_INPUT', '密码保存与自动填充浮层只能由 main 发起')
+    }
     if (request === undefined || request.band === undefined || request.content?.key === undefined) {
       throw new GinkoError('INVALID_INPUT', '浮层请求缺少 band / content.key')
     }

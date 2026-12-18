@@ -61,6 +61,33 @@
       </button>
     </div>
 
+    <div class="shell-settings-row flex-wrap">
+      <div class="min-w-[160px] flex-1">
+        <div class="text-sm font-medium text-text-primary">已保存密码</div>
+        <p class="mt-0.5 text-2xs text-text-muted">默认导入为全局（全身份可用），密文存入系统钥匙串</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          data-testid="migration-chrome-passwords-direct"
+          class="shell-btn !h-[30px]"
+          :disabled="migrating"
+          @click="runMigration('chrome-passwords-direct', 'global')"
+        >
+          直接导入
+        </button>
+        <button
+          type="button"
+          data-testid="migration-chrome-passwords-csv"
+          class="shell-btn !h-[30px]"
+          :disabled="migrating"
+          @click="runMigration('chrome-passwords-csv', 'global')"
+        >
+          CSV 文件
+        </button>
+      </div>
+    </div>
+
     <div v-if="migrationMessages.length > 0" class="border-t border-border-subtle bg-well px-4.5 py-3.5">
       <div class="space-y-1 font-mono text-2xs leading-5 text-text-secondary">
         <div v-for="(message, index) in migrationMessages" :key="index">{{ message }}</div>

@@ -13,12 +13,15 @@ import {
 import {
   THEME_PREFERENCE_SETTING_KEY,
   isAddressBarPinKey,
+  isShellTransparency,
   normalizeAddressBarPins,
+  normalizeShellTransparency,
   normalizeUiScale,
   type AddressBarPins,
   type CloseBehavior,
   type CommandName,
   type ShellPreferences,
+  type ShellTransparency,
   type ThemePreference,
 } from '@ginko/contracts'
 import { HOME_URL_MAX_CHARS } from '../../bedrock/api'
@@ -101,6 +104,7 @@ async function updateSettings(
     addressBarPins?: Partial<AddressBarPins>
     searchEngineTemplate?: string
     homeUrl?: string
+    shellTransparency?: ShellTransparency
     closeBehavior?: CloseBehavior
     softwareProxy?: unknown
   },
@@ -158,6 +162,12 @@ async function updateSettings(
       throw new GinkoError('INVALID_INPUT', 'homeUrl 必须留空或为 http(s) 开头的完整网址')
     }
     next.homeUrl = trimmed
+  }
+  if (patch.shellTransparency !== undefined) {
+    if (!isShellTransparency(patch.shellTransparency)) {
+      throw new GinkoError('INVALID_INPUT', 'shellTransparency 必须是 opaque、low、medium 或 high')
+    }
+    next.shellTransparency = patch.shellTransparency
   }
   if (patch.closeBehavior !== undefined) {
     if (patch.closeBehavior !== 'tray' && patch.closeBehavior !== 'quit') {
@@ -226,6 +236,7 @@ export const preferencesPlugin: Plugin = {
       return {
         searchEngineTemplate: prefs.searchEngineTemplate,
         themePreference: prefs.themePreference,
+        shellTransparency: normalizeShellTransparency(prefs.shellTransparency),
         bookmarkBarVisible: prefs.bookmarkBarVisible,
         defaultBookmarkScope: prefs.defaultBookmarkScope ?? 'global',
         addressBarPins: normalizeAddressBarPins(prefs.addressBarPins),

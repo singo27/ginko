@@ -19,7 +19,7 @@
 
 ## 2. 安全不变量（S1–S8）
 
-- **S1 凭据零落盘与 PII**：cookie/storage 锁 `Partitions/session/<id>/`；代理/连接器账密仅存 `safeStorage`（Linux 无钥匙串禁落明文且读写 fail-closed）；配对仅 `sha256`；零模型 Key。宿主存储/审计/日志/MCP 零凭据；敏感输入仅 `[REDACTED]`+HMAC，截图遮罩（`control-plane.md` §8）。**金丝雀**：五类敏感输入全链路除 `Partitions/` 外明文命中 0。
+- **S1 凭据零落盘与 PII**：cookie/storage 锁 `Partitions/session/<id>/`；代理/站点密码主密钥仅存 `safeStorage`（Linux 无钥匙串禁落明文且读写 fail-closed，密码全量 `human-only`）；配对仅 `sha256`；零模型 Key。宿主存储/审计/日志/MCP 零明文凭据；敏感输入仅 `[REDACTED]`+HMAC，截图遮罩（`control-plane.md` §8）。**金丝雀**：五类敏感输入全链路除 `Partitions/` 外明文命中 0。
 - **S2 外部内容不可信**：DOM/快照/响应/导入表/草稿/`reason` 均不可信，MCP 必包 `{ untrusted: true, origin, content }`；六要素卡机械拼装，外部文本禁改档/绕卡；响应与下载严验字节上限与 Schema。
 - **S3 导航、受控下载与上传**：仅放行 `http:`/`https:`（`ginko-pkg:` 限插件隔离分区、无网页 referrer 的 `devtools://devtools/bundled/` 限独立 DevTools 窗；M3 预留 `ginko-driver:`），禁 `javascript:`/`file:`/`data:`，超长 URL 拦截审计。受控下载三档（不限未借 ①）：① 主站同源可带 Cookie；② 声明 CDN `credentials: 'omit'` 且 ≤5 跳逐跳重验（`will-download` 亦校验完整重定向链）；③ 未声明外域中止。受控页上传/拖放转 `NEEDS_HUMAN` 由人在 ① 操作。
 - **S4 硬件权限默认全拒**：全分区同步拒音视频/通知/剪贴板读/定位/WebUSB/Serial/HID/MIDI，受控页禁弹框；人按「会话 × 站点」选仅这次/本次运行/始终（`media` 分音视频），永久授权落 `policy.devicePermissions[origin]` 并可在地址栏随时撤销。

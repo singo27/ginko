@@ -7,8 +7,6 @@ import type { Session } from '@ginko/browser-core'
 import {
   APP_DISPLAY_NAME,
   THEME_PREFERENCE_SETTING_KEY,
-  normalizeAddressBarPins,
-  normalizeCloseBehavior,
   normalizeStartedPackageIds,
   normalizeUiScale,
   parseThemePreference,
@@ -29,7 +27,7 @@ import {
   buildWindowDevToolsProjection,
   DEFAULT_PREFERENCES,
   enrichHumanTabSummary,
-  readHomeUrl,
+  normalizeStoredPreferences,
   STARTED_PACKAGES_SETTING_KEY,
 } from './tab-summary'
 import type { AppSliceFn, ProjectionComposerService, SessionSummarySliceFn, WindowSliceFn, WindowState } from './types'
@@ -92,28 +90,13 @@ export class ProjectionComposer extends Service implements ProjectionComposerSer
   }
 
   getPreferences(): ShellPreferences {
-    return this.cache.getPreferences(this.ctx.core.store, () => {
-      const raw = this.ctx.core.store.getSetting('preferences')
-      const value = (typeof raw === 'object' && raw !== null ? raw : {}) as Partial<ShellPreferences>
-      return {
-        bookmarkBarVisible:
-          typeof value.bookmarkBarVisible === 'boolean'
-            ? value.bookmarkBarVisible
-            : DEFAULT_PREFERENCES.bookmarkBarVisible,
-        defaultBookmarkScope: value.defaultBookmarkScope === 'session' ? 'session' : 'global',
-        addressBarPins: normalizeAddressBarPins(value.addressBarPins),
-        searchEngineTemplate:
-          typeof value.searchEngineTemplate === 'string' &&
-          value.searchEngineTemplate.startsWith('https://') &&
-          value.searchEngineTemplate.includes('%s')
-            ? value.searchEngineTemplate
-            : DEFAULT_PREFERENCES.searchEngineTemplate,
-        themePreference: this.storedThemePreference(),
-        homeUrl: readHomeUrl(value.homeUrl),
-        uiScale: normalizeUiScale(this.ctx.core.store.getSetting('ui.scale')),
-        closeBehavior: normalizeCloseBehavior(value.closeBehavior),
-      }
-    })
+    return this.cache.getPreferences(this.ctx.core.store, () =>
+      normalizeStoredPreferences(
+        this.ctx.core.store.getSetting('preferences'),
+        this.storedThemePreference(),
+        normalizeUiScale(this.ctx.core.store.getSetting('ui.scale')),
+      ),
+    )
   }
 
   buildSnapshot(state: WindowState): ShellSnapshot {

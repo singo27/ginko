@@ -41,7 +41,7 @@ import type {
   RouterSkillTargetStatus,
   SkillSummary,
 } from './skills'
-import type { ThemePreference } from './theme'
+import type { ShellTransparency, ThemePreference } from './theme'
 import type { DevicePermissionKind } from './permissions'
 import type { DevToolsDockMode, DevToolsStateView, WindowContentMode } from './window'
 
@@ -151,6 +151,8 @@ export type ShellPreferences = {
   homeUrl: string
   /** 主题偏好：跟随系统 / 深色 / 浅色（main 唯一持有，壳层只读，`0034`）。 */
   themePreference: ThemePreference
+  /** macOS 壳层毛玻璃透明度档位（缺省按 DEFAULT_SHELL_TRANSPARENCY 归一化）。 */
+  shellTransparency?: ShellTransparency
   /** 界面整体缩放（六档；main 唯一持有，壳层只读，`0039`）。 */
   uiScale: UiScale
   /** 关闭最后一个可见窗口：托盘后台（A）或完全退出（B）；默认 A。 */
@@ -166,6 +168,7 @@ export const SETTINGS_SECTIONS = [
   'downloads',
   'history',
   'bookmarks',
+  'passwords',
   'records',
   'migration',
   'diagnostics',
@@ -582,7 +585,21 @@ export type NavResult =
   /** 跨身份粘贴：main 已生成决定浮层，壳层无需再弹窗。 */
   | { kind: 'confirm-paste'; fromSessionId: string; url: string; decisionId?: string }
 
-export type ChromeImportKind = 'bookmarks' | 'history'
+export type ChromeImportKind = 'bookmarks' | 'history' | 'passwords'
+
+/** 密码作用域：`global` 全身份共享；`session` 归属单一身份（删身份级联删除）。 */
+export type PasswordScope = 'global' | 'session'
+
+/** 已保存密码摘要（零明文密码字段，供设置页与列表投影使用）。 */
+export type SavedPasswordSummary = {
+  credentialId: string
+  scope: PasswordScope
+  sessionId: string | null
+  origin: string
+  username: string
+  createdAt: number
+  updatedAt: number
+}
 
 export type ChromeImportResult = {
   kind: ChromeImportKind
@@ -1175,12 +1192,52 @@ export type CommandMap = {
   'download.cancel': { input: { downloadId: string }; output: { ok: true } }
   'download.retry': { input: { downloadId: string }; output: { ok: true } }
   'download.clear': { input: { sessionId?: string }; output: { deletedCount: number } }
+  // 密码记忆、自动填充与设置管理（全量 human-only；MCP 物理不可见，密码零落日志）
+  'password.list': {
+    input: { query?: string; scope?: PasswordScope | 'all'; sessionId?: string }
+    output: { items: SavedPasswordSummary[]; available: boolean }
+  }
+  'password.save': {
+    input: { scope: PasswordScope; sessionId?: string; origin: string; username: string; password: string }
+    output: { item: SavedPasswordSummary; updated: boolean }
+  }
+  'password.update': {
+    input: {
+      credentialId: string
+      origin?: string
+      username?: string
+      password?: string
+      scope?: PasswordScope
+      sessionId?: string
+    }
+    output: { item: SavedPasswordSummary }
+  }
+  'password.remove': { input: { credentialId: string }; output: { ok: true } }
+  'password.reveal': { input: { credentialId: string }; output: { password: string } }
+  'password.resolvePrompt': {
+    input: {
+      promptId: string
+      action: 'save' | 'dismiss'
+      scope?: PasswordScope
+      username?: string
+      password?: string
+    }
+    output: { ok: true; saved: boolean }
+  }
+  'password.applyAutofill': {
+    input: { requestId: string; credentialId: string }
+    output: { ok: true }
+  }
   // Chrome 迁移（M1a 刚需，0029 §2）
   'migrate.chromeBookmarks': {
     input: { mode: 'html' | 'json'; scope?: BookmarkScope; sessionId?: string }
     output: ChromeImportResult
   }
   'migrate.chromeHistory': { input: Record<string, never>; output: ChromeImportResult }
+  'migrate.chromePasswords': {
+    input: { mode?: 'direct' | 'csv'; scope?: PasswordScope; sessionId?: string }
+    output: ChromeImportResult
+  }
   // 应用 / 窗口
   // 配对与收件箱（human-only；MCP 工具面物理不存在）
   'pairing.list': { input: Record<string, never>; output: { pairings: PairingSummary[] } }
@@ -1222,6 +1279,7 @@ export type CommandMap = {
     output: {
       searchEngineTemplate: string
       themePreference: ThemePreference
+      shellTransparency: ShellTransparency
       bookmarkBarVisible: boolean
       defaultBookmarkScope?: BookmarkScope
       addressBarPins: AddressBarPins
@@ -1240,6 +1298,7 @@ export type CommandMap = {
         addressBarPins?: Partial<AddressBarPins>
         searchEngineTemplate?: string
         homeUrl?: string
+        shellTransparency?: ShellTransparency
         closeBehavior?: CloseBehavior
         softwareProxy?: SoftwareProxyInput
       }

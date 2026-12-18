@@ -31,8 +31,8 @@ const SCHEMAS_FILE = 'packages/control-plane/src/tool-schemas.ts'
 const PROTOCOL_FILE = 'docs/design/02-control/mcp-protocol.md'
 const STATUS_FILE = 'docs/state/status.md'
 const MIN_CAPABILITY_BLOCKS = 90
-/** 能力目录精确条数（`docs/design/host-composition.md` §6.2 的 152 分解）；删改能力必须同步改这里。 */
-const EXPECTED_CAPABILITIES = 152
+/** 能力目录精确条数（`docs/design/host-composition.md` §6.2 的 160 分解）；删改能力必须同步改这里。 */
+const EXPECTED_CAPABILITIES = 160
 const TOOL_NAME_PATTERN = /^[a-z][A-Za-z0-9]*(\.[A-Za-z0-9]+)+$/
 const MOUNT_FILE = 'apps/desktop/src/main/plugins/mount.ts'
 const PLUGINS_DIR = 'apps/desktop/src/main/plugins'

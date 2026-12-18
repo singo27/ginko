@@ -23,6 +23,7 @@ import type { SessionPartitionHost } from '../../adapters/partition'
 import { EventHub } from '../event/hub'
 import { logRecord } from '../diagnostics'
 import type { DiagnosticService } from '../diagnostics/service'
+import { PasswordVault } from '../password-vault'
 import { ProjectionComposer } from './projection-composer'
 import { installSeams } from './seams'
 import { SessionHost } from './session-host'
@@ -38,6 +39,7 @@ export type CreateBedrockContextDeps = {
   logger?: LogSink
   diagnostics?: DiagnosticService
   chromeImporter: ChromeImporter
+  passwords?: PasswordVault
   keepalive?: KeepaliveHost
   hmacKey?: Buffer
   appVersion?: string
@@ -204,6 +206,7 @@ export function createBedrockContext(deps: CreateBedrockContextDeps): BedrockHan
   })
   confirmations.expireAllOnStartup()
   const events = new EventHub({ clock: deps.clock })
+  const passwords = deps.passwords ?? new PasswordVault({ store: deps.store, clock: deps.clock })
 
   const sessionHost = new SessionHost(ctx, {
     store: deps.store,
@@ -314,6 +317,7 @@ export function createBedrockContext(deps: CreateBedrockContextDeps): BedrockHan
     controlGate,
     events,
     chromeImporter: deps.chromeImporter,
+    passwords,
     paths: deps.paths,
     bootFlags: deps.bootFlags,
     appVersion: deps.appVersion ?? '0.0.0',

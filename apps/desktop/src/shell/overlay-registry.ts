@@ -16,6 +16,8 @@ import IdentityEditor from './components/dialogs/IdentityEditor.vue'
 import IdentityExposureDialog from './components/dialogs/IdentityExposureDialog.vue'
 import IdentitySwitcher from './components/dialogs/IdentitySwitcher.vue'
 import InboxDialog from './components/dialogs/InboxDialog.vue'
+import PasswordAutofillDialog from './components/dialogs/PasswordAutofillDialog.vue'
+import PasswordSaveDialog from './components/dialogs/PasswordSaveDialog.vue'
 import PermissionsDialog from './components/dialogs/PermissionsDialog.vue'
 import ToolbarItemMenuDialog from './components/dialogs/ToolbarItemMenuDialog.vue'
 import UnknownSurface from './components/overlay/UnknownSurface.vue'
@@ -23,6 +25,8 @@ import UnknownSurface from './components/overlay/UnknownSurface.vue'
 export const SURFACE_COMPONENTS = {
   decision: DecisionDialog,
   'http-auth': HttpAuthDialog,
+  'password-save': PasswordSaveDialog,
+  'password-autofill': PasswordAutofillDialog,
   inbox: InboxDialog,
   find: FindFloating,
   'identity-switcher': IdentitySwitcher,

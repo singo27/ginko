@@ -20,6 +20,11 @@ describe('viewKind 能力白名单', () => {
     expect(isCapabilityAllowedForViewKind('overlay', 'proxy.profile.update')).toBe(false)
     expect(isCapabilityAllowedForViewKind('overlay', 'proxy.profile.delete')).toBe(false)
     expect(isCapabilityAllowedForViewKind('overlay', 'tab.reorder')).toBe(false)
+    expect(isCapabilityAllowedForViewKind('overlay', 'password.resolvePrompt')).toBe(true)
+    expect(isCapabilityAllowedForViewKind('overlay', 'password.applyAutofill')).toBe(true)
+    expect(isCapabilityAllowedForViewKind('overlay', 'password.remove')).toBe(false)
+    expect(isCapabilityAllowedForViewKind('overlay', 'password.reveal')).toBe(false)
+    expect(isCapabilityAllowedForViewKind('overlay', 'password.save')).toBe(false)
   })
 
   it('notice 只允许关闭/展开提示与报错', () => {

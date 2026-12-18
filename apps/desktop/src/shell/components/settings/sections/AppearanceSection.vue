@@ -55,6 +55,29 @@
       </div>
     </div>
 
+    <div v-if="platform === 'macos'" class="shell-settings-row flex-wrap">
+      <div class="min-w-[160px] flex-1">
+        <div class="text-sm font-medium text-text-primary">窗口透明度</div>
+        <div class="text-2xs text-text-muted">调整顶栏与侧栏的毛玻璃通透程度，网页内容不受影响</div>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <div class="shell-segmented" role="radiogroup" aria-label="窗口透明度档位" data-testid="shell-transparency">
+          <button
+            v-for="option in shellTransparencyOptions"
+            :key="option.value"
+            type="button"
+            role="radio"
+            :aria-checked="shellTransparency === option.value"
+            :data-testid="`shell-transparency-${option.value}`"
+            :class="cn('shell-segmented-item', shellTransparency === option.value && 'active')"
+            @click="chooseShellTransparency(option.value)"
+          >
+            {{ option.label }}
+          </button>
+        </div>
+      </div>
+    </div>
+
     <div class="shell-settings-row flex-wrap">
       <div class="min-w-[160px] flex-1">
         <div class="text-sm font-medium text-text-primary">界面缩放</div>
@@ -209,6 +232,7 @@ import {
   SEARCH_ENGINES,
   UI_SCALE_STEPS,
   type AddressBarPinKey,
+  type ShellTransparency,
   type ThemePreference,
   type UiScale,
 } from '@ginko/contracts'
@@ -219,10 +243,13 @@ import { useShellStore } from '../../../store'
 
 const store = useShellStore()
 const ui = computed(() => store.ui)
+const platform = computed(() => store.platform)
 const {
   preferences,
+  shellTransparency,
   addressBarPins,
   toggleBookmarkBar,
+  setShellTransparency,
   setAddressBarPin,
   resetAddressBarPins,
   onSearchEngineChange,
@@ -302,6 +329,17 @@ const themePreferenceOptions: Array<{
 
 function chooseThemePreference(preference: ThemePreference): void {
   void store.setThemePreference(preference)
+}
+
+const shellTransparencyOptions: ReadonlyArray<{ value: ShellTransparency; label: string }> = [
+  { value: 'opaque', label: '不透明' },
+  { value: 'low', label: '低透' },
+  { value: 'medium', label: '中透' },
+  { value: 'high', label: '高透' },
+]
+
+function chooseShellTransparency(level: ShellTransparency): void {
+  void setShellTransparency(level)
 }
 
 const uiScaleOptions = UI_SCALE_STEPS

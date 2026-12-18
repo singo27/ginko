@@ -43,6 +43,7 @@ import type { ChromeImporter } from '../../adapters/electron/chrome-import'
 import type { ShellEntry } from '../../adapters/electron/window-host'
 import type { DiagnosticService } from '../diagnostics/service'
 import type { EventHub } from '../event/hub'
+import type { PasswordVault } from '../password-vault'
 import type { SessionHostService, ViewBinding, WindowManagerService, WindowState } from './types-host'
 
 export type { ShellEntry, ViewBinding, WindowState }
@@ -146,6 +147,7 @@ export type CoreService = {
   controlGate: ControlGate
   events: EventHub
   chromeImporter: ChromeImporter
+  passwords: PasswordVault
   paths: CorePaths
   bootFlags: CoreBootFlags
   appVersion: string

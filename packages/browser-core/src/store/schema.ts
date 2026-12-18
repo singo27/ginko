@@ -16,7 +16,7 @@
  */
 
 /** 当前 schema 版本（每次结构变更 +1，并在 `MIGRATIONS` 中登记）。 */
-export const SCHEMA_VERSION = 9
+export const SCHEMA_VERSION = 10
 
 /** 连接级 PRAGMA（每次打开数据库后执行；不是 schema 的一部分）。 */
 export const PRAGMA_STATEMENTS: readonly string[] = [
@@ -434,6 +434,26 @@ export const MIGRATIONS: readonly SchemaMigration[] = [
         handle.exec('ALTER TABLE window_sessions ADD COLUMN content_json TEXT')
       }
     },
+  },
+  {
+    version: 10,
+    // v10：浏览器底层已保存密码表（双作用域 global / session；密码仅存密文，会话级联删除）。
+    statements: [
+      `CREATE TABLE IF NOT EXISTS saved_credentials (
+        id TEXT PRIMARY KEY,
+        scope TEXT NOT NULL DEFAULT 'global' CHECK (scope IN ('global', 'session')),
+        session_id TEXT REFERENCES sessions(id) ON DELETE CASCADE,
+        origin TEXT NOT NULL,
+        username TEXT NOT NULL DEFAULT '',
+        password_ciphertext TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        CHECK ((scope = 'global' AND session_id IS NULL) OR (scope = 'session' AND session_id IS NOT NULL))
+      )`,
+      "CREATE UNIQUE INDEX IF NOT EXISTS idx_saved_credentials_global_unique ON saved_credentials(origin, username) WHERE scope = 'global'",
+      "CREATE UNIQUE INDEX IF NOT EXISTS idx_saved_credentials_session_unique ON saved_credentials(session_id, origin, username) WHERE scope = 'session'",
+      'CREATE INDEX IF NOT EXISTS idx_saved_credentials_origin ON saved_credentials(origin, scope, session_id)',
+    ],
   },
 ]
 

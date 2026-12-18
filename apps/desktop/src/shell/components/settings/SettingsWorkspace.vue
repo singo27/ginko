@@ -42,6 +42,13 @@
           全局书签跨身份共享
         </span>
         <span
+          v-else-if="ui.settingsSection === 'passwords'"
+          class="hidden text-2xs text-text-muted md:inline"
+          data-testid="passwords-global-hint"
+        >
+          全局密码跨身份共享
+        </span>
+        <span
           v-if="currentMeta.scope === 'identity' && activeSession !== null"
           :class="
             cn('shell-scope-badge shell-scope-badge-identity hidden sm:inline-flex', identityClass(activeSession.color))
@@ -211,6 +218,22 @@
                 >
                   <path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
                 </svg>
+                <!-- 密码管理 -->
+                <svg
+                  v-else-if="item.id === 'passwords'"
+                  class="shell-settings-nav-icon shrink-0 text-text-muted"
+                  aria-hidden="true"
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                >
+                  <circle cx="7.5" cy="15.5" r="5.5" />
+                  <path d="m21 2-9.6 9.6" />
+                  <path d="m15.5 7.5 3 3L22 7l-3-3" />
+                </svg>
                 <!-- 下载内容 -->
                 <svg
                   v-else-if="item.id === 'downloads'"
@@ -301,6 +324,7 @@
         <div :class="contentClass">
           <HistoryWorkspace v-if="ui.settingsSection === 'history'" />
           <BookmarksWorkspace v-else-if="ui.settingsSection === 'bookmarks'" />
+          <PasswordsWorkspace v-else-if="ui.settingsSection === 'passwords'" />
           <DownloadsWorkspace v-else-if="ui.settingsSection === 'downloads'" />
           <PackagesSection v-else-if="ui.settingsSection === 'packages'" />
           <PairingSection v-else-if="ui.settingsSection === 'pairing'" />
@@ -330,6 +354,7 @@ import BookmarksWorkspace from '../bookmarks/BookmarksWorkspace.vue'
 import DownloadsWorkspace from '../downloads/DownloadsWorkspace.vue'
 import HistoryWorkspace from '../history/HistoryWorkspace.vue'
 import InboxCapsule from '../layout/InboxCapsule.vue'
+import PasswordsWorkspace from '../passwords/PasswordsWorkspace.vue'
 import AboutSection from './sections/AboutSection.vue'
 import AppearanceSection from './sections/AppearanceSection.vue'
 import DiagnosticsSection from './sections/DiagnosticsSection.vue'
@@ -397,6 +422,14 @@ const SECTION_META: Record<SettingsSection, SectionMeta> = {
     id: 'bookmarks',
     testId: 'settings-tab-bookmarks',
     label: '书签管理器',
+    wide: false,
+    scope: 'identity',
+    fullBleed: true,
+  },
+  passwords: {
+    id: 'passwords',
+    testId: 'settings-tab-passwords',
+    label: '密码',
     wide: false,
     scope: 'identity',
     fullBleed: true,
@@ -515,7 +548,7 @@ const navGroups = computed(() => [
   {
     title: '当前身份数据',
     separated: true,
-    items: [toNavItem('history'), toNavItem('bookmarks'), toNavItem('downloads')],
+    items: [toNavItem('history'), toNavItem('bookmarks'), toNavItem('passwords'), toNavItem('downloads')],
   },
   {
     title: '审计与排障',

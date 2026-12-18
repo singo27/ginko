@@ -604,6 +604,11 @@ export const TOOL_INPUT_SCHEMAS: Record<string, JsonSchema> = {
             type: 'string',
             description: '主页地址；空串表示使用内置起始页',
           },
+          shellTransparency: {
+            type: 'string',
+            enum: ['opaque', 'low', 'medium', 'high'],
+            description: 'macOS 壳层毛玻璃透明度档位（opaque=不透明 / low=低透 / medium=中透 / high=高透）',
+          },
           closeBehavior: {
             type: 'string',
             enum: ['tray', 'quit'],
@@ -944,6 +949,78 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
       password: { type: 'string' },
     },
     required: ['challengeId', 'action'],
+    additionalProperties: false,
+  },
+  'password.list': {
+    type: 'object',
+    properties: {
+      query: { type: 'string' },
+      scope: { type: 'string', enum: ['all', 'global', 'session'] },
+      sessionId: OPTIONAL_SESSION_ID,
+    },
+    required: [],
+    additionalProperties: false,
+  },
+  'password.save': {
+    type: 'object',
+    properties: {
+      scope: { type: 'string', enum: ['global', 'session'] },
+      sessionId: OPTIONAL_SESSION_ID,
+      origin: { type: 'string' },
+      username: { type: 'string' },
+      password: { type: 'string' },
+    },
+    required: ['scope', 'origin', 'username', 'password'],
+    additionalProperties: false,
+  },
+  'password.update': {
+    type: 'object',
+    properties: {
+      credentialId: { type: 'string' },
+      origin: { type: 'string' },
+      username: { type: 'string' },
+      password: { type: 'string' },
+      scope: { type: 'string', enum: ['global', 'session'] },
+      sessionId: OPTIONAL_SESSION_ID,
+    },
+    required: ['credentialId'],
+    additionalProperties: false,
+  },
+  'password.remove': {
+    type: 'object',
+    properties: {
+      credentialId: { type: 'string' },
+    },
+    required: ['credentialId'],
+    additionalProperties: false,
+  },
+  'password.reveal': {
+    type: 'object',
+    properties: {
+      credentialId: { type: 'string' },
+    },
+    required: ['credentialId'],
+    additionalProperties: false,
+  },
+  'password.resolvePrompt': {
+    type: 'object',
+    properties: {
+      promptId: { type: 'string' },
+      action: { type: 'string', enum: ['save', 'dismiss'] },
+      scope: { type: 'string', enum: ['global', 'session'] },
+      username: { type: 'string' },
+      password: { type: 'string' },
+    },
+    required: ['promptId', 'action'],
+    additionalProperties: false,
+  },
+  'password.applyAutofill': {
+    type: 'object',
+    properties: {
+      requestId: { type: 'string' },
+      credentialId: { type: 'string' },
+    },
+    required: ['requestId', 'credentialId'],
     additionalProperties: false,
   },
   'decision.listPending': emptyInputSchema(),
@@ -1292,6 +1369,24 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
     additionalProperties: false,
   },
   'migrate.chromeHistory': emptyInputSchema(),
+  'migrate.chromePasswords': {
+    type: 'object',
+    properties: {
+      mode: {
+        type: 'string',
+        enum: ['direct', 'csv'],
+        description: '导入方式：direct 直读 Chrome 本地库 / csv 导入文件',
+      },
+      scope: {
+        type: 'string',
+        enum: ['global', 'session'],
+        description: '导入作用域（默认 global 全身份可用）',
+      },
+      sessionId: OPTIONAL_SESSION_ID,
+    },
+    required: [],
+    additionalProperties: false,
+  },
   'pairing.list': emptyInputSchema(),
   'pairing.create': {
     type: 'object',

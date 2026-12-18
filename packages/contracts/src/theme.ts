@@ -16,6 +16,23 @@ export type EffectiveTheme = 'dark' | 'light'
 /** 生效主题模式别名（供宿主与插件视图窄桥共享）。 */
 export type ThemeMode = EffectiveTheme
 
+/** macOS 壳层毛玻璃透明度档位：不透明 / 低透（默认）/ 中透 / 高透（Win/Linux 恒为不透明）。 */
+export const SHELL_TRANSPARENCY_LEVELS = ['opaque', 'low', 'medium', 'high'] as const
+export type ShellTransparency = (typeof SHELL_TRANSPARENCY_LEVELS)[number]
+
+/** 默认壳层透明度：低透（克制毛玻璃，避免底层桌面干扰阅读）。 */
+export const DEFAULT_SHELL_TRANSPARENCY: ShellTransparency = 'low'
+
+/** 校验是否为合法壳层透明度档位（用于 settings.update 严格校验）。 */
+export function isShellTransparency(raw: unknown): raw is ShellTransparency {
+  return raw === 'opaque' || raw === 'low' || raw === 'medium' || raw === 'high'
+}
+
+/** 归一化壳层透明度档位；缺省或非法值回退默认值 `'low'`。 */
+export function normalizeShellTransparency(raw: unknown): ShellTransparency {
+  return isShellTransparency(raw) ? raw : DEFAULT_SHELL_TRANSPARENCY
+}
+
 /** 旧版壳层 localStorage 键：仅用于一次性迁移识别，新实现不再写入。 */
 export const THEME_STORAGE_KEY = 'ginko:shell-theme'
 

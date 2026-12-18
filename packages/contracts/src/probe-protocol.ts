@@ -34,6 +34,59 @@ export const SUBFRAME_PROBE_TIMEOUT_MS = 1_500
 
 export const PROBE_REQUEST_CHANNEL = 'ginko:probe:request'
 export const PROBE_RESPONSE_CHANNEL = 'ginko:probe:response'
+export const PASSWORD_EVENT_CHANNEL = 'ginko:password:event'
+export const PASSWORD_COMMAND_CHANNEL = 'ginko:password:command'
+
+/** 隔离世界页面密码事件（preload → main；仅未借出人类标签生效）。 */
+export type PasswordPageEvent =
+  | {
+      kind: 'page-ready'
+      origin: string
+      topLevel: boolean
+      hasPasswordField: boolean
+      hasEmptyCredentials: boolean
+    }
+  | {
+      kind: 'field-focus'
+      origin: string
+      topLevel: boolean
+      fieldKind: 'username' | 'password'
+      anchorRect: { x: number; y: number; width: number; height: number }
+    }
+  | {
+      kind: 'field-blur'
+    }
+  | {
+      kind: 'credentials-typed'
+      origin: string
+      username: string
+      password: string
+    }
+  | {
+      kind: 'form-submitted'
+      origin: string
+      username: string
+      password: string
+    }
+  | {
+      kind: 'form-disappeared'
+      origin: string
+    }
+
+/** main 下发给隔离世界页面的密码填充/开关指令。 */
+export type PasswordPageCommand =
+  | {
+      kind: 'fill'
+      origin: string
+      username: string
+      password: string
+      preferEmptyOnly?: boolean
+      mode?: 'auto' | 'manual'
+    }
+  | {
+      kind: 'set-enabled'
+      enabled: boolean
+    }
 
 export type ProbeRequest =
   | {

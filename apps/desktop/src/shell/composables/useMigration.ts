@@ -14,18 +14,30 @@ export function useMigration() {
   const store = useShellStore()
 
   async function runMigration(
-    action: 'chrome-bookmarks-html' | 'chrome-bookmarks-json' | 'chrome-history',
+    action:
+      | 'chrome-bookmarks-html'
+      | 'chrome-bookmarks-json'
+      | 'chrome-history'
+      | 'chrome-passwords-direct'
+      | 'chrome-passwords-csv',
     scope: 'global' | 'session' = 'global',
   ): Promise<void> {
     migrating.value = true
     migrationMessages.value = []
     let result = null
-    if (action === 'chrome-history') result = await store.invoke('migrate.chromeHistory', {})
-    else
+    if (action === 'chrome-history') {
+      result = await store.invoke('migrate.chromeHistory', {})
+    } else if (action === 'chrome-passwords-direct' || action === 'chrome-passwords-csv') {
+      result = await store.invoke('migrate.chromePasswords', {
+        mode: action === 'chrome-passwords-csv' ? 'csv' : 'direct',
+        scope,
+      })
+    } else {
       result = await store.invoke('migrate.chromeBookmarks', {
         mode: action === 'chrome-bookmarks-json' ? 'json' : 'html',
         scope,
       })
+    }
     migrating.value = false
     if (result !== null) {
       migrationMessages.value = [

@@ -77,6 +77,8 @@ function topSurfaceElement(): HTMLElement | undefined {
 }
 
 async function focusTopSurface(): Promise<void> {
+  const topSpec = surfaces.value[surfaces.value.length - 1]
+  if (topSpec?.content.key === 'password-autofill' || topSpec?.content.key === 'password-save') return
   await nextTick()
   const top = topSurfaceElement()
   if (top === undefined) return

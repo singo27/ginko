@@ -24,9 +24,17 @@ import {
   parseChromeBookmarksJson,
   planBookmarkTreeImport,
 } from '@ginko/browser-core'
-import type { BrowserStore, Clock } from '@ginko/browser-core'
+import type { BrowserStore, Clock, SavedCredentialKey } from '@ginko/browser-core'
 import type { ChromeImportResult } from '@ginko/contracts'
+import type { PasswordVault } from '../../main/password-vault'
 import { readChromeHistoryOffThread } from '../chrome-history-worker'
+import {
+  defaultChromeUserDataDirs,
+  discoverChromeLoginDbPaths,
+  readChromeLoginDatabases,
+  readChromePasswordsCsvFile,
+  type ChromePasswordReaderDeps,
+} from './chrome-passwords'
 import { rasterizeFaviconDataUrl } from './favicon-raster'
 
 export type ChromeImporterOptions = {
@@ -324,6 +332,118 @@ export class ChromeImporter {
       candidates.push(join(home, '.config', 'chromium', 'Default', 'History'))
     }
     return candidates.find((candidate) => existsSync(candidate)) ?? null
+  }
+
+  /**
+   * 导入 Chrome 密码：支持一键直读本地 `Login Data`（含 Google 账号库）或通用 CSV 兜底；
+   * 仅在 `safeStorage` 可用时通过 `vault` 重加密入库，绝不明文落盘。
+   */
+  async importPasswords(
+    window: BrowserWindow | null,
+    vault: PasswordVault,
+    target: SavedCredentialKey,
+    mode: 'direct' | 'csv' = 'direct',
+    readerDeps?: ChromePasswordReaderDeps,
+  ): Promise<ChromeImportResult> {
+    if (!(await vault.isAvailable())) {
+      return this.emptyResult('passwords', false, ['系统钥匙串不可用，拒绝明文导入或保存密码'])
+    }
+    if (mode === 'csv') {
+      const filters = [{ name: '密码 CSV 文件', extensions: ['csv'] }]
+      const picked = window
+        ? await dialog.showOpenDialog(window, {
+            title: '选择 Chrome 导出的密码 CSV 文件',
+            properties: ['openFile'],
+            filters,
+          })
+        : await dialog.showOpenDialog({ title: '选择 Chrome 导出的密码 CSV 文件', properties: ['openFile'], filters })
+      if (picked.canceled || picked.filePaths.length === 0) {
+        return this.emptyResult('passwords', false, ['已取消选择文件'])
+      }
+      const filePath = picked.filePaths[0]
+      if (filePath === undefined) return this.emptyResult('passwords', false, ['未选择文件'])
+      return this.importPasswordsCsvFile(vault, target, filePath)
+    }
+    const dbPaths = discoverChromeLoginDbPaths(
+      defaultChromeUserDataDirs({ appData: app.getPath('appData'), home: app.getPath('home') }),
+    )
+    if (dbPaths.length === 0) {
+      return this.emptyResult('passwords', false, [
+        '未找到本地 Chrome 密码库（可从 Chrome 密码管理器导出 CSV 后点击「CSV 文件」导入）',
+      ])
+    }
+    return this.importPasswordsDatabases(vault, target, dbPaths, readerDeps)
+  }
+
+  /** 从指定的一组 Chrome `Login Data` 数据库文件导入密码（可测试复用）。 */
+  async importPasswordsDatabases(
+    vault: PasswordVault,
+    target: SavedCredentialKey,
+    dbPaths: readonly string[],
+    readerDeps?: ChromePasswordReaderDeps,
+  ): Promise<ChromeImportResult> {
+    try {
+      const read = await readChromeLoginDatabases(dbPaths, readerDeps)
+      if (read.entries.length === 0) {
+        return {
+          kind: 'passwords',
+          ok: !read.v20Blocked && read.undecryptable === 0,
+          imported: 0,
+          duplicates: read.duplicates,
+          skipped: read.skipped,
+          messages: read.messages.slice(0, MAX_MESSAGES),
+        }
+      }
+      const summary = await vault.importEntries(read.entries, target)
+      return {
+        kind: 'passwords',
+        ok: true,
+        imported: summary.imported,
+        duplicates: read.duplicates + summary.duplicates,
+        skipped: read.skipped + summary.skipped,
+        messages: read.messages.slice(0, MAX_MESSAGES),
+      }
+    } catch (error) {
+      return this.emptyResult('passwords', false, [
+        `密码导入失败：${error instanceof Error ? error.message : String(error)}`,
+      ])
+    }
+  }
+
+  /** 从指定密码 CSV 文件导入（测试与 CSV 向导共用）。 */
+  async importPasswordsCsvFile(
+    vault: PasswordVault,
+    target: SavedCredentialKey,
+    filePath: string,
+  ): Promise<ChromeImportResult> {
+    try {
+      const parsed = readChromePasswordsCsvFile(filePath)
+      if (parsed.entries.length === 0) {
+        return {
+          kind: 'passwords',
+          ok: parsed.errors.length === 0,
+          imported: 0,
+          duplicates: parsed.duplicates,
+          skipped: parsed.skipped,
+          messages: (parsed.errors.length > 0 ? parsed.errors : ['CSV 中没有可导入的网页密码']).slice(0, MAX_MESSAGES),
+        }
+      }
+      const summary = await vault.importEntries(parsed.entries, target)
+      const messages = [...parsed.errors]
+      if (summary.imported > 0) messages.push('导入完成后建议及时删除本地明文 CSV 文件')
+      return {
+        kind: 'passwords',
+        ok: true,
+        imported: summary.imported,
+        duplicates: parsed.duplicates + summary.duplicates,
+        skipped: parsed.skipped + summary.skipped,
+        messages: messages.slice(0, MAX_MESSAGES),
+      }
+    } catch (error) {
+      return this.emptyResult('passwords', false, [
+        `读取或导入 CSV 失败：${error instanceof Error ? error.message : String(error)}`,
+      ])
+    }
   }
 
   private emptyResult(kind: ChromeImportResult['kind'], ok: boolean, messages: string[]): ChromeImportResult {

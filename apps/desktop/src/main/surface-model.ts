@@ -92,6 +92,20 @@ function normalizeSurfaceContent(raw: SurfaceRequest['content']): SurfaceContent
     }
     return { key, props: raw.props } as SurfaceContent
   }
+  if (key === 'password-save') {
+    const obj = asRecord()
+    if (typeof obj['promptId'] !== 'string' || obj['promptId'].trim() === '') {
+      throw new GinkoError('INVALID_INPUT', 'password-save 缺少非空 props.promptId')
+    }
+    return { key, props: raw.props } as SurfaceContent
+  }
+  if (key === 'password-autofill') {
+    const obj = asRecord()
+    if (typeof obj['requestId'] !== 'string' || obj['requestId'].trim() === '') {
+      throw new GinkoError('INVALID_INPUT', 'password-autofill 缺少非空 props.requestId')
+    }
+    return { key, props: raw.props } as SurfaceContent
+  }
   return { key } as SurfaceContent
 }
 

@@ -47,6 +47,31 @@ export type ToolbarItemMenuProps = {
   itemKey: string
 }
 
+/** 密码保存/更新轻气泡参数（绝不携带明文密码；密码暂存在 main 内存）。 */
+export type PasswordSavePromptProps = {
+  promptId: string
+  origin: string
+  username: string
+  mode: 'save' | 'update'
+  defaultScope: 'global' | 'session'
+  existingScope?: 'global' | 'session'
+}
+
+/** 自动填充下拉候选项摘要（绝不携带明文密码）。 */
+export type PasswordAutofillCandidateView = {
+  credentialId: string
+  username: string
+  scope: 'global' | 'session'
+  sessionName?: string
+}
+
+/** 密码自动填充浮层参数（锚定在聚焦输入框下方）。 */
+export type PasswordAutofillPromptProps = {
+  requestId: string
+  origin: string
+  items: PasswordAutofillCandidateView[]
+}
+
 /**
  * 内容键 → 强类型 props 映射表（唯一真源）。
  * `undefined` 表示该浮层不接受外部 props。
@@ -54,6 +79,8 @@ export type ToolbarItemMenuProps = {
 export type SurfaceContentPropsMap = {
   decision: undefined
   'http-auth': HttpAuthPromptProps
+  'password-save': PasswordSavePromptProps
+  'password-autofill': PasswordAutofillPromptProps
   inbox: undefined
   find: undefined
   'identity-switcher': undefined
@@ -121,6 +148,8 @@ export type HttpAuthPromptProps = {
 export const SURFACE_CONTENT_MAP = {
   decision: { recipe: 'modal-decision', component: 'DecisionDialog' },
   'http-auth': { recipe: 'modal', component: 'HttpAuthDialog' },
+  'password-save': { recipe: 'floating-panel', component: 'PasswordSaveDialog' },
+  'password-autofill': { recipe: 'floating-panel', component: 'PasswordAutofillDialog' },
   inbox: { recipe: 'floating-panel', component: 'InboxDialog' },
   find: { recipe: 'floating-panel', component: 'FindFloating' },
   'identity-switcher': { recipe: 'modal', component: 'IdentitySwitcher' },

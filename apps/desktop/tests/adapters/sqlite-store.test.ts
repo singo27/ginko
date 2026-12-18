@@ -266,6 +266,7 @@ describe('SqliteBrowserStore：schema 迁移与幂等', () => {
       { version: 7, appliedAt: NOW },
       { version: 8, appliedAt: NOW },
       { version: 9, appliedAt: NOW },
+      { version: 10, appliedAt: NOW },
     ])
 
     // 关键表与索引都已建立（幂等 DDL 全部执行过）
@@ -287,6 +288,7 @@ describe('SqliteBrowserStore：schema 迁移与幂等', () => {
         'maintenance_state',
         'pairings',
         'proxy_profiles',
+        'saved_credentials',
         'schema_migrations',
         'session_tabs_state',
         'session_tombstones',
@@ -311,6 +313,7 @@ describe('SqliteBrowserStore：schema 迁移与幂等', () => {
       { version: 7, appliedAt: 1_000 },
       { version: 8, appliedAt: 1_000 },
       { version: 9, appliedAt: 1_000 },
+      { version: 10, appliedAt: 1_000 },
     ])
     first.close()
 
@@ -330,6 +333,7 @@ describe('SqliteBrowserStore：schema 迁移与幂等', () => {
       { version: 7, appliedAt: 1_000 },
       { version: 8, appliedAt: 1_000 },
       { version: 9, appliedAt: 1_000 },
+      { version: 10, appliedAt: 1_000 },
     ])
     expect(countRows('schema_migrations')).toBe(SCHEMA_VERSION)
   })

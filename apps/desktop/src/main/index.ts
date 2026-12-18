@@ -9,6 +9,7 @@ import { resolveAppVersion } from '../../scripts/resolve-app-version.mjs'
 import { ChromeImporter } from '../adapters/electron/chrome-import'
 import { KeepaliveHost } from '../adapters/electron/keepalive-host'
 import { registerPluginIpcHandlers } from '../adapters/electron/plugin-ipc'
+import { createElectronSafeStoragePort } from '../adapters/electron/safe-storage-port'
 import { runSelfTest, writeSelfTestReport, type SelfTestReport } from '../adapters/electron/self-test'
 import type { ElectronSessionLike } from '../adapters/partition'
 import { DEFAULT_MCP_HTTP_PORT } from '../adapters/mcp/http-transport'
@@ -18,6 +19,7 @@ import { bootBedrock, createBedrockContext, type ShellEntry } from './bedrock'
 import { attachAppLifecycle, failFast, shutdownAll, type ShutdownTarget } from './bedrock/shutdown'
 import { installSystemIntegration, registerGinkoProtocolClient } from './system-integration'
 import { DiagnosticLogger, logRecord } from './diagnostics'
+import { PasswordVault } from './password-vault'
 import { mountHostPlugins } from './plugins/mount'
 import { loadOrCreateSensitiveParamHmacKey } from './sensitive-param-key'
 
@@ -167,11 +169,17 @@ async function bootstrap(): Promise<void> {
     boot.store.getSetting(MCP_HTTP_PORT_SETTING_KEY),
   )
   const chromeImporter = new ChromeImporter({ store: boot.store, clock: boot.clock })
+  const passwords = new PasswordVault({
+    store: boot.store,
+    clock: boot.clock,
+    safeStorage: createElectronSafeStoragePort(),
+  })
   const keepalive = new KeepaliveHost()
   const { ctx, core, sessionHost, windowManager } = createBedrockContext({
     store: boot.store,
     clock: boot.clock,
     partitions: boot.partitions,
+    passwords,
     paths: {
       userDataDir,
       sessionDataDir: boot.sessionDataDir,

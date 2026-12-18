@@ -44,6 +44,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { normalizeShellTransparency } from '@ginko/contracts'
 import { useInbox } from './composables/useInbox'
 import { useNavigation } from './composables/useNavigation'
 import { usePackages } from './composables/usePackages'
@@ -69,11 +70,14 @@ const { activePackage } = usePackages()
 const { openFind } = useNavigation()
 const { ensureLoaded: ensureInboxLoaded } = useInbox()
 
-/** 根容器类：主题 + 平台原生毛玻璃态 + 当前身份色（身份色只经 .identity-* 类切换，不写内联 style）。 */
+const shellTransparency = computed(() => normalizeShellTransparency(store.snapshot?.app.preferences.shellTransparency))
+
+/** 根容器类：主题 + 平台原生毛玻璃态与透明度档位 + 当前身份色（只经类名切换，不写内联 style）。 */
 const rootClass = computed(() =>
   cn(
     ui.value.theme === 'light' && 'theme-light',
-    platform.value === 'macos' && 'shell-vibrancy',
+    platform.value === 'macos' &&
+      shellTransparency.value !== 'opaque' && ['shell-vibrancy', `shell-vibrancy-${shellTransparency.value}`],
     identityClass(activeSession.value?.color ?? 'crimson'),
   ),
 )

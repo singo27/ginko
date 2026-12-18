@@ -75,8 +75,8 @@
   --sidebar-duration: 220ms;
   --sidebar-ease: cubic-bezier(0.22, 1, 0.36, 1);
 
-  /* macOS 原生毛玻璃极薄中性纱层与克制边缘（跨视图浮层走高不透明纯色磨砂底，去渐变） */
-  --vibrancy-veil: 10%;
+  /* macOS 原生毛玻璃中性纱层（默认低透 64% 纱层）与克制边缘（跨视图浮层走高不透明纯色磨砂底，去渐变） */
+  --vibrancy-veil: 64%;
   --glass-blur: blur(12px) saturate(120%);
   --glass-surface: rgba(34, 39, 50, 0.72);
   --glass-surface-hover: rgba(255, 255, 255, 0.085);
@@ -130,7 +130,7 @@
   --color-warning-ink: #b45309;
   --color-success: #16a34a;
 
-  --vibrancy-veil: 8%;
+  --vibrancy-veil: 66%;
   --glass-surface: rgba(255, 255, 255, 0.78);
   --glass-surface-hover: rgba(255, 255, 255, 0.56);
   --glass-rim: inset 0 0.5px 0 rgba(255, 255, 255, 0.9), inset 0 0 0 0.5px rgba(255, 255, 255, 0.5);
@@ -301,7 +301,7 @@ textarea {
     --identity-color: var(--color-id-crimson);
   }
 
-  /* 主壳层画布：去渐变设计——Win/Linux 走纯净中性实底（与 WCO 按钮无缝融底），macOS 仅叠极薄中性纱层完整透出原生 sidebar 毛玻璃。 */
+  /* 主壳层画布：去渐变设计——Win/Linux 与「不透明」档走纯净中性实底，macOS 毛玻璃按档位叠中性纱层透出原生材质。 */
   html:not(.shell-overlay-document) .shell-root {
     background-color: var(--color-canvas);
   }
@@ -310,11 +310,23 @@ textarea {
     --glass-surface-hover: rgba(255, 255, 255, 0.075);
     background-color: color-mix(in oklab, var(--color-canvas) var(--vibrancy-veil), transparent);
   }
+  html:not(.shell-overlay-document) .shell-root.shell-vibrancy.shell-vibrancy-medium {
+    --vibrancy-veil: 38%;
+  }
+  html:not(.shell-overlay-document) .shell-root.shell-vibrancy.shell-vibrancy-high {
+    --vibrancy-veil: 12%;
+  }
   html:not(.shell-overlay-document) .shell-root.shell-vibrancy.theme-light {
-    --color-control: rgba(255, 255, 255, 0.34);
-    --color-control-hover: rgba(255, 255, 255, 0.54);
-    --glass-surface: rgba(255, 255, 255, 0.62);
-    --glass-surface-hover: rgba(255, 255, 255, 0.42);
+    --color-control: rgba(255, 255, 255, 0.42);
+    --color-control-hover: rgba(255, 255, 255, 0.62);
+    --glass-surface: rgba(255, 255, 255, 0.68);
+    --glass-surface-hover: rgba(255, 255, 255, 0.48);
+  }
+  html:not(.shell-overlay-document) .shell-root.shell-vibrancy.theme-light.shell-vibrancy-medium {
+    --vibrancy-veil: 38%;
+  }
+  html:not(.shell-overlay-document) .shell-root.shell-vibrancy.theme-light.shell-vibrancy-high {
+    --vibrancy-veil: 10%;
   }
   @media (prefers-reduced-transparency: reduce) {
     html:not(.shell-overlay-document) .shell-root.shell-vibrancy {

@@ -12,8 +12,17 @@
  * - 不加载任何网络资源、不修改页面 DOM（除读取与受控聚焦外零副作用）。
  */
 import { ipcRenderer } from 'electron'
-import { PROBE_REQUEST_CHANNEL, PROBE_RESPONSE_CHANNEL, type ProbeRequest, type ProbeResponse } from '@ginko/contracts'
+import {
+  PASSWORD_COMMAND_CHANNEL,
+  PASSWORD_EVENT_CHANNEL,
+  PROBE_REQUEST_CHANNEL,
+  PROBE_RESPONSE_CHANNEL,
+  type PasswordPageCommand,
+  type ProbeRequest,
+  type ProbeResponse,
+} from '@ginko/contracts'
 import { createProbeEngine } from './probe-engine'
+import { installPasswordProbe } from './probe-password'
 
 const engine = createProbeEngine({
   document,
@@ -21,6 +30,23 @@ const engine = createProbeEngine({
   location,
 })
 engine.installDirtyInputListeners(window)
+
+const passwordProbe = installPasswordProbe({
+  document,
+  window,
+  location,
+  emit(event) {
+    try {
+      ipcRenderer.send(PASSWORD_EVENT_CHANNEL, event)
+    } catch {
+      // 页面销毁时忽略
+    }
+  },
+})
+
+ipcRenderer.on(PASSWORD_COMMAND_CHANNEL, (_event, command: PasswordPageCommand) => {
+  passwordProbe.handleCommand(command)
+})
 
 function respond(response: ProbeResponse): void {
   try {

@@ -11,7 +11,7 @@
 
 | 维度 | 现行事实 |
 | --- | --- |
-| **能力与工具** | 内置静态 MCP 精确暴露 **48** 工具（外部可见 43 + 伴生专用 5；注册表 **152** 能力，`human-only`/`viewAction` 不可见，`check:caps` 校验）；启用外部插件伴生可按 `${packageId}.*` 动态注册工具 |
+| **能力与工具** | 内置静态 MCP 精确暴露 **48** 工具（外部可见 43 + 伴生专用 5；注册表 **160** 能力，`human-only`/`viewAction` 不可见，`check:caps` 校验）；启用外部插件伴生可按 `${packageId}.*` 动态注册工具 |
 | **宿主与工程** | 纯净浏览器底座单向 monorepo（`apps/{desktop,store-web}` + `packages/{contracts,cordis,browser-core,control-plane}`）；16 常驻插件（8 `required` + 8 `optional`）+ 1 自测插件；唯一入口 `pnpm run check` |
 | **自测与基准** | `pnpm m1:report --full` → `apps/desktop/test-results/`；静默三阶段自测（含 `examples/hello-plugin` 动态工具、I21 锁与 `SIGKILL` 故障恢复）全绿；基线 `readyMs≈167ms`、`lagP99≈11.5ms`、`build≈2.9s` |
 | **SDK 与示例** | `@ginko/contracts` 提供零运行时依赖的 ESM+d.ts 协议与清单校验产物；`examples/hello-plugin/hello@1.0.0` 提供零依赖全栈参考实现 |

@@ -36,6 +36,11 @@ import type {
   ProxyProfile,
   ProxyProfileCreateInput,
   ProxyProfilePatch,
+  SavedCredentialFilter,
+  SavedCredentialKey,
+  SavedCredentialRecord,
+  SavedCredentialScope,
+  SavedCredentialUpdatePatch,
   SchemaMigrationRecord,
   SessionTombstone,
   SiteFaviconRecord,
@@ -106,6 +111,7 @@ type Snapshot = {
   bookmarks: Map<string, BookmarkRecord>
   bookmarkNodes: Map<string, BookmarkNode>
   siteFavicons: Map<string, SiteFaviconRecord>
+  savedCredentials: Map<string, SavedCredentialRecord>
   history: HistoryEntryRecord[]
   historySeq: number
   downloads: Map<string, DownloadRecord>
@@ -164,6 +170,7 @@ export class MemoryBrowserStore implements BrowserStore {
   private bookmarks = new Map<string, BookmarkRecord>()
   private bookmarkNodes = new Map<string, BookmarkNode>()
   private siteFavicons = new Map<string, SiteFaviconRecord>()
+  private savedCredentials = new Map<string, SavedCredentialRecord>()
   private history: HistoryEntryRecord[] = []
   private historySeq = 0
   private downloads = new Map<string, DownloadRecord>()
@@ -204,6 +211,7 @@ export class MemoryBrowserStore implements BrowserStore {
       bookmarks: this.bookmarks,
       bookmarkNodes: this.bookmarkNodes,
       siteFavicons: this.siteFavicons,
+      savedCredentials: this.savedCredentials,
       history: this.history,
       historySeq: this.historySeq,
       downloads: this.downloads,
@@ -225,6 +233,7 @@ export class MemoryBrowserStore implements BrowserStore {
     this.bookmarks = snapshot.bookmarks
     this.bookmarkNodes = snapshot.bookmarkNodes
     this.siteFavicons = snapshot.siteFavicons
+    this.savedCredentials = snapshot.savedCredentials
     this.history = snapshot.history
     this.historySeq = snapshot.historySeq
     this.downloads = snapshot.downloads
@@ -338,6 +347,9 @@ export class MemoryBrowserStore implements BrowserStore {
       }
       for (const [key, record] of this.siteFavicons) {
         if (record.sessionId === sessionId) this.siteFavicons.delete(key)
+      }
+      for (const [id, record] of this.savedCredentials) {
+        if (record.sessionId === sessionId) this.savedCredentials.delete(id)
       }
       this.history = this.history.filter((entry) => entry.sessionId !== sessionId)
       for (const [windowId, record] of this.windows) {
@@ -1255,6 +1267,132 @@ export class MemoryBrowserStore implements BrowserStore {
       }
     }
     return affected
+  }
+
+  // ── 已保存站点凭据（schema v10）──────────────────────────────────────────
+
+  private assertSavedCredentialScope(scope: SavedCredentialScope, sessionId: string | null): void {
+    if (scope === 'global') {
+      if (sessionId !== null) throw new GinkoError('INVALID_INPUT', '全局凭据不能指定 sessionId')
+      return
+    }
+    if (sessionId === null || sessionId.trim() === '') {
+      throw new GinkoError('INVALID_INPUT', '身份凭据必须指定 sessionId')
+    }
+    if (!this.sessions.has(sessionId)) {
+      throw new GinkoError('INVALID_INPUT', `会话不存在：${sessionId}`)
+    }
+  }
+
+  listSavedCredentials(filter?: SavedCredentialFilter): SavedCredentialRecord[] {
+    const scope = filter?.scope ?? 'all'
+    const sessionId = filter?.sessionId ?? null
+    const origin = filter?.origin
+    const query = filter?.query?.trim().toLowerCase() ?? ''
+    const out: SavedCredentialRecord[] = []
+    for (const record of this.savedCredentials.values()) {
+      if (scope === 'global' && record.scope !== 'global') continue
+      if (scope === 'session') {
+        if (record.scope !== 'session') continue
+        if (sessionId !== null && record.sessionId !== sessionId) continue
+      }
+      if (scope === 'all' && sessionId !== null) {
+        if (record.scope !== 'global' && record.sessionId !== sessionId) continue
+      }
+      if (origin !== undefined && record.origin !== origin) continue
+      if (query !== '') {
+        const hayOrigin = record.origin.toLowerCase()
+        const hayUser = record.username.toLowerCase()
+        if (!hayOrigin.includes(query) && !hayUser.includes(query)) continue
+      }
+      out.push(clone(record))
+    }
+    return out.sort(
+      (a, b) =>
+        b.updatedAt - a.updatedAt ||
+        compareText(a.origin, b.origin) ||
+        compareText(a.username, b.username) ||
+        compareText(a.id, b.id),
+    )
+  }
+
+  getSavedCredential(id: string): SavedCredentialRecord | null {
+    const record = this.savedCredentials.get(id)
+    return record === undefined ? null : clone(record)
+  }
+
+  findSavedCredentialByKey(key: SavedCredentialKey, origin: string, username: string): SavedCredentialRecord | null {
+    for (const record of this.savedCredentials.values()) {
+      if (record.origin !== origin || record.username !== username) continue
+      if (key.scope === 'global' && record.scope === 'global') return clone(record)
+      if (key.scope === 'session' && record.scope === 'session' && record.sessionId === key.sessionId) {
+        return clone(record)
+      }
+    }
+    return null
+  }
+
+  upsertSavedCredential(record: SavedCredentialRecord): { record: SavedCredentialRecord; updated: boolean } {
+    return this.transaction(() => {
+      this.assertSavedCredentialScope(record.scope, record.sessionId)
+      const key: SavedCredentialKey =
+        record.scope === 'global' ? { scope: 'global' } : { scope: 'session', sessionId: record.sessionId! }
+      const existing = this.findSavedCredentialByKey(key, record.origin, record.username)
+      if (existing !== null) {
+        const next: SavedCredentialRecord = {
+          ...existing,
+          passwordCiphertext: record.passwordCiphertext,
+          updatedAt: record.updatedAt,
+        }
+        this.savedCredentials.set(next.id, clone(next))
+        return { record: clone(next), updated: true }
+      }
+      if (this.savedCredentials.has(record.id)) {
+        throw new GinkoError('INVALID_INPUT', `凭据 ID 已存在：${record.id}`)
+      }
+      const inserted = clone(record)
+      this.savedCredentials.set(inserted.id, inserted)
+      return { record: clone(inserted), updated: false }
+    })
+  }
+
+  updateSavedCredential(id: string, patch: SavedCredentialUpdatePatch): SavedCredentialRecord {
+    return this.transaction(() => {
+      const current = this.savedCredentials.get(id)
+      if (current === undefined) throw new GinkoError('NOT_FOUND', `凭据不存在：${id}`)
+      const nextScope = patch.scope ?? current.scope
+      const nextSessionId =
+        nextScope === 'global' ? null : patch.sessionId !== undefined ? patch.sessionId : current.sessionId
+      this.assertSavedCredentialScope(nextScope, nextSessionId)
+      const nextOrigin = patch.origin ?? current.origin
+      const nextUsername = patch.username ?? current.username
+      for (const other of this.savedCredentials.values()) {
+        if (other.id === id) continue
+        if (
+          other.scope === nextScope &&
+          other.sessionId === nextSessionId &&
+          other.origin === nextOrigin &&
+          other.username === nextUsername
+        ) {
+          throw new GinkoError('INVALID_INPUT', '同作用域下已存在相同站点与账号的凭据')
+        }
+      }
+      const next: SavedCredentialRecord = {
+        ...current,
+        scope: nextScope,
+        sessionId: nextSessionId,
+        origin: nextOrigin,
+        username: nextUsername,
+        passwordCiphertext: patch.passwordCiphertext ?? current.passwordCiphertext,
+        updatedAt: patch.updatedAt,
+      }
+      this.savedCredentials.set(id, clone(next))
+      return clone(next)
+    })
+  }
+
+  deleteSavedCredential(id: string): boolean {
+    return this.savedCredentials.delete(id)
   }
 
   // ── schema / 维护游标 ───────────────────────────────────────────────────

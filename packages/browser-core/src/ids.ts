@@ -32,6 +32,9 @@ const ID_PREFIXES = [
   'surf', // 浮层
   'dec', // 决定请求
   'auth', // HTTP 认证质询
+  'pwd', // 已保存站点凭据
+  'pwdp', // 页面密码保存提示
+  'pwda', // 页面自动填充请求
   'notice', // 一次性提示
   'evt', // 事件信封
 ] as const

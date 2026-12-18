@@ -24,9 +24,36 @@ function surface(patch: Partial<SurfaceSpec> & Pick<SurfaceSpec, 'modality' | 'g
 }
 
 describe('window-focus', () => {
-  it('模态与 floating 收件箱入键盘栈；anchored 默认不入', () => {
+  it('模态与 floating 收件箱入键盘栈；anchored 与密码被动浮层默认不抢网页键焦', () => {
     expect(takesKeyboardFocus(surface({ modality: 'window', geometry: { kind: 'full' } }))).toBe(true)
     expect(takesKeyboardFocus(surface({ modality: 'none', geometry: { kind: 'floating' } }))).toBe(true)
+    expect(
+      takesKeyboardFocus(
+        surface({
+          modality: 'none',
+          geometry: { kind: 'floating' },
+          content: { key: 'password-autofill', props: { requestId: 'pwda_1', origin: 'https://a.test', items: [] } },
+        }),
+      ),
+    ).toBe(false)
+    expect(
+      takesKeyboardFocus(
+        surface({
+          modality: 'none',
+          geometry: { kind: 'floating', dock: 'top-right' },
+          content: {
+            key: 'password-save',
+            props: {
+              promptId: 'pwdp_1',
+              origin: 'https://a.test',
+              username: 'u',
+              mode: 'save',
+              defaultScope: 'session',
+            },
+          },
+        }),
+      ),
+    ).toBe(false)
     expect(
       takesKeyboardFocus(
         surface({ modality: 'none', geometry: { kind: 'anchored', anchor: { x: 0, y: 0, width: 1, height: 1 } } }),

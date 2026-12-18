@@ -15,6 +15,7 @@ describe('isSettingsSection', () => {
       'downloads',
       'history',
       'bookmarks',
+      'passwords',
       'records',
       'migration',
       'diagnostics',

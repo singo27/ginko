@@ -36,10 +36,10 @@ function auditDir(): string {
 const ctx = { clientId: CLIENT, windowId: WINDOW }
 
 describe('CapabilityRegistry 可逆绑定', () => {
-  it('loadCatalog 装载 152 条，初始全未绑定，暴露 48 个静态工具', () => {
+  it('loadCatalog 装载 160 条，初始全未绑定，暴露 48 个静态工具', () => {
     const registry = new CapabilityRegistry().loadCatalog(M1_CAPABILITY_SPECS)
-    expect(registry.list()).toHaveLength(152)
-    expect(registry.listUnboundIds()).toHaveLength(152)
+    expect(registry.list()).toHaveLength(160)
+    expect(registry.listUnboundIds()).toHaveLength(160)
     expect(registry.listExposedCapabilities()).toHaveLength(48)
     expect(registry.listExposedCapabilities().map((capability) => capability.id)).not.toContain('tab.lend')
     expect(registry.listExposedCapabilities().map((capability) => capability.id)).toContain('page.read')
@@ -59,7 +59,7 @@ describe('CapabilityRegistry 可逆绑定', () => {
     const registry = new CapabilityRegistry().loadCatalog(M1_CAPABILITY_SPECS)
     const first = registry.bind('session.list', (() => ({ sessions: [{ id: 'first' }] })) as never)
     expect(registry.isBound('session.list')).toBe(true)
-    expect(registry.listUnboundIds()).toHaveLength(151)
+    expect(registry.listUnboundIds()).toHaveLength(159)
     expect(registry.listUnboundIds((id) => id === 'session.list')).toEqual([])
 
     let thrown: unknown

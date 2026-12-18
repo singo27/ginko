@@ -8,11 +8,14 @@ import {
   DEFAULT_CLOSE_BEHAVIOR,
   DEFAULT_DATA_PANEL_ID,
   DEFAULT_SEARCH_ENGINE_TEMPLATE,
+  DEFAULT_SHELL_TRANSPARENCY,
   DEFAULT_THEME_PREFERENCE,
   normalizeAddressBarPins,
+  normalizeShellTransparency,
   searchEngineName,
   type AddressBarPinKey,
   type DataPanelId,
+  type ShellTransparency,
 } from '@ginko/contracts'
 import type { SettingsSection } from '../store'
 import { useShellStore } from '../store'
@@ -40,10 +43,12 @@ export function useNavigation() {
         searchEngineTemplate: DEFAULT_SEARCH_ENGINE_TEMPLATE,
         homeUrl: '',
         themePreference: DEFAULT_THEME_PREFERENCE,
+        shellTransparency: DEFAULT_SHELL_TRANSPARENCY,
         uiScale: 1 as const,
         closeBehavior: DEFAULT_CLOSE_BEHAVIOR,
       },
   )
+  const shellTransparency = computed(() => normalizeShellTransparency(preferences.value.shellTransparency))
   const addressBarPins = computed(() => normalizeAddressBarPins(preferences.value.addressBarPins))
   const secure = computed(() => (activeTab.value?.url ?? '').startsWith('https://'))
   const defaultSearchName = computed(() => searchEngineName(preferences.value.searchEngineTemplate))
@@ -118,6 +123,11 @@ export function useNavigation() {
     await store.invoke('nav.home', {})
   }
 
+  /** 保存壳层毛玻璃透明度档位（macOS 生效）。 */
+  async function setShellTransparency(level: ShellTransparency): Promise<void> {
+    await store.invoke('settings.update', { patch: { shellTransparency: level } })
+  }
+
   /** 保存主页地址（空串 = 回到内置起始页）。 */
   async function saveHomeUrl(homeUrl: string): Promise<void> {
     await store.invoke('settings.update', { patch: { homeUrl } })
@@ -147,6 +157,7 @@ export function useNavigation() {
     activeTab,
     find,
     preferences,
+    shellTransparency,
     addressBarPins,
     secure,
     defaultSearchName,
@@ -161,6 +172,7 @@ export function useNavigation() {
     selectAllOnFocus,
     openBookmark,
     toggleBookmarkBar,
+    setShellTransparency,
     setAddressBarPin,
     resetAddressBarPins,
     onSearchEngineChange,
