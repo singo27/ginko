@@ -11,7 +11,9 @@
  * 不预置任何外部平台包（平台插件通过签名托管商店按需安装）。
  * 打包后脚本经 `verifyPackagedDesktopRuntime` 校验 `Ginko.app/Contents/Resources` 完整且零原生依赖残留。
  *
- * 本机日常包默认不签名、不公证（`identity: null`），避免没有 Developer ID 时失败。
+ * 本机与开源过渡包默认无 Apple Developer ID 证书（`identity: null`），会在打 `.dmg` 前
+ * 对 `Ginko.app` 执行 `codesign --force --deep --sign -` 封口并做 `--verify --deep --strict` 校验，
+ * 确保 `Info.plist` 与资源封签自洽（待完成 Apple 公证后再切换正式签名）。
  *
  * 用法：
  *   node scripts/package-mac.mjs                 # 先构建再打包，版本取最近 git tag
@@ -203,20 +205,19 @@ try {
   writeFileSync(join(stage, 'package.json'), `${JSON.stringify(staged, null, 2)}\n`)
   writeFileSync(join(stage, 'electron-builder.json'), `${JSON.stringify(builderConfig, null, 2)}\n`)
 
-  const result = spawnSync(
+  const builderEnv = { ...process.env, CSC_IDENTITY_AUTO_DISCOVERY: 'false' }
+  const unpackResult = spawnSync(
     process.execPath,
-    [builderCli, '--mac', 'dmg', '--publish', 'never', '--config', join(stage, 'electron-builder.json')],
+    [builderCli, '--mac', '--dir', '--publish', 'never', '--config', join(stage, 'electron-builder.json')],
     {
       cwd: stage,
       stdio: 'inherit',
-      env: { ...process.env, CSC_IDENTITY_AUTO_DISCOVERY: 'false' },
+      env: builderEnv,
     },
   )
-  if (result.status !== 0) fail('electron-builder 失败')
+  if (unpackResult.status !== 0) fail('electron-builder (--dir) 失败')
 
   const stageRelease = join(stage, 'release')
-  const dmgs = readdirSync(stageRelease).filter((name) => name.endsWith('.dmg'))
-  if (dmgs.length !== 1) fail(`预期 1 个 dmg，实际 ${dmgs.length}`)
   const appBundle = findAppBundle(stageRelease)
   if (!appBundle) fail('未找到 Ginko.app')
   try {
@@ -230,6 +231,37 @@ try {
   } catch (error) {
     fail(`底座 / 资源产物校验失败：${error instanceof Error ? error.message : String(error)}`)
   }
+
+  // 无 Developer ID 证书时显式补一次 ad-hoc 深度封签，确保 Info.plist 与 Sealed Resources 自洽后再打入 .dmg。
+  console.log('[mac] ad-hoc 深度封签 Ginko.app ...')
+  const signed = spawnSync('codesign', ['--force', '--deep', '--sign', '-', appBundle], { stdio: 'inherit' })
+  if (signed.status !== 0) fail(`ad-hoc 签名失败：${appBundle}`)
+  const verified = spawnSync('codesign', ['--verify', '--deep', '--strict', appBundle], { stdio: 'inherit' })
+  if (verified.status !== 0) fail(`ad-hoc 签名校验失败：${appBundle}`)
+
+  const dmgResult = spawnSync(
+    process.execPath,
+    [
+      builderCli,
+      '--mac',
+      'dmg',
+      '--prepackaged',
+      appBundle,
+      '--publish',
+      'never',
+      '--config',
+      join(stage, 'electron-builder.json'),
+    ],
+    {
+      cwd: stage,
+      stdio: 'inherit',
+      env: builderEnv,
+    },
+  )
+  if (dmgResult.status !== 0) fail('electron-builder (--prepackaged dmg) 失败')
+
+  const dmgs = readdirSync(stageRelease).filter((name) => name.endsWith('.dmg'))
+  if (dmgs.length !== 1) fail(`预期 1 个 dmg，实际 ${dmgs.length}`)
 
   mkdirSync(outDir, { recursive: true })
   const dmgName = dmgs[0]
