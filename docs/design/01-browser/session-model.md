@@ -22,7 +22,7 @@
 - `id` 为不可变小写 ULID/nanoid；`name` 1–64 字；`color` 取 10 色板（与 Agent 互斥）；`pinned`/`position` 管排序。
 - `partitionKey`（`session:<id>`）只读不外露，禁直传 `fromPartition`；`storagePath` 取 `ses.getStoragePath()` 实值。
 - `ProxyConfig` 为 `direct | system | inherit | profile(pxp_*) | fixed_servers`（新建会话默认 `inherit`，领域层缺省回退 `system`；`rules` 拒 userinfo 与 `direct://`；`SoftwareProxy` 禁 `inherit` 防环）。
-- `SessionPolicy`：`downloads=true`、`devicePermissions` 按 origin 默认全拒、`evaluate=false`（进 `pkg.entityBindings` 即永久锁死 `false`，I21）；缺省 UA 自动剥离 `Electron/`；`generic` 恒 `health='unknown'`；`identityEpoch` 仅真指纹变更 +1；书签树限 64 层，站点图标拉取拦私网/IPv6/整数 IP 防 SSRF。
+- `SessionPolicy`：`downloads=true`、`devicePermissions` 按 origin 默认全拒、`evaluate=false`（进 `pkg.entityBindings` 即永久锁死 `false`，I21）；缺省 UA 自动剥离 `Electron/`（设置项 `hideClientUserAgent` 可另行剥离 `Ginko/` 客户端标识）；`generic` 恒 `health='unknown'`；`identityEpoch` 仅真指纹变更 +1；书签树限 64 层，站点图标拉取拦私网/IPv6/整数 IP 防 SSRF。
 
 ### 2.2 `userData/browser.db` 核心表与红线（DDL 真源 `packages/browser-core/src/store/schema.ts`）
 

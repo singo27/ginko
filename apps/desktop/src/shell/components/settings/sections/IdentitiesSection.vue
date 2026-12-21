@@ -1,125 +1,204 @@
-<!-- 分栏：身份与网络（代理配置池 / 身份管理 / 当前身份站点数据与设备权限 / 系统默认浏览器）。 -->
+<!-- 分栏：身份与网络（网络与代理 / 浏览器标识 / 身份管理 / 当前身份隐私与权限 / 系统默认浏览器）。 -->
 <template>
-  <!-- 0. 代理 -->
-  <section class="shell-settings-card" data-testid="proxy-pool">
-    <div class="shell-settings-card-header">
-      <h2 class="text-sm font-semibold text-text-primary">代理</h2>
+  <!-- 1. 网络与标识 -->
+  <div>
+    <div class="shell-settings-section-title">
+      <h2 class="text-xs font-semibold text-text-secondary">网络与标识</h2>
     </div>
-    <div class="shell-settings-row flex-wrap">
-      <div class="min-w-[160px] flex-1">
-        <div class="text-sm font-medium text-text-primary">默认出口</div>
+
+    <section class="shell-settings-card" data-testid="proxy-pool">
+      <div class="shell-settings-row flex-wrap">
+        <div class="min-w-[160px] flex-1">
+          <div class="text-sm font-medium text-text-primary">默认出口</div>
+          <p class="mt-0.5 text-2xs text-text-muted">未单独指定代理的身份将默认使用此网络出口</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <select
+            v-model="softwareMode"
+            data-testid="software-proxy-mode"
+            class="shell-field !mb-0 !h-[32px] w-[152px] !text-xs"
+            @change="saveSoftware"
+          >
+            <option value="system">跟随系统</option>
+            <option value="direct">直连</option>
+            <option value="profile">选择已有配置</option>
+          </select>
+          <select
+            v-if="softwareMode === 'profile'"
+            v-model="softwareProfileId"
+            data-testid="software-proxy-profile"
+            class="shell-field !mb-0 !h-[32px] min-w-[180px] !text-xs"
+            @change="saveSoftware"
+          >
+            <option value="" disabled>选择配置</option>
+            <option v-for="profile in profiles" :key="profile.id" :value="profile.id">
+              {{ profile.name }}（{{ profile.protocol }}://{{ profile.host }}:{{ profile.port }}）
+            </option>
+          </select>
+        </div>
       </div>
-      <select
-        v-model="softwareMode"
-        data-testid="software-proxy-mode"
-        class="shell-field !mb-0 w-[160px]"
-        @change="saveSoftware"
-      >
-        <option value="system">跟随系统</option>
-        <option value="direct">直连</option>
-        <option value="profile">选择已有配置</option>
-      </select>
-      <select
-        v-if="softwareMode === 'profile'"
-        v-model="softwareProfileId"
-        data-testid="software-proxy-profile"
-        class="shell-field !mb-0 min-w-[180px] flex-1"
-        @change="saveSoftware"
-      >
-        <option value="" disabled>选择配置</option>
-        <option v-for="profile in profiles" :key="profile.id" :value="profile.id">
-          {{ profile.name }}（{{ profile.protocol }}://{{ profile.host }}:{{ profile.port }}）
-        </option>
-      </select>
-    </div>
-    <div v-for="profile in profiles" :key="profile.id" class="shell-settings-row flex-wrap">
-      <template v-if="editingId === profile.id">
-        <input v-model="editName" class="shell-field !mb-0 min-w-[120px] flex-1" maxlength="64" />
-        <input v-model="editEndpoint" class="shell-field !mb-0 w-[180px]" placeholder="host:port" />
-        <input v-model="editUsername" class="shell-field !mb-0 w-[120px]" autocomplete="off" placeholder="用户名" />
-        <input
-          v-model="editPassword"
-          class="shell-field !mb-0 w-[120px]"
-          type="password"
-          autocomplete="new-password"
-          placeholder="新密码"
-        />
+
+      <div class="shell-settings-row" data-testid="browser-identity-card">
+        <div class="min-w-0 max-w-[540px] flex-1 pr-3">
+          <div class="text-sm font-medium text-text-primary">隐藏 Ginko 浏览器标识</div>
+          <p class="mt-0.5 text-2xs text-text-muted">
+            移除默认 User-Agent 中的 Ginko 客户端标识，仅保留标准 Chromium（不影响单身份自定义 UA）
+          </p>
+        </div>
+        <label class="shell-switch" title="隐藏默认 User-Agent 中的 Ginko 客户端标识">
+          <input
+            type="checkbox"
+            class="sr-only"
+            data-testid="toggle-hide-client-user-agent"
+            :checked="hideClientUserAgent"
+            @change="toggleHideClientUserAgent"
+          />
+          <span :class="cn('shell-switch-track', hideClientUserAgent && 'checked')">
+            <span class="shell-switch-thumb" />
+          </span>
+        </label>
+      </div>
+
+      <div class="shell-settings-row">
+        <div class="flex min-w-0 flex-1 items-center gap-2">
+          <span class="text-sm font-medium text-text-primary">代理配置池</span>
+          <span
+            v-if="profiles.length > 0"
+            class="rounded-full bg-well px-2 py-0.5 text-2xs tabular-nums text-text-muted"
+          >
+            {{ profiles.length }}
+          </span>
+          <span v-else class="text-2xs text-text-muted">暂无已保存配置</span>
+        </div>
         <button
           type="button"
-          class="shell-btn !h-[26px] !px-2.5 text-2xs"
-          @click="editClearCredential = !editClearCredential"
+          class="shell-btn !h-[28px] shrink-0 !px-2.5 text-2xs"
+          data-testid="proxy-profile-toggle-form"
+          @click="showProxyForm = !showProxyForm"
         >
-          {{ editClearCredential ? '将清除账密' : '清除账密' }}
+          {{ showProxyForm ? '收起' : '+ 添加代理' }}
         </button>
-        <button type="button" class="shell-btn !h-[26px] !px-2.5 text-2xs" @click="saveEdit">保存</button>
-        <button type="button" class="shell-btn !h-[26px] !px-2.5 text-2xs" @click="cancelEdit">取消</button>
-      </template>
-      <template v-else>
-        <div class="min-w-0 flex-1">
-          <div class="truncate text-sm font-medium text-text-primary">{{ profile.name }}</div>
-          <div class="mt-0.5 flex flex-wrap items-center gap-1.5 font-mono text-2xs text-text-muted">
-            <span>{{ profile.protocol }}://{{ profile.host }}:{{ profile.port }}</span>
-            <span
-              v-if="profile.hasCredential"
-              class="rounded bg-well px-1.5 py-0.5 font-sans font-medium text-text-secondary"
+      </div>
+
+      <div v-for="profile in profiles" :key="profile.id" class="shell-settings-row flex-wrap">
+        <template v-if="editingId === profile.id">
+          <div class="grid w-full grid-cols-1 gap-2 sm:grid-cols-12">
+            <input
+              v-model="editName"
+              class="shell-field !mb-0 !h-[30px] !text-xs sm:col-span-4"
+              maxlength="64"
+              placeholder="配置名"
+            />
+            <input
+              v-model="editEndpoint"
+              class="shell-field !mb-0 !h-[30px] !text-xs sm:col-span-4"
+              placeholder="host:port"
+            />
+            <input
+              v-model="editUsername"
+              class="shell-field !mb-0 !h-[30px] !text-xs sm:col-span-2"
+              autocomplete="off"
+              placeholder="用户名"
+            />
+            <input
+              v-model="editPassword"
+              class="shell-field !mb-0 !h-[30px] !text-xs sm:col-span-2"
+              type="password"
+              autocomplete="new-password"
+              placeholder="新密码"
+            />
+          </div>
+          <div class="flex w-full items-center justify-end gap-2">
+            <button
+              type="button"
+              class="shell-btn !h-[28px] !px-2.5 text-2xs"
+              @click="editClearCredential = !editClearCredential"
             >
-              已存账密
-            </span>
+              {{ editClearCredential ? '将清除账密' : '清除账密' }}
+            </button>
+            <button type="button" class="shell-btn !h-[28px] !px-2.5 text-2xs" @click="cancelEdit">取消</button>
+            <button type="button" class="shell-btn-primary !h-[28px] !px-3 text-2xs" @click="saveEdit">保存</button>
+          </div>
+        </template>
+        <template v-else>
+          <div class="min-w-0 flex-1">
+            <div class="truncate text-sm font-medium text-text-primary">{{ profile.name }}</div>
+            <div class="mt-0.5 flex flex-wrap items-center gap-1.5 font-mono text-2xs text-text-muted">
+              <span>{{ profile.protocol }}://{{ profile.host }}:{{ profile.port }}</span>
+              <span
+                v-if="profile.hasCredential"
+                class="rounded bg-well px-1.5 py-0.5 font-sans font-medium text-text-secondary"
+              >
+                已存账密
+              </span>
+            </div>
+          </div>
+          <div class="flex shrink-0 items-center gap-1.5">
+            <button type="button" class="shell-btn !h-[28px] !px-2.5 text-2xs" @click="beginEdit(profile)">编辑</button>
+            <button
+              type="button"
+              class="shell-btn-danger !h-[28px] !px-2.5 text-2xs"
+              @click="removeProfile(profile.id)"
+            >
+              删除
+            </button>
+          </div>
+        </template>
+      </div>
+
+      <div v-if="showProxyForm" class="border-t border-border-subtle/75 bg-well/35 px-4.5 py-3.5">
+        <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-12">
+          <input
+            v-model="draft.name"
+            class="shell-field !mb-0 !h-[32px] !text-xs sm:col-span-4"
+            maxlength="64"
+            placeholder="配置名（如 香港节点）"
+          />
+          <select v-model="draft.protocol" class="shell-field !mb-0 !h-[32px] !text-xs sm:col-span-2">
+            <option value="http">HTTP</option>
+            <option value="https">HTTPS</option>
+            <option value="socks5">SOCKS5</option>
+          </select>
+          <input
+            v-model="draft.host"
+            class="shell-field !mb-0 !h-[32px] !text-xs sm:col-span-4"
+            placeholder="主机地址"
+          />
+          <input v-model="draft.port" class="shell-field !mb-0 !h-[32px] !text-xs sm:col-span-2" placeholder="端口" />
+          <input
+            v-model="draft.username"
+            class="shell-field !mb-0 !h-[32px] !text-xs sm:col-span-4"
+            autocomplete="off"
+            placeholder="用户名（可选）"
+          />
+          <input
+            v-model="draft.password"
+            class="shell-field !mb-0 !h-[32px] !text-xs sm:col-span-4"
+            type="password"
+            autocomplete="new-password"
+            placeholder="密码（可选）"
+          />
+          <div class="flex items-center justify-end gap-2 sm:col-span-4">
+            <button type="button" class="shell-btn !h-[32px] !px-3 text-xs" @click="showProxyForm = false">取消</button>
+            <button
+              type="button"
+              class="shell-btn-primary !h-[32px] shrink-0 !px-3.5 text-xs"
+              data-testid="proxy-profile-create"
+              @click="submitNewProxy"
+            >
+              添加配置
+            </button>
           </div>
         </div>
-        <button type="button" class="shell-btn !h-[26px] !px-2.5 text-2xs" @click="beginEdit(profile)">编辑</button>
-        <button type="button" class="shell-btn-danger !h-[26px] !px-2.5 text-2xs" @click="removeProfile(profile.id)">
-          删除
-        </button>
-      </template>
-    </div>
-    <div class="flex flex-wrap items-center gap-2 border-t border-border-subtle bg-well/45 px-4.5 py-3">
-      <input
-        v-model="draft.name"
-        class="shell-field !mb-0 !h-[30px] min-w-[120px] flex-1 !text-xs"
-        maxlength="64"
-        placeholder="配置名"
-      />
-      <select v-model="draft.protocol" class="shell-field !mb-0 !h-[30px] w-[100px] !text-xs">
-        <option value="http">HTTP</option>
-        <option value="https">HTTPS</option>
-        <option value="socks5">SOCKS5</option>
-      </select>
-      <input
-        v-model="draft.host"
-        class="shell-field !mb-0 !h-[30px] min-w-[140px] flex-1 !text-xs"
-        placeholder="主机"
-      />
-      <input v-model="draft.port" class="shell-field !mb-0 !h-[30px] w-[78px] !text-xs" placeholder="端口" />
-      <input
-        v-model="draft.username"
-        class="shell-field !mb-0 !h-[30px] w-[112px] !text-xs"
-        autocomplete="off"
-        placeholder="用户名"
-      />
-      <input
-        v-model="draft.password"
-        class="shell-field !mb-0 !h-[30px] w-[112px] !text-xs"
-        type="password"
-        autocomplete="new-password"
-        placeholder="密码"
-      />
-      <button
-        type="button"
-        class="shell-btn-primary !h-[30px] shrink-0"
-        data-testid="proxy-profile-create"
-        @click="createProfile"
-      >
-        添加
-      </button>
-    </div>
-  </section>
+      </div>
+    </section>
+  </div>
 
-  <!-- 1. 身份 -->
-  <section class="shell-settings-card">
-    <div class="shell-settings-card-header">
+  <!-- 2. 身份 -->
+  <div>
+    <div class="shell-settings-section-title">
       <div class="flex items-center gap-2">
-        <h2 class="text-sm font-semibold text-text-primary">身份</h2>
+        <h2 class="text-xs font-semibold text-text-secondary">身份</h2>
         <span class="rounded-full bg-well px-2 py-0.5 text-2xs tabular-nums text-text-muted">
           {{ sessions.length }}
         </span>
@@ -129,7 +208,7 @@
       </button>
     </div>
 
-    <div>
+    <section class="shell-settings-card">
       <div
         v-for="session in sessions"
         :key="session.id"
@@ -150,7 +229,7 @@
         @contextmenu.prevent="openSessionMenu(session.id)"
       >
         <div class="flex min-w-0 flex-1 items-center gap-3">
-          <span :class="cn('shell-identity-dot h-3 w-3 shrink-0 rounded-full', identityClass(session.color))" />
+          <span :class="cn('shell-identity-dot h-2.5 w-2.5 shrink-0 rounded-full', identityClass(session.color))" />
           <div class="min-w-0 flex-1">
             <div class="flex flex-wrap items-center gap-2">
               <span class="truncate text-sm font-medium text-text-primary">{{ session.name }}</span>
@@ -210,7 +289,7 @@
         <div class="flex shrink-0 items-center gap-1.5">
           <button
             type="button"
-            :class="cn('shell-btn !h-[26px] !w-[26px] !px-0', session.pinned && '!border-accent/50 !text-accent')"
+            :class="cn('shell-btn !h-[28px] !w-[28px] !px-0', session.pinned && '!border-accent/50 !text-accent')"
             data-testid="identity-pin-toggle"
             :title="session.pinned ? '取消固定' : '固定到顶部'"
             :aria-label="session.pinned ? '取消固定' : '固定到顶部'"
@@ -237,26 +316,26 @@
           </button>
           <button
             type="button"
-            class="shell-btn !h-[26px] !px-2.5 text-2xs"
+            class="shell-btn !h-[28px] !px-2.5 text-2xs"
             data-testid="identity-inspect-exposure"
             @click="openIdentityExposure(session.id)"
           >
             暴露面
           </button>
-          <button type="button" class="shell-btn !h-[26px] !px-2.5 text-2xs" @click="openSessionEditor(session)">
+          <button type="button" class="shell-btn !h-[28px] !px-2.5 text-2xs" @click="openSessionEditor(session)">
             编辑
           </button>
           <button
             v-if="session.id !== activeSession?.id"
             type="button"
-            class="shell-btn !h-[26px] !border-accent/50 !px-2.5 text-2xs !text-accent"
+            class="shell-btn !h-[28px] !border-accent/50 !px-2.5 text-2xs !text-accent"
             @click="selectSession(session.id)"
           >
             切换
           </button>
           <button
             type="button"
-            class="shell-btn !h-[26px] !w-[26px] !px-0"
+            class="shell-btn !h-[28px] !w-[28px] !px-0"
             data-testid="identity-more-menu"
             title="更多操作（上移 / 下移 / 新窗口 / 删除）"
             aria-label="更多操作"
@@ -270,58 +349,13 @@
           </button>
         </div>
       </div>
-    </div>
+    </section>
+  </div>
 
-    <div class="flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle bg-well/45 px-4.5 py-3">
-      <span class="text-xs text-text-secondary">删除当前身份及其本地数据</span>
-      <button
-        type="button"
-        class="shell-btn-danger !h-[30px] shrink-0"
-        :disabled="activeSession === null"
-        @click="requestDeleteIdentity"
-      >
-        删除「{{ activeSession?.name ?? '' }}」
-      </button>
-    </div>
-  </section>
-
-  <!-- 2. 清除站点数据（当前身份） -->
-  <section class="shell-settings-card">
-    <div class="shell-settings-card-header">
-      <h2 class="text-sm font-semibold text-text-primary">清除站点数据</h2>
-      <span
-        v-if="activeSession !== null"
-        :class="cn('shell-scope-badge shell-scope-badge-identity', identityClass(activeSession.color))"
-      >
-        <span :class="cn('shell-identity-dot h-2 w-2 rounded-full', identityClass(activeSession.color))" />
-        <span>{{ activeSession.name }}</span>
-      </span>
-    </div>
-    <div class="flex items-center gap-2 p-4.5">
-      <input
-        v-model="siteDataOrigin"
-        data-testid="site-data-origin"
-        class="shell-field !mb-0 !h-[30px] flex-1 !text-xs"
-        placeholder="https://app.example.com"
-        spellcheck="false"
-        @input="resetClearConfirm"
-        @keydown.enter="onImeSafeEnter($event, () => void clearSiteData())"
-      />
-      <button
-        type="button"
-        class="shell-btn-danger !h-[30px] shrink-0"
-        data-testid="clear-site-data"
-        @click="clearSiteData"
-      >
-        {{ confirmClearOrigin !== null ? '再点确认' : '清除' }}
-      </button>
-    </div>
-  </section>
-
-  <!-- 3. 站点设备权限（当前身份） -->
-  <section class="shell-settings-card" data-testid="site-permissions">
-    <div class="shell-settings-card-header">
-      <h2 class="text-sm font-semibold text-text-primary">站点设备权限</h2>
+  <!-- 3. 当前身份数据与权限 -->
+  <div>
+    <div class="shell-settings-section-title">
+      <h2 class="text-xs font-semibold text-text-secondary">当前身份数据与权限</h2>
       <span
         v-if="activeSession !== null"
         :class="cn('shell-scope-badge shell-scope-badge-identity', identityClass(activeSession.color))"
@@ -331,59 +365,108 @@
       </span>
     </div>
 
-    <div v-if="grants.length > 0">
-      <div v-for="grant in grants" :key="grant.origin" class="shell-settings-row flex-wrap">
-        <span class="min-w-[180px] flex-1 truncate font-mono text-xs text-text-primary" :title="grant.origin">
-          {{ grant.origin }}
-        </span>
-        <div class="flex flex-wrap items-center gap-1.5">
-          <span
-            v-for="permission in grant.permissions"
-            :key="permission"
-            class="inline-flex items-center gap-1.5 rounded-md border border-border-subtle bg-well px-2 py-0.5 text-2xs text-text-primary"
+    <section class="shell-settings-card">
+      <div class="shell-settings-row flex-wrap">
+        <div class="min-w-[160px] flex-1">
+          <div class="text-sm font-medium text-text-primary">清除站点数据</div>
+          <p class="mt-0.5 text-2xs text-text-muted">按站点地址清理当前身份的 Cookie 与本地缓存</p>
+        </div>
+        <div class="flex w-full items-center gap-2 sm:w-auto sm:min-w-[320px]">
+          <input
+            v-model="siteDataOrigin"
+            data-testid="site-data-origin"
+            class="shell-field !mb-0 !h-[32px] flex-1 !text-xs"
+            placeholder="https://app.example.com"
+            spellcheck="false"
+            @input="resetClearConfirm"
+            @keydown.enter="onImeSafeEnter($event, () => void clearSiteData())"
+          />
+          <button
+            type="button"
+            class="shell-btn-danger !h-[32px] shrink-0"
+            data-testid="clear-site-data"
+            @click="clearSiteData"
           >
-            <span>{{ devicePermissionLabel(permission) }}</span>
-            <button
-              type="button"
-              class="text-danger hover:underline"
-              title="撤销此项权限"
-              @click="revoke(grant.origin, permission)"
-            >
-              撤销
-            </button>
-          </span>
-          <button type="button" class="ml-1 text-2xs text-text-muted hover:text-danger" @click="revoke(grant.origin)">
-            全部撤销
+            {{ confirmClearOrigin !== null ? '再点确认' : '清除' }}
           </button>
         </div>
       </div>
+
+      <div class="shell-settings-row flex-col !items-stretch gap-2.5" data-testid="site-permissions">
+        <div class="flex items-center justify-between gap-2">
+          <div class="text-sm font-medium text-text-primary">站点设备权限</div>
+          <span v-if="grants.length === 0" class="text-2xs text-text-muted">暂无已允许的站点权限</span>
+        </div>
+
+        <div v-if="grants.length > 0" class="flex flex-col divide-y divide-border-subtle/75">
+          <div
+            v-for="grant in grants"
+            :key="grant.origin"
+            class="flex flex-wrap items-center justify-between gap-2 py-2 first:pt-0 last:pb-0"
+          >
+            <span class="min-w-[180px] flex-1 truncate font-mono text-xs text-text-primary" :title="grant.origin">
+              {{ grant.origin }}
+            </span>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span
+                v-for="permission in grant.permissions"
+                :key="permission"
+                class="inline-flex items-center gap-1.5 rounded-md border border-border-subtle bg-well px-2 py-0.5 text-2xs text-text-primary"
+              >
+                <span>{{ devicePermissionLabel(permission) }}</span>
+                <button
+                  type="button"
+                  class="text-danger hover:underline"
+                  title="撤销此项权限"
+                  @click="revoke(grant.origin, permission)"
+                >
+                  撤销
+                </button>
+              </span>
+              <button
+                type="button"
+                class="ml-1 text-2xs text-text-muted hover:text-danger"
+                @click="revoke(grant.origin)"
+              >
+                全部撤销
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- 4. 系统集成 -->
+  <div>
+    <div class="shell-settings-section-title">
+      <h2 class="text-xs font-semibold text-text-secondary">系统集成</h2>
     </div>
 
-    <p v-else class="px-4.5 py-5 text-xs text-text-muted">暂无已允许的站点权限</p>
-  </section>
-
-  <!-- 4. 默认浏览器 -->
-  <section class="shell-settings-card">
-    <div class="shell-settings-card-header">
-      <div class="flex items-center gap-2">
-        <h2 class="text-sm font-semibold text-text-primary">默认浏览器</h2>
-        <span
-          :class="
-            cn(
-              'rounded-full px-2 py-0.5 text-2xs font-medium',
-              isDefaultBrowser ? 'bg-success/15 text-success' : 'bg-well text-text-muted',
-            )
-          "
-        >
-          {{ isDefaultBrowser ? '已设为默认' : '未设为默认' }}
-        </span>
+    <section class="shell-settings-card">
+      <div class="shell-settings-row">
+        <div class="min-w-0 flex-1 pr-3">
+          <div class="flex items-center gap-2">
+            <span class="text-sm font-medium text-text-primary">默认浏览器</span>
+            <span
+              :class="
+                cn(
+                  'rounded-full px-2 py-0.5 text-2xs font-medium',
+                  isDefaultBrowser ? 'bg-success/15 text-success' : 'bg-well text-text-muted',
+                )
+              "
+            >
+              {{ isDefaultBrowser ? '已设为默认' : '未设为默认' }}
+            </span>
+          </div>
+          <p class="mt-0.5 text-2xs text-text-muted">使用 Ginko 打开外部应用中的网页链接</p>
+        </div>
+        <button type="button" class="shell-btn !h-[30px] shrink-0" @click="setDefaultBrowser(!isDefaultBrowser)">
+          {{ isDefaultBrowser ? '取消默认' : '设为默认' }}
+        </button>
       </div>
-      <div class="flex shrink-0 gap-2">
-        <button type="button" class="shell-btn !h-[30px]" @click="setDefaultBrowser(true)">设为默认</button>
-        <button type="button" class="shell-btn !h-[30px]" @click="setDefaultBrowser(false)">撤销</button>
-      </div>
-    </div>
-  </section>
+    </section>
+  </div>
 </template>
 
 <script setup lang="ts">
@@ -421,12 +504,28 @@ const {
 const sessions = computed(() => store.sessions)
 const activeSession = computed(() => store.activeSession)
 const isDefaultBrowser = computed(() => store.isDefaultBrowser)
+const hideClientUserAgent = computed(() => store.snapshot?.app.preferences.hideClientUserAgent === true)
+const showProxyForm = ref(false)
+
+async function toggleHideClientUserAgent(): Promise<void> {
+  await store.invoke('settings.update', {
+    patch: { hideClientUserAgent: !hideClientUserAgent.value },
+  })
+}
+
+async function submitNewProxy(): Promise<void> {
+  const beforeCount = profiles.value.length
+  await createProfile()
+  if (profiles.value.length > beforeCount) {
+    showProxyForm.value = false
+  }
+}
+
 const {
   openIdentityEditor,
   openIdentityExposure,
   openSessionEditor,
   selectSession,
-  requestDeleteIdentity,
   togglePinSession,
   dropSessionOn,
   openSessionMenu,

@@ -12,6 +12,7 @@ import { SqliteBrowserStore } from '../../adapters/sqlite-store'
 import { purgePendingTombstones } from '../../adapters/tombstone-purge'
 import { DiagnosticLogger, logRecord, toErrorSummary } from '../diagnostics'
 import { createDiagnosticService, type DiagnosticService } from '../diagnostics/service'
+import { readHideClientUserAgent } from './tab-summary'
 import type { CoreBootFlags, PermissionPort } from './types'
 
 export type { PermissionPort }
@@ -143,6 +144,7 @@ export async function bootBedrock(options: BootBedrockOptions): Promise<BootBedr
     factory: options.sessionFactory,
     isPermissionAllowed: (args) => permissionPort.check(args),
     requestPermission: (args) => permissionPort.request(args),
+    shouldHideClientUserAgent: () => readHideClientUserAgent(store.getSetting('preferences')),
     onAudit,
     onWarning,
   })

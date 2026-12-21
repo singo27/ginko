@@ -69,12 +69,12 @@
       >
         <nav
           aria-label="设置分栏导航"
-          class="shell-tabstrip-scroll flex items-center gap-1 overflow-x-auto px-3 py-2 md:flex-col md:items-stretch md:gap-3 md:overflow-visible md:px-2.5 md:py-3"
+          class="shell-tabstrip-scroll flex items-center gap-1 overflow-x-auto px-3 py-2 md:flex-col md:items-stretch md:gap-3.5 md:overflow-visible md:px-2.5 md:py-3.5"
         >
           <template v-for="(group, groupIndex) in navGroups" :key="group.title">
             <div v-if="group.separated && groupIndex > 0" class="shell-settings-nav-divider hidden md:block" />
             <div class="flex shrink-0 items-center gap-1 md:flex-col md:items-stretch md:gap-0.5">
-              <div class="hidden px-2.5 pb-0.5 text-2xs font-medium text-text-muted md:block">
+              <div class="hidden px-2.5 pb-1 text-2xs font-medium tracking-wide text-text-muted/80 md:block">
                 {{ group.title }}
               </div>
               <button
@@ -504,7 +504,10 @@ const mainClass = computed(() =>
 const contentClass = computed(() =>
   currentMeta.value.fullBleed === true
     ? 'flex h-full min-h-0 flex-col'
-    : cn('flex w-full flex-col gap-4 px-6 py-5 md:px-7', currentMeta.value.wide ? 'max-w-[1120px]' : 'max-w-[820px]'),
+    : cn(
+        'mx-auto flex w-full flex-col gap-6 px-6 py-6 md:px-8',
+        currentMeta.value.wide ? 'max-w-[1080px]' : 'max-w-[780px]',
+      ),
 )
 
 function toNavItem(id: SettingsSection): NavItemView {
@@ -557,7 +560,7 @@ const navGroups = computed(() => [
   },
   {
     title: '系统',
-    separated: false,
+    separated: true,
     items: [toNavItem('system'), toNavItem('about')],
   },
 ])

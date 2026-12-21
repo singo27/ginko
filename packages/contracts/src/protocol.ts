@@ -157,6 +157,8 @@ export type ShellPreferences = {
   uiScale: UiScale
   /** 关闭最后一个可见窗口：托盘后台（A）或完全退出（B）；默认 A。 */
   closeBehavior: CloseBehavior
+  /** 隐藏默认 User-Agent 中的 Ginko 客户端标识（缺省 false；开启后仅保留标准 Chromium UA）。 */
+  hideClientUserAgent?: boolean
 }
 
 /** 设置页分栏闭集（viewMode 的一部分，main 持有）。 */
@@ -1285,6 +1287,7 @@ export type CommandMap = {
       addressBarPins: AddressBarPins
       homeUrl: string
       closeBehavior: CloseBehavior
+      hideClientUserAgent: boolean
       maxVisibleTabsPerSession: number
       maxBackgroundTabsGlobal: number
       softwareProxy: SoftwareProxyInput
@@ -1300,6 +1303,7 @@ export type CommandMap = {
         homeUrl?: string
         shellTransparency?: ShellTransparency
         closeBehavior?: CloseBehavior
+        hideClientUserAgent?: boolean
         softwareProxy?: SoftwareProxyInput
       }
     }

@@ -1503,6 +1503,17 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         const cleared = (await webContents.executeJavaScript('navigator.userAgent')) as string
         assert(!cleared.includes('Ginko-E2E-UA/1.0'), `清空覆盖后仍是自定义 UA：${cleared}`)
         assert(!cleared.includes('Electron/'), `默认 UA 仍含 Electron/：${cleared}`)
+        await invokeOk('settings.update', { patch: { hideClientUserAgent: true } })
+        await invokeOk('nav.reload', {})
+        await sleep(900)
+        const hiddenClientUa = (await webContents.executeJavaScript('navigator.userAgent')) as string
+        assert(!/\bGinko(?:Dev)?\//i.test(hiddenClientUa), `开启隐藏客户端标识后仍含 Ginko/：${hiddenClientUa}`)
+        assert(!hiddenClientUa.includes('Electron/'), `开启隐藏客户端标识后仍含 Electron/：${hiddenClientUa}`)
+        await invokeOk('settings.update', { patch: { hideClientUserAgent: false } })
+        await invokeOk('nav.reload', {})
+        await sleep(900)
+        const restoredClientUa = (await webContents.executeJavaScript('navigator.userAgent')) as string
+        assert(!restoredClientUa.includes('Electron/'), `关闭隐藏客户端标识后仍含 Electron/：${restoredClientUa}`)
       })
 
       // 17. 标签拖拽排序（reorder -> 快照顺序）

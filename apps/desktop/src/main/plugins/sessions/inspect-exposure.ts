@@ -63,6 +63,7 @@ export type InspectExposureDeps = {
   getElectronSession: (sessionId: string) => InspectableElectronSession | undefined
   proxyBlocked: { has(sessionId: string): boolean }
   getNativeUserAgent: (sessionId: string) => string | null
+  hideClientUserAgent?: boolean
   getPageRuntime: (sessionId: string) => InspectExposurePageRuntime | null
   resolveProxy: (session: Session) => {
     config: { mode: string; rules?: string; bypassList?: string }
@@ -150,11 +151,12 @@ function sessionUserAgent(
   session: Session,
   electronSession: InspectableElectronSession | undefined,
   native: string | null,
+  hideClientToken: boolean,
 ): string | null {
   const applied = electronSession?.getUserAgent?.()?.trim()
   if (applied !== undefined && applied !== '') return applied
   if (native !== null) {
-    const resolved = resolveSessionUserAgent(session.userAgent, native)
+    const resolved = resolveSessionUserAgent(session.userAgent, native, { hideClientToken })
     return resolved === '' ? null : resolved
   }
   const explicit = session.userAgent?.trim()
@@ -257,7 +259,12 @@ export async function inspectSessionExposure(
     else delete report.userAgentDataNote
   } else {
     report.userAgent = {
-      value: sessionUserAgent(session, electronSession, deps.getNativeUserAgent(input.sessionId)),
+      value: sessionUserAgent(
+        session,
+        electronSession,
+        deps.getNativeUserAgent(input.sessionId),
+        deps.hideClientUserAgent === true,
+      ),
       from: 'session',
     }
   }

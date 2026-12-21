@@ -53,6 +53,7 @@ export const DEFAULT_PREFERENCES: ShellPreferences = {
   homeUrl: '',
   uiScale: 1,
   closeBehavior: DEFAULT_CLOSE_BEHAVIOR,
+  hideClientUserAgent: false,
 }
 /** 主页地址上限（防止把超长字符串写进 app_settings 快照）。 */
 export const HOME_URL_MAX_CHARS = 2048
@@ -72,6 +73,12 @@ export function readHomeUrl(value: unknown): string {
     return DEFAULT_PREFERENCES.homeUrl
   }
   return trimmed
+}
+
+/** 读取持久化「隐藏 Ginko 浏览器标识」开关（非布尔或缺省一律回退 false）。 */
+export function readHideClientUserAgent(raw: unknown): boolean {
+  if (typeof raw !== 'object' || raw === null) return DEFAULT_PREFERENCES.hideClientUserAgent === true
+  return (raw as Partial<ShellPreferences>).hideClientUserAgent === true
 }
 
 /** 归一化持久化 `preferences` 记录，缺省或非法字段一律回退 DEFAULT_PREFERENCES。 */
@@ -97,6 +104,7 @@ export function normalizeStoredPreferences(
     homeUrl: readHomeUrl(value.homeUrl),
     uiScale,
     closeBehavior: normalizeCloseBehavior(value.closeBehavior),
+    hideClientUserAgent: readHideClientUserAgent(raw),
   }
 }
 

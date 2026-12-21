@@ -153,6 +153,7 @@ function createHarness(
     buildSession?: (path: string) => FakeSession
     isPermissionAllowed?: SessionPartitionHostOptions['isPermissionAllowed']
     requestPermission?: SessionPartitionHostOptions['requestPermission']
+    shouldHideClientUserAgent?: SessionPartitionHostOptions['shouldHideClientUserAgent']
   } = {},
 ): Harness {
   const sessions: FakeSession[] = []
@@ -169,6 +170,9 @@ function createHarness(
     factory,
     isPermissionAllowed: options.isPermissionAllowed ?? (() => false),
     ...(options.requestPermission !== undefined ? { requestPermission: options.requestPermission } : {}),
+    ...(options.shouldHideClientUserAgent !== undefined
+      ? { shouldHideClientUserAgent: options.shouldHideClientUserAgent }
+      : {}),
     onWarning: (message, details) => {
       warnings.push({ message, details })
     },
@@ -330,6 +334,24 @@ describe('partition：proxy / UA 同步挂载', () => {
     const harness = createHarness()
     await harness.host.mount(makeSession(SESSION_ID, { userAgent: '' }))
     expect(firstSession(harness).userAgentCalls).toEqual([STRIPPED_UA])
+  })
+
+  it('开启 shouldHideClientUserAgent 时同时剥离 Ginko/ 与 Electron/，保留原始 nativeUserAgent', async () => {
+    const rawNative =
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Ginko/0.3.0 Chrome/156.0.8078.100 Electron/45.3.3 Safari/537.36'
+    const cleanUa =
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.8078.100 Safari/537.36'
+    const harness = createHarness({
+      buildSession: (path) => {
+        const fake = new FakeSession(path)
+        fake.nativeUserAgent = rawNative
+        return fake
+      },
+      shouldHideClientUserAgent: () => true,
+    })
+    await harness.host.mount(makeSession())
+    expect(firstSession(harness).userAgentCalls).toEqual([cleanUa])
+    expect(harness.host.getNativeUserAgent(SESSION_ID)).toBe(rawNative)
   })
 
   it('内置 UA 为空时挂载失败且不调用 setUserAgent 空串', async () => {

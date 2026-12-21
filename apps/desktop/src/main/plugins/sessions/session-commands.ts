@@ -155,7 +155,9 @@ export function bindSessionCommands(ctx: Context): void {
           if (native === null) {
             throw new GinkoError('STAGE_UNAVAILABLE', `会话 ${input.sessionId} 缺少挂载时捕获的内置 User-Agent`)
           }
-          const applied = resolveSessionUserAgent(updated.userAgent, native)
+          const applied = resolveSessionUserAgent(updated.userAgent, native, {
+            hideClientToken: ctx.projection.getPreferences().hideClientUserAgent === true,
+          })
           if (applied === '') {
             throw new GinkoError('STAGE_UNAVAILABLE', `会话 ${input.sessionId} 无法解析默认 User-Agent`)
           }
@@ -266,6 +268,7 @@ export function bindSessionCommands(ctx: Context): void {
         getElectronSession: (sessionId) => host.electronSessions.get(sessionId),
         proxyBlocked: host.proxyBlocked,
         getNativeUserAgent: (sessionId) => host.partitions.getNativeUserAgent(sessionId),
+        hideClientUserAgent: ctx.projection.getPreferences().hideClientUserAgent === true,
         getPageRuntime: (sessionId) => host.sessionRuntime.get(sessionId),
         resolveProxy: (session) => ctx.proxyResolver.resolve(session),
         onAudit: (event) => ctx.core.onAudit(event),

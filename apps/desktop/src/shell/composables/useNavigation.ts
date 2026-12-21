@@ -46,6 +46,7 @@ export function useNavigation() {
         shellTransparency: DEFAULT_SHELL_TRANSPARENCY,
         uiScale: 1 as const,
         closeBehavior: DEFAULT_CLOSE_BEHAVIOR,
+        hideClientUserAgent: false,
       },
   )
   const shellTransparency = computed(() => normalizeShellTransparency(preferences.value.shellTransparency))

@@ -124,6 +124,8 @@ export type SessionPartitionHostOptions = {
     permission: PermissionKind
     webContentsId?: number
   }) => Promise<boolean>
+  /** 隐藏默认 User-Agent 中的客户端（Ginko）标识；省略时默认 false。 */
+  shouldHideClientUserAgent?: () => boolean
   /** 审计出口（导航拦截等）；默认 no-op。 */
   onAudit?: (event: SessionPartitionAuditEvent) => void
   /** 告警出口（实值不一致、webRequest 缺失、挂载失败原因等）；默认 no-op。 */
@@ -267,6 +269,7 @@ export class SessionPartitionHost {
   private readonly factory: SessionFactoryLike
   private readonly isPermissionAllowed: SessionPartitionHostOptions['isPermissionAllowed']
   private readonly requestPermission?: SessionPartitionHostOptions['requestPermission']
+  private readonly shouldHideClientUserAgent: () => boolean
   private readonly onAudit: (event: SessionPartitionAuditEvent) => void
   private readonly onWarning: (message: string, details?: Record<string, unknown>) => void
   private readonly mounted = new Map<string, MountedPartition>()
@@ -279,6 +282,7 @@ export class SessionPartitionHost {
     this.factory = options.factory
     this.isPermissionAllowed = options.isPermissionAllowed
     if (options.requestPermission !== undefined) this.requestPermission = options.requestPermission
+    this.shouldHideClientUserAgent = options.shouldHideClientUserAgent ?? (() => false)
     this.onAudit = options.onAudit ?? (() => {})
     this.onWarning = options.onWarning ?? (() => {})
   }
@@ -341,7 +345,9 @@ export class SessionPartitionHost {
     } catch (error) {
       throw this.fail('partition_set_user_agent_failed', `会话 ${session.id} 读取内置 User-Agent 失败`, error)
     }
-    const appliedUa = resolveSessionUserAgent(session.userAgent, nativeUserAgent)
+    const appliedUa = resolveSessionUserAgent(session.userAgent, nativeUserAgent, {
+      hideClientToken: this.shouldHideClientUserAgent(),
+    })
     if (appliedUa === '') {
       throw this.fail(
         'partition_set_user_agent_failed',

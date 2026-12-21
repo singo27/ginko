@@ -8,6 +8,7 @@ import {
   SOFTWARE_PROXY_SETTING_KEY,
   isAllowedNavigationUrl,
   normalizeSoftwareProxy,
+  resolveSessionUserAgent,
   tryNormalizeOrigin,
 } from '@ginko/browser-core'
 import {
@@ -96,6 +97,27 @@ function setUiScale(ctx: Context, scale: ReturnType<typeof normalizeUiScale>): v
   windows.broadcastAll()
 }
 
+function reapplyDefaultUserAgents(ctx: Context, hideClientToken: boolean): void {
+  const host = ctx.sessionHost
+  if (host?.electronSessions === undefined || host.partitions === undefined) return
+  for (const [sessionId, electronSession] of host.electronSessions.entries()) {
+    let session: { userAgent?: string } | null = null
+    try {
+      session = host.sessions.get(sessionId)
+    } catch {
+      session = null
+    }
+    if (session === null) continue
+    if (typeof session.userAgent === 'string' && session.userAgent.trim() !== '') continue
+    const native = host.partitions.getNativeUserAgent(sessionId)
+    if (native === null) continue
+    const applied = resolveSessionUserAgent(undefined, native, { hideClientToken })
+    if (applied === '') continue
+    electronSession.setUserAgent(applied)
+    host.sessionRuntime?.get(sessionId)?.applyUserAgentForSession(sessionId, applied)
+  }
+}
+
 async function updateSettings(
   ctx: Context,
   patch: {
@@ -106,6 +128,7 @@ async function updateSettings(
     homeUrl?: string
     shellTransparency?: ShellTransparency
     closeBehavior?: CloseBehavior
+    hideClientUserAgent?: boolean
     softwareProxy?: unknown
   },
 ): Promise<{ ok: true }> {
@@ -175,7 +198,16 @@ async function updateSettings(
     }
     next.closeBehavior = patch.closeBehavior
   }
+  if (patch.hideClientUserAgent !== undefined) {
+    if (typeof patch.hideClientUserAgent !== 'boolean') {
+      throw new GinkoError('INVALID_INPUT', 'hideClientUserAgent 必须是布尔值')
+    }
+    next.hideClientUserAgent = patch.hideClientUserAgent
+  }
   ctx.core.store.setSetting('preferences', next, ctx.core.clock.now())
+  if (patch.hideClientUserAgent !== undefined) {
+    reapplyDefaultUserAgents(ctx, patch.hideClientUserAgent)
+  }
   if (patch.softwareProxy !== undefined) {
     const software = normalizeSoftwareProxy(patch.softwareProxy)
     ctx.core.store.setSetting(SOFTWARE_PROXY_SETTING_KEY, software, ctx.core.clock.now())
@@ -242,6 +274,7 @@ export const preferencesPlugin: Plugin = {
         addressBarPins: normalizeAddressBarPins(prefs.addressBarPins),
         homeUrl: prefs.homeUrl,
         closeBehavior: prefs.closeBehavior,
+        hideClientUserAgent: prefs.hideClientUserAgent === true,
         maxVisibleTabsPerSession: limits.MAX_VISIBLE_TABS_PER_SESSION,
         maxBackgroundTabsGlobal: limits.MAX_BACKGROUND_TABS_GLOBAL,
         softwareProxy: normalizeSoftwareProxy(ctx.core.store.getSetting(SOFTWARE_PROXY_SETTING_KEY)),

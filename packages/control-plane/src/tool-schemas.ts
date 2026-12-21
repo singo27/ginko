@@ -614,6 +614,10 @@ export const TOOL_INPUT_SCHEMAS: Record<string, JsonSchema> = {
             enum: ['tray', 'quit'],
             description: '关闭最后一个可见窗口：托盘后台或完全退出',
           },
+          hideClientUserAgent: {
+            type: 'boolean',
+            description: '是否隐藏默认 User-Agent 中的 Ginko 客户端标识（仅保留标准 Chromium UA）',
+          },
           softwareProxy: {
             type: 'object',
             description: '软件默认出口（direct / system / profile；禁止 inherit；无账密）',
