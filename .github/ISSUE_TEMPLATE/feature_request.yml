@@ -1,0 +1,46 @@
+name: Feature Request
+description: Propose a new capability, MCP improvement, or developer-experience enhancement.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping shape Ginko! Both **English** and **中文** proposals are welcome.
+        Before proposing, please check our explicit non-goals in [`docs/product/product-design.md`](https://github.com/singo27/ginko/blob/main/docs/product/product-design.md) (e.g. zero built-in LLM calls, no fingerprint spoofing, no CRX extensions).
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Multi-Identity Browser & Shell UI
+        - MCP Control Plane, Grants & Audit
+        - Plugin Sandbox, Store & @ginko/contracts SDK
+        - CLI (`ginko mcp` / `ginko skill`) & Packaging
+        - Documentation & DX
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Use Case
+      description: What workflow is missing, painful, or blocked today?
+      placeholder: When I use multiple identities with an external agent...
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: Describe the UX, MCP tool contract, or architecture you have in mind.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives Considered
+      description: Any workarounds or alternative designs you considered.

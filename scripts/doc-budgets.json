@@ -1,8 +1,7 @@
 {
-  "note": "文档体积预算（字节）。超出即失败：优先压缩冗余表达或拆分；禁调大预算过关（规则见 docs/governance.md §2）。docs/archive/** 豁免预算；sets 为入口层集合预算。2026-12-16 随全仓与活跃文档双减半整合收紧。",
+  "note": "内部 AI 文档体积预算（字节）。超出即失败：优先压缩冗余表达或拆分；禁调大预算过关（规则见 docs/governance.md §2）。根 README*.md（面向外部用户的 GitHub 主页）与 docs/archive/** 豁免预算；sets 为入口层集合预算。",
   "defaults": {
     "AGENTS.md": 2800,
-    "README.md": 2600,
     "docs/README.md": 5500,
     "docs/governance.md": 3200,
     "docs/overview.md": 2500,

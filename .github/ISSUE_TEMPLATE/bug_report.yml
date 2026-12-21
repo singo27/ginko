@@ -1,0 +1,77 @@
+name: Bug Report
+description: Report a reproducible bug in Ginko desktop, MCP control plane, CLI, or plugin sandbox.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting an issue! Both **English** and **中文** reports are welcome.
+        For security vulnerabilities, please do **not** open a public issue — report privately via [Security Advisories](https://github.com/singo27/ginko/security/advisories/new).
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: A clear and concise description of the bug and what you expected to happen instead.
+      placeholder: Describe the unexpected behavior...
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      description: Minimal steps needed to reproduce the issue.
+      placeholder: |
+        1. Open Ginko and switch to identity ...
+        2. Run MCP tool / click ...
+        3. Observe ...
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Ginko Version
+      description: Release tag or git commit SHA (e.g. v0.3.0 or main@4403dfe).
+      placeholder: v0.3.0
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating System & Package
+      options:
+        - macOS (Apple Silicon .dmg)
+        - Windows (x64 setup / portable .exe)
+        - Linux (x64 .AppImage)
+        - Linux (x64 .deb)
+        - Built from source (pnpm run dev / start)
+    validations:
+      required: true
+
+  - type: input
+    id: client
+    attributes:
+      label: MCP Client (if applicable)
+      description: Which external agent/client triggered this (e.g. Claude Code, Codex, Cursor, Antigravity, custom HTTP/stdio)?
+      placeholder: N/A
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant Logs or Error Code
+      description: Paste any MCP error code (e.g. GRANT_DENIED, STALE_REF) or sanitized log excerpt. Remember to remove any pairing tokens or sensitive URLs.
+      render: shell
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Pre-submission Checklist
+      options:
+        - label: I have searched existing issues to avoid duplicates.
+          required: true
+        - label: I have removed any pairing tokens, credentials, or private URLs from the report.
+          required: true

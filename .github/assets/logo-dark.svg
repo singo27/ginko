@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 312 120" width="312" height="120" role="img" aria-label="Ginko 四杏">
+  <title>Ginko 四杏</title>
+  <defs>
+    <filter id="tile-shadow" x="-15%" y="-15%" width="130%" height="135%">
+      <feDropShadow dx="0" dy="4" stdDeviation="5" flood-color="#000000" flood-opacity="0.34"/>
+    </filter>
+    <path id="blade" d="M 0,-72
+        C -26,-98  -66,-132  -94,-168
+        C -105,-182 -100,-202 -82,-216
+        C -62,-231 -34,-236 -19,-225
+        C -11,-219  -7,-206  -4,-196
+        C   0,-209   8,-234  28,-242
+        C  56,-252  88,-238 101,-216
+        C 111,-200 105,-181  92,-164
+        C  64,-128  26,-96    0,-72
+        Z"/>
+    <path id="stem" d="M 0,0 C -2,-26 -1,-50 0,-75" fill="none" stroke-width="6.5" stroke-linecap="round"/>
+    <g id="veins" fill="none" stroke-linecap="round">
+      <path d="M -1,-80 C -11,-108 -27,-132 -46,-150" stroke-width="5.2"/>
+      <path d="M  1,-80 C   6,-112  12,-144  16,-172" stroke-width="5.2"/>
+    </g>
+  </defs>
+
+  <g filter="url(#tile-shadow)">
+    <rect x="14" y="10" width="100" height="100" rx="23" fill="#16181D"/>
+    <rect x="14.75" y="10.75" width="98.5" height="98.5" rx="22.25" fill="none" stroke="#2D323E" stroke-width="1.5"/>
+  </g>
+
+  <g transform="translate(63.2 92.4) scale(0.211)">
+    <g transform="rotate(-35) scale(0.92)">
+      <use href="#stem" stroke="#F2F0EA" stroke-opacity="0.26"/>
+      <use href="#blade" fill="#F2F0EA" fill-opacity="0.22"/>
+      <use href="#veins" stroke="#16181D" stroke-opacity="0.68"/>
+    </g>
+    <g transform="rotate(-12) scale(1.00)">
+      <use href="#stem" stroke="#F2F0EA" stroke-opacity="0.46"/>
+      <use href="#blade" fill="#F2F0EA" fill-opacity="0.44"/>
+      <use href="#veins" stroke="#16181D" stroke-opacity="0.74"/>
+    </g>
+    <g transform="rotate(12) scale(0.99)">
+      <use href="#stem" stroke="#F2F0EA" stroke-opacity="0.70"/>
+      <use href="#blade" fill="#F2F0EA" fill-opacity="0.68"/>
+      <use href="#veins" stroke="#16181D" stroke-opacity="0.80"/>
+    </g>
+    <g transform="rotate(35) scale(0.91)">
+      <use href="#stem" stroke="#F2F0EA" stroke-opacity="0.92"/>
+      <use href="#blade" fill="#F2F0EA" fill-opacity="0.93"/>
+      <use href="#veins" stroke="#16181D" stroke-opacity="0.88"/>
+    </g>
+  </g>
+
+  <text x="138" y="69" font-family="ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', sans-serif" font-size="60" font-weight="600" fill="#F2F4F8" letter-spacing="-1.6">Ginko</text>
+  <text x="142" y="99" font-family="ui-sans-serif, system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', sans-serif" font-size="15" font-weight="500" fill="#8C95A8" letter-spacing="7">四杏</text>
+  <line x1="202" y1="88" x2="202" y2="100" stroke="#303642" stroke-width="1.25" stroke-linecap="round"/>
+  <circle cx="218" cy="94" r="3.4" fill="#F2556B"/>
+  <circle cx="232" cy="94" r="3.4" fill="#F2C14E"/>
+  <circle cx="246" cy="94" r="3.4" fill="#38C98D"/>
+  <circle cx="260" cy="94" r="3.4" fill="#5B9BFF"/>
+  <circle cx="274" cy="94" r="3.4" fill="#8B8BFF"/>
+</svg>

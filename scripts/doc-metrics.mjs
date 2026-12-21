@@ -68,7 +68,7 @@ const ACTIVE_PREFIXES = [
   'docs/README.md',
 ]
 const active = walk(join(ROOT, 'docs')).filter((doc) => ACTIVE_PREFIXES.some((prefix) => doc.startsWith(prefix)))
-const rootDocs = ['AGENTS.md', 'README.md'].filter((doc) => statSync(join(ROOT, doc), { throwIfNoEntry: false }))
+const rootDocs = ['AGENTS.md'].filter((doc) => statSync(join(ROOT, doc), { throwIfNoEntry: false }))
 const all = [...rootDocs, ...active].sort()
 
 const sizeOf = (doc) => readFileSync(join(ROOT, doc)).length

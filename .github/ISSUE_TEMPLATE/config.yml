@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security Vulnerability Report
+    url: https://github.com/singo27/ginko/security/advisories/new
+    about: Privately report isolation bypasses, authorization issues, or credential leaks.
+  - name: Architecture & Documentation
+    url: https://github.com/singo27/ginko/blob/main/docs/overview.md
+    about: Read Ginko's core invariants, design contracts, and contributor guide.

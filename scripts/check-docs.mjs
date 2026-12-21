@@ -192,8 +192,10 @@ for (const [index, counts] of indexCounts) {
 }
 
 // ---- 2. 相对链接存在 ----
-for (const doc of docs) {
-  for (const target of linksOf(texts.get(doc))) {
+const rootReadmes = ['README.md', 'README.zh-CN.md'].filter((name) => existsSync(join(ROOT, name)))
+for (const doc of [...docs, ...rootReadmes]) {
+  const text = texts.get(doc) ?? read(doc)
+  for (const target of linksOf(text)) {
     const full = resolve(dirname(join(ROOT, doc)), target)
     if (!existsSync(full)) errors.push(`链接失效：${doc} → ${target}`)
   }
@@ -508,7 +510,7 @@ if (!existsSync(budgetPath)) {
     limit,
     re: globToRegExp(pattern),
   }))
-  const budgeted = [...docs, 'AGENTS.md', 'README.md'].filter((d) => !d.startsWith('docs/archive/'))
+  const budgeted = [...docs, 'AGENTS.md'].filter((d) => !d.startsWith('docs/archive/'))
   for (const doc of budgeted) {
     if (overrides[doc] !== undefined) continue
     const size = budgetBytes(doc)
