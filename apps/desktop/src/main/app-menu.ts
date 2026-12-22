@@ -72,12 +72,12 @@ function sendUiCommandToFocused(host: MenuHost, type: UiCommand['type']): void {
   runtime.windowManager.sendUiCommand(windowId, { type } as UiCommand)
 }
 
-/** 紧急收回：同步直连 Bedrock，禁止绕行 `tab.reclaim` 能力。 */
+/** 紧急收回：同步直连 Bedrock，禁止绕行 `tab_reclaim` 能力。 */
 export function reclaimFocusedTab(host: MenuHost, reason: 'shortcut' | 'menu' = 'shortcut'): void {
   host.getRuntime()?.sessionHost.reclaimFocusedWindowTab(reason)
 }
 
-/** macOS / 协议深链：优先识别白名单 `ginko://pkg/install`（零信任网页入参，仅传 id/version）；余走 `nav.go`。 */
+/** macOS / 协议深链：优先识别白名单 `ginko://pkg/install`（零信任网页入参，仅传 id/version）；余走 `nav_go`。 */
 export function handleOpenUrl(host: MenuHost, url: string): void {
   runSystemEventFrame('open-url', {}, () => {
     const deepLink = parsePackageDeepLink(url)
@@ -96,7 +96,7 @@ export function handleOpenUrl(host: MenuHost, url: string): void {
       }
       return
     }
-    menuInvoke(host, 'nav.go', { input: url })
+    menuInvoke(host, 'nav_go', { input: url })
   })
 }
 
@@ -127,7 +127,7 @@ export function buildApplicationMenu(host: MenuHost): void {
         {
           label: '新建标签',
           accelerator: 'CmdOrCtrl+T',
-          click: () => menuInvoke(host, 'tab.open', {}),
+          click: () => menuInvoke(host, 'tab_open', {}),
         },
         {
           label: '新建身份…',
@@ -148,25 +148,25 @@ export function buildApplicationMenu(host: MenuHost): void {
           label: `第 ${index + 1} 个标签`,
           accelerator: `CmdOrCtrl+${index + 1}`,
           visible: false,
-          click: () => menuInvoke(host, 'tab.activateIndex', { index }),
+          click: () => menuInvoke(host, 'tab_activateIndex', { index }),
         })),
         {
           label: '最后一个标签',
           accelerator: 'CmdOrCtrl+9',
           visible: false,
-          click: () => menuInvoke(host, 'tab.activateIndex', { index: -1 }),
+          click: () => menuInvoke(host, 'tab_activateIndex', { index: -1 }),
         },
         {
           label: '下一个标签',
           accelerator: 'Ctrl+Tab',
           visible: false,
-          click: () => menuInvoke(host, 'tab.cycle', { step: 1 }),
+          click: () => menuInvoke(host, 'tab_cycle', { step: 1 }),
         },
         {
           label: '上一个标签',
           accelerator: 'Ctrl+Shift+Tab',
           visible: false,
-          click: () => menuInvoke(host, 'tab.cycle', { step: -1 }),
+          click: () => menuInvoke(host, 'tab_cycle', { step: -1 }),
         },
         { type: 'separator' },
         {
@@ -178,7 +178,7 @@ export function buildApplicationMenu(host: MenuHost): void {
         {
           label: '恢复刚关闭的标签',
           accelerator: 'CmdOrCtrl+Shift+T',
-          click: () => menuInvoke(host, 'tab.restoreRecentlyClosed', {}),
+          click: () => menuInvoke(host, 'tab_restoreRecentlyClosed', {}),
         },
         { type: 'separator' },
         // `role: close` 默认也吃 Cmd/Ctrl+W（与「关闭标签」重复）；改成 Cmd/Ctrl+Shift+W 关窗。
@@ -220,7 +220,7 @@ export function buildApplicationMenu(host: MenuHost): void {
         {
           label: '刷新',
           accelerator: 'CmdOrCtrl+R',
-          click: () => menuInvoke(host, 'nav.reload', {}),
+          click: () => menuInvoke(host, 'nav_reload', {}),
         },
         {
           label: '折叠 / 展开侧边栏',
@@ -235,23 +235,23 @@ export function buildApplicationMenu(host: MenuHost): void {
         {
           label: '强制刷新',
           accelerator: 'CmdOrCtrl+Shift+R',
-          click: () => menuInvoke(host, 'nav.reload', { ignoreCache: true }),
+          click: () => menuInvoke(host, 'nav_reload', { ignoreCache: true }),
         },
         { type: 'separator' },
         {
           label: '放大',
           accelerator: 'CmdOrCtrl+Plus',
-          click: () => menuInvoke(host, 'nav.zoom', { action: 'in' }),
+          click: () => menuInvoke(host, 'nav_zoom', { action: 'in' }),
         },
         {
           label: '缩小',
           accelerator: 'CmdOrCtrl+-',
-          click: () => menuInvoke(host, 'nav.zoom', { action: 'out' }),
+          click: () => menuInvoke(host, 'nav_zoom', { action: 'out' }),
         },
         {
           label: '实际大小',
           accelerator: 'CmdOrCtrl+0',
-          click: () => menuInvoke(host, 'nav.zoom', { action: 'reset' }),
+          click: () => menuInvoke(host, 'nav_zoom', { action: 'reset' }),
         },
         { type: 'separator' },
         { role: 'togglefullscreen' },
@@ -259,12 +259,12 @@ export function buildApplicationMenu(host: MenuHost): void {
         {
           label: '开发者工具',
           accelerator: mac ? 'Cmd+Alt+I' : 'Ctrl+Shift+I',
-          click: () => menuInvoke(host, 'devtools.toggle', {}),
+          click: () => menuInvoke(host, 'devtools_toggle', {}),
         },
         {
           label: '检查元素',
           accelerator: mac ? 'Cmd+Shift+C' : 'Ctrl+Shift+C',
-          click: () => menuInvoke(host, 'devtools.inspect', {}),
+          click: () => menuInvoke(host, 'devtools_inspect', {}),
         },
         ...(!app.isPackaged && process.env.GINKO_DEV === '1'
           ? [
@@ -291,12 +291,12 @@ export function buildApplicationMenu(host: MenuHost): void {
         {
           label: '后退',
           accelerator: mac ? 'Cmd+[' : 'Alt+Left',
-          click: () => menuInvoke(host, 'nav.back', {}),
+          click: () => menuInvoke(host, 'nav_back', {}),
         },
         {
           label: '前进',
           accelerator: mac ? 'Cmd+]' : 'Alt+Right',
-          click: () => menuInvoke(host, 'nav.forward', {}),
+          click: () => menuInvoke(host, 'nav_forward', {}),
         },
         { type: 'separator' },
         {
@@ -331,7 +331,7 @@ export function buildApplicationMenu(host: MenuHost): void {
             // 起始页 / 内部页没有 http(s) 地址：静默忽略，避免记一条注定失败的菜单错误。
             if (active && /^https?:/i.test(active.url)) {
               const scope = snapshot?.app.preferences.defaultBookmarkScope ?? 'global'
-              menuInvoke(host, 'bookmark.add', { scope, title: active.title, url: active.url })
+              menuInvoke(host, 'bookmark_add', { scope, title: active.title, url: active.url })
             }
           },
         },

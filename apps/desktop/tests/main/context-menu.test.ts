@@ -1,6 +1,6 @@
 /**
  * 网页右键菜单与标签条右键菜单回归测试：
- * 1. 选中文本搜索改为同会话新标签打开（`tab.open`）；
+ * 1. 选中文本搜索改为同会话新标签打开（`tab_open`）；
  * 2. 合法 `http(s)` 图片补齐四项右键菜单（新标签打开、复制图片、复制图片地址记来源、另存为）；
  * 3. 未借出人类 ① 标签在网页右键与标签条右键提供「交给 Agent ▸」子菜单（含无客户端灰显提示）。
  */
@@ -133,7 +133,7 @@ beforeEach(() => {
 })
 
 describe('网页与标签条右键菜单（browser-shell §2.3 / tab-model §3.1）', () => {
-  it('选中文本搜索调用 tab.open 在同会话新标签打开，不覆盖当前页', () => {
+  it('选中文本搜索调用 tab_open 在同会话新标签打开，不覆盖当前页', () => {
     const h = createMenuHarness()
     h.wc.emit('context-menu', {}, { selectionText: 'ginko browser', isEditable: false, linkURL: '', x: 10, y: 20 })
     const template = capturedTemplates.at(-1)!
@@ -142,7 +142,7 @@ describe('网页与标签条右键菜单（browser-shell §2.3 / tab-model §3.1
     searchItem?.click?.({} as never, undefined, {} as never)
 
     expect(h.invoked).toHaveLength(1)
-    expect(h.invoked[0]?.capabilityId).toBe('tab.open')
+    expect(h.invoked[0]?.capabilityId).toBe('tab_open')
     expect(h.invoked[0]?.payload).toMatchObject({
       sessionId: 'ses_1',
       activate: true,
@@ -178,7 +178,7 @@ describe('网页与标签条右键菜单（browser-shell §2.3 / tab-model §3.1
 
     openImg?.click?.({} as never, undefined, {} as never)
     expect(h.invoked.at(-1)).toMatchObject({
-      capabilityId: 'tab.open',
+      capabilityId: 'tab_open',
       payload: { sessionId: 'ses_1', url: 'https://cdn.example.com/pic.png', activate: true },
     })
 
@@ -210,7 +210,7 @@ describe('网页与标签条右键菜单（browser-shell §2.3 / tab-model §3.1
     expect(dataTemplate.find((item) => item.label === '复制图片')).toBeUndefined()
   })
 
-  it('未借出 ① 标签网页右键展示「交给 Agent」子菜单（无客户端灰显、有客户端过滤已吊销并调用 tab.lend），借出态隐藏', () => {
+  it('未借出 ① 标签网页右键展示「交给 Agent」子菜单（无客户端灰显、有客户端过滤已吊销并调用 tab_lend），借出态隐藏', () => {
     const h = createMenuHarness()
     // 1. 无客户端时灰显提示
     h.wc.emit('context-menu', {}, { selectionText: '', isEditable: false, linkURL: '', x: 0, y: 0 })
@@ -245,7 +245,7 @@ describe('网页与标签条右键菜单（browser-shell §2.3 / tab-model §3.1
     expect(sub.map((item) => item.label)).toEqual(['Claude Code'])
     sub[0]?.click?.({} as never, undefined, {} as never)
     expect(h.invoked.at(-1)).toEqual({
-      capabilityId: 'tab.lend',
+      capabilityId: 'tab_lend',
       payload: { tabId: 'tab_1', clientId: 'harness:active' },
       windowId: 'win_1',
     })
@@ -256,7 +256,7 @@ describe('网页与标签条右键菜单（browser-shell §2.3 / tab-model §3.1
     expect(capturedTemplates.at(-1)!.find((item) => item.label === '交给 Agent')).toBeUndefined()
   })
 
-  it('标签条右键菜单 tab.showMenu 为未借出人类 ① 标签提供「交给 Agent」子菜单', async () => {
+  it('标签条右键菜单 tab_showMenu 为未借出人类 ① 标签提供「交给 Agent」子菜单', async () => {
     const handlers = new Map<string, (input: unknown, inv: unknown) => Promise<unknown>>()
     const runHuman = vi.fn()
     const pairings = [
@@ -295,7 +295,7 @@ describe('网页与标签条右键菜单（browser-shell §2.3 / tab-model §3.1
     } as unknown as Context
 
     bindTabCommands(ctx)
-    const showMenu = handlers.get('tab.showMenu')!
+    const showMenu = handlers.get('tab_showMenu')!
     await showMenu({ tabId: 'tab_1' }, { clientId: 'human', windowId: 'win_1' })
 
     const template = capturedTemplates.at(-1)!
@@ -304,6 +304,6 @@ describe('网页与标签条右键菜单（browser-shell §2.3 / tab-model §3.1
     const sub = lendMenu?.submenu as Electron.MenuItemConstructorOptions[]
     expect(sub.map((item) => item.label)).toEqual(['Cursor'])
     sub[0]?.click?.({} as never, undefined, {} as never)
-    expect(runHuman).toHaveBeenCalledWith('tab.lend', { tabId: 'tab_1', clientId: 'harness:1' }, 'win_1')
+    expect(runHuman).toHaveBeenCalledWith('tab_lend', { tabId: 'tab_1', clientId: 'harness:1' }, 'win_1')
   })
 })

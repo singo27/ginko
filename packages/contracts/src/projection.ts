@@ -48,7 +48,7 @@ export type OverlayProjection = {
   focusOwner: FocusOwner
   /** 浮层内对话框需要的最小会话切片（身份切换器 / 下载气泡 / 权限面板）。 */
   sessions: SessionSummary[]
-  /** 当前激活标签（权限面板取 origin；下载明细仍按需 `download.list` 拉取）。 */
+  /** 当前激活标签（权限面板取 origin；下载明细仍按需 `download_list` 拉取）。 */
   activeTab: TabSummary | null
   /** 配对向导在浮层里也要显示真实路径 / 平台，不能退回占位符。 */
   platform: 'macos' | 'windows' | 'linux'

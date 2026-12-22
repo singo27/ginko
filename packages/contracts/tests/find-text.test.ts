@@ -1,4 +1,4 @@
-/** `page.findInPage` 隔离世界计数纯函数：大小写不敏感、非重叠。 */
+/** `page_findInPage` 隔离世界计数纯函数：大小写不敏感、非重叠。 */
 import { describe, expect, it } from 'vitest'
 import { countCaseInsensitiveMatches } from '../src/probe-protocol'
 

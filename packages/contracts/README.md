@@ -8,7 +8,7 @@ Ginko 浏览器底座与外部全栈插件/伴生进程共享的唯一纯协议�
 - **核心模块**：
   - 平台包清单与声明校验（`validatePlatformPackageManifest`、端点与工具档位推导）
   - 插件工作台窄桥契约（`GinkoPluginBridge`、`PluginHostState`）
-  - 伴生进程控制与声明式只读三原语类型（`platform.identityProbe` / `platform.signedFetch` / `platform.downloadFile`）
+  - 伴生进程控制与声明式只读三原语类型（`platform_identityProbe` / `platform_signedFetch` / `platform_downloadFile`）
   - 窗口几何、快照投影与能力规范定义
 
 ## 构建与打包

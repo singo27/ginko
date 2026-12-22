@@ -24,6 +24,7 @@ import { copyFileSync, mkdirSync, readdirSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { DatabaseSync, type StatementSync } from 'node:sqlite'
 
+import { normalizeCapabilityId } from '@ginko/contracts'
 import {
   BOOKMARK_MAX_NESTING,
   FAVICON_MAX_ORIGINS_PER_SESSION,
@@ -981,7 +982,53 @@ export class SqliteBrowserStore implements BrowserStore {
       this.onMigration?.({ from: current, to: migration.version })
     }
     this.reconcileAddedColumns()
+    this.reconcileLegacyCapabilityIds()
     this.statementCache.clear()
+  }
+
+  /**
+   * 历史能力名下划线迁移：旧版 `browser.db` 的 `grants.capabilities_json` 与 `confirmations.capability`
+   * 可能存有点分能力名（如 `tab.open`）。先只读探测，命中时再在单事务内幂等归一化为 `_`（保留 `plugin:*:read` / `endpoint:*` 与档位名）。
+   */
+  private reconcileLegacyCapabilityIds(): void {
+    const grantRows = this.allRows("SELECT id, capabilities_json FROM grants WHERE capabilities_json LIKE '%.%'")
+    const grantUpdates: Array<{ id: string; json: string }> = []
+    for (const row of grantRows) {
+      const id = readString(row, 'id')
+      const rawJson = readString(row, 'capabilities_json')
+      try {
+        const parsed = JSON.parse(rawJson) as unknown
+        if (!Array.isArray(parsed)) continue
+        const normalized = [
+          ...new Set(parsed.map((item) => (typeof item === 'string' ? normalizeCapabilityId(item) : item))),
+        ]
+        const nextJson = JSON.stringify(normalized)
+        if (nextJson !== rawJson) grantUpdates.push({ id, json: nextJson })
+      } catch {
+        // 损坏 JSON 留给读取端口按 STAGE_UNAVAILABLE 诊断报告，不在启动对账阶段静默掩盖
+      }
+    }
+    const confRows = this.allRows("SELECT id, capability FROM confirmations WHERE capability LIKE '%.%'")
+    const confUpdates: Array<{ id: string; capability: string }> = []
+    for (const row of confRows) {
+      const id = readString(row, 'id')
+      const rawCap = readString(row, 'capability')
+      const nextCap = normalizeCapabilityId(rawCap)
+      if (nextCap !== rawCap) confUpdates.push({ id, capability: nextCap })
+    }
+    if (grantUpdates.length === 0 && confUpdates.length === 0) return
+    this.transaction(() => {
+      for (const item of grantUpdates) {
+        this.write('UPDATE grants SET capabilities_json = ? WHERE id = ?', [item.json, item.id], '迁移授权能力名失败')
+      }
+      for (const item of confUpdates) {
+        this.write(
+          'UPDATE confirmations SET capability = ? WHERE id = ?',
+          [item.capability, item.id],
+          '迁移确认卡能力名失败',
+        )
+      }
+    })
   }
 
   /**

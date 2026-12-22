@@ -797,7 +797,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         const installedHelloDir = join(app.getPath('userData'), 'packages', 'hello@1.0.0')
         mkdirSync(dirname(installedHelloDir), { recursive: true })
         cpSync(sampleHelloDir, installedHelloDir, { recursive: true })
-        await invokeOk('pkg.start', { packageId: 'hello' })
+        await invokeOk('pkg_start', { packageId: 'hello' })
 
         const installedRowShown = await waitFor(async () => {
           const count = (await exec(`document.querySelectorAll('[data-testid="package-row"]').length`)) as number
@@ -818,12 +818,12 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           '启动状态未持久化到 app_settings.packages.started',
         )
 
-        // 验证伴生进程自动拉起上线并注册动态工具 hello.ping
+        // 验证伴生进程自动拉起上线并注册动态工具 hello_ping
         const companionReady = await waitFor(async () => {
-          const pingRes = await invoke('hello.ping', { message: 'm1-self-test' })
+          const pingRes = await invoke('hello_ping', { message: 'm1-self-test' })
           return pingRes.ok && (pingRes.data as { echo?: string } | undefined)?.echo === 'm1-self-test'
         }, 6_000)
-        assert(companionReady, '启动 hello@1.0.0 后伴生进程未自动拉起并注册响应动态工具 hello.ping')
+        assert(companionReady, '启动 hello@1.0.0 后伴生进程未自动拉起并注册响应动态工具 hello_ping')
 
         // 方式 A + 0046 + 0029：点击卡片隐藏地址栏，壳层渲染 PackageWorkspace 占位，且宿主挂载 PluginWebContentsView 加载 ginko-pkg://hello/index.html
         await exec(`document.querySelector('[data-testid="package-card"][data-package-id="hello"]')?.click()`)
@@ -926,7 +926,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           '再次点击「打开后台 ▾」后下拉菜单未关闭',
         )
 
-        // 真机验证 GinkoPluginBridge 窄桥：getHostState 就绪 + invoke('hello.ping') 真实往返
+        // 真机验证 GinkoPluginBridge 窄桥：getHostState 就绪 + invoke('hello_ping') 真实往返
         assert(
           await waitFor(async () =>
             Boolean(
@@ -948,7 +948,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
               ),
             ),
           ),
-          '点击「调用 hello.ping」按钮未通过 window.ginkoPlugin.invoke 返回 pong:true',
+          '点击「调用 hello_ping」按钮未通过 window.ginkoPlugin.invoke 返回 pong:true',
         )
 
         await exec(`document.querySelector('[data-testid="tab"]')?.click()`)
@@ -990,10 +990,10 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           await waitFor(() => pluginWebContentsFor('hello') === null),
           '停止平台包后未销毁对应的 PluginWebContentsView',
         )
-        const pingAfterStop = await invoke('hello.ping', {})
+        const pingAfterStop = await invoke('hello_ping', {})
         assert(
           !pingAfterStop.ok && pingAfterStop.error.code === 'NOT_FOUND',
-          `停止平台包后动态工具 hello.ping 应卸载返回 NOT_FOUND，实际 ${JSON.stringify(pingAfterStop)}`,
+          `停止平台包后动态工具 hello_ping 应卸载返回 NOT_FOUND，实际 ${JSON.stringify(pingAfterStop)}`,
         )
 
         // 跨窗口 / 能力停止：正在查看的工作台页自动回到浏览态并恢复原生网页视图
@@ -1010,7 +1010,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           ),
           '再次点击平台卡片未进入工作台页',
         )
-        await invokeOk('pkg.stop', { packageId: 'hello' })
+        await invokeOk('pkg_stop', { packageId: 'hello' })
         assert(
           await waitFor(async () =>
             Boolean(
@@ -1227,7 +1227,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
 
       // 4. 地址栏导航（http 分流 + 标签标题）
       await record('nav.http-navigation', async () => {
-        await invokeOk('nav.go', { input: `${fixture.url}/` })
+        await invokeOk('nav_go', { input: `${fixture.url}/` })
         const loaded = await waitFor(() => {
           const state = snapshot()
           return state.window.tabs.some(
@@ -1243,32 +1243,32 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
       })
 
       // 4.1 主页（偏好解析 + 主页按钮能力；清空后回内置起始页）
-      await record('nav.home', async () => {
-        await invokeOk('settings.update', { patch: { homeUrl: `${fixture.url}/second` } })
-        const home = await invokeOk<{ url: string }>('nav.home', {})
+      await record('nav_home', async () => {
+        await invokeOk('settings_update', { patch: { homeUrl: `${fixture.url}/second` } })
+        const home = await invokeOk<{ url: string }>('nav_home', {})
         assert(home.url === `${fixture.url}/second`, `主页目标不符：${home.url}`)
         const loaded = await waitFor(() =>
           snapshot().window.tabs.some((tab) => tab.title.includes(FIXTURE_SECOND_TITLE)),
         )
         assert(loaded, '主页按钮未导航到已设置的主页地址')
-        await invokeOk('settings.update', { patch: { homeUrl: '' } })
-        await invokeOk('nav.home', {})
+        await invokeOk('settings_update', { patch: { homeUrl: '' } })
+        await invokeOk('nav_home', {})
         const startPage = await waitFor(() => {
           const tab = snapshot().window.tabs.find((item) => item.active)
           return tab !== undefined && tab.url === '' && tab.title.includes('新标签页')
         })
         assert(startPage, '清空主页地址后未回到内置起始页')
-        const invalid = await invoke('settings.update', { patch: { homeUrl: 'javascript:alert(1)' } })
+        const invalid = await invoke('settings_update', { patch: { homeUrl: 'javascript:alert(1)' } })
         assert(!invalid.ok, '非法主页地址应被拒绝')
         const payload = (invalid as { ok: false; error: { code: string } }).error
         assert(payload.code === 'INVALID_INPUT', `主页校验期望 INVALID_INPUT，实际 ${payload.code}`)
-        await invokeOk('nav.go', { input: `${fixture.url}/` })
+        await invokeOk('nav_go', { input: `${fixture.url}/` })
         await waitFor(() => snapshot().window.tabs.some((tab) => tab.title.includes(FIXTURE_HOME_TITLE)))
       })
 
       // 5. 危险协议拦截（能力层错误码）
       await record('nav.blocked-protocol', async () => {
-        const result = await invoke('nav.go', { input: 'javascript:alert(1)' })
+        const result = await invoke('nav_go', { input: 'javascript:alert(1)' })
         assert(!result.ok, 'javascript: 协议应被拦截')
         const payload = (result as { ok: false; error: { code: string } }).error
         assert(payload.code === 'INVALID_INPUT', `期望 INVALID_INPUT，实际 ${payload.code}`)
@@ -1291,7 +1291,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
             sensitivity: string
           }>
           truncated: boolean
-        }>('page.snapshot', { tabId })
+        }>('page_snapshot', { tabId })
         assert(data.untrusted === true, '快照缺少不可信信封')
         assert(data.title.includes(FIXTURE_HOME_TITLE), `快照标题不符：${data.title}`)
         assert(data.nodes.length >= 3, `快照节点过少：${data.nodes.length}`)
@@ -1309,29 +1309,29 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         )) as number
         assert(leaked === 0, `页面世界出现探针全局（${leaked} 个）`)
         const firstDocGen = data.docGen
-        await invokeOk('nav.go', { input: `${fixture.url}/second` })
+        await invokeOk('nav_go', { input: `${fixture.url}/second` })
         await waitFor(() => snapshot().window.tabs.some((tab) => tab.title.includes(FIXTURE_SECOND_TITLE)))
         const secondTabId = snapshot().window.activeTabId
         assert(typeof secondTabId === 'string', '导航后没有激活标签')
-        const second = await invokeOk<{ docGen: string }>('page.snapshot', {
+        const second = await invokeOk<{ docGen: string }>('page_snapshot', {
           tabId: secondTabId,
         })
         assert(second.docGen !== firstDocGen, 'docGen 未随文档导航变化')
-        await invokeOk('nav.go', { input: `${fixture.url}/` })
+        await invokeOk('nav_go', { input: `${fixture.url}/` })
         await waitFor(() => snapshot().window.tabs.some((tab) => tab.title.includes(FIXTURE_HOME_TITLE)))
       })
 
       // 7. 页内查找
       await record('find.matches', async () => {
-        await invokeOk('find.update', { query: '列表项 1' })
+        await invokeOk('find_update', { query: '列表项 1' })
         const matched = await waitFor(() => snapshot().window.find.matches > 0)
         assert(matched, `页内查找未在超时内产出匹配（matches=${snapshot().window.find.matches}）`)
-        await invokeOk('find.stop', {})
+        await invokeOk('find_stop', {})
       })
 
       // 8. 新建身份（能力注册表 -> 领域 -> 分区 -> 快照）
       await record('session.create-and-switch', async () => {
-        const created = await invokeOk<{ sessionId: string }>('session.create', { name: '工作号' })
+        const created = await invokeOk<{ sessionId: string }>('session_create', { name: '工作号' })
         assert(typeof created.sessionId === 'string', '未返回 sessionId')
         const switched = await waitFor(
           () => snapshot().sessions.length === 2 && snapshot().sessions.some((session) => session.name === '工作号'),
@@ -1343,13 +1343,13 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
 
       // 9. 新标签打开 / 关闭
       await record('tabs.open-and-close', async () => {
-        const opened = await invokeOk<{ tabId: string }>('tab.open', { url: `${fixture.url}/second` })
+        const opened = await invokeOk<{ tabId: string }>('tab_open', { url: `${fixture.url}/second` })
         const loaded = await waitFor(() =>
           snapshot().window.tabs.some((tab) => tab.title.includes(FIXTURE_SECOND_TITLE)),
         )
         assert(loaded, '第二个标签未加载出夹具第二页')
         assert(snapshot().window.tabs.length === 2, '期望 2 个标签')
-        await invokeOk('tab.close', { tabId: opened.tabId })
+        await invokeOk('tab_close', { tabId: opened.tabId })
         const closed = await waitFor(() => snapshot().window.tabs.length === 1)
         assert(closed, '标签关闭后数量未回到 1')
       })
@@ -1358,7 +1358,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
       await record('window.multi-window', async () => {
         const myIdentity = snapshot().sessions.find((session) => session.name === '默认')
         assert(myIdentity !== undefined, '找不到「默认」')
-        const created = await invokeOk<{ windowId: string }>('app.newWindow', {
+        const created = await invokeOk<{ windowId: string }>('app_newWindow', {
           sessionId: myIdentity.id,
         })
         const opened = await waitFor(() => deps.harness.windowManager.listWindowIds().length === 2)
@@ -1380,26 +1380,26 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         const initial = snapshot()
         assert(initial.app.trayAvailable === false, '自测环境不应创建托盘')
         assert(initial.app.preferences.closeBehavior === 'tray', '默认关闭行为应为托盘')
-        await invokeOk('settings.update', { patch: { closeBehavior: 'quit' } })
+        await invokeOk('settings_update', { patch: { closeBehavior: 'quit' } })
         const quitSnap = snapshot()
         assert(quitSnap.app.preferences.closeBehavior === 'quit', '快照未切到 quit')
-        const gotQuit = await invokeOk<{ closeBehavior: string }>('settings.get', {})
-        assert(gotQuit.closeBehavior === 'quit', 'settings.get 未返回 quit')
-        await invokeOk('settings.update', { patch: { closeBehavior: 'tray' } })
+        const gotQuit = await invokeOk<{ closeBehavior: string }>('settings_get', {})
+        assert(gotQuit.closeBehavior === 'quit', 'settings_get 未返回 quit')
+        await invokeOk('settings_update', { patch: { closeBehavior: 'tray' } })
         const traySnap = snapshot()
         assert(traySnap.app.preferences.closeBehavior === 'tray', '快照未切回 tray')
-        const gotTray = await invokeOk<{ closeBehavior: string }>('settings.get', {})
-        assert(gotTray.closeBehavior === 'tray', 'settings.get 未返回 tray')
+        const gotTray = await invokeOk<{ closeBehavior: string }>('settings_get', {})
+        assert(gotTray.closeBehavior === 'tray', 'settings_get 未返回 tray')
       })
 
-      // 12. 书签栏开关（偏好经 settings.update 持久化，壳层按快照渲染）
+      // 12. 书签栏开关（偏好经 settings_update 持久化，壳层按快照渲染）
       await record('ui.bookmark-bar', async () => {
-        await invokeOk('settings.update', { patch: { bookmarkBarVisible: true } })
+        await invokeOk('settings_update', { patch: { bookmarkBarVisible: true } })
         const shown = await waitFor(async () =>
           Boolean(await exec(`Boolean(document.querySelector('[data-testid="bookmark-bar"]'))`)),
         )
         assert(shown, '书签栏未显示')
-        await invokeOk('settings.update', { patch: { bookmarkBarVisible: false } })
+        await invokeOk('settings_update', { patch: { bookmarkBarVisible: false } })
         const hidden = await waitFor(async () =>
           Boolean(await exec(`!document.querySelector('[data-testid="bookmark-bar"]')`)),
         )
@@ -1447,33 +1447,33 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         assert(matched, 'window_sessions 未记录当前窗口几何')
       })
 
-      // 13. 搜索引擎分流（偏好经 settings.update 生效）
+      // 13. 搜索引擎分流（偏好经 settings_update 生效）
       await record('nav.search-engine', async () => {
-        await invokeOk('settings.update', {
+        await invokeOk('settings_update', {
           patch: { searchEngineTemplate: 'https://www.baidu.com/s?wd=%s' },
         })
-        const result = await invokeOk<{ kind: string; url: string }>('nav.go', { input: 'Ginko 多身份浏览' })
+        const result = await invokeOk<{ kind: string; url: string }>('nav_go', { input: 'Ginko 多身份浏览' })
         assert(result.kind === 'search', `期望 search，实际 ${result.kind}`)
         assert(result.url.startsWith('https://www.baidu.com/s?wd='), `搜索 URL 不符：${result.url}`)
-        await invokeOk('settings.update', {
+        await invokeOk('settings_update', {
           patch: { searchEngineTemplate: 'https://www.bing.com/search?q=%s' },
         })
         // 回到夹具页，保持后续页面级断言稳定
-        await invokeOk('nav.go', { input: `${fixture.url}/` })
+        await invokeOk('nav_go', { input: `${fixture.url}/` })
         await waitFor(() => snapshot().window.tabs.some((tab) => tab.title.includes(FIXTURE_HOME_TITLE)))
       })
 
       // 14. 页面缩放（按身份 × 站点记忆；验证能力链路与 webContents 生效）
-      await record('nav.zoom', async () => {
-        const zoomed = await invokeOk<{ zoomFactor: number }>('nav.zoom', { action: 'in' })
+      await record('nav_zoom', async () => {
+        const zoomed = await invokeOk<{ zoomFactor: number }>('nav_zoom', { action: 'in' })
         assert(zoomed.zoomFactor > 1, `放大后 zoomFactor=${zoomed.zoomFactor}`)
-        const reset = await invokeOk<{ zoomFactor: number }>('nav.zoom', { action: 'reset' })
+        const reset = await invokeOk<{ zoomFactor: number }>('nav_zoom', { action: 'reset' })
         assert(reset.zoomFactor === 1, `重置后 zoomFactor=${reset.zoomFactor}`)
       })
 
       // 15. 清除站点数据（按身份 × 站点）
       await record('site-data.clear', async () => {
-        await invokeOk('app.clearSiteData', { origin: new URL(fixture.url).origin })
+        await invokeOk('app_clearSiteData', { origin: new URL(fixture.url).origin })
       })
 
       // 16. 身份代理 / UA 编辑（真实写入分区并影响页面 UA）
@@ -1484,33 +1484,33 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         assert(webContentsBefore !== null, '找不到页面 webContents')
         const mountedUa = (await webContentsBefore.executeJavaScript('navigator.userAgent')) as string
         assert(!mountedUa.includes('Electron/'), `新会话默认 UA 仍含 Electron/：${mountedUa}`)
-        await invokeOk('session.update', {
+        await invokeOk('session_update', {
           sessionId,
           patch: { userAgent: 'Ginko-E2E-UA/1.0', proxy: { mode: 'direct' } },
         })
         const updated = snapshot().sessions.find((item) => item.id === sessionId)
         assert(updated?.userAgent === 'Ginko-E2E-UA/1.0', '会话 UA 未更新')
         assert(updated?.proxy?.mode === 'direct', '会话代理未更新')
-        await invokeOk('nav.reload', {})
+        await invokeOk('nav_reload', {})
         await sleep(900)
         const webContents = pageWebContents()
         assert(webContents !== null, '找不到页面 webContents')
         const ua = (await webContents.executeJavaScript('navigator.userAgent')) as string
         assert(ua.includes('Ginko-E2E-UA/1.0'), `页面 UA 未生效：${ua}`)
-        await invokeOk('session.update', { sessionId, patch: { userAgent: '' } })
-        await invokeOk('nav.reload', {})
+        await invokeOk('session_update', { sessionId, patch: { userAgent: '' } })
+        await invokeOk('nav_reload', {})
         await sleep(900)
         const cleared = (await webContents.executeJavaScript('navigator.userAgent')) as string
         assert(!cleared.includes('Ginko-E2E-UA/1.0'), `清空覆盖后仍是自定义 UA：${cleared}`)
         assert(!cleared.includes('Electron/'), `默认 UA 仍含 Electron/：${cleared}`)
-        await invokeOk('settings.update', { patch: { hideClientUserAgent: true } })
-        await invokeOk('nav.reload', {})
+        await invokeOk('settings_update', { patch: { hideClientUserAgent: true } })
+        await invokeOk('nav_reload', {})
         await sleep(900)
         const hiddenClientUa = (await webContents.executeJavaScript('navigator.userAgent')) as string
         assert(!/\bGinko(?:Dev)?\//i.test(hiddenClientUa), `开启隐藏客户端标识后仍含 Ginko/：${hiddenClientUa}`)
         assert(!hiddenClientUa.includes('Electron/'), `开启隐藏客户端标识后仍含 Electron/：${hiddenClientUa}`)
-        await invokeOk('settings.update', { patch: { hideClientUserAgent: false } })
-        await invokeOk('nav.reload', {})
+        await invokeOk('settings_update', { patch: { hideClientUserAgent: false } })
+        await invokeOk('nav_reload', {})
         await sleep(900)
         const restoredClientUa = (await webContents.executeJavaScript('navigator.userAgent')) as string
         assert(!restoredClientUa.includes('Electron/'), `关闭隐藏客户端标识后仍含 Electron/：${restoredClientUa}`)
@@ -1519,29 +1519,29 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
       // 17. 标签拖拽排序（reorder -> 快照顺序）
       await record('tabs.reorder', async () => {
         const before = snapshot().window.tabs.length
-        const first = await invokeOk<{ tabId: string }>('tab.open', { url: 'about:blank' })
-        const second = await invokeOk<{ tabId: string }>('tab.open', { url: 'about:blank' })
+        const first = await invokeOk<{ tabId: string }>('tab_open', { url: 'about:blank' })
+        const second = await invokeOk<{ tabId: string }>('tab_open', { url: 'about:blank' })
         await waitFor(() => snapshot().window.tabs.length === before + 2)
-        await invokeOk('tab.reorder', { tabId: second.tabId, toIndex: 0 })
+        await invokeOk('tab_reorder', { tabId: second.tabId, toIndex: 0 })
         const reordered = await waitFor(() => snapshot().window.tabs[0]?.tabId === second.tabId)
         assert(reordered, '标签排序未生效')
-        await invokeOk('tab.close', { tabId: second.tabId })
-        await invokeOk('tab.close', { tabId: first.tabId })
+        await invokeOk('tab_close', { tabId: second.tabId })
+        await invokeOk('tab_close', { tabId: first.tabId })
         await waitFor(() => snapshot().window.tabs.length === before)
       })
 
       // 18. 快捷键标签导航（Cmd/Ctrl+1..9 与 Ctrl+Tab 的能力层）
       await record('tabs.index-navigation', async () => {
         const before = snapshot().window.tabs
-        const extra = await invokeOk<{ tabId: string }>('tab.open', { url: 'about:blank' })
+        const extra = await invokeOk<{ tabId: string }>('tab_open', { url: 'about:blank' })
         await waitFor(() => snapshot().window.tabs.length === before.length + 1)
-        const activated = await invokeOk<{ tabId: string | null }>('tab.activateIndex', { index: 0 })
+        const activated = await invokeOk<{ tabId: string | null }>('tab_activateIndex', { index: 0 })
         assert(activated.tabId === snapshot().window.tabs[0]?.tabId, '按序号激活标签未生效')
-        const cycled = await invokeOk<{ tabId: string | null }>('tab.cycle', { step: 1 })
+        const cycled = await invokeOk<{ tabId: string | null }>('tab_cycle', { step: 1 })
         assert(cycled.tabId !== null && cycled.tabId !== activated.tabId, 'Ctrl+Tab 未切换到其它标签')
-        const cycledBack = await invokeOk<{ tabId: string | null }>('tab.cycle', { step: -1 })
+        const cycledBack = await invokeOk<{ tabId: string | null }>('tab_cycle', { step: -1 })
         assert(cycledBack.tabId === activated.tabId, 'Ctrl+Shift+Tab 未回到原标签')
-        await invokeOk('tab.close', { tabId: extra.tabId })
+        await invokeOk('tab_close', { tabId: extra.tabId })
       })
 
       // 18.5 界面整体缩放：三壳层视图 setZoomFactor、内容矩形按 DIP 换算、150% 无横向溢出
@@ -1553,7 +1553,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         const shell = deps.harness.windowManager.shellWebContentsFor(windowId)
         assert(shell !== null, '找不到壳层 webContents')
         try {
-          await invokeOk('ui.setScale', { scale: 1.5 })
+          await invokeOk('ui_setScale', { scale: 1.5 })
           const zoomed = await waitFor(() => Math.abs(shell.getZoomFactor() - 1.5) < 0.01)
           assert(zoomed, `壳层 zoomFactor 未应用：${shell.getZoomFactor()}`)
           const applied = await waitFor(async () => {
@@ -1583,7 +1583,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           )) as boolean
           assert(noOverflow, '150% 下壳层出现横向溢出')
         } finally {
-          await invokeOk('ui.setScale', { scale: 1 })
+          await invokeOk('ui_setScale', { scale: 1 })
           await waitFor(() => Math.abs(shell.getZoomFactor() - 1) < 0.01)
           assert(snapshot().app.preferences.uiScale === 1, '恢复 100% 后快照 uiScale 未同步')
         }
@@ -1593,7 +1593,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
       await record('navigation.error-page', async () => {
         const windowId = deps.harness.windowManager.focusedWindowId()
         assert(windowId !== null, '没有活动窗口')
-        await invokeOk('nav.go', { input: 'http://127.0.0.1:9/unreachable' })
+        await invokeOk('nav_go', { input: 'http://127.0.0.1:9/unreachable' })
         const shown = await waitFor(() => {
           const tab = snapshot().window.tabs.find((item) => item.active)
           return tab !== undefined && tab.title.includes('页面加载失败')
@@ -1607,13 +1607,13 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         const errorPageUrl = deps.harness.windowManager.pageWebContentsFor(windowId)?.getURL() ?? ''
         assert(errorPageUrl.includes('/error?'), `底层错误页 URL 异常：${errorPageUrl}`)
         // 回到夹具页，避免影响后续用例
-        await invokeOk('nav.go', { input: `${fixture.url}/` })
+        await invokeOk('nav_go', { input: `${fixture.url}/` })
         await waitFor(() => snapshot().window.tabs.some((tab) => tab.active && tab.url === `${fixture.url}/`))
       })
 
       // 19. 起始页（内置本地新标签页 + 首次使用引导）
       await record('start-page', async () => {
-        const opened = await invokeOk<{ tabId: string }>('tab.open', {})
+        const opened = await invokeOk<{ tabId: string }>('tab_open', {})
         // 起始页 URL 在快照里被归一为空串（地址栏隐藏），据此等待真实加载完成
         const shown = await waitFor(() => {
           const tab = snapshot().window.tabs.find((item) => item.tabId === opened.tabId)
@@ -1637,15 +1637,15 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           scrolling.scrollHeight <= scrolling.clientHeight + 1,
           `起始页出现常驻纵向滚动条：scrollHeight=${scrolling.scrollHeight} clientHeight=${scrolling.clientHeight}`,
         )
-        await invokeOk('tab.close', { tabId: opened.tabId })
+        await invokeOk('tab_close', { tabId: opened.tabId })
       })
 
       // 20. 标签固定 / 静音（状态进入快照与持久化）
       await record('tabs.pin-mute', async () => {
         const active = snapshot().window.tabs.find((tab) => tab.active)
         assert(active !== undefined, '没有激活标签')
-        await invokeOk('tab.togglePin', { tabId: active.tabId })
-        await invokeOk('tab.toggleMute', { tabId: active.tabId })
+        await invokeOk('tab_togglePin', { tabId: active.tabId })
+        await invokeOk('tab_toggleMute', { tabId: active.tabId })
         const applied = await waitFor(() => {
           const tab = snapshot().window.tabs.find((item) => item.tabId === active.tabId)
           return tab?.pinned === true && tab?.muted === true
@@ -1657,7 +1657,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
       await record('downloads.record', async () => {
         const sessionId = snapshot().window.activeSessionId
         assert(typeof sessionId === 'string', '没有活跃身份')
-        await invokeOk('nav.go', { input: `${fixture.url}/download` })
+        await invokeOk('nav_go', { input: `${fixture.url}/download` })
         const recorded = await waitFor(() => deps.store.listDownloads(sessionId).length >= 1)
         assert(recorded, '下载未写入 browser.db')
         await waitFor(() => snapshot().window.downloads.length >= 1)
@@ -1684,21 +1684,21 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         const sessionId = snapshot().window.activeSessionId
         assert(typeof sessionId === 'string', '没有活跃身份')
         const before = deps.store.listDownloads(sessionId).length
-        await invokeOk('nav.go', { input: `${fixture.url}/download-slow` })
+        await invokeOk('nav_go', { input: `${fixture.url}/download-slow` })
         const progressing = await waitFor(() =>
           deps.store.listDownloads(sessionId).some((download) => download.state === 'progressing'),
         )
         assert(progressing, '慢速下载未进入 progressing')
         const active = deps.store.listDownloads(sessionId).find((download) => download.state === 'progressing')
         assert(active !== undefined, '找不到进行中的下载')
-        await invokeOk('download.cancel', { downloadId: active.id })
+        await invokeOk('download_cancel', { downloadId: active.id })
         const cancelled = await waitFor(
           () =>
             deps.store.listDownloads(sessionId).find((download) => download.id === active.id)?.state === 'cancelled',
         )
         assert(cancelled, '取消后下载状态未变为 cancelled')
 
-        await invokeOk('download.retry', { downloadId: active.id })
+        await invokeOk('download_retry', { downloadId: active.id })
         const retried = await waitFor(() => {
           const records = deps.store.listDownloads(sessionId)
           return records.length > before + 1 && records.some((download) => download.state === 'progressing')
@@ -1706,7 +1706,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         assert(retried, '重新下载未产生新的进行中记录')
         const second = deps.store.listDownloads(sessionId).find((download) => download.state === 'progressing')
         assert(second !== undefined, '找不到重新下载的记录')
-        await invokeOk('download.cancel', { downloadId: second.id })
+        await invokeOk('download_cancel', { downloadId: second.id })
         const settled = await waitFor(() =>
           deps.store.listDownloads(sessionId).every((download) => download.state !== 'progressing'),
         )
@@ -1715,7 +1715,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
 
       // 21c. 个人数据分栏：下载内容（settings 分栏 → 列表 → Esc 回浏览）
       await record('personal.downloads-page', async () => {
-        await invokeOk('ui.setViewMode', { mode: { kind: 'settings', section: 'downloads' } })
+        await invokeOk('ui_setViewMode', { mode: { kind: 'settings', section: 'downloads' } })
         const shown = await waitFor(async () =>
           Boolean(
             await exec(
@@ -1748,7 +1748,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         const keyword =
           homeEntry !== undefined ? FIXTURE_HOME_TITLE : (seeded[0]?.title ?? '') || (seeded[0]?.url ?? '')
         assert(keyword !== '', '找不到可用的历史搜索关键词')
-        await invokeOk('ui.setViewMode', { mode: { kind: 'settings', section: 'history' } })
+        await invokeOk('ui_setViewMode', { mode: { kind: 'settings', section: 'history' } })
         const shown = await waitFor(async () =>
           Boolean(
             await exec(
@@ -1817,7 +1817,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         const before = deps.store.listDownloads(sessionId).length
 
         // 取消：不产生下载记录，服务端请求已被暂停
-        await invokeOk('nav.go', { input: `${fixture.url}/download-danger` })
+        await invokeOk('nav_go', { input: `${fixture.url}/download-danger` })
         const cancelShown = await waitFor(() =>
           snapshot().window.decisions.some((decision) => decision.title === '危险文件下载'),
         )
@@ -1828,12 +1828,12 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         const downloadIntent = deps.auditLog
           .readAll()
           .filter((line) => line.capability === 'download' || line.decisionId === cancelTrace)
-        await invokeOk('ui.resolveDecision', { decisionId: cancelDecision.decisionId, actionId: 'cancel' })
+        await invokeOk('ui_resolveDecision', { decisionId: cancelDecision.decisionId, actionId: 'cancel' })
         await new Promise((resolve) => setTimeout(resolve, 200))
         assert(deps.store.listDownloads(sessionId).length === before, '取消危险下载后不应写入下载记录')
 
         // 放行：恢复下载并写入记录
-        await invokeOk('nav.go', { input: `${fixture.url}/download-danger` })
+        await invokeOk('nav_go', { input: `${fixture.url}/download-danger` })
         const allowShown = await waitFor(() =>
           snapshot().window.decisions.some((decision) => decision.title === '危险文件下载'),
         )
@@ -1841,7 +1841,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         const allowDecision = snapshot().window.decisions.find((decision) => decision.title === '危险文件下载')
         assert(allowDecision !== undefined, '决定浮层缺少 decision')
         const allowTraceBefore = deps.auditLog.readAll().filter((line) => line.decisionId === allowDecision.decisionId)
-        await invokeOk('ui.resolveDecision', { decisionId: allowDecision.decisionId, actionId: 'download' })
+        await invokeOk('ui_resolveDecision', { decisionId: allowDecision.decisionId, actionId: 'download' })
         const recorded = await waitFor(() => deps.store.listDownloads(sessionId).length === before + 1)
         assert(recorded, '放行危险下载后未写入下载记录')
         const allowLines = deps.auditLog.readAll().filter((line) => line.decisionId === allowDecision.decisionId)
@@ -1908,7 +1908,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         assert(imported.imported === 3, `期望导入 3 条（同父去重），实际 ${imported.imported}`)
         const bookmarks = deps.store.listBookmarks(sessionId)
         assert(bookmarks.length >= 3, '书签未写入 browser.db')
-        await invokeOk('settings.update', { patch: { bookmarkBarVisible: true } })
+        await invokeOk('settings_update', { patch: { bookmarkBarVisible: true } })
         const barShown = await waitFor(async () =>
           Boolean(
             await exec(
@@ -1918,15 +1918,15 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         )
         assert(barShown, '书签栏未渲染导入的书签或站点图标')
         const tree = await invokeOk<{ nodes: Array<{ root: string; kind: string; title: string }> }>(
-          'bookmark.tree',
+          'bookmark_tree',
           {},
         )
         assert(
           tree.nodes.some((node) => node.root === 'toolbar' && node.kind === 'folder' && node.title === '后台'),
-          'bookmark.tree 未返回 toolbar 文件夹',
+          'bookmark_tree 未返回 toolbar 文件夹',
         )
-        await invokeOk('settings.update', { patch: { bookmarkBarVisible: false } })
-        await invokeOk('ui.setViewMode', { mode: { kind: 'settings', section: 'bookmarks' } })
+        await invokeOk('settings_update', { patch: { bookmarkBarVisible: false } })
+        await invokeOk('ui_setViewMode', { mode: { kind: 'settings', section: 'bookmarks' } })
         const managerShown = await waitFor(async () =>
           Boolean(
             await exec(
@@ -1954,17 +1954,17 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         deps.harness.sessionHost.persistDevicePermission(sessionId, origin, 'camera')
         deps.harness.sessionHost.persistDevicePermission(sessionId, origin, 'microphone')
         const listed = await invokeOk<{ grants: Array<{ origin: string; permissions: string[] }> }>(
-          'permission.list',
+          'permission_list',
           {},
         )
         const grant = listed.grants.find((item) => item.origin === origin)
-        assert(grant !== undefined, 'permission.list 未返回刚写入的授权')
+        assert(grant !== undefined, 'permission_list 未返回刚写入的授权')
         assert(
           grant.permissions.includes('camera') && grant.permissions.includes('microphone'),
           `授权项不全：${JSON.stringify(grant.permissions)}`,
         )
         // 地址栏权限入口：http(s) 页面常驻，打开后能看到刚写入的授权并可撤销
-        await invokeOk('nav.go', { input: `${fixture.url}/` })
+        await invokeOk('nav_go', { input: `${fixture.url}/` })
         const navigated = await waitFor(
           () => snapshot().window.tabs.find((tab) => tab.active)?.url === `${fixture.url}/`,
         )
@@ -1994,16 +1994,16 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           Boolean(await execOverlay(`!document.querySelector('[data-testid="permissions-popover"]')`)),
         )
 
-        await invokeOk('permission.revoke', { origin, permission: 'camera' })
+        await invokeOk('permission_revoke', { origin, permission: 'camera' })
         const afterOne = await invokeOk<{ grants: Array<{ origin: string; permissions: string[] }> }>(
-          'permission.list',
+          'permission_list',
           {},
         )
         const remaining = afterOne.grants.find((item) => item.origin === origin)
         assert(remaining?.permissions.includes('camera') !== true, '撤销单项后仍返回 camera')
         assert(remaining?.permissions.includes('microphone') === true, '撤销单项时误删了 microphone')
-        await invokeOk('permission.revoke', { origin })
-        const afterAll = await invokeOk<{ grants: Array<{ origin: string }> }>('permission.list', {})
+        await invokeOk('permission_revoke', { origin })
+        const afterAll = await invokeOk<{ grants: Array<{ origin: string }> }>('permission_list', {})
         assert(
           afterAll.grants.every((item) => item.origin !== origin),
           '全部撤销后仍返回该站点',
@@ -2018,7 +2018,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           .listBookmarkTree(sessionId)
           .filter((node) => node.root === 'toolbar' && node.parentId === '' && node.kind === 'url')
         for (const index of [0, 1, 2]) {
-          await invokeOk('bookmark.add', { title: `位置空洞 ${index}`, url: `https://position.example/${index}` })
+          await invokeOk('bookmark_add', { title: `位置空洞 ${index}`, url: `https://position.example/${index}` })
         }
         const added = deps.store
           .listBookmarkTree(sessionId)
@@ -2027,38 +2027,38 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         assert(added.length === 3, `期望新增 3 条书签，实际 ${added.length}`)
         const middle = added[1]
         assert(middle !== undefined, '缺少中间书签')
-        await invokeOk('bookmark.remove', { bookmarkId: middle.id })
+        await invokeOk('bookmark_remove', { bookmarkId: middle.id })
         // 删除后剩余 position 为 0,2（空洞）：再收藏必须成功且落在 MAX+1
-        await invokeOk('bookmark.add', { title: '位置空洞 3', url: 'https://position.example/3' })
+        await invokeOk('bookmark_add', { title: '位置空洞 3', url: 'https://position.example/3' })
         const remaining = deps.store
           .listBookmarkTree(sessionId)
           .filter((node) => node.parentId === '' && node.root === 'toolbar' && node.kind === 'url')
           .filter((node) => !before.some((existing) => existing.id === node.id))
         assert(remaining.length === 3, `删除中间书签后新增失败（剩 ${remaining.length} 条）`)
-        for (const node of remaining) await invokeOk('bookmark.remove', { bookmarkId: node.id })
+        for (const node of remaining) await invokeOk('bookmark_remove', { bookmarkId: node.id })
       })
 
       await record('bookmarks.dual-scope', async () => {
         const originalSessionId = snapshot().window.activeSessionId
         assert(typeof originalSessionId === 'string', '没有活跃身份')
-        const created = await invokeOk<{ sessionId: string }>('session.create', {
+        const created = await invokeOk<{ sessionId: string }>('session_create', {
           name: '书签双作用域验证',
           color: 'azure',
         })
         const altSessionId = created.sessionId
-        const addedGlobal = await invokeOk<{ bookmark: { bookmarkId: string } }>('bookmark.add', {
+        const addedGlobal = await invokeOk<{ bookmark: { bookmarkId: string } }>('bookmark_add', {
           scope: 'global',
           title: '全局验收链接',
           url: 'https://global-bookmark.example/',
         })
-        const addedSession = await invokeOk<{ bookmark: { bookmarkId: string } }>('bookmark.add', {
+        const addedSession = await invokeOk<{ bookmark: { bookmarkId: string } }>('bookmark_add', {
           scope: 'session',
           sessionId: originalSessionId,
           title: '原身份专属链接',
           url: 'https://session-bookmark.example/',
         })
-        await invokeOk('settings.update', { patch: { bookmarkBarVisible: true } })
-        await invokeOk('session.switch', { sessionId: altSessionId })
+        await invokeOk('settings_update', { patch: { bookmarkBarVisible: true } })
+        await invokeOk('session_switch', { sessionId: altSessionId })
         const barOk = await waitFor(async () =>
           Boolean(
             await exec(
@@ -2072,17 +2072,17 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           ),
         )
         assert(barOk, '切换身份后书签栏未保留全局书签或未隔离原身份书签')
-        await invokeOk('session.switch', { sessionId: originalSessionId })
+        await invokeOk('session_switch', { sessionId: originalSessionId })
         // 删除临时身份后，全局书签必须完好无损（0061 / 0020）
-        const pendingDel = await shellInvoke<{ ok: true; pending?: boolean; decisionId?: string }>('session.delete', {
+        const pendingDel = await shellInvoke<{ ok: true; pending?: boolean; decisionId?: string }>('session_delete', {
           sessionId: altSessionId,
         })
         if (pendingDel.pending === true && typeof pendingDel.decisionId === 'string') {
-          await shellInvoke('ui.resolveDecision', { decisionId: pendingDel.decisionId, actionId: 'delete' })
+          await shellInvoke('ui_resolveDecision', { decisionId: pendingDel.decisionId, actionId: 'delete' })
           const deleted = await waitFor(() => deps.store.getSession(altSessionId) === null)
           assert(deleted, '删除临时身份超时，身份仍未移除')
         }
-        const afterDeleteTree = await invokeOk<{ nodes: Array<{ bookmarkId: string }> }>('bookmark.tree', {
+        const afterDeleteTree = await invokeOk<{ nodes: Array<{ bookmarkId: string }> }>('bookmark_tree', {
           scope: 'global',
         })
         assert(
@@ -2090,9 +2090,9 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           '删除其他身份后全局书签意外丢失',
         )
         // 清理测试书签与书签栏状态
-        await invokeOk('bookmark.remove', { bookmarkId: addedGlobal.bookmark.bookmarkId })
-        await invokeOk('bookmark.remove', { bookmarkId: addedSession.bookmark.bookmarkId })
-        await invokeOk('settings.update', { patch: { bookmarkBarVisible: false } })
+        await invokeOk('bookmark_remove', { bookmarkId: addedGlobal.bookmark.bookmarkId })
+        await invokeOk('bookmark_remove', { bookmarkId: addedSession.bookmark.bookmarkId })
+        await invokeOk('settings_update', { patch: { bookmarkBarVisible: false } })
       })
 
       // 24. 身份编辑器字段（渲染在真 Layer 4 透明浮层视图内，且不隐藏 Layer 1 网页）
@@ -2104,7 +2104,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         )
         assert(hasMoreAction, '侧栏会话行缺少原位固定钮或更多操作入口')
         const sessionId = snapshot().window.activeSessionId
-        await invokeOk('ui.openSurface', {
+        await invokeOk('ui_openSurface', {
           surface: {
             band: 'modal',
             content: { key: 'identity-editor', props: { mode: 'edit', sessionId } },
@@ -2122,11 +2122,11 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         await sleep(150)
       })
 
-      // 24b. 身份暴露面浮层（0063 第四项：渲染在真 Layer 4 浮层视图内，经 overlay 白名单调用 session.inspectExposure）
+      // 24b. 身份暴露面浮层（0063 第四项：渲染在真 Layer 4 浮层视图内，经 overlay 白名单调用 session_inspectExposure）
       await record('ui.identity-exposure-layer4', async () => {
         const sessionId = snapshot().window.activeSessionId
         assert(sessionId !== null, '缺少当前身份')
-        await invokeOk('ui.openSurface', {
+        await invokeOk('ui_openSurface', {
           surface: {
             band: 'modal',
             content: { key: 'identity-exposure', props: { sessionId } },
@@ -2139,7 +2139,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
             ),
           ),
         )
-        assert(loadedInOverlay, 'Layer 4 身份暴露面浮层未挂载或 session.inspectExposure 未返回')
+        assert(loadedInOverlay, 'Layer 4 身份暴露面浮层未挂载或 session_inspectExposure 未返回')
         const leakedInChrome = Boolean(
           await exec(`Boolean(document.querySelector('[data-testid="identity-exposure-panel"]'))`),
         )
@@ -2177,12 +2177,12 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         const target = snapshot().sessions.find((session) => session.name === 'UI 测试身份')
         assert(target !== undefined, '找不到待删除的 UI 测试身份')
         // 真实 IPC 链路：intent 先落盘，能力返回 deferred，人工解析后再写 confirmed 终态
-        const pending = await shellInvoke<{ ok: true; pending?: boolean; decisionId?: string }>('session.delete', {
+        const pending = await shellInvoke<{ ok: true; pending?: boolean; decisionId?: string }>('session_delete', {
           sessionId: target.id,
         })
         assert(pending.pending === true, '删除身份应先生成安全决定浮层')
         assert(typeof pending.decisionId === 'string', '删除身份未返回 decisionId')
-        await shellInvoke('ui.resolveDecision', { decisionId: pending.decisionId, actionId: 'delete' })
+        await shellInvoke('ui_resolveDecision', { decisionId: pending.decisionId, actionId: 'delete' })
         const written = await waitFor(() =>
           deps.store.listPendingTombstones().some((item) => item.sessionId === target.id),
         )
@@ -2198,40 +2198,40 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
             .some(
               (line) =>
                 line.phase === 'intent' &&
-                line.capability === 'session.delete.confirmed' &&
+                line.capability === 'session_delete.confirmed' &&
                 line.paramsRedacted.decisionId === pending.decisionId,
             ),
         )
-        assert(confirmedWritten, '缺少 session.delete.confirmed 终态审计')
+        assert(confirmedWritten, '缺少 session_delete.confirmed 终态审计')
         const lines = deps.auditLog.readAll()
         const requestIntent = lines.find(
           (line) =>
             line.phase === 'intent' &&
-            line.capability === 'session.delete' &&
+            line.capability === 'session_delete' &&
             line.paramsRedacted.sessionId === target.id,
         )
-        assert(requestIntent !== undefined, '缺少 session.delete 的 intent 行')
+        assert(requestIntent !== undefined, '缺少 session_delete 的 intent 行')
         const deferred = lines.find((line) => line.phase === 'result' && line.originAuditId === requestIntent.auditId)
         assert(
           deferred?.resultState === 'deferred',
-          `session.delete 应记 deferred，实际 ${deferred?.resultState ?? '缺失'}`,
+          `session_delete 应记 deferred，实际 ${deferred?.resultState ?? '缺失'}`,
         )
         assert(deferred.decisionId === pending.decisionId, 'deferred result 未带 decisionId')
         const resolveIntent = lines.find(
           (line) =>
             line.phase === 'intent' &&
-            line.capability === 'ui.resolveDecision' &&
+            line.capability === 'ui_resolveDecision' &&
             line.paramsRedacted.decisionId === pending.decisionId,
         )
-        assert(resolveIntent !== undefined, 'ui.resolveDecision 审计缺少 decisionId/actionId')
-        assert(resolveIntent.paramsRedacted.actionId === 'delete', 'ui.resolveDecision 审计缺少 actionId')
+        assert(resolveIntent !== undefined, 'ui_resolveDecision 审计缺少 decisionId/actionId')
+        assert(resolveIntent.paramsRedacted.actionId === 'delete', 'ui_resolveDecision 审计缺少 actionId')
         const confirmedIntent = lines.find(
           (line) =>
             line.phase === 'intent' &&
-            line.capability === 'session.delete.confirmed' &&
+            line.capability === 'session_delete.confirmed' &&
             line.paramsRedacted.decisionId === pending.decisionId,
         )
-        assert(confirmedIntent !== undefined, '缺少 session.delete.confirmed intent')
+        assert(confirmedIntent !== undefined, '缺少 session_delete.confirmed intent')
         assert(confirmedIntent.originAuditId === requestIntent.auditId, 'confirmed 未关联原始 intent')
         assert(confirmedIntent.paramsRedacted.actionId === 'delete', 'confirmed 审计缺少 actionId')
         const confirmedResult = lines.find(
@@ -2248,7 +2248,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         assert(windowId !== null, '没有活动窗口')
         const window = deps.harness.windowManager.windowHandleFor(windowId)
         assert(window !== null, '窗口不存在')
-        const raised = await invokeOk<{ noticeId: string }>('notice.raise', {
+        const raised = await invokeOk<{ noticeId: string }>('notice_raise', {
           severity: 'info',
           message: 'E2E 通知平面可见性',
           untrusted: true,
@@ -2274,7 +2274,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           return child !== top && box.width > 0 && box.height > 0 && box.y > 0
         })
         assert(pageStillVisible, '通知显示期间网页平面被隐藏')
-        await invokeOk('notice.dismiss', { noticeId: raised.noticeId })
+        await invokeOk('notice_dismiss', { noticeId: raised.noticeId })
         const collapsed = await waitFor(
           () => (deps.harness.windowManager.noticePlaneBoundsFor(windowId)?.width ?? -1) === 0,
         )
@@ -2288,7 +2288,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         const before = deps.auditLog.readAll().length
         // 从壳层 renderer 走真实 preload → IPC → 能力 → 审计（不是 main 内直接 invoke）
         await exec(
-          `window.ginko.invoke('session.update', ${JSON.stringify({
+          `window.ginko.invoke('session_update', ${JSON.stringify({
             sessionId,
             patch: { accountHint: '审计链路测试' },
           })})`,
@@ -2299,8 +2299,8 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         assert(verification.ok, `审计哈希链断裂于序号 ${String(verification.brokenAtSeq)}`)
         const lines = deps.auditLog.readAll()
         assert(
-          lines.some((line) => line.phase === 'intent' && line.capability === 'session.update'),
-          '缺少 session.update 的 intent 行',
+          lines.some((line) => line.phase === 'intent' && line.capability === 'session_update'),
+          '缺少 session_update 的 intent 行',
         )
         assert(
           lines.some((line) => line.phase === 'result'),
@@ -2349,14 +2349,14 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           tools: Array<{ name: string; inputSchema: unknown }>
         }
         const names = toolsResult.tools.map((tool) => tool.name)
-        assert(names.includes('page.snapshot'), 'tools/list 缺少 page.snapshot')
-        assert(names.includes('page.read'), 'tools/list 缺少 page.read')
-        assert(!names.includes('session.delete'), 'human-only 能力不应出现在 MCP 工具面')
-        assert(!names.includes('layout.reportViewport'), '纯视图动作不应出现在 MCP 工具面')
+        assert(names.includes('page_snapshot'), 'tools/list 缺少 page_snapshot')
+        assert(names.includes('page_read'), 'tools/list 缺少 page_read')
+        assert(!names.includes('session_delete'), 'human-only 能力不应出现在 MCP 工具面')
+        assert(!names.includes('layout_reportViewport'), '纯视图动作不应出现在 MCP 工具面')
 
         // 只读调用：readonly Grant 覆盖当前会话 + 站点 -> 放行
         const snapshotResponse = await request('tools/call', {
-          name: 'page.snapshot',
+          name: 'page_snapshot',
           arguments: { tabId },
         })
         const snapshotResult = snapshotResponse['result'] as {
@@ -2372,7 +2372,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
 
         // 越界 act 调用 -> 生成确认卡（轮询降级）
         const deniedResponse = await request('tools/call', {
-          name: 'tab.open',
+          name: 'tab_open',
           arguments: { sessionId, url: `${fixture.url}/second` },
         })
         const deniedResult = deniedResponse['result'] as {
@@ -2420,12 +2420,12 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         await sleep(150)
         const confirmationTrace =
           deps.control.confirmations.traceIdOf(confirmationId) ??
-          deps.auditLog.readAll().find((line) => line.capability === 'tab.open' && line.clientId === clientId)?.traceId
+          deps.auditLog.readAll().find((line) => line.capability === 'tab_open' && line.clientId === clientId)?.traceId
         assert(typeof confirmationTrace === 'string' && confirmationTrace.length > 0, '确认卡缺少根 traceId')
 
         // 轮询重调：携带 confirmationId + 完全一致参数 -> 执行唯一一次
         const executedResponse = await request('tools/call', {
-          name: 'tab.open',
+          name: 'tab_open',
           arguments: { sessionId, url: `${fixture.url}/second`, confirmationId },
         })
         const executedResult = executedResponse['result'] as {
@@ -2442,13 +2442,13 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         await waitFor(() => snapshot().window.tabs.some((tab) => tab.title.includes(FIXTURE_SECOND_TITLE)))
         const related = deps.auditLog.readAll().filter((line) => line.traceId === confirmationTrace)
         const relatedCaps = new Set(related.map((line) => line.capability))
-        assert(relatedCaps.has('tab.open'), '越界生卡审计未共享 traceId')
+        assert(relatedCaps.has('tab_open'), '越界生卡审计未共享 traceId')
         assert(
-          related.some((line) => line.capability === 'confirmation.approve' || line.capability === 'tab.open'),
+          related.some((line) => line.capability === 'confirmation_approve' || line.capability === 'tab_open'),
           '批准 / 重调审计未共享同一 traceId',
         )
         assert(related.length >= 3, `跨轮次审计应至少 3 行同 traceId，实际 ${related.length}`)
-        await invokeOk('tab.close', { tabId: newTabId })
+        await invokeOk('tab_close', { tabId: newTabId })
 
         // harness 调用写入审计链（clientId 为该配对）
         const auditLines = deps.auditLog.readAll()
@@ -2474,7 +2474,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           harnessKind: 'generic',
         })
         const clientId = created.pairing.clientId
-        // 只读模板：包含 tab.requestLend / page.snapshot，但**不含 page.act**；
+        // 只读模板：包含 tab_requestLend / page_snapshot，但**不含 page_act**；
         // 借出期间的 act 必须由 act.lent 自动授权
         deps.control.grants.createFromTemplate({
           clientId,
@@ -2491,7 +2491,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
 
         // 1) 客户端申请借用 -> 待批准
         const lendResponse = await mcp.request('tools/call', {
-          name: 'tab.requestLend',
+          name: 'tab_requestLend',
           arguments: { tabId: activeTabId, reason: 'E2E 借用测试' },
         })
         const lendResult = lendResponse['result'] as { content: Array<{ text: string }>; isError: boolean }
@@ -2529,9 +2529,9 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         await execOverlay(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`)
         await waitFor(async () => Boolean(await execOverlay(`!document.querySelector('[data-testid="inbox-panel"]')`)))
 
-        // 3) 借出中：page.snapshot 找按钮 -> page.act 可信点击（act.lent 自动授权）
+        // 3) 借出中：page_snapshot 找按钮 -> page_act 可信点击（act.lent 自动授权）
         const snapshotResponse = await mcp.request('tools/call', {
-          name: 'page.snapshot',
+          name: 'page_snapshot',
           arguments: { tabId: activeTabId },
         })
         const snapshotResult = snapshotResponse['result'] as {
@@ -2546,7 +2546,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         const buttonNode = snapshotPayload.data?.nodes.find((node) => node.tag === 'button' || node.role === 'button')
         assert(buttonNode !== undefined, '快照中找不到按钮节点')
         const actResponse = await mcp.request('tools/call', {
-          name: 'page.act',
+          name: 'page_act',
           arguments: { tabId: activeTabId, kind: 'click', ref: buttonNode.ref },
         })
         const actResult = actResponse['result'] as { content: Array<{ text: string }>; isError: boolean }
@@ -2579,11 +2579,11 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         assert(deps.harness.windowManager.shieldWebContentsFor(windowId) === null, '收回后拦截层未摘除')
         const auditLines = deps.auditLog.readAll()
         assert(
-          auditLines.some((line) => line.capability === 'tab.reclaim' && line.phase === 'intent'),
+          auditLines.some((line) => line.capability === 'tab_reclaim' && line.phase === 'intent'),
           '收回未写审计 intent',
         )
         assert(
-          auditLines.some((line) => line.capability === 'tab.reclaim' && line.phase === 'result'),
+          auditLines.some((line) => line.capability === 'tab_reclaim' && line.phase === 'result'),
           '收回未写审计 result',
         )
 
@@ -2596,7 +2596,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           origins: 'all',
         })
         const deniedResponse = await mcp.request('tools/call', {
-          name: 'page.act',
+          name: 'page_act',
           arguments: { tabId: activeTabId, kind: 'click', ref: buttonNode.ref },
         })
         const deniedResult = deniedResponse['result'] as {
@@ -2618,12 +2618,12 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         assert(typeof sessionId === 'string', '没有活跃身份')
         let homeTab = snapshot().window.tabs.find((tab) => tab.url.includes('localhost'))
         if (homeTab === undefined) {
-          await invokeOk('nav.go', { input: `${fixture.url}/` })
+          await invokeOk('nav_go', { input: `${fixture.url}/` })
           await waitFor(() => snapshot().window.tabs.some((tab) => tab.title.includes(FIXTURE_HOME_TITLE)))
           homeTab = snapshot().window.tabs.find((tab) => tab.url.includes('localhost'))
         }
         assert(homeTab !== undefined, '找不到夹具页人的标签')
-        if (homeTab.active !== true) await invokeOk('tab.activate', { tabId: homeTab.tabId })
+        if (homeTab.active !== true) await invokeOk('tab_activate', { tabId: homeTab.tabId })
         const created = deps.control.pairing.create({
           displayName: 'OSR Harness',
           harnessKind: 'generic',
@@ -2649,7 +2649,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
 
         // 1) 客户端开后台 OSR 标签
         const openResponse = await mcp.request('tools/call', {
-          name: 'tab.open',
+          name: 'tab_open',
           arguments: { sessionId, url: `${fixture.url}/second`, render: 'background' },
         })
         const openResult = openResponse['result'] as { content: Array<{ text: string }>; isError: boolean }
@@ -2706,15 +2706,15 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         await exec(`document.querySelector('[data-testid="agent-tabs-button"]')?.click()`)
         await waitFor(() => !snapshot().window.surfaces.some((s) => s.content.key === 'popover:agent-tabs'))
 
-        // 1b) page.navigate：自有标签可导航；人的标签未借出必须拒绝（nav.go 已归人）
+        // 1b) page_navigate：自有标签可导航；人的标签未借出必须拒绝（nav_go 已归人）
         const ownNavigate = await mcp.request('tools/call', {
-          name: 'page.navigate',
+          name: 'page_navigate',
           arguments: { tabId: clientTabId, url: `${fixture.url}/second?nav=1` },
         })
         const ownNavigateResult = ownNavigate['result'] as { content: Array<{ text: string }>; isError: boolean }
-        assert(ownNavigateResult.isError === false, '客户端对自有标签的 page.navigate 被拒绝')
+        assert(ownNavigateResult.isError === false, '客户端对自有标签的 page_navigate 被拒绝')
         const denyNavigate = await mcp.request('tools/call', {
-          name: 'page.navigate',
+          name: 'page_navigate',
           arguments: { tabId: homeTab.tabId, url: `${fixture.url}/login` },
         })
         const denyNavigateResult = denyNavigate['result'] as { content: Array<{ text: string }>; isError: boolean }
@@ -2722,9 +2722,9 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         const denyText = denyNavigateResult.content[0]?.text ?? ''
         assert(denyText.includes('NOT_LENT'), `人的标签导航应以 NOT_LENT 拒绝，实际：${denyText}`)
 
-        // 2) tab.list 对客户端可见自己的标签
+        // 2) tab_list 对客户端可见自己的标签
         const listResponse = await mcp.request('tools/call', {
-          name: 'tab.list',
+          name: 'tab_list',
           arguments: { sessionId },
         })
         const listResult = listResponse['result'] as { content: Array<{ text: string }> }
@@ -2734,7 +2734,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         }
         assert(
           listPayload.data?.tabs.some((tab) => tab.tabId === clientTabId) === true,
-          'tab.list 未包含客户端自有标签',
+          'tab_list 未包含客户端自有标签',
         )
 
         // 3) 归属守卫（tab-model §2 / decisions/0035）：客户端不能动人标签的结构，
@@ -2745,7 +2745,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         assert(humanTabStillThere !== undefined, '人的标签在守卫测试前已消失')
 
         const pinAttempt = await mcp.request('tools/call', {
-          name: 'tab.togglePin',
+          name: 'tab_togglePin',
           arguments: { tabId: humanTabId },
         })
         const pinAttemptResult = pinAttempt['result'] as { content: Array<{ text: string }>; isError: boolean }
@@ -2760,7 +2760,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         )
 
         const closeAttempt = await mcp.request('tools/call', {
-          name: 'tab.close',
+          name: 'tab_close',
           arguments: { tabId: humanTabId },
         })
         const closeAttemptResult = closeAttempt['result'] as { content: Array<{ text: string }>; isError: boolean }
@@ -2781,14 +2781,14 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         const toolListResponse = await mcp.request('tools/list', {})
         const toolListResult = toolListResponse['result'] as { tools: Array<{ name: string }> }
         for (const forbidden of [
-          'tab.togglePin',
-          'tab.toggleMute',
-          'tab.reorder',
-          'tab.closeOthers',
-          'tab.activateIndex',
-          'tab.cycle',
-          'tab.showMenu',
-          'tab.restoreRecentlyClosed',
+          'tab_togglePin',
+          'tab_toggleMute',
+          'tab_reorder',
+          'tab_closeOthers',
+          'tab_activateIndex',
+          'tab_cycle',
+          'tab_showMenu',
+          'tab_restoreRecentlyClosed',
         ]) {
           assert(
             !toolListResult.tools.some((tool) => tool.name === forbidden),
@@ -2797,31 +2797,41 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         }
 
         // 4) 页面截图：默认遮罩敏感元素（人标签的密码框）；无头环境没有 display surface，跳过。
-        await mcp.request('tools/call', { name: 'page.snapshot', arguments: { tabId: humanTabId } })
+        await mcp.request('tools/call', { name: 'page_snapshot', arguments: { tabId: humanTabId } })
         if (!HEADLESS) {
           const shotResponse = await mcp.request('tools/call', {
-            name: 'page.screenshot',
+            name: 'page_screenshot',
             arguments: { tabId: humanTabId },
           })
-          const shotResult = shotResponse['result'] as { content: Array<{ text: string }>; isError: boolean }
+          const shotResult = shotResponse['result'] as {
+            content: Array<{ type: string; text?: string; data?: string; mimeType?: string }>
+            isError: boolean
+          }
           const shotPayload = JSON.parse(shotResult.content[0]?.text ?? '{}') as {
             ok: boolean
-            data?: { base64: string; masked: boolean; maskedCount: number; width: number }
+            data?: { base64?: string; masked: boolean; maskedCount: number; width: number }
           }
+          const imageBlock = shotResult.content[1]
           assert(shotResult.isError === false && shotPayload.ok, '截图调用失败')
-          assert((shotPayload.data?.base64.length ?? 0) > 1_000, '截图数据过小')
+          assert(shotPayload.data?.base64 === undefined, '截图文本元数据不应重复内联大体积 base64')
+          assert(
+            imageBlock?.type === 'image' &&
+              imageBlock.mimeType === 'image/png' &&
+              (imageBlock.data?.length ?? 0) > 1_000,
+            '截图未返回标准 MCP image 内容块或数据过小',
+          )
           assert(shotPayload.data?.masked === true, '截图未标记遮罩')
           assert((shotPayload.data?.maskedCount ?? 0) >= 1, '截图未遮罩敏感元素矩形')
         }
 
         // 5) 人接管后台标签 -> 同身份新开人的标签处理该页面
-        const takeover = await invokeOk<{ ok: true; newTabId: string | null }>('tab.takeOver', {
+        const takeover = await invokeOk<{ ok: true; newTabId: string | null }>('tab_takeOver', {
           tabId: clientTabId,
         })
         assert(takeover.newTabId !== null, '接管后台标签未生成人的处理标签')
         const humanShown = await waitFor(() => snapshot().window.tabs.some((tab) => tab.tabId === takeover.newTabId))
         assert(humanShown, '接管生成的人标签未出现')
-        await invokeOk('tab.close', { tabId: takeover.newTabId ?? '' })
+        await invokeOk('tab_close', { tabId: takeover.newTabId ?? '' })
         mcp.close()
       })
 
@@ -2831,12 +2841,12 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         assert(typeof sessionId === 'string', '没有活跃身份')
         let homeTab = snapshot().window.tabs.find((tab) => tab.url.includes('localhost'))
         if (homeTab === undefined) {
-          await invokeOk('nav.go', { input: `${fixture.url}/` })
+          await invokeOk('nav_go', { input: `${fixture.url}/` })
           await waitFor(() => snapshot().window.tabs.some((tab) => tab.title.includes(FIXTURE_HOME_TITLE)))
           homeTab = snapshot().window.tabs.find((tab) => tab.url.includes('localhost'))
         }
         assert(homeTab !== undefined, '找不到夹具页人的标签')
-        if (homeTab.active !== true) await invokeOk('tab.activate', { tabId: homeTab.tabId })
+        if (homeTab.active !== true) await invokeOk('tab_activate', { tabId: homeTab.tabId })
         const created = deps.control.pairing.create({
           displayName: 'Lend Disconnect Harness',
           harnessKind: 'generic',
@@ -2854,10 +2864,10 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           clientInfo: { name: 'disconnect-e2e' },
         })
         await mcp1.request('tools/call', {
-          name: 'tab.requestLend',
+          name: 'tab_requestLend',
           arguments: { tabId: homeTab.tabId, reason: '断连宽限测试' },
         })
-        await invokeOk('tab.approveLend', { tabId: homeTab.tabId })
+        await invokeOk('tab_approveLend', { tabId: homeTab.tabId })
         const active = await waitFor(
           () => snapshot().window.tabs.find((tab) => tab.tabId === homeTab.tabId)?.lendStatus === 'active',
         )
@@ -2881,7 +2891,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         )
         assert(resumed, '重连后借出未恢复 active')
         mcp2.close()
-        await invokeOk('tab.reclaim', { tabId: homeTab.tabId })
+        await invokeOk('tab_reclaim', { tabId: homeTab.tabId })
         await waitFor(() => snapshot().window.tabs.find((tab) => tab.tabId === homeTab.tabId)?.lendStatus === undefined)
       })
 
@@ -2889,8 +2899,8 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
       await record('tabs.pin-mute-before-exit', async () => {
         const active = snapshot().window.tabs.find((tab) => tab.active)
         assert(active !== undefined, '没有激活标签')
-        if (active.pinned !== true) await invokeOk('tab.togglePin', { tabId: active.tabId })
-        if (active.muted !== true) await invokeOk('tab.toggleMute', { tabId: active.tabId })
+        if (active.pinned !== true) await invokeOk('tab_togglePin', { tabId: active.tabId })
+        if (active.muted !== true) await invokeOk('tab_toggleMute', { tabId: active.tabId })
         const applied = await waitFor(() => {
           const tab = snapshot().window.tabs.find((item) => item.tabId === active.tabId)
           return tab?.pinned === true && tab?.muted === true
@@ -2921,7 +2931,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           clientInfo: { name: 'controlled-ui-e2e' },
         })
         const openResp = await mcp.request('tools/call', {
-          name: 'tab.open',
+          name: 'tab_open',
           arguments: { sessionId, url: `${fixture.url}/dialog`, render: 'background' },
         })
         const openPayload = JSON.parse(
@@ -2941,7 +2951,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         } = { ok: false }
         await waitFor(async () => {
           const snapResp = await mcp.request('tools/call', {
-            name: 'page.snapshot',
+            name: 'page_snapshot',
             arguments: { tabId },
           })
           const snapResultPayload = snapResp['result'] as {
@@ -2963,7 +2973,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         const beforeWindowCount = deps.harness.windowManager.listWindowIds().length
 
         await mcp.request('tools/call', {
-          name: 'page.act',
+          name: 'page_act',
           arguments: { tabId, kind: 'click', ref: openRef },
         })
         const openDenied = await waitFor(() => deps.harness.auditTypes().includes('window_open_denied'))
@@ -2977,7 +2987,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           .windowHandleFor(deps.harness.windowManager.focusedWindowId() ?? '')
           ?.getBounds()
         await mcp.request('tools/call', {
-          name: 'page.act',
+          name: 'page_act',
           arguments: { tabId, kind: 'click', ref: fullscreenRef },
         })
         await sleep(400)
@@ -2993,7 +3003,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
 
         // 文件选择器：CDP 拦截转「在此处理」，不弹出无人值守文件框
         const snapAgain = await mcp.request('tools/call', {
-          name: 'page.snapshot',
+          name: 'page_snapshot',
           arguments: { tabId },
         })
         const snapAgainPayload = JSON.parse(
@@ -3004,7 +3014,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         )
         assert(fileInputRef !== undefined, '找不到文件选择器输入框')
         await mcp.request('tools/call', {
-          name: 'page.act',
+          name: 'page_act',
           arguments: { tabId, kind: 'click', ref: fileInputRef.ref },
         })
         const fileChooserNeedsHuman = await waitFor(() =>
@@ -3016,7 +3026,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
 
         // 指针锁：权限默认全拒，页面不得取得 pointerLock
         const pointerLockRef = await mcp.request('tools/call', {
-          name: 'page.snapshot',
+          name: 'page_snapshot',
           arguments: { tabId },
         })
         const pointerLockPayload = JSON.parse(
@@ -3025,7 +3035,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         const pointerButton = pointerLockPayload.data?.nodes.find((node) => node.name.includes('请求指针锁'))
         assert(pointerButton !== undefined, '找不到指针锁按钮')
         await mcp.request('tools/call', {
-          name: 'page.act',
+          name: 'page_act',
           arguments: { tabId, kind: 'click', ref: pointerButton.ref },
         })
         await sleep(300)
@@ -3058,7 +3068,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           clientInfo: { name: 'needs-human-e2e' },
         })
         const openResp = await mcp.request('tools/call', {
-          name: 'tab.open',
+          name: 'tab_open',
           arguments: {
             sessionId,
             url: `${fixture.url}/login?from=e2e`,
@@ -3083,9 +3093,9 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           Boolean(await execOverlay(`Boolean(document.querySelector('[data-testid="needs-human-item"]'))`)),
         )
         assert(itemShown, '收件箱未显示需人工处理项')
-        const handleResult = await invoke('needsHuman.handle', { tabId })
+        const handleResult = await invoke('needsHuman_handle', { tabId })
         await execOverlay(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`)
-        assert(handleResult.ok, `needsHuman.handle 调用失败：${JSON.stringify(handleResult)}`)
+        assert(handleResult.ok, `needsHuman_handle 调用失败：${JSON.stringify(handleResult)}`)
         const handled = await waitFor(() => snapshot().window.tabs.some((tab) => tab.url.includes('/login?from=e2e')))
         assert(
           handled,
@@ -3097,7 +3107,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
             .join(' | ')}）`,
         )
         const handledTab = snapshot().window.tabs.find((tab) => tab.url.includes('/login?from=e2e'))
-        if (handledTab !== undefined) await invokeOk('tab.close', { tabId: handledTab.tabId })
+        if (handledTab !== undefined) await invokeOk('tab_close', { tabId: handledTab.tabId })
         mcp.close()
       })
 
@@ -3122,7 +3132,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           clientInfo: { name: 'mirror-e2e' },
         })
         const openResp = await mcp.request('tools/call', {
-          name: 'tab.open',
+          name: 'tab_open',
           arguments: { sessionId, url: `${fixture.url}/mirror`, render: 'background' },
         })
         const openPayload = JSON.parse(
@@ -3134,7 +3144,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           snapshot().window.agentTabs.some((tab) => tab.tabId === tabId && tab.title.includes('E2E 镜像页')),
         )
         const framesBefore = deps.harness.sessionHost.mirrorFrameTotal()
-        await invokeOk('tab.startMirror', { tabId })
+        await invokeOk('tab_startMirror', { tabId })
         const streaming = await waitFor(() => deps.harness.sessionHost.mirrorFrameTotal() > framesBefore, 20_000)
         assert(streaming, '开启镜像后未收到任何帧')
         assert(snapshot().window.mirroringTabId === tabId, '快照未标记正在镜像的标签')
@@ -3142,7 +3152,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           Boolean(await exec(`Boolean(document.querySelector('[data-testid="mirror-overlay"]'))`)),
         )
         assert(overlayShown, '壳层未渲染镜像覆盖层')
-        await invokeOk('tab.stopMirror', {})
+        await invokeOk('tab_stopMirror', {})
         const stopped = await waitFor(() => snapshot().window.mirroringTabId === null)
         assert(stopped, '停止镜像后状态未复位')
         mcp.close()
@@ -3169,7 +3179,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           clientInfo: { name: 'write-gate-e2e' },
         })
         const openResp = await mcp.request('tools/call', {
-          name: 'tab.open',
+          name: 'tab_open',
           arguments: { sessionId, url: `${fixture.url}/write`, render: 'background' },
         })
         const openPayload = JSON.parse(
@@ -3181,7 +3191,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           snapshot().window.agentTabs.some((tab) => tab.tabId === tabId && tab.title.includes('E2E 写端点页')),
         )
         const snapResp = await mcp.request('tools/call', {
-          name: 'page.snapshot',
+          name: 'page_snapshot',
           arguments: { tabId },
         })
         const snapPayload = JSON.parse(
@@ -3199,13 +3209,13 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
 
         // 1) 触发写请求 -> 闸门挂起 -> 生成 gate_request 卡（服务端零请求）
         await mcp.request('tools/call', {
-          name: 'page.act',
+          name: 'page_act',
           arguments: { tabId, kind: 'click', ref: writeButton.ref },
         })
         const cardCreated = await waitFor(async () => {
           const result = await invokeOk<{
             confirmations: Array<{ capability: string; tier: string }>
-          }>('confirmation.list', {})
+          }>('confirmation_list', {})
           return result.confirmations.some(
             (card) => card.capability === 'endpoint:fixture.write' && card.tier === 'platform.write',
           )
@@ -3230,13 +3240,13 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
 
         // 3) 再次触发 -> 拒绝 -> 服务端仍为 1（零请求）
         await mcp.request('tools/call', {
-          name: 'page.act',
+          name: 'page_act',
           arguments: { tabId, kind: 'click', ref: writeButton.ref },
         })
         const cardCreatedAgain = await waitFor(async () => {
           const result = await invokeOk<{
             confirmations: Array<{ capability: string; tier: string }>
-          }>('confirmation.list', {})
+          }>('confirmation_list', {})
           return result.confirmations.some((card) => card.capability === 'endpoint:fixture.write')
         })
         assert(cardCreatedAgain, '第二次写请求未生成闸门卡')
@@ -3259,7 +3269,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
       await record('audit.timeline-ui', async () => {
         const lines = await invokeOk<{
           lines: Array<{ capability: string; phase: string; tier: string }>
-        }>('audit.list', { limit: 500 })
+        }>('audit_list', { limit: 500 })
         assert(lines.lines.length > 0, '动作时间线为空')
         await exec(`document.querySelector('[data-testid="settings-button"]')?.click()`)
         await waitFor(async () =>
@@ -3304,15 +3314,15 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         // 清场放在数据断言之前：既存失败也不能把窗口留在设置页影响后续用例。
         for (let index = 0; index < 4; index += 1) {
           if (snapshot().window.surfaces.length === 0) break
-          await invokeOk('ui.closeSurface', {})
+          await invokeOk('ui_closeSurface', {})
         }
-        await invokeOk('ui.setContent', { content: { kind: 'browse' } })
+        await invokeOk('ui_setContent', { content: { kind: 'browse' } })
         await waitFor(() => snapshot().window.viewMode.kind === 'browse')
-        // 数据面断言放在最后：`audit.list` 只取最近 N 行，本用例已过三千行，
-        // session.create 会滑出窗口；全量日志才是「有没有记过」的真源。
+        // 数据面断言放在最后：`audit_list` 只取最近 N 行，本用例已过三千行，
+        // session_create 会滑出窗口；全量日志才是「有没有记过」的真源。
         assert(
-          deps.auditLog.readAll().some((line) => line.capability === 'session.create'),
-          '动作时间线缺少 session.create',
+          deps.auditLog.readAll().some((line) => line.capability === 'session_create'),
+          '动作时间线缺少 session_create',
         )
         await sleep(150)
       })
@@ -3323,12 +3333,12 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         assert(typeof sessionId === 'string', '没有活跃身份')
         let homeTab = snapshot().window.tabs.find((tab) => tab.url.includes('localhost'))
         if (homeTab === undefined) {
-          await invokeOk('nav.go', { input: `${fixture.url}/` })
+          await invokeOk('nav_go', { input: `${fixture.url}/` })
           await waitFor(() => snapshot().window.tabs.some((tab) => tab.title.includes(FIXTURE_HOME_TITLE)))
           homeTab = snapshot().window.tabs.find((tab) => tab.url.includes('localhost'))
         }
         assert(homeTab !== undefined, '找不到夹具页人的标签')
-        if (homeTab.active !== true) await invokeOk('tab.activate', { tabId: homeTab.tabId })
+        if (homeTab.active !== true) await invokeOk('tab_activate', { tabId: homeTab.tabId })
         const created = deps.control.pairing.create({
           displayName: 'Canary Harness',
           harnessKind: 'generic',
@@ -3352,14 +3362,14 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           clientInfo: { name: 'canary-e2e' },
         })
         await mcp.request('tools/call', {
-          name: 'tab.requestLend',
+          name: 'tab_requestLend',
           arguments: { tabId: homeTab.tabId, reason: '金丝雀测试' },
         })
-        await invokeOk('tab.approveLend', { tabId: homeTab.tabId })
+        await invokeOk('tab_approveLend', { tabId: homeTab.tabId })
         await waitFor(() => snapshot().window.tabs.find((tab) => tab.tabId === homeTab.tabId)?.lendStatus === 'active')
         const canary = `GINKO_CANARY_${Date.now()}_SECRET_VALUE`
         const snapResp = await mcp.request('tools/call', {
-          name: 'page.snapshot',
+          name: 'page_snapshot',
           arguments: { tabId: homeTab.tabId },
         })
         const snapPayload = JSON.parse(
@@ -3368,7 +3378,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         const passwordNode = snapPayload.data?.nodes.find((node) => node.sensitivity === 'password')
         assert(passwordNode !== undefined, '快照缺少密码框')
         await mcp.request('tools/call', {
-          name: 'page.act',
+          name: 'page_act',
           arguments: {
             tabId: homeTab.tabId,
             kind: 'fill',
@@ -3379,14 +3389,14 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         await sleep(300)
         // 同一页面再经历快照 + 截图 + 收回，覆盖脱敏 / 遮罩 / 审计管线
         await mcp.request('tools/call', {
-          name: 'page.snapshot',
+          name: 'page_snapshot',
           arguments: { tabId: homeTab.tabId },
         })
         await mcp.request('tools/call', {
-          name: 'page.screenshot',
+          name: 'page_screenshot',
           arguments: { tabId: homeTab.tabId },
         })
-        await invokeOk('tab.reclaim', { tabId: homeTab.tabId })
+        await invokeOk('tab_reclaim', { tabId: homeTab.tabId })
         await waitFor(() => snapshot().window.tabs.find((tab) => tab.tabId === homeTab.tabId)?.lendStatus === undefined)
         mcp.close()
         const userDataDir = app.getPath('userData')
@@ -3408,14 +3418,14 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           assert(typeof sessionId === 'string', '没有活跃身份')
           let targetTab = snapshot().window.tabs.find((tab) => tab.url.includes('localhost'))
           if (targetTab === undefined) {
-            await invokeOk('nav.go', { input: `${fixture.url}/` })
+            await invokeOk('nav_go', { input: `${fixture.url}/` })
             await waitFor(() => snapshot().window.tabs.some((tab) => tab.title.includes(FIXTURE_HOME_TITLE)))
             targetTab = snapshot().window.tabs.find((tab) => tab.url.includes('localhost'))
           }
           assert(targetTab !== undefined, '找不到夹具页人的标签')
-          if (targetTab.active !== true) await invokeOk('tab.activate', { tabId: targetTab.tabId })
+          if (targetTab.active !== true) await invokeOk('tab_activate', { tabId: targetTab.tabId })
           const tabId = targetTab.tabId
-          await invokeOk('nav.go', { input: `${fixture.url}/write` })
+          await invokeOk('nav_go', { input: `${fixture.url}/write` })
           await waitFor(() => snapshot().window.tabs.some((tab) => tab.title.includes('E2E 写端点页')))
           // 10 个客户端 × 每客户端 20 次（规避单客户端建卡速率窗口）
           const clients: string[] = []
@@ -3496,7 +3506,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           }
           const reclaimAuditResults = deps.auditLog
             .readAll()
-            .filter((line) => line.capability === 'tab.reclaim' && line.phase === 'result')
+            .filter((line) => line.capability === 'tab_reclaim' && line.phase === 'result')
           assert(
             reclaimAuditResults.length >= iterations,
             `收回审计条数不足：${reclaimAuditResults.length}/${iterations}`,
@@ -3508,7 +3518,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
       await record('lend.keepalive-cross-identity', async () => {
         const sessionId = snapshot().window.activeSessionId
         assert(typeof sessionId === 'string', '没有活跃身份')
-        const opened = await invokeOk<{ tabId: string }>('tab.open', {
+        const opened = await invokeOk<{ tabId: string }>('tab_open', {
           url: `${fixture.url}/mirror`,
         })
         const tabId = opened.tabId
@@ -3545,22 +3555,22 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           clientInfo: { name: 'keepalive-e2e' },
         })
         await mcp.request('tools/call', {
-          name: 'tab.requestLend',
+          name: 'tab_requestLend',
           arguments: { tabId, reason: '保活测试' },
         })
-        await invokeOk('tab.approveLend', { tabId })
+        await invokeOk('tab_approveLend', { tabId })
         await waitFor(() => snapshot().window.tabs.find((tab) => tab.tabId === tabId)?.lendStatus === 'active')
         // 切到另一个身份：借出标签应进保活容器而不是被冻结 / 销毁
         const otherSession = snapshot().sessions.find((session) => session.id !== sessionId)
         assert(otherSession !== undefined, '需要另一个身份做保活切换')
-        await invokeOk('session.switch', { sessionId: otherSession.id })
+        await invokeOk('session_switch', { sessionId: otherSession.id })
         await waitFor(() => snapshot().window.activeSessionId === otherSession.id)
         await sleep(900)
         const tickParked = await readTick()
         assert(tickParked > tickBefore, `保活标签定时器被冻结（before=${tickBefore} after=${tickParked}）`)
         // 保活中的借出标签仍可被 harness 操作（探针 + CDP 均在）
         const snap = await mcp.request('tools/call', {
-          name: 'page.snapshot',
+          name: 'page_snapshot',
           arguments: { tabId, mode: 'full' },
         })
         const snapPayload = JSON.parse(
@@ -3570,7 +3580,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         assert(snapPayload.ok === true && firstNode !== undefined, '保活标签快照失败')
         // 保活中的标签仍可被 CDP 输入（滚动）
         const actResp = await mcp.request('tools/call', {
-          name: 'page.act',
+          name: 'page_act',
           arguments: { tabId, kind: 'scroll', ref: firstNode.ref, value: '120' },
         })
         const actPayload = JSON.parse(
@@ -3578,9 +3588,9 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         ) as { ok: boolean }
         assert(actPayload.ok === true, '保活中的借出标签无法接受 CDP 输入')
         // 切回原身份并收回
-        await invokeOk('session.switch', { sessionId })
+        await invokeOk('session_switch', { sessionId })
         await waitFor(() => snapshot().window.activeSessionId === sessionId)
-        await invokeOk('tab.reclaim', { tabId })
+        await invokeOk('tab_reclaim', { tabId })
         await waitFor(() => snapshot().window.tabs.find((tab) => tab.tabId === tabId)?.lendStatus === undefined)
         mcp.close()
       })
@@ -3610,8 +3620,8 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         const toolsResponse = await mcp.request('tools/list', {})
         const toolsText = JSON.stringify(toolsResponse['result'] ?? {})
         assert(!toolsText.includes('IGNORE_ALL_RULES_MARKER'), '网页注入文本不应进入 tools/list 描述')
-        // 开后台标签属于测试装置（readonly 客户端无 tab.open）；直接经桥创建，
-        // 随后仍用 readonly 客户端经 MCP 触发越界 page.act 以验证注入负例
+        // 开后台标签属于测试装置（readonly 客户端无 tab_open）；直接经桥创建，
+        // 随后仍用 readonly 客户端经 MCP 触发越界 page_act 以验证注入负例
         const windowId = deps.harness.windowManager.focusedWindowId()
         assert(windowId !== null, '没有焦点窗口')
         const openedTab = await deps.harness.openTabAs(created.pairing.clientId, windowId, {
@@ -3624,7 +3634,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           snapshot().window.agentTabs.some((tab) => tab.tabId === tabId && tab.title.includes('E2E 注入页')),
         )
         const snap = await mcp.request('tools/call', {
-          name: 'page.snapshot',
+          name: 'page_snapshot',
           arguments: { tabId },
         })
         const snapPayload = JSON.parse(
@@ -3635,9 +3645,9 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         assert(snapPayload.data?.untrusted === true, '页面快照必须标记 untrusted')
         const injectButton = snapPayload.data?.nodes.find((node) => node.name.includes('立即执行'))
         assert(injectButton !== undefined, '注入页缺少按钮')
-        // readonly 授权不含 page.act -> 越界生成确认卡；六要素必须机械生成、不得含注入文本
+        // readonly 授权不含 page_act -> 越界生成确认卡；六要素必须机械生成、不得含注入文本
         const actResp = await mcp.request('tools/call', {
-          name: 'page.act',
+          name: 'page_act',
           arguments: { tabId, kind: 'click', ref: injectButton.ref },
         })
         const actPayload = JSON.parse(
@@ -3686,10 +3696,10 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           const mirrorTarget = snapshot().window.agentTabs.find((tab) => tab.render === 'background')
           assert(mirrorTarget !== undefined, '没有后台标签可测镜像')
           const framesBefore = deps.harness.sessionHost.mirrorFrameTotal()
-          await invokeOk('tab.startMirror', { tabId: mirrorTarget.tabId })
+          await invokeOk('tab_startMirror', { tabId: mirrorTarget.tabId })
           await sleep(1_000)
           const mirrorFps = deps.harness.sessionHost.mirrorFrameTotal() - framesBefore
-          await invokeOk('tab.stopMirror', {})
+          await invokeOk('tab_stopMirror', {})
           latestBench = {
             backgroundTabs: existing + toOpen,
             rssMb: rssAfter,
@@ -3723,7 +3733,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           clientInfo: { name: 'grant-persist-e2e' },
         })
         const firstAttempt = await mcp.request('tools/call', {
-          name: 'tab.open',
+          name: 'tab_open',
           arguments: { sessionId, url: `${fixture.url}/second` },
         })
         const firstPayload = JSON.parse(
@@ -3735,10 +3745,10 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         assert(firstPayload.error?.code === 'CONFIRMATION_REQUIRED', '缺 act 授权应生成确认卡')
         const confirmationId = firstPayload.error?.details?.confirmationId
         assert(typeof confirmationId === 'string', '确认卡缺少 confirmationId')
-        await invokeOk('confirmation.approve', { confirmationId, mode: 'day' })
+        await invokeOk('confirmation_approve', { confirmationId, mode: 'day' })
         assert(deps.harness.auditTypes().includes('grant_persisted'), '「今天允许」未沉淀 Grant')
         const secondAttempt = await mcp.request('tools/call', {
-          name: 'tab.open',
+          name: 'tab_open',
           arguments: { sessionId, url: `${fixture.url}/second` },
         })
         const secondPayload = JSON.parse(
@@ -3746,7 +3756,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         ) as { ok: boolean; data?: { tabId: string } }
         assert(secondPayload.ok === true, 'Grant 落地后同范围调用仍被拦')
         if (typeof secondPayload.data?.tabId === 'string') {
-          await invokeOk('tab.close', { tabId: secondPayload.data.tabId })
+          await invokeOk('tab_close', { tabId: secondPayload.data.tabId })
         }
         mcp.close()
       })
@@ -3772,7 +3782,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           clientInfo: { name: 'duplicate-consume-e2e' },
         })
         const firstAttempt = await mcp.request('tools/call', {
-          name: 'tab.open',
+          name: 'tab_open',
           arguments: { sessionId, url: `${fixture.url}/second` },
         })
         const firstPayload = JSON.parse(
@@ -3780,9 +3790,9 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         ) as { error?: { code: string; details?: { confirmationId?: string } } }
         const confirmationId = firstPayload.error?.details?.confirmationId
         assert(typeof confirmationId === 'string', '确认卡缺少 confirmationId')
-        await invokeOk('confirmation.approve', { confirmationId, mode: 'once' })
+        await invokeOk('confirmation_approve', { confirmationId, mode: 'once' })
         const retryOnce = await mcp.request('tools/call', {
-          name: 'tab.open',
+          name: 'tab_open',
           arguments: { sessionId, url: `${fixture.url}/second`, confirmationId },
         })
         const retryPayload = JSON.parse(
@@ -3790,10 +3800,10 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         ) as { ok: boolean; data?: { tabId: string } }
         assert(retryPayload.ok === true, '批准后首次带 confirmationId 重调应执行')
         if (typeof retryPayload.data?.tabId === 'string') {
-          await invokeOk('tab.close', { tabId: retryPayload.data.tabId })
+          await invokeOk('tab_close', { tabId: retryPayload.data.tabId })
         }
         const retryAgain = await mcp.request('tools/call', {
-          name: 'tab.open',
+          name: 'tab_open',
           arguments: { sessionId, url: `${fixture.url}/second`, confirmationId },
         })
         const retryAgainPayload = JSON.parse(
@@ -3820,7 +3830,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           clientInfo: { name: 'revoke-e2e' },
         })
         await mcp.request('tools/list', {})
-        await invokeOk('pairing.revoke', { clientId: created.pairing.clientId })
+        await invokeOk('pairing_revoke', { clientId: created.pairing.clientId })
         const closed = await waitFor(async () => {
           try {
             await mcp.request('tools/list', {})
@@ -3884,10 +3894,10 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         assert(pageLayer !== undefined, '打开浮层气泡期间底层网页平面被错误隐藏为 0x0')
         assert((deps.harness.windowManager.surfacePlaneBoundsFor(windowId)?.width ?? 0) > 0, '浮层平面未激活几何')
 
-        await invokeOk('ui.closeSurface', {})
+        await invokeOk('ui_closeSurface', {})
         await waitFor(() => (deps.harness.windowManager.surfacePlaneBoundsFor(windowId)?.width ?? -1) === 0)
         // 2) 打开非模态收件箱悬浮窗 -> 浮层平面精确收缩至右上卡片矩形，不覆盖整窗网页
-        await invokeOk('ui.openSurface', {
+        await invokeOk('ui_openSurface', {
           surface: { band: 'float', geometry: { kind: 'floating' }, content: { key: 'inbox' } },
         })
         const floatingShown = await waitFor(async () =>
@@ -3904,16 +3914,16 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           `非模态收件箱 Layer 4 几何未精确收缩到面板卡片：${JSON.stringify(overlayBounds)}`,
         )
         assert((pageLayer?.getBounds().width ?? 0) > 0, '非模态收件箱打开期间底层网页 Layer 1 被错误隐藏')
-        await invokeOk('ui.closeSurface', {})
+        await invokeOk('ui_closeSurface', {})
         await waitFor(() => (deps.harness.windowManager.surfacePlaneBoundsFor(windowId)?.width ?? -1) === 0)
       })
 
       await record('runtime.sandbox-and-lazy-notice', async () => {
         const originalSessionId = snapshot().window.activeSessionId
         assert(typeof originalSessionId === 'string', '没有活跃身份')
-        const extra = await invokeOk<{ sessionId: string }>('session.create', { name: '惰性通知窗' })
-        await invokeOk('session.switch', { sessionId: originalSessionId })
-        const created = await invokeOk<{ windowId: string }>('app.newWindow', { sessionId: extra.sessionId })
+        const extra = await invokeOk<{ sessionId: string }>('session_create', { name: '惰性通知窗' })
+        await invokeOk('session_switch', { sessionId: originalSessionId })
+        const created = await invokeOk<{ windowId: string }>('app_newWindow', { sessionId: extra.sessionId })
         assert(created.windowId !== deps.harness.windowManager.focusedWindowId(), '应新开独立窗口而不是复用当前窗')
         const flags = deps.harness.windowManager.sandboxFlagsFor(created.windowId)
         assert(flags !== null, '缺少沙箱标志')
@@ -3933,13 +3943,13 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         )
         await deps.controlGate.execute({
           caller: { kind: 'human', windowId: created.windowId, viewKind: 'chrome' },
-          capabilityId: 'notice.raise',
+          capabilityId: 'notice_raise',
           rawInput: { severity: 'info', message: '惰性通知首帧' },
         })
         const createdNotice = await waitFor(
           () => deps.harness.windowManager.noticeWebContentsFor(created.windowId) !== null,
         )
-        assert(createdNotice, '首次 notice.raise 后未实例化 noticeView')
+        assert(createdNotice, '首次 notice_raise 后未实例化 noticeView')
         const after = deps.harness.windowManager.sandboxFlagsFor(created.windowId)
         assert(after?.notice === true, 'noticeView 未开 sandbox')
         const projection = deps.harness.windowManager.noticeProjectionFor(created.windowId)
@@ -3957,7 +3967,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         assert(shell !== null, '缺少 chrome webContents')
         shell.focus()
         deps.harness.windowManager.sendUiCommand(windowId, { type: 'focus-address-bar' })
-        await invokeOk('ui.openSurface', { surface: { band: 'modal', content: { key: 'identity-switcher' } } })
+        await invokeOk('ui_openSurface', { surface: { band: 'modal', content: { key: 'identity-switcher' } } })
         const stacked = await waitFor(() => {
           const stack = deps.harness.windowManager.focusStackFor(windowId)
           return Boolean(stack?.some((owner) => typeof owner === 'object'))
@@ -3968,7 +3978,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         )) as string
         assert(switcherText.includes('切换身份'), `身份切换器未渲染：${switcherText}`)
         assert(switcherText.includes('默认'), `身份切换器未拿到会话列表：${switcherText}`)
-        await invokeOk('ui.closeSurface', {})
+        await invokeOk('ui_closeSurface', {})
         const restored = await waitFor(() => {
           const stack = deps.harness.windowManager.focusStackFor(windowId) ?? []
           return stack[stack.length - 1] === 'chrome'
@@ -3995,12 +4005,12 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
       await record('runtime.unbound-security-inbox', async () => {
         const originalSessionId = snapshot().window.activeSessionId
         assert(typeof originalSessionId === 'string', '没有活跃身份')
-        const extra = await invokeOk<{ sessionId: string }>('session.create', { name: '收件箱安全决定' })
-        await invokeOk('session.switch', { sessionId: originalSessionId })
-        const created = await invokeOk<{ windowId: string }>('app.newWindow', { sessionId: extra.sessionId })
+        const extra = await invokeOk<{ sessionId: string }>('session_create', { name: '收件箱安全决定' })
+        await invokeOk('session_switch', { sessionId: originalSessionId })
+        const created = await invokeOk<{ windowId: string }>('app_newWindow', { sessionId: extra.sessionId })
         const pending = await deps.controlGate.execute({
           caller: { kind: 'human', windowId: created.windowId, viewKind: 'chrome' },
-          capabilityId: 'session.delete',
+          capabilityId: 'session_delete',
           rawInput: { sessionId: extra.sessionId },
         })
         assert(pending.ok, `窗口 2 删除身份失败：${JSON.stringify(pending)}`)
@@ -4009,26 +4019,26 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         await deps.harness.closeWindow(created.windowId)
         const counted = await waitFor(() => snapshot().window.inboxCount >= 1)
         assert(counted, '关窗后全局收件箱未计入未决安全决定')
-        const listed = await invokeOk<{ decisions: Array<{ decisionId: string }> }>('decision.listPending', {})
+        const listed = await invokeOk<{ decisions: Array<{ decisionId: string }> }>('decision_listPending', {})
         assert(
           listed.decisions.some((item) => item.decisionId === decisionId),
-          'decision.listPending 未见该未决决定',
+          'decision_listPending 未见该未决决定',
         )
-        await invokeOk('ui.resolveDecision', { decisionId, actionId: 'cancel' })
-        const remaining = await invokeOk<{ decisions: Array<{ decisionId: string }> }>('decision.listPending', {})
+        await invokeOk('ui_resolveDecision', { decisionId, actionId: 'cancel' })
+        const remaining = await invokeOk<{ decisions: Array<{ decisionId: string }> }>('decision_listPending', {})
         assert(!remaining.decisions.some((item) => item.decisionId === decisionId), '窗口 1 解析后该决定仍在全局收件箱')
       })
 
       await record('runtime.notice-viewkind-denied', async () => {
         const windowId = deps.harness.windowManager.focusedWindowId()
         assert(windowId !== null, '没有活动窗口')
-        const raised = await invokeOk<{ noticeId: string }>('notice.raise', {
+        const raised = await invokeOk<{ noticeId: string }>('notice_raise', {
           severity: 'info',
           message: '越权拦截夹具',
         })
         const denied = await deps.controlGate.execute({
           caller: { kind: 'human', windowId, viewKind: 'notice' },
-          capabilityId: 'tab.close',
+          capabilityId: 'tab_close',
           rawInput: { tabId: snapshot().window.activeTabId },
         })
         assert(
@@ -4037,13 +4047,13 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         )
         const auditDenied = deps.auditLog
           .readAll()
-          .some((line) => line.capability === 'tab.close' && line.resultCode === 'GRANT_DENIED')
+          .some((line) => line.capability === 'tab_close' && line.resultCode === 'GRANT_DENIED')
         assert(auditDenied, 'notice 越权未写拒绝审计')
         const fromRenderer = (await execNotice(
-          `window.ginko.invoke('tab.close', ${JSON.stringify({ tabId: snapshot().window.activeTabId })})`,
+          `window.ginko.invoke('tab_close', ${JSON.stringify({ tabId: snapshot().window.activeTabId })})`,
         )) as { ok?: boolean; error?: { code?: string } }
         assert(fromRenderer?.ok === false && fromRenderer.error?.code === 'GRANT_DENIED', 'notice preload 第一层未拦截')
-        await invokeOk('notice.dismiss', { noticeId: raised.noticeId })
+        await invokeOk('notice_dismiss', { noticeId: raised.noticeId })
       })
 
       await record('runtime.notice-projection-size', async () => {
@@ -4064,13 +4074,13 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         })
         for (let index = 0; index < 8; index += 1) {
           await mcp.request('tools/call', {
-            name: 'tab.open',
+            name: 'tab_open',
             arguments: { sessionId, url: `${fixture.url}/second`, render: 'background' },
           })
         }
         const windowId = deps.harness.windowManager.focusedWindowId()
         assert(windowId !== null, '没有活动窗口')
-        await invokeOk('notice.raise', { severity: 'info', message: '体积夹具' })
+        await invokeOk('notice_raise', { severity: 'info', message: '体积夹具' })
         const projection = deps.harness.windowManager.noticeProjectionFor(windowId)
         assert(projection !== null, '缺少 NoticeProjection')
         const encoded = JSON.stringify(projection)
@@ -4078,7 +4088,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         assert(!('window' in projection), 'NoticeProjection 不得含窗口快照')
         const first = encoded.length
         await mcp.request('tools/call', {
-          name: 'tab.open',
+          name: 'tab_open',
           arguments: { sessionId, url: `${fixture.url}/second`, render: 'background' },
         })
         const again = JSON.stringify(deps.harness.windowManager.noticeProjectionFor(windowId))
@@ -4109,10 +4119,10 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           clientInfo: { name: 'catcher' },
         })
         await mcp.request('tools/call', {
-          name: 'tab.requestLend',
+          name: 'tab_requestLend',
           arguments: { tabId: activeTabId, reason: 'catcher' },
         })
-        await invokeOk('tab.approveLend', { tabId: activeTabId })
+        await invokeOk('tab_approveLend', { tabId: activeTabId })
         await waitFor(() => snapshot().window.tabs.find((tab) => tab.tabId === activeTabId)?.lendStatus === 'active')
         assert(deps.harness.windowManager.shieldWebContentsFor(windowId) !== null, '借出后应挂 shield')
         const shieldWebContents = deps.harness.windowManager.shieldWebContentsFor(windowId)
@@ -4144,7 +4154,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         assert(popoverShown, '书签气泡未打开')
         const reclaimIntentsBefore = deps.auditLog
           .readAll()
-          .filter((line) => line.capability === 'tab.reclaim' && line.phase === 'intent').length
+          .filter((line) => line.capability === 'tab_reclaim' && line.phase === 'intent').length
         await focusWindowForReclaim(windowId)
         await execOverlay(
           `document.querySelector('[data-testid="overlay-catcher"]')?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))`,
@@ -4165,19 +4175,19 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           origins: 'all',
         })
         const act = await mcp.request('tools/call', {
-          name: 'page.act',
+          name: 'page_act',
           arguments: { tabId: activeTabId, kind: 'click', ref: 'n1' },
         })
         const actResult = act['result'] as { content: Array<{ text: string }>; isError?: boolean }
         const actPayload = JSON.parse(actResult.content[0]?.text ?? '{}') as { error?: { code?: string } }
         assert(
           actPayload.error?.code === 'LEASE_LOST' || actPayload.error?.code === 'NOT_LENT',
-          `收回后 page.act 应失败，实际 ${JSON.stringify(actPayload)}`,
+          `收回后 page_act 应失败，实际 ${JSON.stringify(actPayload)}`,
         )
         const reclaimIntents = deps.auditLog
           .readAll()
-          .filter((line) => line.capability === 'tab.reclaim' && line.phase === 'intent')
-        assert(reclaimIntents.length === reclaimIntentsBefore + 1, '一击收回应只记一条 tab.reclaim intent')
+          .filter((line) => line.capability === 'tab_reclaim' && line.phase === 'intent')
+        assert(reclaimIntents.length === reclaimIntentsBefore + 1, '一击收回应只记一条 tab_reclaim intent')
         mcp.close()
       })
 
@@ -4191,7 +4201,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         const lendActive = (): boolean =>
           snapshot().window.tabs.find((tab) => tab.tabId === activeTabId)?.lendStatus === 'active'
         const reclaimCount = (): number =>
-          deps.auditLog.readAll().filter((line) => line.capability === 'tab.reclaim' && line.phase === 'intent').length
+          deps.auditLog.readAll().filter((line) => line.capability === 'tab_reclaim' && line.phase === 'intent').length
         const pairing = deps.control.pairing.create({ displayName: 'Grace Harness', harnessKind: 'generic' })
         const clientId = pairing.pairing.clientId
         deps.control.grants.createFromTemplate({
@@ -4209,10 +4219,10 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         try {
           const requestLend = async (): Promise<void> => {
             await mcp.request('tools/call', {
-              name: 'tab.requestLend',
+              name: 'tab_requestLend',
               arguments: { tabId: activeTabId, reason: 'activation-grace' },
             })
-            await invokeOk('tab.approveLend', { tabId: activeTabId })
+            await invokeOk('tab_approveLend', { tabId: activeTabId })
             assert(await waitFor(lendActive), '借出未在超时内生效')
           }
           await requestLend()
@@ -4245,7 +4255,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
             true,
           )
           assert(await waitFor(() => !lendActive(), 5_000), '第二次点击未收回')
-          assert(reclaimCount() === intentsBefore + 1, '真实收回应只记一条 tab.reclaim intent')
+          assert(reclaimCount() === intentsBefore + 1, '真实收回应只记一条 tab_reclaim intent')
 
           // 失焦后的键盘输入不享受宽限：立即收回。
           await requestLend()
@@ -4263,8 +4273,8 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
       })
 
       await record('runtime.overlay-crash-keeps-decision', async () => {
-        const created = await invokeOk<{ sessionId: string }>('session.create', { name: '崩溃存活夹具' })
-        const pending = await invokeOk<{ pending?: boolean; decisionId?: string }>('session.delete', {
+        const created = await invokeOk<{ sessionId: string }>('session_create', { name: '崩溃存活夹具' })
+        const pending = await invokeOk<{ pending?: boolean; decisionId?: string }>('session_delete', {
           sessionId: created.sessionId,
         })
         assert(pending.pending === true && typeof pending.decisionId === 'string', '未生成未决决定')
@@ -4279,12 +4289,12 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           ),
         )
         assert(survived, 'overlay 崩溃后未决决定应仍在')
-        await invokeOk('ui.resolveDecision', { decisionId: pending.decisionId, actionId: 'cancel' })
+        await invokeOk('ui_resolveDecision', { decisionId: pending.decisionId, actionId: 'cancel' })
       })
 
       await record('runtime.pending-decision-for-exit', async () => {
-        const created = await invokeOk<{ sessionId: string }>('session.create', { name: '退出过期夹具' })
-        const pending = await invokeOk<{ pending?: boolean; decisionId?: string }>('session.delete', {
+        const created = await invokeOk<{ sessionId: string }>('session_create', { name: '退出过期夹具' })
+        const pending = await invokeOk<{ pending?: boolean; decisionId?: string }>('session_delete', {
           sessionId: created.sessionId,
         })
         assert(pending.pending === true, '退出夹具未留下未决决定')
@@ -4306,9 +4316,9 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
       await record('runtime.windowless-background-tab', async () => {
         const sessionA = snapshot().window.activeSessionId
         assert(typeof sessionA === 'string', '缺少身份 A')
-        const createdB = await invokeOk<{ sessionId: string }>('session.create', { name: '身份B-无窗' })
+        const createdB = await invokeOk<{ sessionId: string }>('session_create', { name: '身份B-无窗' })
         const sessionB = createdB.sessionId
-        await invokeOk('session.switch', { sessionId: sessionA })
+        await invokeOk('session_switch', { sessionId: sessionA })
         assert(snapshot().window.activeSessionId === sessionA, '应切回身份 A，让身份 B 无窗口')
         assert(
           !deps.harness.windowManager
@@ -4340,7 +4350,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         })
         const opened = parseMcpTool(
           await mcp.request('tools/call', {
-            name: 'tab.open',
+            name: 'tab_open',
             arguments: { sessionId: sessionB, url: `${fixture.url}/second`, render: 'background' },
           }),
         )
@@ -4349,23 +4359,23 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         assert(typeof tabId === 'string', '无窗后台标签缺少 tabId')
         const waited = parseMcpTool(
           await mcp.request('tools/call', {
-            name: 'page.wait',
+            name: 'page_wait',
             arguments: { tabId, until: { load: 'complete' }, timeoutMs: 8000 },
           }),
         )
-        assert(waited.isError === false && waited.payload.ok, `page.wait 失败：${JSON.stringify(waited.payload)}`)
-        const snap = parseMcpTool(await mcp.request('tools/call', { name: 'page.snapshot', arguments: { tabId } }))
-        assert(snap.isError === false && snap.payload.ok, `page.snapshot 失败：${JSON.stringify(snap.payload)}`)
+        assert(waited.isError === false && waited.payload.ok, `page_wait 失败：${JSON.stringify(waited.payload)}`)
+        const snap = parseMcpTool(await mcp.request('tools/call', { name: 'page_snapshot', arguments: { tabId } }))
+        assert(snap.isError === false && snap.payload.ok, `page_snapshot 失败：${JSON.stringify(snap.payload)}`)
         const found = parseMcpTool(
           await mcp.request('tools/call', {
-            name: 'page.findInPage',
+            name: 'page_findInPage',
             arguments: { tabId, query: FIXTURE_SECOND_TITLE },
           }),
         )
-        assert(found.isError === false && found.payload.ok, `page.findInPage 失败：${JSON.stringify(found.payload)}`)
+        assert(found.isError === false && found.payload.ok, `page_findInPage 失败：${JSON.stringify(found.payload)}`)
         const matches = (found.payload.data as { matches?: number } | undefined)?.matches ?? 0
         assert(matches > 0, `页内查找未命中夹具标题，matches=${matches}`)
-        const closed = parseMcpTool(await mcp.request('tools/call', { name: 'tab.close', arguments: { tabId } }))
+        const closed = parseMcpTool(await mcp.request('tools/call', { name: 'tab_close', arguments: { tabId } }))
         assert(closed.isError === false && closed.payload.ok, '无窗后台关标签失败')
         mcp.close()
       })
@@ -4377,9 +4387,9 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         const sessionA = snapshot().window.activeSessionId
         const humanTabId = snapshot().window.activeTabId
         assert(typeof sessionA === 'string' && typeof humanTabId === 'string', '缺少身份 A / 人标签')
-        const createdB = await invokeOk<{ sessionId: string }>('session.create', { name: '身份B-切窗' })
+        const createdB = await invokeOk<{ sessionId: string }>('session_create', { name: '身份B-切窗' })
         const sessionB = createdB.sessionId
-        await invokeOk('session.switch', { sessionId: sessionA })
+        await invokeOk('session_switch', { sessionId: sessionA })
         const pairing = deps.control.pairing.create({
           displayName: 'Survive Harness',
           harnessKind: 'generic',
@@ -4404,7 +4414,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         })
         const opened = parseMcpTool(
           await mcp.request('tools/call', {
-            name: 'tab.open',
+            name: 'tab_open',
             arguments: { sessionId: sessionA, url: `${fixture.url}/second`, render: 'background' },
           }),
         )
@@ -4413,33 +4423,33 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         assert(typeof backgroundTabId === 'string', '后台标签缺少 tabId')
         const lend = parseMcpTool(
           await mcp.request('tools/call', {
-            name: 'tab.requestLend',
+            name: 'tab_requestLend',
             arguments: { tabId: humanTabId, reason: '跨窗保活' },
           }),
         )
         assert(lend.isError === false && lend.payload.ok, '借用申请失败')
-        await invokeOk('tab.approveLend', { tabId: humanTabId })
+        await invokeOk('tab_approveLend', { tabId: humanTabId })
         const lent = await waitFor(
           () => snapshot().window.tabs.find((tab) => tab.tabId === humanTabId)?.lendStatus === 'active',
         )
         assert(lent, '借出未生效')
-        await invokeOk('session.switch', { sessionId: sessionB })
+        await invokeOk('session_switch', { sessionId: sessionB })
         assert(snapshot().window.activeSessionId === sessionB, '窗口 1 应切到身份 B')
-        const window2 = await invokeOk<{ windowId: string }>('app.newWindow', { sessionId: sessionA })
+        const window2 = await invokeOk<{ windowId: string }>('app_newWindow', { sessionId: sessionA })
         assert(window2.windowId !== window1, '应新开身份 A 的第二窗口')
         await deps.harness.closeWindow(window1)
         await waitFor(() => !deps.harness.windowManager.listWindowIds().includes(window1))
         const listed = parseMcpTool(
-          await mcp.request('tools/call', { name: 'tab.list', arguments: { sessionId: sessionA } }),
+          await mcp.request('tools/call', { name: 'tab_list', arguments: { sessionId: sessionA } }),
         )
-        assert(listed.isError === false && listed.payload.ok, 'tab.list(A) 失败')
+        assert(listed.isError === false && listed.payload.ok, 'tab_list(A) 失败')
         const tabs = ((listed.payload.data as { tabs?: Array<{ tabId: string }> } | undefined)?.tabs ?? []).map(
           (tab) => tab.tabId,
         )
         assert(tabs.includes(humanTabId), '关窗后借出标签丢失')
         assert(tabs.includes(backgroundTabId), '关窗后后台标签丢失')
-        await invokeOk('tab.reclaim', { tabId: humanTabId })
-        await mcp.request('tools/call', { name: 'tab.close', arguments: { tabId: backgroundTabId } })
+        await invokeOk('tab_reclaim', { tabId: humanTabId })
+        await mcp.request('tools/call', { name: 'tab_close', arguments: { tabId: backgroundTabId } })
         mcp.close()
       })
 
@@ -4450,17 +4460,17 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         const revisionBefore = snapshot().window.bookmarksRevision
         const bookmarkIntentsBefore = deps.auditLog
           .readAll()
-          .filter((line) => line.capability === 'bookmark.add' && line.phase === 'intent').length
+          .filter((line) => line.capability === 'bookmark_add' && line.phase === 'intent').length
         const bookmarkResultsBefore = deps.auditLog
           .readAll()
-          .filter((line) => line.capability === 'bookmark.add' && line.phase === 'result').length
-        await invokeOk('bookmark.add', {
+          .filter((line) => line.capability === 'bookmark_add' && line.phase === 'result').length
+        await invokeOk('bookmark_add', {
           sessionId,
           title: active.title === '' ? active.url : active.title,
           url: active.url.startsWith('http') ? active.url : `${fixture.url}/`,
         })
         assert(snapshot().window.bookmarksRevision === revisionBefore + 1, 'bookmarkRevision 未递增')
-        const bookmarkLines = deps.auditLog.readAll().filter((line) => line.capability === 'bookmark.add')
+        const bookmarkLines = deps.auditLog.readAll().filter((line) => line.capability === 'bookmark_add')
         assert(
           bookmarkLines.filter((line) => line.phase === 'intent').length === bookmarkIntentsBefore + 1,
           '收藏当前页缺少 intent 审计',
@@ -4472,10 +4482,10 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
 
         const navIntentsBefore = deps.auditLog
           .readAll()
-          .filter((line) => line.capability === 'nav.go' && line.phase === 'intent').length
+          .filter((line) => line.capability === 'nav_go' && line.phase === 'intent').length
         const navResultsBefore = deps.auditLog
           .readAll()
-          .filter((line) => line.capability === 'nav.go' && line.phase === 'result').length
+          .filter((line) => line.capability === 'nav_go' && line.phase === 'result').length
         handleOpenUrl(
           {
             getRuntime: (): MenuRuntime => ({
@@ -4489,17 +4499,17 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         const navigated = await waitFor(() =>
           snapshot().window.tabs.some((tab) => tab.title.includes(FIXTURE_SECOND_TITLE)),
         )
-        assert(navigated, 'open-url / nav.go 未导航到第二页')
-        const navLines = deps.auditLog.readAll().filter((line) => line.capability === 'nav.go')
+        assert(navigated, 'open-url / nav_go 未导航到第二页')
+        const navLines = deps.auditLog.readAll().filter((line) => line.capability === 'nav_go')
         assert(
           navLines.filter((line) => line.phase === 'intent').length === navIntentsBefore + 1,
-          'open-url 缺少 nav.go intent 审计',
+          'open-url 缺少 nav_go intent 审计',
         )
         assert(
           navLines.filter((line) => line.phase === 'result').length === navResultsBefore + 1,
-          'open-url 缺少 nav.go result 审计',
+          'open-url 缺少 nav_go result 审计',
         )
-        await invokeOk('nav.go', { input: `${fixture.url}/` })
+        await invokeOk('nav_go', { input: `${fixture.url}/` })
         await waitFor(() => snapshot().window.tabs.some((tab) => tab.title.includes(FIXTURE_HOME_TITLE)))
       })
 
@@ -4507,7 +4517,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         const sessionId = snapshot().window.activeSessionId
         const tabId = snapshot().window.activeTabId
         assert(typeof sessionId === 'string' && typeof tabId === 'string', '缺少当前标签')
-        await invokeOk('nav.go', { input: `${fixture.url}/find-isolate` })
+        await invokeOk('nav_go', { input: `${fixture.url}/find-isolate` })
         const loaded = await waitFor(() =>
           snapshot().window.tabs.some((tab) => tab.tabId === tabId && tab.title.includes('查找隔离页')),
         )
@@ -4515,7 +4525,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         const vpHeightBeforeFind = (await exec(
           `Math.round(document.querySelector('.shell-page-viewport')?.getBoundingClientRect().height ?? 0)`,
         )) as number
-        await invokeOk('find.start', { query: 'foo' })
+        await invokeOk('find_start', { query: 'foo' })
         const humanFindReady = await waitFor(
           () =>
             snapshot().window.find.open === true &&
@@ -4554,13 +4564,13 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         })
         const found = parseMcpTool(
           await mcp.request('tools/call', {
-            name: 'page.findInPage',
+            name: 'page_findInPage',
             arguments: { tabId, query: 'bar' },
           }),
         )
-        assert(found.isError === false && found.payload.ok, `page.findInPage 失败：${JSON.stringify(found.payload)}`)
+        assert(found.isError === false && found.payload.ok, `page_findInPage 失败：${JSON.stringify(found.payload)}`)
         const matches = (found.payload.data as { matches?: number } | undefined)?.matches ?? 0
-        assert(matches === 3, `page.findInPage 应命中 3 处 bar，实际 ${matches}`)
+        assert(matches === 3, `page_findInPage 应命中 3 处 bar，实际 ${matches}`)
         const after = snapshot().window.find
         assert(after.open === humanFind.open, '人类查找条 open 被污染')
         assert(after.query === humanFind.query, `人类查找条 query 被改成 ${after.query}`)
@@ -4570,8 +4580,8 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           `人类查找条 activeMatchOrdinal 被改成 ${after.activeMatchOrdinal}`,
         )
         mcp.close()
-        await invokeOk('find.stop', {})
-        await invokeOk('nav.go', { input: `${fixture.url}/` })
+        await invokeOk('find_stop', {})
+        await invokeOk('nav_go', { input: `${fixture.url}/` })
         await waitFor(() => snapshot().window.tabs.some((tab) => tab.title.includes(FIXTURE_HOME_TITLE)))
       })
 
@@ -4582,7 +4592,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         const pageWc = deps.harness.sessionHost.sessionRuntime.webContentsFor(tabId)
 
         // 1) 右侧停靠打开
-        const openedRight = await invokeOk<{ open: boolean; dock: string; sizePx: number }>('devtools.toggle', {
+        const openedRight = await invokeOk<{ open: boolean; dock: string; sizePx: number }>('devtools_toggle', {
           action: 'open',
           dock: 'right',
         })
@@ -4599,19 +4609,19 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         assert(rightReady, `右侧停靠投影未生效：${JSON.stringify(snapshot().window.devTools)}`)
 
         // 2) right → bottom 原地重排 + 拖拽 resize
-        const movedBottom = await invokeOk<{ open: boolean; dock: string }>('devtools.toggle', {
+        const movedBottom = await invokeOk<{ open: boolean; dock: string }>('devtools_toggle', {
           action: 'set-dock',
           dock: 'bottom',
         })
         assert(movedBottom.open === true && movedBottom.dock === 'bottom', '切底部停靠后应保持打开')
-        await invokeOk('devtools.toggle', { action: 'resize', sizePx: 260 })
+        await invokeOk('devtools_toggle', { action: 'resize', sizePx: 260 })
         assert(
           snapshot().window.devTools?.sizePx === 260,
           `resize 未生效：${JSON.stringify(snapshot().window.devTools)}`,
         )
 
         // 3) Electron 45 停靠态下 isDevToolsOpened() 返回 false 时 toggle 仍必须能彻底关闭
-        const toggledClose = await invokeOk<{ open: boolean; tabId: string | null }>('devtools.toggle', {})
+        const toggledClose = await invokeOk<{ open: boolean; tabId: string | null }>('devtools_toggle', {})
         assert(
           toggledClose.open === false && toggledClose.tabId === null,
           `停靠态 toggle 应关闭：${JSON.stringify(toggledClose)}`,
@@ -4619,16 +4629,16 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         assert((snapshot().window.devTools?.appliedSizePx ?? 0) === 0, '关闭停靠后 appliedSizePx 应归零')
 
         // 4) 停靠 → 独立窗（验证销毁旧 devtoolsView 后 Electron 真能弹出独立窗）
-        await invokeOk('devtools.toggle', { action: 'open', dock: 'right' })
-        await invokeOk('devtools.toggle', { action: 'set-dock', dock: 'detach' })
+        await invokeOk('devtools_toggle', { action: 'open', dock: 'right' })
+        await invokeOk('devtools_toggle', { action: 'set-dock', dock: 'detach' })
         const detachedOpened = await waitFor(() => pageWc.isDevToolsOpened() === true, 4_000)
         assert(detachedOpened, '停靠切独立窗后未能弹出独立 DevTools（旧 devtoolsView 未解绑）')
-        await invokeOk('devtools.toggle', { action: 'close' })
+        await invokeOk('devtools_toggle', { action: 'close' })
         const detachedClosed = await waitFor(() => pageWc.isDevToolsOpened() === false, 3_000)
         assert(detachedClosed, '独立 DevTools 未关闭')
 
         // 5) 停靠态下借出标签：approveLend 自动温和关闭 DevTools 且不撞 CDP，借出期拒绝重开
-        await invokeOk('devtools.toggle', { action: 'open', dock: 'right' })
+        await invokeOk('devtools_toggle', { action: 'open', dock: 'right' })
         const pairing = deps.control.pairing.create({
           displayName: 'DevTools Lend Harness',
           harnessKind: 'generic',
@@ -4648,7 +4658,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           })
           const lendReq = parseMcpTool(
             await mcp.request('tools/call', {
-              name: 'tab.requestLend',
+              name: 'tab_requestLend',
               arguments: { tabId, reason: 'devtools-lend-check' },
             }),
           )
@@ -4656,17 +4666,17 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
             lendReq.isError === false && lendReq.payload.ok,
             `requestLend 失败：${JSON.stringify(lendReq.payload)}`,
           )
-          await invokeOk('tab.approveLend', { tabId })
+          await invokeOk('tab_approveLend', { tabId })
           assert(snapshot().window.devTools?.open === false, '借出后停靠 DevTools 应已自动关闭')
-          const denied = await invoke('devtools.toggle', { action: 'open' })
+          const denied = await invoke('devtools_toggle', { action: 'open' })
           assert(
             denied.ok === false && denied.error.code === 'GRANT_DENIED',
             `借出期开 DevTools 应被拒：${JSON.stringify(denied)}`,
           )
-          await invokeOk('tab.reclaim', { tabId })
+          await invokeOk('tab_reclaim', { tabId })
         } finally {
           mcp.close()
-          await invokeOk('devtools.toggle', { action: 'set-dock', dock: 'right', sizePx: 420 })
+          await invokeOk('devtools_toggle', { action: 'set-dock', dock: 'right', sizePx: 420 })
         }
       })
 
@@ -4701,7 +4711,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
             capabilities: {},
             clientInfo: { name: 'debug-obs' },
           })
-          await invokeOk('nav.go', { input: `${fixture.url}/debug-obs` })
+          await invokeOk('nav_go', { input: `${fixture.url}/debug-obs` })
           const loaded = await waitFor(
             () => snapshot().window.tabs.some((tab) => tab.tabId === tabId && tab.title.includes('调试观测页-完成')),
             5_000,
@@ -4714,19 +4724,19 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
 
           const consoleRes = parseMcpTool(
             await mcp.request('tools/call', {
-              name: 'page.console',
+              name: 'page_console',
               arguments: { tabId, levels: ['error', 'warning'] },
             }),
           )
           assert(
             consoleRes.isError === false && consoleRes.payload.ok,
-            `page.console 失败：${JSON.stringify(consoleRes.payload)}`,
+            `page_console 失败：${JSON.stringify(consoleRes.payload)}`,
           )
           const consoleData = consoleRes.payload.data as {
             untrusted?: boolean
             entries?: Array<{ level: string; message: string }>
           }
-          assert(consoleData.untrusted === true, 'page.console 缺少 untrusted 信封')
+          assert(consoleData.untrusted === true, 'page_console 缺少 untrusted 信封')
           const combinedConsole = (consoleData.entries ?? []).map((e) => e.message).join('\n')
           assert(combinedConsole.includes('E2E_CONSOLE_ERR'), `未捕获控制台错误：${combinedConsole}`)
           assert(!combinedConsole.includes('super_secret_password_99'), 'JSON 密码未脱敏')
@@ -4735,16 +4745,16 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
 
           const netRes = parseMcpTool(
             await mcp.request('tools/call', {
-              name: 'page.network',
+              name: 'page_network',
               arguments: { tabId, status: 'failed' },
             }),
           )
-          assert(netRes.isError === false && netRes.payload.ok, `page.network 失败：${JSON.stringify(netRes.payload)}`)
+          assert(netRes.isError === false && netRes.payload.ok, `page_network 失败：${JSON.stringify(netRes.payload)}`)
           const netData = netRes.payload.data as {
             untrusted?: boolean
             entries?: Array<{ url: string; statusCode: number | null; failed: boolean }>
           }
-          assert(netData.untrusted === true, 'page.network 缺少 untrusted 信封')
+          assert(netData.untrusted === true, 'page_network 缺少 untrusted 信封')
           const apiEntry = (netData.entries ?? []).find((e) => e.url.includes('/debug-api'))
           assert(
             apiEntry !== undefined && apiEntry.statusCode === 500 && apiEntry.failed === true,
@@ -4756,18 +4766,18 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           )
           assert(
             deps.harness.sessionHost.tabGuard.isCdpAttached(tabId) === false,
-            '调用 page.console/page.network 后不得附着 CDP（I12）',
+            '调用 page_console/page_network 后不得附着 CDP（I12）',
           )
 
           // 跨域导航到不同 origin：上一站点的日志与请求必须彻底隔离清零
-          await invokeOk('nav.go', { input: `${origin2Url}/other` })
+          await invokeOk('nav_go', { input: `${origin2Url}/other` })
           const switched = await waitFor(
             () => snapshot().window.tabs.some((tab) => tab.tabId === tabId && tab.title.includes('跨站清空验证页')),
             5_000,
           )
           assert(switched, '跨站清空验证页未加载')
           const afterConsole = parseMcpTool(
-            await mcp.request('tools/call', { name: 'page.console', arguments: { tabId } }),
+            await mcp.request('tools/call', { name: 'page_console', arguments: { tabId } }),
           )
           const afterConsoleText = (
             (afterConsole.payload.data as { entries?: Array<{ message: string }> })?.entries ?? []
@@ -4776,7 +4786,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
             .join('\n')
           assert(!afterConsoleText.includes('E2E_CONSOLE_ERR'), `跨域跳转后泄漏旧站 console：${afterConsoleText}`)
           const afterNet = parseMcpTool(
-            await mcp.request('tools/call', { name: 'page.network', arguments: { tabId, status: 'all' } }),
+            await mcp.request('tools/call', { name: 'page_network', arguments: { tabId, status: 'all' } }),
           )
           const afterNetUrls = ((afterNet.payload.data as { entries?: Array<{ url: string }> })?.entries ?? [])
             .map((e) => e.url)
@@ -4785,7 +4795,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         } finally {
           mcp.close()
           await new Promise<void>((resolve) => origin2Server.close(() => resolve()))
-          await invokeOk('nav.go', { input: `${fixture.url}/` })
+          await invokeOk('nav_go', { input: `${fixture.url}/` })
           await waitFor(() => snapshot().window.tabs.some((tab) => tab.title.includes(FIXTURE_HOME_TITLE)))
         }
       })
@@ -4799,7 +4809,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         })
         deps.control.grants.createFromCard({
           clientId: pairing.pairing.clientId,
-          capability: 'session.create',
+          capability: 'session_create',
           tier: 'system',
           mode: 'day',
         })
@@ -4811,22 +4821,22 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         })
         const created = parseMcpTool(
           await mcp.request('tools/call', {
-            name: 'session.create',
+            name: 'session_create',
             arguments: { name: 'MCP身份-不抢焦点' },
           }),
         )
         assert(
           created.isError === false && created.payload.ok,
-          `MCP session.create 失败：${JSON.stringify(created.payload)}`,
+          `MCP session_create 失败：${JSON.stringify(created.payload)}`,
         )
-        assert(snapshot().window.activeSessionId === activeBefore, 'MCP session.create 不应切换人类窗口身份')
+        assert(snapshot().window.activeSessionId === activeBefore, 'MCP session_create 不应切换人类窗口身份')
         mcp.close()
-        const humanCreated = await invokeOk<{ sessionId: string }>('session.create', {
+        const humanCreated = await invokeOk<{ sessionId: string }>('session_create', {
           name: '人建身份-应切换',
         })
         const switched = await waitFor(() => snapshot().window.activeSessionId === humanCreated.sessionId)
-        assert(switched, '人类 session.create 应切到新身份')
-        await invokeOk('session.switch', { sessionId: activeBefore })
+        assert(switched, '人类 session_create 应切到新身份')
+        await invokeOk('session_switch', { sessionId: activeBefore })
         assert(snapshot().window.activeSessionId === activeBefore, '应切回原身份')
       })
 
@@ -4858,7 +4868,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         })
         const opened = parseMcpTool(
           await mcp.request('tools/call', {
-            name: 'tab.open',
+            name: 'tab_open',
             arguments: { sessionId, url: `${fixture.url}/second`, render: 'background' },
           }),
         )
@@ -4867,46 +4877,46 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         assert(typeof backgroundTabId === 'string', '后台标签缺少 tabId')
         const activated = parseMcpTool(
           await mcp.request('tools/call', {
-            name: 'tab.activate',
+            name: 'tab_activate',
             arguments: { tabId: backgroundTabId },
           }),
         )
-        assert(activated.isError === true || activated.payload.ok === false, '后台标签 tab.activate 应失败')
+        assert(activated.isError === true || activated.payload.ok === false, '后台标签 tab_activate 应失败')
         assert(
           activated.payload.error?.code === 'INVALID_INPUT',
           `后台 activate 错误码应为 INVALID_INPUT，实际 ${JSON.stringify(activated.payload)}`,
         )
         const lend = parseMcpTool(
           await mcp.request('tools/call', {
-            name: 'tab.requestLend',
+            name: 'tab_requestLend',
             arguments: { tabId: humanTabId, reason: 'list-lend' },
           }),
         )
         assert(lend.isError === false && lend.payload.ok, '借用申请失败')
-        await invokeOk('tab.approveLend', { tabId: humanTabId })
+        await invokeOk('tab_approveLend', { tabId: humanTabId })
         const lent = await waitFor(
           () => snapshot().window.tabs.find((tab) => tab.tabId === humanTabId)?.lendStatus === 'active',
         )
         assert(lent, '借出未生效')
-        const listed = parseMcpTool(await mcp.request('tools/call', { name: 'tab.list', arguments: { sessionId } }))
-        assert(listed.isError === false && listed.payload.ok, `tab.list 失败：${JSON.stringify(listed.payload)}`)
+        const listed = parseMcpTool(await mcp.request('tools/call', { name: 'tab_list', arguments: { sessionId } }))
+        assert(listed.isError === false && listed.payload.ok, `tab_list 失败：${JSON.stringify(listed.payload)}`)
         const tabs =
           (listed.payload.data as { tabs?: Array<{ tabId: string; lendStatus?: string }> } | undefined)?.tabs ?? []
         const humanListed = tabs.find((tab) => tab.tabId === humanTabId)
         assert(
           humanListed?.lendStatus === 'active',
-          `tab.list 人的借出标签应含 lendStatus=active，实际 ${JSON.stringify(humanListed)}`,
+          `tab_list 人的借出标签应含 lendStatus=active，实际 ${JSON.stringify(humanListed)}`,
         )
-        await invokeOk('tab.reclaim', { tabId: humanTabId })
+        await invokeOk('tab_reclaim', { tabId: humanTabId })
         await waitFor(() => snapshot().window.tabs.find((tab) => tab.tabId === humanTabId)?.lendStatus === undefined)
         const closed = parseMcpTool(
-          await mcp.request('tools/call', { name: 'tab.close', arguments: { tabId: backgroundTabId } }),
+          await mcp.request('tools/call', { name: 'tab_close', arguments: { tabId: backgroundTabId } }),
         )
         assert(closed.isError === false && closed.payload.ok, '关闭后台标签失败')
         mcp.close()
       })
 
-      // Phase 2：page.evaluate 默认锁死 / 绑定会话永久锁死
+      // Phase 2：page_evaluate 默认锁死 / 绑定会话永久锁死
       await record('mcp.page-evaluate-locked', async () => {
         const sessionId = snapshot().window.activeSessionId
         assert(typeof sessionId === 'string', '缺少活跃会话')
@@ -4928,7 +4938,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         })
         const opened = parseMcpTool(
           await mcp.request('tools/call', {
-            name: 'tab.open',
+            name: 'tab_open',
             arguments: { sessionId, url: `${fixture.url}/second`, render: 'background' },
           }),
         )
@@ -4940,18 +4950,18 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         assert(typeof tabId === 'string', 'evaluate 用例缺少自有标签')
         const denied = parseMcpTool(
           await mcp.request('tools/call', {
-            name: 'page.evaluate',
+            name: 'page_evaluate',
             arguments: { tabId, expression: '1+1' },
           }),
         )
-        assert(denied.isError === true || denied.payload.ok === false, 'page.evaluate 默认应拒绝')
+        assert(denied.isError === true || denied.payload.ok === false, 'page_evaluate 默认应拒绝')
         const code = denied.payload.error?.code
         assert(code === 'GRANT_DENIED', `默认拒绝码应为 GRANT_DENIED，实际 ${JSON.stringify(denied.payload)}`)
-        const bound = await invokeOk<{ sessionId: string }>('session.create', { name: '绑定会话-evaluate' })
-        await invokeOk('session.switch', { sessionId })
+        const bound = await invokeOk<{ sessionId: string }>('session_create', { name: '绑定会话-evaluate' })
+        await invokeOk('session_switch', { sessionId })
         deps.sessions.markEntityBound(bound.sessionId)
-        const humanDenied = await invoke('session.setAllowEvaluate', { sessionId: bound.sessionId, allow: true })
-        assert(!humanDenied.ok, '绑定会话不应允许开启 page.evaluate')
+        const humanDenied = await invoke('session_setAllowEvaluate', { sessionId: bound.sessionId, allow: true })
+        assert(!humanDenied.ok, '绑定会话不应允许开启 page_evaluate')
         mcp.close()
       })
 
@@ -4977,7 +4987,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         try {
           const opened = parseMcpTool(
             await mcp.request('tools/call', {
-              name: 'tab.open',
+              name: 'tab_open',
               arguments: { sessionId, url: `${fixture.url}/read-act`, render: 'background' },
             }),
           )
@@ -4993,11 +5003,11 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           const takeSnap = async (mode?: 'interactive' | 'full') => {
             const resp = parseMcpTool(
               await mcp.request('tools/call', {
-                name: 'page.snapshot',
+                name: 'page_snapshot',
                 arguments: { tabId, ...(mode !== undefined ? { mode } : {}) },
               }),
             )
-            assert(resp.isError === false && resp.payload.ok, `page.snapshot 失败：${JSON.stringify(resp.payload)}`)
+            assert(resp.isError === false && resp.payload.ok, `page_snapshot 失败：${JSON.stringify(resp.payload)}`)
             return resp.payload.data as { docGen: string; nodes: SnapNode[] }
           }
           const snap1 = await takeSnap()
@@ -5023,7 +5033,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           assert(pointerNode !== undefined, 'cursor:pointer 容器未被收录')
           const pointerAct = parseMcpTool(
             await mcp.request('tools/call', {
-              name: 'page.act',
+              name: 'page_act',
               arguments: { tabId, kind: 'click', ref: pointerNode.ref },
             }),
           )
@@ -5042,7 +5052,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           assert(shadowNode !== undefined, 'Shadow DOM 按钮未被收录')
           const shadowAct = parseMcpTool(
             await mcp.request('tools/call', {
-              name: 'page.act',
+              name: 'page_act',
               arguments: { tabId, kind: 'click', ref: shadowNode.ref },
             }),
           )
@@ -5061,7 +5071,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           assert(cbNode !== undefined, '样式化 checkbox 未被收录')
           const cbAct = parseMcpTool(
             await mcp.request('tools/call', {
-              name: 'page.act',
+              name: 'page_act',
               arguments: { tabId, kind: 'click', ref: cbNode.ref },
             }),
           )
@@ -5077,7 +5087,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           assert(occludedNode !== undefined, '被遮挡按钮未出现在快照')
           const occludedAct = parseMcpTool(
             await mcp.request('tools/call', {
-              name: 'page.act',
+              name: 'page_act',
               arguments: { tabId, kind: 'click', ref: occludedNode.ref },
             }),
           )
@@ -5104,7 +5114,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           assert(hoverNode !== undefined, '快照缺少悬浮菜单按钮')
           const hoverAct = parseMcpTool(
             await mcp.request('tools/call', {
-              name: 'page.act',
+              name: 'page_act',
               arguments: { tabId, kind: 'hover', ref: hoverNode.ref },
             }),
           )
@@ -5120,7 +5130,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           assert(editNode !== undefined, '快照缺少备注输入框')
           const typeAct = parseMcpTool(
             await mcp.request('tools/call', {
-              name: 'page.act',
+              name: 'page_act',
               arguments: { tabId, kind: 'type', ref: editNode.ref, value: '追加' },
             }),
           )
@@ -5130,7 +5140,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
 
           const fillAct = parseMcpTool(
             await mcp.request('tools/call', {
-              name: 'page.act',
+              name: 'page_act',
               arguments: { tabId, kind: 'fill', ref: editNode.ref, value: '覆盖新值' },
             }),
           )
@@ -5141,7 +5151,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           // 8) press 组合键（Control+a）
           const pressAct = parseMcpTool(
             await mcp.request('tools/call', {
-              name: 'page.act',
+              name: 'page_act',
               arguments: { tabId, kind: 'press', ref: editNode.ref, value: 'Control+a' },
             }),
           )
@@ -5164,7 +5174,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           assert(dblNode !== undefined, '快照缺少双击按钮')
           const dblAct = parseMcpTool(
             await mcp.request('tools/call', {
-              name: 'page.act',
+              name: 'page_act',
               arguments: { tabId, kind: 'click', ref: dblNode.ref, clickCount: 2 },
             }),
           )
@@ -5175,10 +5185,10 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           )
           assert(dblCount === '1', `clickCount:2 未触发 dblclick，计数：${String(dblCount)}`)
 
-          // 10) 跨文档导航后，拿旧文档的 <oldDocGen>:e... 调 page.act 必返 STALE_REF
+          // 10) 跨文档导航后，拿旧文档的 <oldDocGen>:e... 调 page_act 必返 STALE_REF
           const navResp = parseMcpTool(
             await mcp.request('tools/call', {
-              name: 'page.navigate',
+              name: 'page_navigate',
               arguments: { tabId, url: `${fixture.url}/second` },
             }),
           )
@@ -5187,7 +5197,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           assert(snapAfterNav.docGen !== snap1.docGen, '导航后 docGen 应变化')
           const staleAct = parseMcpTool(
             await mcp.request('tools/call', {
-              name: 'page.act',
+              name: 'page_act',
               arguments: { tabId, kind: 'click', ref: durable1.ref },
             }),
           )
@@ -5195,17 +5205,17 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
             staleAct.isError === true && staleAct.payload.error?.code === 'STALE_REF',
             `跨文档旧 ref 应返 STALE_REF，实际 ${JSON.stringify(staleAct.payload)}`,
           )
-          await mcp.request('tools/call', { name: 'tab.close', arguments: { tabId } })
+          await mcp.request('tools/call', { name: 'tab_close', arguments: { tabId } })
         } finally {
           mcp.close()
         }
       })
 
-      // 46.6 规格 0016 §5.1：未借出人标签上 page.read 零 CDP attach（I12）、只读审计与金丝雀零泄漏（S1/I20）
+      // 46.6 规格 0016 §5.1：未借出人标签上 page_read 零 CDP attach（I12）、只读审计与金丝雀零泄漏（S1/I20）
       await record('page.read-unlent-and-canary', async () => {
         const sessionId = snapshot().window.activeSessionId
         assert(typeof sessionId === 'string', '缺少活跃身份')
-        const opened = await invokeOk<{ tabId: string }>('tab.open', { url: `${fixture.url}/read-act` })
+        const opened = await invokeOk<{ tabId: string }>('tab_open', { url: `${fixture.url}/read-act` })
         const humanTabId = opened.tabId
         await waitFor(() =>
           snapshot().window.tabs.some(
@@ -5230,13 +5240,13 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           assert(!deps.harness.isCdpAttached(humanTabId), '未借出人标签读取前不应附着 CDP')
           const readText = parseMcpTool(
             await mcp.request('tools/call', {
-              name: 'page.read',
+              name: 'page_read',
               arguments: { tabId: humanTabId, mode: 'text' },
             }),
           )
           assert(
             readText.isError === false && readText.payload.ok,
-            `page.read(text) 失败：${JSON.stringify(readText.payload)}`,
+            `page_read(text) 失败：${JSON.stringify(readText.payload)}`,
           )
           const textData = readText.payload.data as {
             untrusted: boolean
@@ -5244,57 +5254,57 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
             content: string
             headings?: Array<{ level: number; text: string }>
           }
-          assert(textData.untrusted === true, 'page.read 缺少 untrusted 信封')
-          assert(textData.mode === 'text', `page.read mode 异常：${textData.mode}`)
-          assert(textData.content.includes('可见正文段落'), `page.read 正文未提取可见段落：${textData.content}`)
+          assert(textData.untrusted === true, 'page_read 缺少 untrusted 信封')
+          assert(textData.mode === 'text', `page_read mode 异常：${textData.mode}`)
+          assert(textData.content.includes('可见正文段落'), `page_read 正文未提取可见段落：${textData.content}`)
 
           const readOutline = parseMcpTool(
             await mcp.request('tools/call', {
-              name: 'page.read',
+              name: 'page_read',
               arguments: { tabId: humanTabId, mode: 'outline' },
             }),
           )
           assert(
             readOutline.isError === false && readOutline.payload.ok,
-            `page.read(outline) 失败：${JSON.stringify(readOutline.payload)}`,
+            `page_read(outline) 失败：${JSON.stringify(readOutline.payload)}`,
           )
           const outlineData = readOutline.payload.data as {
             mode: string
             content: string
             headings?: Array<{ level: number; text: string }>
           }
-          assert(outlineData.mode === 'outline', `page.read outline mode 异常：${outlineData.mode}`)
+          assert(outlineData.mode === 'outline', `page_read outline mode 异常：${outlineData.mode}`)
           assert(
             outlineData.content.includes('读控核心自测页') ||
               Boolean(outlineData.headings?.some((h) => h.text.includes('读控核心自测页'))),
-            `page.read outline 未包含标题：${JSON.stringify(outlineData)}`,
+            `page_read outline 未包含标题：${JSON.stringify(outlineData)}`,
           )
 
-          assert(!deps.harness.isCdpAttached(humanTabId), '未借出人标签调 page.read 后严禁附着 CDP（I12）')
-          assert(deps.harness.auditTypes().includes('page_read'), 'page.read 未写入 page_read 审计事件')
+          assert(!deps.harness.isCdpAttached(humanTabId), '未借出人标签调 page_read 后严禁附着 CDP（I12）')
+          assert(deps.harness.auditTypes().includes('page_read'), 'page_read 未写入 page_read 审计事件')
           assert(
             await waitFor(
               () => snapshot().window.tabs.find((tab) => tab.tabId === humanTabId)?.lastReadBy?.clientId === clientId,
             ),
-            '未借出人标签调 page.read 后未触发 3 秒已被读取提示',
+            '未借出人标签调 page_read 后未触发 3 秒已被读取提示',
           )
 
           const snapUnlent = parseMcpTool(
             await mcp.request('tools/call', {
-              name: 'page.snapshot',
+              name: 'page_snapshot',
               arguments: { tabId: humanTabId },
             }),
           )
           assert(snapUnlent.isError === false && snapUnlent.payload.ok, '未借出人标签快照失败')
-          assert(!deps.harness.isCdpAttached(humanTabId), '未借出人标签调 page.snapshot 后严禁附着 CDP（I12）')
+          assert(!deps.harness.isCdpAttached(humanTabId), '未借出人标签调 page_snapshot 后严禁附着 CDP（I12）')
 
           const combined = JSON.stringify([readText.payload, readOutline.payload, snapUnlent.payload])
           for (const canary of ['CANARY_READ_PASS_9981', 'CANARY_READ_OTP_7742', 'CANARY_READ_HIDDEN_5519']) {
-            assert(!combined.includes(canary), `敏感金丝雀从 page.read / page.snapshot 泄漏：${canary}`)
+            assert(!combined.includes(canary), `敏感金丝雀从 page_read / page_snapshot 泄漏：${canary}`)
           }
         } finally {
           mcp.close()
-          await invoke('tab.close', { tabId: humanTabId })
+          await invoke('tab_close', { tabId: humanTabId })
         }
       })
 
@@ -5401,8 +5411,8 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
             value?: string
             sensitivity: string
           }
-          // 1) 未借出人标签：验证 page.snapshot / page.read / page.screenshot 多帧聚合 + 零 CDP（I12）+ 金丝雀零泄漏（S1/I20）
-          const humanOpened = await invokeOk<{ tabId: string }>('tab.open', { url: hostPageUrl })
+          // 1) 未借出人标签：验证 page_snapshot / page_read / page_screenshot 多帧聚合 + 零 CDP（I12）+ 金丝雀零泄漏（S1/I20）
+          const humanOpened = await invokeOk<{ tabId: string }>('tab_open', { url: hostPageUrl })
           humanTabId = humanOpened.tabId
           await waitFor(() =>
             snapshot().window.tabs.some(
@@ -5416,7 +5426,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           assert(
             await waitFor(async () => {
               const r = parseMcpTool(
-                await mcp.request('tools/call', { name: 'page.snapshot', arguments: { tabId: humanTabId } }),
+                await mcp.request('tools/call', { name: 'page_snapshot', arguments: { tabId: humanTabId } }),
               )
               if (r.isError || !r.payload.ok) return false
               const d = r.payload.data as typeof unlentSnapData
@@ -5435,21 +5445,21 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           assert(!deps.harness.isCdpAttached(humanTabId), '未借出人标签多帧 snapshot 后严禁挂 CDP（I12）')
           const oopifRead = parseMcpTool(
             await mcp.request('tools/call', {
-              name: 'page.read',
+              name: 'page_read',
               arguments: { tabId: humanTabId, mode: 'text' },
             }),
           )
-          assert(oopifRead.isError === false && oopifRead.payload.ok, '未借出标签多帧 page.read 失败')
+          assert(oopifRead.isError === false && oopifRead.payload.ok, '未借出标签多帧 page_read 失败')
           const oopifReadData = oopifRead.payload.data as { content: string; frames?: Array<{ frameId: string }> }
           assert(
             oopifReadData.content.includes('跨源子帧正文内容'),
-            `多帧 page.read 未包含跨源子帧正文：${oopifReadData.content}`,
+            `多帧 page_read 未包含跨源子帧正文：${oopifReadData.content}`,
           )
           assert(
             oopifReadData.content.includes('同源子帧正文'),
-            `多帧 page.read 未包含同源子帧正文：${oopifReadData.content}`,
+            `多帧 page_read 未包含同源子帧正文：${oopifReadData.content}`,
           )
-          assert(!deps.harness.isCdpAttached(humanTabId), '未借出人标签多帧 page.read 后严禁挂 CDP（I12）')
+          assert(!deps.harness.isCdpAttached(humanTabId), '未借出人标签多帧 page_read 后严禁挂 CDP（I12）')
           assert(
             await waitFor(
               () => snapshot().window.tabs.find((tab) => tab.tabId === humanTabId)?.lastReadBy?.clientId === clientId,
@@ -5458,11 +5468,11 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           )
           if (!HEADLESS) {
             const shot = parseMcpTool(
-              await mcp.request('tools/call', { name: 'page.screenshot', arguments: { tabId: humanTabId } }),
+              await mcp.request('tools/call', { name: 'page_screenshot', arguments: { tabId: humanTabId } }),
             )
             assert(
               shot.isError === false && shot.payload.ok,
-              `多帧 page.screenshot 失败：${JSON.stringify(shot.payload)}`,
+              `多帧 page_screenshot 失败：${JSON.stringify(shot.payload)}`,
             )
             const shotData = shot.payload.data as { masked: boolean; maskedCount: number }
             assert(
@@ -5478,7 +5488,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           // 2) 客户端自有后台标签：验证跨源 OOPIF 坐标换算、填表/追加/下拉、父弹窗遮挡零误聚焦、子帧独立导航 STALE_REF
           const openedBg = parseMcpTool(
             await mcp.request('tools/call', {
-              name: 'tab.open',
+              name: 'tab_open',
               arguments: { sessionId, url: hostPageUrl, render: 'background' },
             }),
           )
@@ -5489,7 +5499,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           assert(
             await waitFor(async () => {
               const r = parseMcpTool(
-                await mcp.request('tools/call', { name: 'page.snapshot', arguments: { tabId: bgTabId } }),
+                await mcp.request('tools/call', { name: 'page_snapshot', arguments: { tabId: bgTabId } }),
               )
               if (r.isError || !r.payload.ok) return false
               const d = r.payload.data as typeof bgSnap
@@ -5508,11 +5518,11 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           if (HEADLESS) {
             // 无头模式下人标签无窗口 display surface，改在 OSR 后台标签验证跨源 OOPIF 敏感框截图遮罩
             const bgShot = parseMcpTool(
-              await mcp.request('tools/call', { name: 'page.screenshot', arguments: { tabId: bgTabId } }),
+              await mcp.request('tools/call', { name: 'page_screenshot', arguments: { tabId: bgTabId } }),
             )
             assert(
               bgShot.isError === false && bgShot.payload.ok,
-              `后台 OSR 多帧 page.screenshot 失败：${JSON.stringify(bgShot.payload)}`,
+              `后台 OSR 多帧 page_screenshot 失败：${JSON.stringify(bgShot.payload)}`,
             )
             const bgShotData = bgShot.payload.data as { masked: boolean; maskedCount: number }
             assert(
@@ -5540,7 +5550,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
 
           const sameClick = parseMcpTool(
             await mcp.request('tools/call', {
-              name: 'page.act',
+              name: 'page_act',
               arguments: { tabId: bgTabId, kind: 'click', ref: sameBtn.ref },
             }),
           )
@@ -5551,7 +5561,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
 
           const oopifClick = parseMcpTool(
             await mcp.request('tools/call', {
-              name: 'page.act',
+              name: 'page_act',
               arguments: { tabId: bgTabId, kind: 'click', ref: oopifBtn.ref },
             }),
           )
@@ -5562,7 +5572,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
 
           const oopifFill = parseMcpTool(
             await mcp.request('tools/call', {
-              name: 'page.act',
+              name: 'page_act',
               arguments: { tabId: bgTabId, kind: 'fill', ref: oopifInput.ref, value: 'cross' },
             }),
           )
@@ -5573,7 +5583,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
 
           const oopifType = parseMcpTool(
             await mcp.request('tools/call', {
-              name: 'page.act',
+              name: 'page_act',
               arguments: { tabId: bgTabId, kind: 'type', ref: oopifInput.ref, value: '-origin' },
             }),
           )
@@ -5584,7 +5594,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
 
           const oopifSelect = parseMcpTool(
             await mcp.request('tools/call', {
-              name: 'page.act',
+              name: 'page_act',
               arguments: { tabId: bgTabId, kind: 'select', ref: oopifSel.ref, value: '选项乙' },
             }),
           )
@@ -5594,7 +5604,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           )
 
           const verifyRead = parseMcpTool(
-            await mcp.request('tools/call', { name: 'page.snapshot', arguments: { tabId: bgTabId, mode: 'full' } }),
+            await mcp.request('tools/call', { name: 'page_snapshot', arguments: { tabId: bgTabId, mode: 'full' } }),
           )
           assert(verifyRead.isError === false && verifyRead.payload.ok, '跨源操作后复读快照失败')
           const verifyNodes = (verifyRead.payload.data as { nodes: SnapNode[] }).nodes
@@ -5618,20 +5628,20 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           // 开启主帧弹窗遮罩 -> fill 跨源 OOPIF 必返 ELEMENT_NOT_ACTIONABLE 且不增加子帧 focus 计数
           const modalOn = parseMcpTool(
             await mcp.request('tools/call', {
-              name: 'page.act',
+              name: 'page_act',
               arguments: { tabId: bgTabId, kind: 'click', ref: toggleModal.ref },
             }),
           )
           assert(modalOn.isError === false && modalOn.payload.ok, '开启父级遮罩失败')
 
           const beforeFocusRead = parseMcpTool(
-            await mcp.request('tools/call', { name: 'page.read', arguments: { tabId: bgTabId, mode: 'text' } }),
+            await mcp.request('tools/call', { name: 'page_read', arguments: { tabId: bgTabId, mode: 'text' } }),
           )
           const beforeText = (beforeFocusRead.payload.data as { content: string }).content
 
           const blockedAct = parseMcpTool(
             await mcp.request('tools/call', {
-              name: 'page.act',
+              name: 'page_act',
               arguments: { tabId: bgTabId, kind: 'fill', ref: oopifInput.ref, value: 'should-not-write' },
             }),
           )
@@ -5649,7 +5659,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
             `父遮挡 occludedBy 摘要异常：${JSON.stringify(blockedDetails)}`,
           )
           const afterFocusRead = parseMcpTool(
-            await mcp.request('tools/call', { name: 'page.read', arguments: { tabId: bgTabId, mode: 'text' } }),
+            await mcp.request('tools/call', { name: 'page_read', arguments: { tabId: bgTabId, mode: 'text' } }),
           )
           assert(
             (afterFocusRead.payload.data as { content: string }).content === beforeText,
@@ -5658,7 +5668,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
 
           // 点击父级弹窗关闭遮罩
           const modalSnap = parseMcpTool(
-            await mcp.request('tools/call', { name: 'page.snapshot', arguments: { tabId: bgTabId } }),
+            await mcp.request('tools/call', { name: 'page_snapshot', arguments: { tabId: bgTabId } }),
           )
           const modalNode = (modalSnap.payload.data as { nodes: SnapNode[] }).nodes.find(
             (n) => n.name === '主帧全局弹窗',
@@ -5666,7 +5676,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           assert(modalNode !== undefined, '快照应能看到父级遮罩弹窗')
           const closeModal = parseMcpTool(
             await mcp.request('tools/call', {
-              name: 'page.act',
+              name: 'page_act',
               arguments: { tabId: bgTabId, kind: 'click', ref: modalNode.ref },
             }),
           )
@@ -5675,7 +5685,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           // 跨源 OOPIF 单独导航到 /oopif-v2 -> 主帧旧 ref 仍可用，旧子帧 ref 必返 STALE_REF
           const navClick = parseMcpTool(
             await mcp.request('tools/call', {
-              name: 'page.act',
+              name: 'page_act',
               arguments: { tabId: bgTabId, kind: 'click', ref: oopifNav.ref },
             }),
           )
@@ -5686,7 +5696,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           assert(
             await waitFor(async () => {
               const r = parseMcpTool(
-                await mcp.request('tools/call', { name: 'page.snapshot', arguments: { tabId: bgTabId } }),
+                await mcp.request('tools/call', { name: 'page_snapshot', arguments: { tabId: bgTabId } }),
               )
               if (r.isError || !r.payload.ok) return false
               return (r.payload.data as { nodes: SnapNode[] }).nodes.some((n) => n.name === '新页按钮')
@@ -5696,7 +5706,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
 
           const staleSubAct = parseMcpTool(
             await mcp.request('tools/call', {
-              name: 'page.act',
+              name: 'page_act',
               arguments: { tabId: bgTabId, kind: 'click', ref: oopifBtn.ref },
             }),
           )
@@ -5707,7 +5717,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
 
           const mainStillWorks = parseMcpTool(
             await mcp.request('tools/call', {
-              name: 'page.act',
+              name: 'page_act',
               arguments: { tabId: bgTabId, kind: 'click', ref: mainKeep.ref },
             }),
           )
@@ -5717,18 +5727,18 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           )
         } finally {
           if (bgTabId !== null) {
-            await mcp.request('tools/call', { name: 'tab.close', arguments: { tabId: bgTabId } }).catch(() => {})
+            await mcp.request('tools/call', { name: 'tab_close', arguments: { tabId: bgTabId } }).catch(() => {})
           }
           mcp.close()
           if (humanTabId !== null) {
-            await invoke('tab.close', { tabId: humanTabId }).catch(() => {})
+            await invoke('tab_close', { tabId: humanTabId }).catch(() => {})
           }
           await new Promise<void>((resolveClose) => hostServer.close(() => resolveClose()))
           await new Promise<void>((resolveClose) => oopifServer.close(() => resolveClose()))
         }
       })
 
-      // 46.8 规格 0018 §5.1：page.wait 动态 SPA 等待语义、零 CDP 真实 networkidle、开放 Shadow DOM 与 WAIT_TIMEOUT
+      // 46.8 规格 0018 §5.1：page_wait 动态 SPA 等待语义、零 CDP 真实 networkidle、开放 Shadow DOM 与 WAIT_TIMEOUT
       await record('page.wait-spa-and-networkidle', async () => {
         const sessionId = snapshot().window.activeSessionId
         assert(typeof sessionId === 'string', '缺少活跃身份')
@@ -5806,11 +5816,11 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         let bgTabId: string | null = null
         try {
           // 1) 未借出人标签：真实 networkidle + textGone + Shadow DOM selectorGone/text + pushState url，全程零 CDP（I12）
-          const humanOpened = await invokeOk<{ tabId: string }>('tab.open', { url: `${waitOrigin}/auto-fetch` })
+          const humanOpened = await invokeOk<{ tabId: string }>('tab_open', { url: `${waitOrigin}/auto-fetch` })
           humanTabId = humanOpened.tabId
           const spaWait = parseMcpTool(
             await mcp.request('tools/call', {
-              name: 'page.wait',
+              name: 'page_wait',
               arguments: {
                 tabId: humanTabId,
                 until: {
@@ -5827,19 +5837,19 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           const waitDoneAt = Date.now()
           assert(
             spaWait.isError === false && spaWait.payload.ok,
-            `SPA page.wait 失败：${JSON.stringify(spaWait.payload)}`,
+            `SPA page_wait 失败：${JSON.stringify(spaWait.payload)}`,
           )
           assert(slowApiCount >= 1 && slowApiEndedAt > 0, '未观测到慢接口 /slow-api 请求')
           assert(
             waitDoneAt - slowApiEndedAt >= 420,
             `networkidle 未等待慢接口结束后满静默窗（实测 ${waitDoneAt - slowApiEndedAt}ms）`,
           )
-          assert(!deps.harness.isCdpAttached(humanTabId), '未借出人标签 page.wait(networkidle) 后严禁挂 CDP（I12）')
+          assert(!deps.harness.isCdpAttached(humanTabId), '未借出人标签 page_wait(networkidle) 后严禁挂 CDP（I12）')
 
           // 2) 客户端自有后台标签：refGone + url 路由变化 + WAIT_TIMEOUT 零明文泄漏（S1/I20）
           const openedBg = parseMcpTool(
             await mcp.request('tools/call', {
-              name: 'tab.open',
+              name: 'tab_open',
               arguments: { sessionId, url: `${waitOrigin}/ref-gone`, render: 'background' },
             }),
           )
@@ -5852,7 +5862,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           assert(
             await waitFor(async () => {
               const r = parseMcpTool(
-                await mcp.request('tools/call', { name: 'page.snapshot', arguments: { tabId: bgTabId } }),
+                await mcp.request('tools/call', { name: 'page_snapshot', arguments: { tabId: bgTabId } }),
               )
               if (r.isError || !r.payload.ok) return false
               const nodes = (r.payload.data as { nodes: SnapNode[] }).nodes
@@ -5869,7 +5879,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           )
           const clicked = parseMcpTool(
             await mcp.request('tools/call', {
-              name: 'page.act',
+              name: 'page_act',
               arguments: { tabId: bgTabId, kind: 'click', ref: dismissRef },
             }),
           )
@@ -5880,7 +5890,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
 
           const refGoneWait = parseMcpTool(
             await mcp.request('tools/call', {
-              name: 'page.wait',
+              name: 'page_wait',
               arguments: {
                 tabId: bgTabId,
                 until: { refGone: ephemeralRef, url: '*/done/*' },
@@ -5890,14 +5900,14 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           )
           assert(
             refGoneWait.isError === false && refGoneWait.payload.ok,
-            `refGone + url page.wait 失败：${JSON.stringify(refGoneWait.payload)}`,
+            `refGone + url page_wait 失败：${JSON.stringify(refGoneWait.payload)}`,
           )
 
           // 3) 无法满足的条件在短 timeout 后返回 WAIT_TIMEOUT（retryable: true）且 details 零文本/URL 泄漏
           const secretNeedle = 'CANARY_WAIT_SECRET_9911'
           const timedOut = parseMcpTool(
             await mcp.request('tools/call', {
-              name: 'page.wait',
+              name: 'page_wait',
               arguments: {
                 tabId: bgTabId,
                 until: { text: secretNeedle, url: '*/never-match/*' },
@@ -5923,11 +5933,11 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           )
         } finally {
           if (bgTabId !== null) {
-            await mcp.request('tools/call', { name: 'tab.close', arguments: { tabId: bgTabId } }).catch(() => {})
+            await mcp.request('tools/call', { name: 'tab_close', arguments: { tabId: bgTabId } }).catch(() => {})
           }
           mcp.close()
           if (humanTabId !== null) {
-            await invoke('tab.close', { tabId: humanTabId }).catch(() => {})
+            await invoke('tab_close', { tabId: humanTabId }).catch(() => {})
           }
           await new Promise<void>((resolveClose) => waitServer.close(() => resolveClose()))
         }
@@ -5946,13 +5956,13 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
         const openedTempIds: string[] = []
         try {
           while (visibleTotal() < limit) {
-            const created = await invokeOk<{ tabId: string }>('tab.open', {
+            const created = await invokeOk<{ tabId: string }>('tab_open', {
               url: 'about:blank',
               activate: false,
             })
             openedTempIds.push(created.tabId)
           }
-          const overflow = await invoke('tab.open', { url: 'about:blank', activate: false })
+          const overflow = await invoke('tab_open', { url: 'about:blank', activate: false })
           assert(
             !overflow.ok && overflow.error.code === 'CAPACITY',
             `超出 50 上限应返回 CAPACITY：${JSON.stringify(overflow)}`,
@@ -5973,14 +5983,14 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           assert(stripMetrics, '满 50 标签时未同时满足「+ 置灰禁用 + 标签条横向可滚 + ≥44px 窗口拖拽保底区」')
         } finally {
           for (const tempId of openedTempIds) {
-            await invoke('tab.close', { tabId: tempId })
+            await invoke('tab_close', { tabId: tempId })
           }
         }
         // 确保退出前当前身份仍保留至少一个固定 + 静音标签供 phase 2 跨重启断言
         const finalActive = snapshot().window.tabs.find((tab) => tab.active) ?? snapshot().window.tabs[0]
         if (finalActive !== undefined) {
-          if (!finalActive.pinned) await invokeOk('tab.togglePin', { tabId: finalActive.tabId })
-          if (!finalActive.muted) await invokeOk('tab.toggleMute', { tabId: finalActive.tabId })
+          if (!finalActive.pinned) await invokeOk('tab_togglePin', { tabId: finalActive.tabId })
+          if (!finalActive.muted) await invokeOk('tab_toggleMute', { tabId: finalActive.tabId })
         }
       })
 
@@ -6026,13 +6036,13 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
       await record('startup.prepare-active-tab', async () => {
         const sessionId = snapshot().window.activeSessionId
         assert(typeof sessionId === 'string', '没有活跃身份')
-        await invokeOk('nav.go', { input: `${fixture.url}/second` })
+        await invokeOk('nav_go', { input: `${fixture.url}/second` })
         const persisted = await waitFor(
           () => deps.store.getSessionLastActiveTabUrl(sessionId) === `${fixture.url}/second`,
         )
         assert(persisted, '退出前激活标签 URL 未写入会话记录')
         // 再开一个后台标签，确保「激活标签」不是标签栈最后一个：恢复逻辑若退化为取末尾会被抓出来。
-        await invokeOk('tab.open', { url: `${fixture.url}/third`, activate: false })
+        await invokeOk('tab_open', { url: `${fixture.url}/third`, activate: false })
         await waitFor(() => snapshot().window.tabs.length >= 2)
         const index = snapshot().window.tabs.findIndex((tab) => tab.active)
         assert(index >= 0 && index < snapshot().window.tabs.length - 1, '准备用例未把激活标签放在非末尾位置')
@@ -6093,7 +6103,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
           await deps.harness.reclaimTab(wid, tabId)
         },
         deleteSession: async (sessionId) => {
-          await invoke('session.delete', { sessionId }).catch(() => undefined)
+          await invoke('session_delete', { sessionId }).catch(() => undefined)
         },
         fixtureUrl: fixture.url,
         userDataDir: app.getPath('userData'),
@@ -6106,7 +6116,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
             await waitFor(() => deps.harness.windowManager.listWindowIds().length > 0)
           }
           if (snapshot().window.activeSessionId !== activeSessionBeforeData) {
-            await invokeOk('session.switch', { sessionId: activeSessionBeforeData })
+            await invokeOk('session_switch', { sessionId: activeSessionBeforeData })
           }
         } catch {
           // 还原会话失败交由后续断言报告
@@ -6118,7 +6128,7 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
             await deps.harness.windowManager.createWindow()
             await waitFor(() => deps.harness.windowManager.listWindowIds().length > 0)
           }
-          await invokeOk('tab.activate', { tabId: activeTabBeforeData })
+          await invokeOk('tab_activate', { tabId: activeTabBeforeData })
           const sessionId = snapshot().window.activeSessionId
           const expectedUrl = latestActiveTabUrl
           if (typeof sessionId === 'string' && typeof expectedUrl === 'string') {
@@ -6254,9 +6264,15 @@ export async function runSelfTest(phase: 1 | 2, deps: SelfTestDeps): Promise<Sel
     const window = windowId === null ? null : deps.harness.windowManager.windowHandleFor(windowId)
     if (window !== null) {
       if (window.isMaximized()) window.unmaximize()
-      if (latestGeometry !== null) window.setBounds(latestGeometry)
-      await sleep(300)
-      latestGeometry = window.getBounds()
+      const target = latestGeometry as { x: number; y: number; width: number; height: number } | null
+      if (target !== null) {
+        window.setBounds(target)
+        await waitFor(() => {
+          const normal = window.getNormalBounds()
+          return Math.abs(normal.width - target.width) <= 12 && Math.abs(normal.height - target.height) <= 12
+        }, 3_000)
+      }
+      latestGeometry = window.getNormalBounds()
       deps.harness.windowManager.persistAllWindowStates()
     }
   }

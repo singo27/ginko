@@ -1,5 +1,5 @@
 /**
- * 平台声明式受控流式下载执行器（`platform.downloadFile`，`docs/design/03-packages/companion-rpa.md` §3）。
+ * 平台声明式受控流式下载执行器（`platform_downloadFile`，`docs/design/03-packages/companion-rpa.md` §3）。
  *
  * 安全硬约束（守 I11 / I24 / I27，堵死 v1 R2 下载外带 Cookie 漏洞）：
  * 1. 仅允许 `https:`，严禁 userinfo（`user:pass@`）与本机/回环/链路本地 SSRF 地址；

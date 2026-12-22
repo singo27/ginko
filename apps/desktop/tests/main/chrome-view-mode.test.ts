@@ -52,7 +52,7 @@ describe('chrome.setViewMode kind:data（0055）', () => {
     expect(state.record.focus[0]).toBe('page')
   })
 
-  it('ui.setContent route=data 同样受零启动约束', async () => {
+  it('ui_setContent route=data 同样受零启动约束', async () => {
     const { ctx } = makeCtx([])
     await expect(setViewMode(ctx, 'win-1', { kind: 'data', panel: 'overview' })).rejects.toMatchObject({
       code: 'INVALID_INPUT',

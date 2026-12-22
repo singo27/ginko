@@ -164,17 +164,17 @@ async function waitDynamicCapabilityReady(
 }
 
 const SAFE_BROWSER_CAPABILITIES = new Set([
-  'session.list',
-  'session.switch',
-  'session.create',
-  'proxy.profile.list',
-  'tab.list',
-  'tab.close',
-  'page.wait',
-  'ui.setViewMode',
+  'session_list',
+  'session_switch',
+  'session_create',
+  'proxy_profile_list',
+  'tab_list',
+  'tab_close',
+  'page_wait',
+  'ui_setViewMode',
 ])
 
-const PLATFORM_PRIMITIVES = new Set(['platform.identityProbe', 'platform.signedFetch', 'platform.downloadFile'])
+const PLATFORM_PRIMITIVES = new Set(['platform_identityProbe', 'platform_signedFetch', 'platform_downloadFile'])
 
 /** 执行插件视图发起的窄白名单能力调用。 */
 export async function handlePluginInvoke(
@@ -197,8 +197,8 @@ export async function handlePluginInvoke(
     return grantDenied(`插件 ${packageId} 未启动，拒绝调用能力：${capability}`, { packageId, capability })
   }
 
-  // 1) `${packageId}.*` 动态能力（含冷启动就绪等待）
-  const dynamicPrefix = `${packageId}.`
+  // 1) `${packageId}_*` 动态能力（含冷启动就绪等待）
+  const dynamicPrefix = `${packageId}_`
   if (capability.startsWith(dynamicPrefix) && capability.length > dynamicPrefix.length) {
     await waitDynamicCapabilityReady(port, windowId, packageId, capability)
     return port.invokeHuman(capability, input, windowId)
@@ -215,7 +215,7 @@ export async function handlePluginInvoke(
   }
 
   // 3) 伴生进程控制与状态查询：强制校验目标 companionId 归属本 packageId
-  if (capability === 'rpa.companion.control') {
+  if (capability === 'rpa_companion_control') {
     const companionId = typeof input['companionId'] === 'string' ? input['companionId'] : ''
     const snap = port.snapshotFor(windowId)
     const comp = snap.app.companionStates?.find((item) => item.companionId === companionId)
@@ -224,7 +224,7 @@ export async function handlePluginInvoke(
     }
     return port.invokeHuman(capability, input, windowId)
   }
-  if (capability === 'rpa.companion.status') {
+  if (capability === 'rpa_companion_status') {
     const companionId = typeof input['companionId'] === 'string' ? input['companionId'] : undefined
     const snap = port.snapshotFor(windowId)
     if (companionId !== undefined) {
@@ -246,8 +246,8 @@ export async function handlePluginInvoke(
     }
   }
 
-  // 4) `tab.open`：校验 url origin 属于该包已安装 manifest 的 origins 白名单；activate === true 时自动切回 browse
-  if (capability === 'tab.open') {
+  // 4) `tab_open`：校验 url origin 属于该包已安装 manifest 的 origins 白名单；activate === true 时自动切回 browse
+  if (capability === 'tab_open') {
     const rawUrl = typeof input['url'] === 'string' ? input['url'].trim() : ''
     let origin = ''
     try {
@@ -264,9 +264,9 @@ export async function handlePluginInvoke(
         url: rawUrl,
       })
     }
-    const opened = await port.invokeHuman('tab.open', input, windowId)
+    const opened = await port.invokeHuman('tab_open', input, windowId)
     if (opened.ok && input['activate'] === true) {
-      await port.invokeHuman('ui.setViewMode', { mode: { kind: 'browse' } }, windowId)
+      await port.invokeHuman('ui_setViewMode', { mode: { kind: 'browse' } }, windowId)
     }
     return opened
   }
@@ -315,11 +315,11 @@ export async function handlePluginToggleInbox(port: PluginIpcRuntimePort, bindin
   const snap = port.snapshotFor(binding.windowId)
   const existing = snap.window.surfaces.find((surface) => surface.content.key === 'inbox')
   if (existing !== undefined) {
-    await port.invokeHuman('ui.closeSurface', { surfaceId: existing.surfaceId }, binding.windowId)
+    await port.invokeHuman('ui_closeSurface', { surfaceId: existing.surfaceId }, binding.windowId)
     return
   }
   await port.invokeHuman(
-    'ui.openSurface',
+    'ui_openSurface',
     {
       surface: {
         band: 'float',

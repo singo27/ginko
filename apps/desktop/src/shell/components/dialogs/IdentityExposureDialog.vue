@@ -137,7 +137,7 @@ async function load(probe = false): Promise<void> {
   if (probe) probing.value = true
   else loading.value = true
   try {
-    const result = await store.invoke('session.inspectExposure', {
+    const result = await store.invoke('session_inspectExposure', {
       sessionId: id,
       ...(probe ? { probeExit: true } : {}),
     })

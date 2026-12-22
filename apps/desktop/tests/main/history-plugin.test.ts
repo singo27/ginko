@@ -5,7 +5,7 @@ import { CapabilityRegistry, M1_CAPABILITY_SPECS } from '@ginko/control-plane'
 import { historyPlugin } from '../../src/main/plugins/history/index'
 import { CapabilitiesFacetService } from '../../src/main/bedrock/seams'
 
-describe('historyPlugin：history.search 游标分页回归（0062 / 0021）', () => {
+describe('historyPlugin：history_search 游标分页回归（0062 / 0021）', () => {
   it('连续翻 3 页零重复，同毫秒时间戳按 beforeId 精准切页', async () => {
     const store = new MemoryBrowserStore()
     const clock = new ManualClock(1_700_000_000_000)
@@ -62,7 +62,7 @@ describe('historyPlugin：history.search 游标分页回归（0062 / 0021）', (
 
     for (let page = 0; page < 3; page += 1) {
       const res = await registry.invoke(
-        'history.search',
+        'history_search',
         {
           sessionId: sesId,
           limit: 2,
@@ -82,7 +82,7 @@ describe('historyPlugin：history.search 游标分页回归（0062 / 0021）', (
     }
 
     // 第 4 页为空
-    const page4 = await registry.invoke('history.search', { sessionId: sesId, limit: 2, beforeTs, beforeId }, inv)
+    const page4 = await registry.invoke('history_search', { sessionId: sesId, limit: 2, beforeTs, beforeId }, inv)
     expect(page4.ok).toBe(true)
     if (page4.ok) {
       expect((page4.data as { entries: unknown[] }).entries).toHaveLength(0)

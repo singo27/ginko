@@ -114,7 +114,7 @@ export type ConfirmationServiceOptions = {
    * 生产由 main 从 `safeStorage` / `app_settings` 注入，保证同安装跨进程稳定。
    */
   hmacKey?: Buffer | string
-  /** 可选能力档位反查（拦截动态写类能力经 grant.request 生成长期授权）。 */
+  /** 可选能力档位反查（拦截动态写类能力经 grant_request 生成长期授权）。 */
   lookupCapabilityTier?: (capabilityId: string) => PolicyTier | undefined
   /** 可选审计日志引用：用于确认卡过期 / 作废时闭合 `originAuditId`（消除孤儿 intent）。 */
   audit?: AuditLog
@@ -221,7 +221,7 @@ function shouldDiscloseWriteGate(
   writeGateStatus: WriteGateDisclosure | undefined,
 ): writeGateStatus is WriteGateDisclosure {
   if (writeGateStatus === undefined) return false
-  return tier === 'act' || tier === 'act.lent' || tier === 'platform.write' || capability === 'grant.request'
+  return tier === 'act' || tier === 'act.lent' || tier === 'platform.write' || capability === 'grant_request'
 }
 
 export function buildSixElements(input: {
@@ -473,7 +473,7 @@ export class ConfirmationService {
   approve(confirmationId: string, mode: ApproveMode): { status: ConfirmationStatus; grantId?: string } {
     const record = this.requirePending(confirmationId)
     const now = this.clock.now()
-    if (record.capability === 'grant.request') {
+    if (record.capability === 'grant_request') {
       return this.approveGrantRequest(record, mode, now)
     }
     if (mode === 'once') {
@@ -547,7 +547,7 @@ export class ConfirmationService {
       if (isWriteTierCapability(capability, this.lookupCapabilityTier)) {
         throw new GinkoError(
           'INVALID_INPUT',
-          `写类能力在 M1 只允许「仅这次」，禁止经 grant.request 生成长期 Grant：${capability}`,
+          `写类能力在 M1 只允许「仅这次」，禁止经 grant_request 生成长期 Grant：${capability}`,
         )
       }
     }
@@ -745,7 +745,7 @@ export class ConfirmationService {
     const sessionName =
       target.globalTarget === true && target.sessionId === undefined ? '全局书签' : (session?.name ?? '未知身份')
     const longTermAllowed =
-      record.capability === 'grant.request' ||
+      record.capability === 'grant_request' ||
       (!WRITE_TIERS.has(record.tier as PolicyTier) &&
         target.globalTarget !== true &&
         target.secondarySessionId === undefined &&
@@ -770,7 +770,7 @@ export class ConfirmationService {
       expiresAt: record.expiresAt,
       sixElements,
       longTermAllowed,
-      onceAllowed: record.capability !== 'grant.request',
+      onceAllowed: record.capability !== 'grant_request',
       ...(writeGateStatus !== undefined ? { writeGateStatus } : {}),
     }
   }
@@ -837,7 +837,7 @@ export type GrantRequestCardInput = {
 }
 
 /**
- * 生 `grant.request` 卡：先判同键重复（复用既有卡、不新写 intent），否则写 `audit.intent`
+ * 生 `grant_request` 卡：先判同键重复（复用既有卡、不新写 intent），否则写 `audit.intent`
  * 并带上当前因果帧的 `traceId` / `callId`。
  */
 export function openGrantRequestConfirmation(input: GrantRequestCardInput): {
@@ -874,7 +874,7 @@ export function openGrantRequestConfirmation(input: GrantRequestCardInput): {
   }
   const duplicate = input.confirmations.findPendingDuplicate({
     clientId: input.clientId,
-    capability: 'grant.request',
+    capability: 'grant_request',
     args: cardArgs,
     target,
     mode: 'tool_call',
@@ -884,7 +884,7 @@ export function openGrantRequestConfirmation(input: GrantRequestCardInput): {
   }
   const intent = input.audit.appendIntent({
     clientId: input.clientId,
-    capability: 'grant.request',
+    capability: 'grant_request',
     tier: 'read',
     paramsRedacted: redacted,
     authBasis: 'policy',
@@ -896,7 +896,7 @@ export function openGrantRequestConfirmation(input: GrantRequestCardInput): {
     created = input.confirmations.create({
       clientId: input.clientId,
       clientDisplayName: input.clientDisplayName,
-      capability: 'grant.request',
+      capability: 'grant_request',
       tier: 'read',
       description: '申请能力授权',
       args: cardArgs,
@@ -912,7 +912,7 @@ export function openGrantRequestConfirmation(input: GrantRequestCardInput): {
       input.audit.appendResult({
         originAuditId: intent.auditId,
         clientId: input.clientId,
-        capability: 'grant.request',
+        capability: 'grant_request',
         tier: 'read',
         resultCode: error instanceof GinkoError ? error.code : 'STAGE_UNAVAILABLE',
         resultState: 'failed',
@@ -929,7 +929,7 @@ export function openGrantRequestConfirmation(input: GrantRequestCardInput): {
       input.audit.appendResult({
         originAuditId: intent.auditId,
         clientId: input.clientId,
-        capability: 'grant.request',
+        capability: 'grant_request',
         tier: 'read',
         resultCode: 'CONFIRMATION_REQUIRED',
         resultState: 'deduplicated',

@@ -66,7 +66,7 @@ export async function approveConfirmation(
       { resultCode: 'OK', resultState: 'succeeded' },
       getCurrentCause(),
     )
-  } else if (record !== null && (record.capability === 'grant.request' || approveResult.status === 'approved_grant')) {
+  } else if (record !== null && (record.capability === 'grant_request' || approveResult.status === 'approved_grant')) {
     appendConfirmationResolution(
       ctx.core.auditLog,
       record,
@@ -100,13 +100,13 @@ export function confirmationStatus(
   ctx: Context,
   clientId: string,
   confirmationId: string,
-): import('@ginko/contracts').CommandOutput<'confirmation.status'> {
+): import('@ginko/contracts').CommandOutput<'confirmation_status'> {
   ctx.core.confirmations.expireStale()
   const record = ctx.core.confirmations.get(confirmationId)
   if (record === null || record.clientId !== clientId) {
     throw new GinkoError('NOT_FOUND', `确认卡不存在：${confirmationId}`)
   }
-  const result: import('@ginko/contracts').CommandOutput<'confirmation.status'> = { status: record.status }
+  const result: import('@ginko/contracts').CommandOutput<'confirmation_status'> = { status: record.status }
   if (record.resultingGrantId !== null) result.resultingGrantId = record.resultingGrantId
   if (record.status === 'rejected') result.errorCode = 'GRANT_DENIED'
   if (record.status === 'expired' || record.status === 'superseded') result.errorCode = 'CONFIRMATION_EXPIRED'

@@ -1,6 +1,6 @@
 /**
  * 第 1 刀安全加固回归测试（I17 / I19 / I20）：
- * - page.screenshot MCP schema 不暴露 maskSensitive；
+ * - page_screenshot MCP schema 不暴露 maskSensitive；
  * - 审计 result 写失败触发 result_unknown 熔断并阻断后续非 read 重试（safeDegrade 放行）；
  * - 确认卡 DB-CAS 防止并发重放、supersede 不覆写 consuming、create 前先清过期卡；
  * - 确认卡 create 抛 CAPACITY 时闭合 intent，不留孤儿审计行。
@@ -57,8 +57,8 @@ function makeMemoryAuditWriter(opts: { failOnPhase?: 'intent' | 'result' } = {})
 }
 
 describe('Wave 1 控制面安全加固回归', () => {
-  it('I20：page.screenshot 的 MCP 输入 schema 不再暴露 maskSensitive', () => {
-    const schema = TOOL_INPUT_SCHEMAS['page.screenshot']
+  it('I20：page_screenshot 的 MCP 输入 schema 不再暴露 maskSensitive', () => {
+    const schema = TOOL_INPUT_SCHEMAS['page_screenshot']
     expect(schema?.properties).toBeDefined()
     expect('maskSensitive' in (schema?.properties ?? {})).toBe(false)
   })
@@ -83,11 +83,11 @@ describe('Wave 1 控制面安全加固回归', () => {
     })
 
     let actCalls = 0
-    registry.bind('page.act', () => {
+    registry.bind('page_act', () => {
       actCalls += 1
       return { ok: true, interceptedWrites: [] }
     })
-    registry.bind('tab.release', () => ({ ok: true }))
+    registry.bind('tab_release', () => ({ ok: true }))
 
     const alerts: Array<{ clientId: string; tabId: string | null; capability: string }> = []
     const gate = new ControlGate({
@@ -109,7 +109,7 @@ describe('Wave 1 控制面安全加固回归', () => {
 
     const first = await gate.execute({
       caller: { kind: 'client', clientId, displayName: 'Test' },
-      capabilityId: 'page.act',
+      capabilityId: 'page_act',
       rawInput: { tabId, kind: 'click', ref: 'e1' },
     })
     expect(first.ok).toBe(false)
@@ -121,7 +121,7 @@ describe('Wave 1 控制面安全加固回归', () => {
     mem.setFailPhase(undefined)
     const second = await gate.execute({
       caller: { kind: 'client', clientId, displayName: 'Test' },
-      capabilityId: 'page.act',
+      capabilityId: 'page_act',
       rawInput: { tabId, kind: 'click', ref: 'e1' },
     })
     expect(second.ok).toBe(false)
@@ -131,10 +131,10 @@ describe('Wave 1 控制面安全加固回归', () => {
     }
     expect(actCalls).toBe(1)
 
-    // safeDegrade（tab.release）不受熔断阻断
+    // safeDegrade（tab_release）不受熔断阻断
     const released = await gate.execute({
       caller: { kind: 'client', clientId, displayName: 'Test' },
-      capabilityId: 'tab.release',
+      capabilityId: 'tab_release',
       rawInput: { tabId },
     })
     expect(released.ok).toBe(true)
@@ -143,7 +143,7 @@ describe('Wave 1 控制面安全加固回归', () => {
     gate.clearResultUnknownBlock(clientId, tabId)
     const third = await gate.execute({
       caller: { kind: 'client', clientId, displayName: 'Test' },
-      capabilityId: 'page.act',
+      capabilityId: 'page_act',
       rawInput: { tabId, kind: 'click', ref: 'e1' },
     })
     expect(third.ok).toBe(true)
@@ -161,7 +161,7 @@ describe('Wave 1 控制面安全加固回归', () => {
     const created = confirmations.create({
       clientId: 'cli_1',
       clientDisplayName: 'Client',
-      capability: 'page.act',
+      capability: 'page_act',
       tier: 'act',
       description: 'click',
       args: { tabId, kind: 'click', ref: 'e1' },
@@ -172,7 +172,7 @@ describe('Wave 1 控制面安全加固回归', () => {
     confirmations.beginConsume({
       confirmationId: created.record.id,
       clientId: 'cli_1',
-      capability: 'page.act',
+      capability: 'page_act',
       args: { tabId, kind: 'click', ref: 'e1' },
       target: { sessionId, tabId },
     })

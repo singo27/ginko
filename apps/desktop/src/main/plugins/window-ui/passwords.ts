@@ -149,7 +149,7 @@ export function bindPasswords(ctx: Context): void {
     }
   })
 
-  ctx.capabilities.bind('password.list', async (input, invocation) => {
+  ctx.capabilities.bind('password_list', async (input, invocation) => {
     const scope = input.scope ?? 'all'
     const sessionId =
       scope === 'global'
@@ -164,7 +164,7 @@ export function bindPasswords(ctx: Context): void {
     })
   })
 
-  ctx.capabilities.bind('password.save', async (input, invocation) => {
+  ctx.capabilities.bind('password_save', async (input, invocation) => {
     const scope = input.scope
     const sessionId = scope === 'global' ? null : (input.sessionId ?? activeSessionIdOf(ctx, invocation.windowId))
     if (scope === 'session' && sessionId === null) {
@@ -179,7 +179,7 @@ export function bindPasswords(ctx: Context): void {
     })
   })
 
-  ctx.capabilities.bind('password.update', async (input, invocation) => {
+  ctx.capabilities.bind('password_update', async (input, invocation) => {
     const nextScope = input.scope
     const nextSessionId =
       nextScope === 'global'
@@ -199,23 +199,23 @@ export function bindPasswords(ctx: Context): void {
     return { item }
   })
 
-  ctx.capabilities.bind('password.remove', async (input) => {
+  ctx.capabilities.bind('password_remove', async (input) => {
     const deleted = vault.remove(input.credentialId)
     if (!deleted) throw new GinkoError('NOT_FOUND', `密码记录不存在：${input.credentialId}`)
     return { ok: true }
   })
 
-  ctx.capabilities.bind('password.reveal', async (input) => {
+  ctx.capabilities.bind('password_reveal', async (input) => {
     const revealed = await vault.reveal(input.credentialId)
     return { password: revealed.password }
   })
 
-  ctx.capabilities.bind('password.resolvePrompt', async (input, invocation) => {
+  ctx.capabilities.bind('password_resolvePrompt', async (input, invocation) => {
     const result = await runtime.resolvePrompt(invocation.windowId, input)
     return { ok: true, saved: result.saved }
   })
 
-  ctx.capabilities.bind('password.applyAutofill', async (input, invocation) => {
+  ctx.capabilities.bind('password_applyAutofill', async (input, invocation) => {
     await runtime.applyAutofill(invocation.windowId, input.requestId, input.credentialId)
     return { ok: true }
   })

@@ -42,7 +42,7 @@ export class ResolutionCenter {
 
   resolveDecision(decisionId: string, actionId: string, reason?: string): DecisionResolution {
     if (!isDecisionId(decisionId)) {
-      throw new GinkoError('INVALID_INPUT', 'ui.resolveDecision 只接受决定 id')
+      throw new GinkoError('INVALID_INPUT', 'ui_resolveDecision 只接受决定 id')
     }
     return this.decisions.resolve(decisionId, actionId, reason)
   }

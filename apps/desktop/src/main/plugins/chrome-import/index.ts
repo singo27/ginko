@@ -7,9 +7,9 @@ import { GinkoError } from '@ginko/browser-core'
 import type { CommandName } from '@ginko/contracts'
 
 export const CHROME_IMPORT_CAPABILITIES: readonly CommandName[] = [
-  'migrate.chromeBookmarks',
-  'migrate.chromeHistory',
-  'migrate.chromePasswords',
+  'migrate_chromeBookmarks',
+  'migrate_chromeHistory',
+  'migrate_chromePasswords',
 ]
 
 function requireActiveSessionId(ctx: Context, windowId: string): string {
@@ -22,7 +22,7 @@ export const chromeImportPlugin: Plugin = {
   name: 'chrome-import',
   inject: ['core', 'capabilities', 'windowManager'],
   apply(ctx: Context) {
-    ctx.capabilities.bind('migrate.chromeBookmarks', async (input, inv) => {
+    ctx.capabilities.bind('migrate_chromeBookmarks', async (input, inv) => {
       const state = ctx.windowManager.requireWindow(inv.windowId)
       const scope = input.scope ?? 'global'
       const sessionId = scope === 'global' ? null : (input.sessionId ?? requireActiveSessionId(ctx, inv.windowId))
@@ -36,7 +36,7 @@ export const chromeImportPlugin: Plugin = {
       else ctx.windowManager.broadcast(inv.windowId)
       return result
     })
-    ctx.capabilities.bind('migrate.chromeHistory', async (_input, inv) => {
+    ctx.capabilities.bind('migrate_chromeHistory', async (_input, inv) => {
       const state = ctx.windowManager.requireWindow(inv.windowId)
       const sessionId = requireActiveSessionId(ctx, inv.windowId)
       const result = await ctx.core.chromeImporter.importHistory(
@@ -46,7 +46,7 @@ export const chromeImportPlugin: Plugin = {
       ctx.windowManager.broadcast(inv.windowId)
       return result
     })
-    ctx.capabilities.bind('migrate.chromePasswords', async (input, inv) => {
+    ctx.capabilities.bind('migrate_chromePasswords', async (input, inv) => {
       const state = ctx.windowManager.requireWindow(inv.windowId)
       const scope = input.scope ?? 'global'
       const mode = input.mode ?? 'direct'

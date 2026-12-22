@@ -6,7 +6,7 @@ import { GinkoError } from '@ginko/browser-core'
 import type { CommandName } from '@ginko/contracts'
 import { applyHistoryNavigation, applyHistoryTitle, type LastVisit } from '../../session-runtime/history-visit'
 
-export const HISTORY_CAPABILITIES: readonly CommandName[] = ['history.search', 'history.clear', 'history.remove']
+export const HISTORY_CAPABILITIES: readonly CommandName[] = ['history_search', 'history_clear', 'history_remove']
 
 function requireSessionId(input: { sessionId?: string }): string {
   if (typeof input.sessionId !== 'string' || input.sessionId === '') {
@@ -75,7 +75,7 @@ export const historyPlugin: Plugin = {
       }
     })
 
-    ctx.capabilities.bind('history.search', (input) => {
+    ctx.capabilities.bind('history_search', (input) => {
       const sessionId = requireSessionId(input)
       ctx.sessionHost.sessions.get(sessionId)
       const entries = ctx.core.store.searchHistory({
@@ -94,7 +94,7 @@ export const historyPlugin: Plugin = {
         })),
       }
     })
-    ctx.capabilities.bind('history.clear', async (input) => {
+    ctx.capabilities.bind('history_clear', async (input) => {
       const sessionId = requireSessionId(input)
       ctx.sessionHost.sessions.get(sessionId)
       const deletedCount = ctx.core.store.clearHistory(sessionId, input.fromTs)
@@ -102,7 +102,7 @@ export const historyPlugin: Plugin = {
       broadcastSession(ctx, sessionId)
       return { deletedCount }
     })
-    ctx.capabilities.bind('history.remove', async (input) => {
+    ctx.capabilities.bind('history_remove', async (input) => {
       const sessionId = requireSessionId(input)
       ctx.sessionHost.sessions.get(sessionId)
       if (!ctx.core.store.deleteHistoryEntry(input.entryId, sessionId)) {

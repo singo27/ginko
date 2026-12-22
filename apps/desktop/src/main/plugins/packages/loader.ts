@@ -6,7 +6,7 @@
  * 职责边界：
  * - 先做 `lstat` 安全树校验：包目录内**任何符号链接 / 非普通文件**一律 `UNSAFE_PATH`
  *   （哈希覆盖集必须等于实际加载集）；
- * - 用同一批普通文件列表计算整目录稳定 `sha256`（I24），供 `pkg.start` 与 registry 钉版比对；
+ * - 用同一批普通文件列表计算整目录稳定 `sha256`（I24），供 `pkg_start` 与 registry 钉版比对；
  * - 读取 `<dir>/package.yaml`（`fs.open + O_NOFOLLOW`）交给 `validatePlatformPackageManifest`；
  * - 严格校验目录名 `<id>@<semver>` 与 `manifest.id` / `manifest.version` 相等；
  * - 读取并交叉校验包内容声明（`endpoints.yaml` / `sources/*.yaml` / `scripts/<id>/manifest.yaml` /
@@ -62,7 +62,7 @@ export type PackageScanResult = {
   failed: PackageScanFailure[]
 }
 
-/** 解析包目录名 `<id>@<semver>`；不匹配返回 `undefined`（scan 与 pkg.start 的严格口径）。 */
+/** 解析包目录名 `<id>@<semver>`；不匹配返回 `undefined`（scan 与 pkg_start 的严格口径）。 */
 export function parsePackageDirectoryName(name: string): { id: string; version: string } | undefined {
   const match = PACKAGE_DIRECTORY_PATTERN.exec(name)
   if (match === null) return undefined

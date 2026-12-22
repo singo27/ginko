@@ -32,7 +32,7 @@ function makeCenter() {
   const created = confirmations.create({
     clientId: 'harness:one',
     clientDisplayName: 'Harness',
-    capability: 'page.act',
+    capability: 'page_act',
     tier: 'act',
     description: '填表',
     args: { tabId: 'tab_1', kind: 'fill', ref: 'n1', value: 'x' },

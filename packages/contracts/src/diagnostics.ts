@@ -57,7 +57,7 @@ export interface LogSink {
   write(record: LogRecord): void
 }
 
-/** 诊断查询（`human-only` 能力 `diagnostic.query` 的入参）。 */
+/** 诊断查询（`human-only` 能力 `diagnostic_query` 的入参）。 */
 export type DiagnosticQueryInput = {
   level?: LogLevel
   subsystem?: DiagnosticSubsystem

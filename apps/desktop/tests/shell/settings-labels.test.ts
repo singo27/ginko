@@ -94,14 +94,14 @@ describe('设置页展示辅助与分栏记忆', () => {
 
     expect(store.ui.rightView).toBe('settings')
     expect(store.ui.settingsSection).toBe('about')
-    expect(invokeSpy).toHaveBeenCalledWith('ui.setViewMode', { mode: { kind: 'settings', section: 'about' } })
+    expect(invokeSpy).toHaveBeenCalledWith('ui_setViewMode', { mode: { kind: 'settings', section: 'about' } })
   })
 
   it('暴露面通过真 Layer 4 modal 浮层打开并提取 sessionId，且全壳层零 Teleport 本地遮罩（0063）', async () => {
     const store = useShellStore()
     await store.openIdentityExposure('sess_01demo')
 
-    expect(invokeSpy).toHaveBeenCalledWith('ui.openSurface', {
+    expect(invokeSpy).toHaveBeenCalledWith('ui_openSurface', {
       surface: {
         band: 'modal',
         content: {

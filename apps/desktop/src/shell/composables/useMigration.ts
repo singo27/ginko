@@ -26,14 +26,14 @@ export function useMigration() {
     migrationMessages.value = []
     let result = null
     if (action === 'chrome-history') {
-      result = await store.invoke('migrate.chromeHistory', {})
+      result = await store.invoke('migrate_chromeHistory', {})
     } else if (action === 'chrome-passwords-direct' || action === 'chrome-passwords-csv') {
-      result = await store.invoke('migrate.chromePasswords', {
+      result = await store.invoke('migrate_chromePasswords', {
         mode: action === 'chrome-passwords-csv' ? 'csv' : 'direct',
         scope,
       })
     } else {
-      result = await store.invoke('migrate.chromeBookmarks', {
+      result = await store.invoke('migrate_chromeBookmarks', {
         mode: action === 'chrome-bookmarks-json' ? 'json' : 'html',
         scope,
       })
@@ -48,7 +48,7 @@ export function useMigration() {
   }
 
   async function setDefaultBrowser(enable: boolean): Promise<void> {
-    const result = await store.invoke('app.setDefaultBrowser', { enable })
+    const result = await store.invoke('app_setDefaultBrowser', { enable })
     if (result !== null) {
       migrationMessages.value = [result.isDefault ? '已注册为默认浏览器（等待系统确认）' : '已撤销默认浏览器']
     }

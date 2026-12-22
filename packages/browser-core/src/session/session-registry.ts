@@ -107,7 +107,7 @@ export class SessionRegistry {
     if (options.sessionDataDir !== undefined) this.sessionDataDir = options.sessionDataDir
   }
 
-  /** 该会话是否已绑定业务实体（I21：绑定后 `page.evaluate` 永久锁死）。 */
+  /** 该会话是否已绑定业务实体（I21：绑定后 `page_evaluate` 永久锁死）。 */
   isBound(sessionId: string): boolean {
     return this.extraBindings.has(sessionId) || this.hasEntityBinding(sessionId)
   }
@@ -274,7 +274,7 @@ export class SessionRegistry {
         }
       }
       if (patch.policy !== undefined && patch.policy.evaluate) {
-        throw new GinkoError('INVALID_INPUT', '存在业务实体绑定的会话永久禁用 page.evaluate（I21）')
+        throw new GinkoError('INVALID_INPUT', '存在业务实体绑定的会话永久禁用 page_evaluate（I21）')
       }
     }
     const next = applySessionPatch(current, patch)
@@ -282,7 +282,7 @@ export class SessionRegistry {
       throw new GinkoError('INVALID_INPUT', 'generic 会话不做平台身份探测，health 恒为 unknown')
     }
     if (bound && next.policy.evaluate) {
-      throw new GinkoError('INVALID_INPUT', '存在业务实体绑定的会话永久禁用 page.evaluate（I21）')
+      throw new GinkoError('INVALID_INPUT', '存在业务实体绑定的会话永久禁用 page_evaluate（I21）')
     }
     this.store.updateSession(next)
     const changed = (Object.keys(patch) as (keyof SessionPatch)[]).filter((key) => {

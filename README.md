@@ -60,7 +60,7 @@ Pre-built desktop installers are published on [GitHub Releases](https://github.c
 - **Human-in-the-Loop Co-Browsing** — Lend a live tab to an agent or let it operate in off-screen background tabs (OSR) with a live read-only mirror. A translucent shield covers lent tabs; clicking anywhere reclaims control synchronously without dropping in-flight state.
 - **Progressive Trust & Auditable Control Plane** — Everything goes through a single `ControlGate` with 100% capability parity. Start from 0 pre-grants or a starter preset; out-of-scope actions raise 6-field single-use CAS confirmation cards, writes pass through CDP `Fetch` write-endpoint gates, snapshots/screenshots mask sensitive inputs, and every non-read action writes to an append-only hash-chained audit log.
 - **Zero Built-In Model, Pure Core** — Ginko embeds no AI chat sidebar, no model SDK, and no cloud sync. Bring whichever external coding or desktop agent harness you already trust.
-- **Signed Full-Stack Plugin Sandbox** — Extend Ginko without patching the core. Ed25519-verified packages render isolated `ginko-pkg://<id>/` views in cookie-free memory partitions and run out-of-process companions that dynamically register `<pkg>.*` MCP tools and `skills/*.md` playbooks. Companion crashes never disrupt browsing or tab reclaim.
+- **Signed Full-Stack Plugin Sandbox** — Extend Ginko without patching the core. Ed25519-verified packages render isolated `ginko-pkg://<id>/` views in cookie-free memory partitions and run out-of-process companions that dynamically register `<pkg>_*` MCP tools and `skills/*.md` playbooks. Companion crashes never disrupt browsing or tab reclaim.
 
 | Category | How Ginko Differs |
 | --- | --- |
@@ -70,7 +70,7 @@ Pre-built desktop installers are published on [GitHub Releases](https://github.c
 
 ## Connect Your AI (MCP)
 
-Ginko exposes **43 external MCP tools** (plus 5 companion-only primitives, dynamic `<pkg>.*` plugin tools, MCP `prompts/*`, `resources/*`, and Tasks) over local loopback **Streamable HTTP** (`127.0.0.1:47821/mcp`) and a zero-Node-dependency **stdio bridge** (`ginko mcp`).
+Ginko exposes **43 external MCP tools** (plus 5 companion-only primitives, dynamic `<pkg>_*` plugin tools, MCP `prompts/*`, `resources/*`, and Tasks) over local loopback **Streamable HTTP** (`127.0.0.1:47821/mcp`) and a zero-Node-dependency **stdio bridge** (`ginko mcp`).
 
 ### 1. Pair in 30 Seconds (Streamable HTTP)
 
@@ -162,7 +162,7 @@ Dependencies strictly flow in one direction and are enforced by `dependency-crui
 
 ## Plugin Development
 
-Build full-stack plugins (sandboxed UI + companion process + dynamic `<pkg>.*` MCP tools + `skills/*.md`) against [`@ginko/contracts`](packages/contracts/README.md) and start from the zero-dependency reference in [`examples/hello-plugin`](examples/README.md).
+Build full-stack plugins (sandboxed UI + companion process + dynamic `<pkg>_*` MCP tools + `skills/*.md`) against [`@ginko/contracts`](packages/contracts/README.md) and start from the zero-dependency reference in [`examples/hello-plugin`](examples/README.md).
 
 Mount your local packages into Ginko's dev-mode signed store with live reload:
 

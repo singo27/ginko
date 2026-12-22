@@ -46,7 +46,7 @@
       if (!target) return
       const url = target.getAttribute('data-url')
       if (url && bridge && typeof bridge.invoke === 'function') {
-        bridge.invoke('tab.open', { url: url, activate: true }).catch(function () {})
+        bridge.invoke('tab_open', { url: url, activate: true }).catch(function () {})
       }
       if (menuOpen && menuParent && portalMenu.parentNode === menuParent) {
         menuOpen = false
@@ -103,7 +103,7 @@
         return
       }
       bridge
-        .invoke('hello.ping', { message: 'from-ui' })
+        .invoke('hello_ping', { message: 'from-ui' })
         .then(function (res) {
           pingOutput.textContent = JSON.stringify(res)
         })

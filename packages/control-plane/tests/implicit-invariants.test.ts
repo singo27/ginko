@@ -102,11 +102,11 @@ function createBaseHarness(
   return { store, clock, grants, confirmations, audit, registry, gate, tabs, entities }
 }
 
-describe('CP-C1：page.navigate 目标 origin 强校验（禁凭导航前 origin 逃逸单站点 Grant）', () => {
+describe('CP-C1：page_navigate 目标 origin 强校验（禁凭导航前 origin 逃逸单站点 Grant）', () => {
   it('单站点 operate Grant 不得将自有标签导航至未授权站点，同站点仍放行', async () => {
     const { grants, registry, gate, confirmations } = createBaseHarness()
     const navigatedUrls: string[] = []
-    registry.bind('page.navigate', ((input: { url: string }) => {
+    registry.bind('page_navigate', ((input: { url: string }) => {
       navigatedUrls.push(input.url)
       return { url: input.url, title: 'ok' }
     }) as never)
@@ -123,7 +123,7 @@ describe('CP-C1：page.navigate 目标 origin 强校验（禁凭导航前 origin
     // 同源导航放行
     const sameOrigin = await gate.execute({
       caller: clientCaller(),
-      capabilityId: 'page.navigate',
+      capabilityId: 'page_navigate',
       rawInput: { tabId: TAB_OWNED, url: 'https://allowed.example.com/dashboard' },
     })
     expect(sameOrigin.ok).toBe(true)
@@ -132,7 +132,7 @@ describe('CP-C1：page.navigate 目标 origin 强校验（禁凭导航前 origin
     // 跨站导航至未授权 origin：必须落入 CONFIRMATION_REQUIRED，且确认卡目标展示真实目的站点
     const crossOrigin = await gate.execute({
       caller: clientCaller(),
-      capabilityId: 'page.navigate',
+      capabilityId: 'page_navigate',
       rawInput: { tabId: TAB_OWNED, url: 'https://bank.victim.com/account' },
     })
     expect(crossOrigin.ok).toBe(false)
@@ -147,21 +147,21 @@ describe('CP-C1：page.navigate 目标 origin 强校验（禁凭导航前 origin
     // 非 http(s) URL（如 file://）同样不得回落到 actual.origin 放行
     const fileNav = await gate.execute({
       caller: clientCaller(),
-      capabilityId: 'page.navigate',
+      capabilityId: 'page_navigate',
       rawInput: { tabId: TAB_OWNED, url: 'file:///etc/passwd' },
     })
     expect(fileNav.ok).toBe(false)
     if (!fileNav.ok) expect(fileNav.error.code).toBe('CONFIRMATION_REQUIRED')
   })
 
-  it('origins=[] 的 Grant 经空白 tab.open + page.navigate 仍无法越界导航', async () => {
+  it('origins=[] 的 Grant 经空白 tab_open + page_navigate 仍无法越界导航', async () => {
     const { grants, registry, gate } = createBaseHarness()
-    registry.bind('tab.open', (() => ({ tabId: TAB_BLANK })) as never)
-    registry.bind('page.navigate', ((input: { url: string }) => ({ url: input.url, title: 'x' })) as never)
+    registry.bind('tab_open', (() => ({ tabId: TAB_BLANK })) as never)
+    registry.bind('page_navigate', ((input: { url: string }) => ({ url: input.url, title: 'x' })) as never)
 
     grants.createFromRequest({
       clientId: CLIENT,
-      capabilities: ['tab.open', 'page.navigate'],
+      capabilities: ['tab_open', 'page_navigate'],
       sessions: [SES_A],
       origins: [],
       expiresAt: null,
@@ -170,7 +170,7 @@ describe('CP-C1：page.navigate 目标 origin 强校验（禁凭导航前 origin
     // 省略 url 打开空白标签（about:blank）兼容保留
     const blankOpen = await gate.execute({
       caller: clientCaller(),
-      capabilityId: 'tab.open',
+      capabilityId: 'tab_open',
       rawInput: { sessionId: SES_A },
     })
     expect(blankOpen.ok).toBe(true)
@@ -178,16 +178,16 @@ describe('CP-C1：page.navigate 目标 origin 强校验（禁凭导航前 origin
     // 但试图导航到任意真实站点必须被 origins=[] 拦截
     const navVictim = await gate.execute({
       caller: clientCaller(),
-      capabilityId: 'page.navigate',
+      capabilityId: 'page_navigate',
       rawInput: { tabId: TAB_BLANK, url: 'https://bank.victim.com/account' },
     })
     expect(navVictim.ok).toBe(false)
     if (!navVictim.ok) expect(navVictim.error.code).toBe('CONFIRMATION_REQUIRED')
 
-    // 显式传非 http(s) url 给 tab.open 也不得绕过 origins=[]
+    // 显式传非 http(s) url 给 tab_open 也不得绕过 origins=[]
     const fileOpen = await gate.execute({
       caller: clientCaller(),
-      capabilityId: 'tab.open',
+      capabilityId: 'tab_open',
       rawInput: { sessionId: SES_A, url: 'file:///etc/passwd' },
     })
     expect(fileOpen.ok).toBe(false)
@@ -199,9 +199,9 @@ describe('CP-C2：M1 写档位不可长期授权，data.write 预检不可绕过
   it('ControlGate / ConfirmationService / GrantService / evaluatePolicy 四层统一拒绝写档位长期 Grant', async () => {
     const { registry, gate, confirmations, grants, clock } = createBaseHarness()
     let precheckCalls = 0
-    registry.bind('grant.request', (() => ({ confirmationId: 'conf_stub' })) as never)
+    registry.bind('grant_request', (() => ({ confirmationId: 'conf_stub' })) as never)
     registry.register({
-      id: 'alpha.import.file',
+      id: 'alpha_import_file',
       tier: 'data.write',
       targetKind: 'entity',
       description: '导入数据文件',
@@ -221,9 +221,9 @@ describe('CP-C2：M1 写档位不可长期授权，data.write 预检不可绕过
     // 1. ControlGate.assertGrantRequestInput 拒绝 data.write
     const reqWrite = await gate.execute({
       caller: clientCaller(),
-      capabilityId: 'grant.request',
+      capabilityId: 'grant_request',
       rawInput: {
-        capabilities: ['alpha.import.file'],
+        capabilities: ['alpha_import_file'],
         scope: { sessions: [SES_A], origins: [], entities: ['workspace.shop:shp_1'] },
         reason: '申请写权限',
       },
@@ -235,7 +235,7 @@ describe('CP-C2：M1 写档位不可长期授权，data.write 预检不可绕过
     expect(() =>
       grants.createFromRequest({
         clientId: CLIENT,
-        capabilities: ['alpha.import.file'],
+        capabilities: ['alpha_import_file'],
         sessions: [SES_A],
         origins: [],
         entities: ['workspace.shop:shp_1'],
@@ -256,11 +256,11 @@ describe('CP-C2：M1 写档位不可长期授权，data.write 预检不可绕过
     const forgedCard = confirmations.create({
       clientId: CLIENT,
       clientDisplayName: 'Harness',
-      capability: 'grant.request',
+      capability: 'grant_request',
       tier: 'read',
       description: '伪造申请',
       args: {
-        capabilities: ['alpha.import.file'],
+        capabilities: ['alpha_import_file'],
         scope: { sessions: [SES_A], origins: [], entities: ['workspace.shop:shp_1'] },
         reason: 'bypass',
       },
@@ -276,7 +276,7 @@ describe('CP-C2：M1 写档位不可长期授权，data.write 预检不可绕过
       id: 'grant_legacy',
       clientId: CLIENT,
       scope: { sessions: [SES_A], origins: 'all', entities: ['workspace.shop:shp_1'] },
-      capabilities: ['alpha.import.file'],
+      capabilities: ['alpha_import_file'],
       constraints: {},
       presence: 'none',
       expiresAt: null,
@@ -288,7 +288,7 @@ describe('CP-C2：M1 写档位不可长期授权，data.write 预检不可绕过
         {
           clientId: CLIENT,
           clientKind: 'harness',
-          capability: 'alpha.import.file',
+          capability: 'alpha_import_file',
           tier: 'data.write',
           requiresTarget: true,
           target: { sessionId: SES_A, entityRef: 'workspace.shop:shp_1' },
@@ -301,7 +301,7 @@ describe('CP-C2：M1 写档位不可长期授权，data.write 预检不可绕过
     // 通过网关调用 data.write 必然执行 precheck 并出卡
     const importRes = await gate.execute({
       caller: clientCaller(),
-      capabilityId: 'alpha.import.file',
+      capabilityId: 'alpha_import_file',
       rawInput: { entityRef: 'workspace.shop:shp_1', path: '/tmp/a.csv' },
     })
     expect(importRes.ok).toBe(false)
@@ -318,16 +318,16 @@ describe('CP-C3：result_unknown 熔断覆盖 confirmationId 重调，且重调�
     })
 
     let actCalls = 0
-    registry.bind('page.act', (() => {
+    registry.bind('page_act', (() => {
       actCalls += 1
       return { ok: true, pending: true, decisionId: `dec_${actCalls}` }
     }) as never)
-    registry.bind('page.reload', (() => ({ ok: true })) as never)
+    registry.bind('page_reload', (() => ({ ok: true })) as never)
 
-    // 先生成并批准一张 page.act 的「仅这次」确认卡
+    // 先生成并批准一张 page_act 的「仅这次」确认卡
     const cardResp = await gate.execute({
       caller: clientCaller(),
-      capabilityId: 'page.act',
+      capabilityId: 'page_act',
       rawInput: { tabId: TAB_OWNED, kind: 'click', ref: 'n1' },
     })
     expect(cardResp.ok).toBe(false)
@@ -335,10 +335,10 @@ describe('CP-C3：result_unknown 熔断覆盖 confirmationId 重调，且重调�
     const confId = String(cardResp.error.details?.confirmationId)
     confirmations.approve(confId, 'once')
 
-    // 用另一条已授权的 page.reload 触发该 (CLIENT, TAB_OWNED) 的 result_unknown 熔断
+    // 用另一条已授权的 page_reload 触发该 (CLIENT, TAB_OWNED) 的 result_unknown 熔断
     grants.createFromRequest({
       clientId: CLIENT,
-      capabilities: ['page.reload'],
+      capabilities: ['page_reload'],
       sessions: [SES_A],
       origins: ['https://allowed.example.com'],
       expiresAt: null,
@@ -349,16 +349,16 @@ describe('CP-C3：result_unknown 熔断覆盖 confirmationId 重调，且重调�
     }
     const failReload = await gate.execute({
       caller: clientCaller(),
-      capabilityId: 'page.reload',
+      capabilityId: 'page_reload',
       rawInput: { tabId: TAB_OWNED },
     })
     ;(audit as unknown as { appendResult: unknown }).appendResult = origAppendResult
     expect(failReload.ok).toBe(false)
 
-    // 熔断状态下以已批准 confirmationId 重调 page.act：必须被阻断，不执行 handler 且不消耗卡
+    // 熔断状态下以已批准 confirmationId 重调 page_act：必须被阻断，不执行 handler 且不消耗卡
     const blockedReplay = await gate.execute({
       caller: clientCaller(),
-      capabilityId: 'page.act',
+      capabilityId: 'page_act',
       rawInput: { tabId: TAB_OWNED, kind: 'click', ref: 'n1' },
       confirmationId: confId,
     })
@@ -374,7 +374,7 @@ describe('CP-C3：result_unknown 熔断覆盖 confirmationId 重调，且重调�
     gate.clearResultUnknownBlock(CLIENT, TAB_OWNED)
     const replayed = await gate.execute({
       caller: clientCaller(),
-      capabilityId: 'page.act',
+      capabilityId: 'page_act',
       rawInput: { tabId: TAB_OWNED, kind: 'click', ref: 'n1' },
       confirmationId: confId,
     })
@@ -382,7 +382,7 @@ describe('CP-C3：result_unknown 熔断覆盖 confirmationId 重调，且重调�
     expect(actCalls).toBe(1)
     expect(deferredEvents).toHaveLength(1)
     expect(deferredEvents[0]?.decisionId).toBe('dec_1')
-    expect(deferredEvents[0]?.capability).toBe('page.act')
+    expect(deferredEvents[0]?.capability).toBe('page_act')
     const deferredLine = audit.readAll().find((l) => l.decisionId === 'dec_1')
     expect(deferredLine?.resultState).toBe('deferred')
   })
@@ -405,7 +405,7 @@ describe('CP-C4：canonicalJson 往返一致性与 extra.hash 剥离', () => {
     const log = new AuditLog({ dir, clock })
     log.appendIntent({
       clientId: CLIENT,
-      capability: 'page.act',
+      capability: 'page_act',
       tier: 'act',
       paramsRedacted: { opt: undefined, arr: [undefined, 2], at: new Date(0) as unknown as string },
       extra: { hash: 'forged_hash', extraUndef: undefined, arr2: [undefined] },
@@ -431,14 +431,14 @@ describe('CP-C5：跨月异步交错顺序与 0 字节最新月文件启动恢�
     // Call A 在 2026-01 入队（微任务尚未 flush）
     const pJan = log.appendIntentAsync({
       clientId: CLIENT,
-      capability: 'tab.open',
+      capability: 'tab_open',
       tier: 'act',
     })
     // 2ms 后跨月，同步写入 2026-02
     clock.advance(2)
     const febEvent = log.appendEvent({
       clientId: 'human',
-      capability: 'tab.reclaim',
+      capability: 'tab_reclaim',
       tier: 'system',
     })
     const janLine = await pJan
@@ -452,7 +452,7 @@ describe('CP-C5：跨月异步交错顺序与 0 字节最新月文件启动恢�
     clock.set(Date.UTC(2026, 0, 15, 0, 0, 0))
     const afterBackstep = log.appendEvent({
       clientId: 'human',
-      capability: 'tab.reclaim',
+      capability: 'tab_reclaim',
       tier: 'system',
     })
     expect(afterBackstep.auditSeq).toBe(3)
@@ -465,8 +465,8 @@ describe('CP-C5：跨月异步交错顺序与 0 字节最新月文件启动恢�
     const dir = makeAuditDir()
     const clock = new ManualClock(Date.UTC(2026, 0, 20, 0, 0, 0))
     const first = new AuditLog({ dir, clock })
-    first.appendIntent({ clientId: CLIENT, capability: 'tab.open', tier: 'act' })
-    first.appendIntent({ clientId: CLIENT, capability: 'tab.close', tier: 'act' })
+    first.appendIntent({ clientId: CLIENT, capability: 'tab_open', tier: 'act' })
+    first.appendIntent({ clientId: CLIENT, capability: 'tab_close', tier: 'act' })
     const headBeforeCrash = first.state.headHash
     first.close()
 
@@ -477,7 +477,7 @@ describe('CP-C5：跨月异步交错顺序与 0 字节最新月文件启动恢�
     const reopened = new AuditLog({ dir, clock })
     expect(reopened.state.auditSeq).toBe(2)
     expect(reopened.state.headHash).toBe(headBeforeCrash)
-    const next = reopened.appendIntent({ clientId: CLIENT, capability: 'page.act', tier: 'act' })
+    const next = reopened.appendIntent({ clientId: CLIENT, capability: 'page_act', tier: 'act' })
     expect(next.auditSeq).toBe(3)
     expect(next.prevHash).toBe(headBeforeCrash)
     expect(reopened.verifyChain()).toEqual({ ok: true, brokenAtSeq: null })
@@ -566,9 +566,9 @@ describe('CP-C8：公共托管域通配禁令与严格 origin 解析', () => {
     expect(normalizeOriginPattern('http://localhost:3000')).toBe('http://localhost:3000')
   })
 
-  it('validateGrantShape 与 grant.request 均禁止公共托管域 / 二级公共后缀通配', async () => {
+  it('validateGrantShape 与 grant_request 均禁止公共托管域 / 二级公共后缀通配', async () => {
     const { gate, registry } = createBaseHarness()
-    registry.bind('grant.request', (() => ({ confirmationId: 'conf_stub' })) as never)
+    registry.bind('grant_request', (() => ({ confirmationId: 'conf_stub' })) as never)
 
     for (const blocked of ['https://*.github.io', 'https://*.vercel.app', 'https://*.com.cn']) {
       expect(() =>
@@ -576,7 +576,7 @@ describe('CP-C8：公共托管域通配禁令与严格 origin 解析', () => {
           id: 'grant_pub',
           clientId: CLIENT,
           scope: { sessions: [SES_A], origins: [blocked], entities: [] },
-          capabilities: ['page.snapshot'],
+          capabilities: ['page_snapshot'],
           constraints: {},
           presence: 'none',
           expiresAt: null,
@@ -587,9 +587,9 @@ describe('CP-C8：公共托管域通配禁令与严格 origin 解析', () => {
 
       const req = await gate.execute({
         caller: clientCaller(),
-        capabilityId: 'grant.request',
+        capabilityId: 'grant_request',
         rawInput: {
-          capabilities: ['page.snapshot'],
+          capabilities: ['page_snapshot'],
           scope: { sessions: [SES_A], origins: [blocked] },
           reason: 'wildcard',
         },
@@ -609,7 +609,7 @@ describe('CP-C9：两阶段审计零孤儿 intent（并发去重 / 建卡失败 
       releasePrecheck = resolve
     })
     registry.register({
-      id: 'alpha.import.race',
+      id: 'alpha_import_race',
       tier: 'data.write',
       targetKind: 'entity',
       description: '并发预检测试',
@@ -628,8 +628,8 @@ describe('CP-C9：两阶段审计零孤儿 intent（并发去重 / 建卡失败 
     })
 
     const raw = { entityRef: 'workspace.shop:shp_1', path: '/tmp/race.csv' }
-    const p1 = gate.execute({ caller: clientCaller(), capabilityId: 'alpha.import.race', rawInput: raw })
-    const p2 = gate.execute({ caller: clientCaller(), capabilityId: 'alpha.import.race', rawInput: raw })
+    const p1 = gate.execute({ caller: clientCaller(), capabilityId: 'alpha_import_race', rawInput: raw })
+    const p2 = gate.execute({ caller: clientCaller(), capabilityId: 'alpha_import_race', rawInput: raw })
     // 两个调用均已通过 findPendingDuplicate 并进入 precheck
     while (precheckStarted < 2) await Promise.resolve()
     releasePrecheck()
@@ -640,7 +640,7 @@ describe('CP-C9：两阶段审计零孤儿 intent（并发去重 / 建卡失败 
       expect(r1.error.details?.confirmationId).toBe(r2.error.details?.confirmationId)
     }
 
-    const lines = audit.readAll().filter((l) => l.capability === 'alpha.import.race')
+    const lines = audit.readAll().filter((l) => l.capability === 'alpha_import_race')
     const intents = lines.filter((l) => l.phase === 'intent')
     const results = lines.filter((l) => l.phase === 'result')
     expect(intents).toHaveLength(2)
@@ -657,14 +657,14 @@ describe('CP-C9：两阶段审计零孤儿 intent（并发去重 / 建卡失败 
       confirmations.create({
         clientId: CLIENT,
         clientDisplayName: 'Harness',
-        capability: 'tab.open',
+        capability: 'tab_open',
         tier: 'act',
         description: `open ${i}`,
         args: { sessionId: SES_A, url: `https://example.com/${i}` },
         target: { sessionId: SES_A },
         originAuditId: audit.appendIntent({
           clientId: CLIENT,
-          capability: 'tab.open',
+          capability: 'tab_open',
           tier: 'act',
         }).auditId,
       })
@@ -675,14 +675,14 @@ describe('CP-C9：两阶段审计零孤儿 intent（并发去重 / 建卡失败 
         audit,
         clientId: CLIENT,
         clientDisplayName: 'Harness',
-        capabilities: ['page.snapshot'],
+        capabilities: ['page_snapshot'],
         sessions: [SES_A],
         origins: ['https://example.com'],
         reason: 'overflow',
       }),
     ).toThrow(GinkoError)
 
-    const grantIntent = audit.readAll().find((l) => l.phase === 'intent' && l.capability === 'grant.request')
+    const grantIntent = audit.readAll().find((l) => l.phase === 'intent' && l.capability === 'grant_request')
     expect(grantIntent).toBeDefined()
     const grantFailedResult = audit
       .readAll()
@@ -715,11 +715,11 @@ describe('CP-C9：两阶段审计零孤儿 intent（并发去重 / 建卡失败 
     ).toBe(true)
 
     // expireStale 同样闭合超时 tool_call 卡
-    const staleIntent = audit.appendIntent({ clientId: CLIENT, capability: 'page.act', tier: 'act' })
+    const staleIntent = audit.appendIntent({ clientId: CLIENT, capability: 'page_act', tier: 'act' })
     const staleCard = confirmations.create({
       clientId: CLIENT,
       clientDisplayName: 'Harness',
-      capability: 'page.act',
+      capability: 'page_act',
       tier: 'act',
       description: 'act',
       args: { tabId: TAB_OWNED, kind: 'click', ref: 'n1' },
@@ -740,7 +740,7 @@ describe('CP-C11(a)：多会话实体冻结全部 additionalSessionIds', () => {
   it('实体绑定 [s1, s2, s3] 批准后改为 [s1, s2, s4]，重调消费被 PARAMS_MISMATCH 拒绝', async () => {
     const { registry, gate, confirmations, entities } = createBaseHarness()
     registry.register({
-      id: 'alpha.multi.write',
+      id: 'alpha_multi_write',
       tier: 'data.write',
       targetKind: 'entity',
       description: '多会话写操作',
@@ -755,7 +755,7 @@ describe('CP-C11(a)：多会话实体冻结全部 additionalSessionIds', () => {
 
     const first = await gate.execute({
       caller: clientCaller(),
-      capabilityId: 'alpha.multi.write',
+      capabilityId: 'alpha_multi_write',
       rawInput: { entityRef: 'workspace.shop:shp_multi' },
     })
     expect(first.ok).toBe(false)
@@ -772,7 +772,7 @@ describe('CP-C11(a)：多会话实体冻结全部 additionalSessionIds', () => {
 
     const replay = await gate.execute({
       caller: clientCaller(),
-      capabilityId: 'alpha.multi.write',
+      capabilityId: 'alpha_multi_write',
       rawInput: { entityRef: 'workspace.shop:shp_multi' },
       confirmationId: confId,
     })
@@ -784,13 +784,13 @@ describe('CP-C11(a)：多会话实体冻结全部 additionalSessionIds', () => {
 describe('CP-C12：Schema 边界校验与动态注册前置校验', () => {
   it('ControlGate 拒绝非对象 rawInput、read 能力携带 confirmationId 与非字符串 confirmationId', async () => {
     const { registry, gate } = createBaseHarness()
-    registry.bind('session.list', (() => ({ sessions: [] })) as never)
-    registry.bind('tab.open', (() => ({ tabId: 'tab_new' })) as never)
+    registry.bind('session_list', (() => ({ sessions: [] })) as never)
+    registry.bind('tab_open', (() => ({ tabId: 'tab_new' })) as never)
 
     for (const badInput of [123, 'str', [], null]) {
       const res = await gate.execute({
         caller: clientCaller(),
-        capabilityId: 'session.list',
+        capabilityId: 'session_list',
         rawInput: badInput,
       })
       expect(res.ok).toBe(false)
@@ -799,7 +799,7 @@ describe('CP-C12：Schema 边界校验与动态注册前置校验', () => {
 
     const readWithEvilConf = await gate.execute({
       caller: clientCaller(),
-      capabilityId: 'session.list',
+      capabilityId: 'session_list',
       rawInput: { confirmationId: { evil: 1 } },
     })
     expect(readWithEvilConf.ok).toBe(false)
@@ -807,7 +807,7 @@ describe('CP-C12：Schema 边界校验与动态注册前置校验', () => {
 
     const readWithStrConf = await gate.execute({
       caller: clientCaller(),
-      capabilityId: 'session.list',
+      capabilityId: 'session_list',
       rawInput: { confirmationId: 'conf_1' },
     })
     expect(readWithStrConf.ok).toBe(false)
@@ -815,7 +815,7 @@ describe('CP-C12：Schema 边界校验与动态注册前置校验', () => {
 
     const actWithObjConf = await gate.execute({
       caller: clientCaller(),
-      capabilityId: 'tab.open',
+      capabilityId: 'tab_open',
       rawInput: { sessionId: SES_A, confirmationId: { evil: 1 } },
     })
     expect(actWithObjConf.ok).toBe(false)
@@ -831,7 +831,7 @@ describe('CP-C12：Schema 边界校验与动态注册前置校验', () => {
       additionalProperties: true,
     }
     registry.register({
-      id: 'pkg.open',
+      id: 'pkg_open',
       tier: 'read',
       targetKind: 'entity',
       description: '开放扩展字段',
@@ -840,7 +840,7 @@ describe('CP-C12：Schema 边界校验与动态注册前置校验', () => {
     })
     const res = await gate.execute({
       caller: { kind: 'human', windowId: WINDOW, viewKind: 'chrome' },
-      capabilityId: 'pkg.open',
+      capabilityId: 'pkg_open',
       rawInput: { entityRef: 'workspace.shop:shp_1', toString: 'x', constructor: 'y' },
     })
     expect(res.ok).toBe(true)
@@ -850,7 +850,7 @@ describe('CP-C12：Schema 边界校验与动态注册前置校验', () => {
     const registry = new CapabilityRegistry().loadCatalog(M1_CAPABILITY_SPECS)
     expect(() =>
       registry.register({
-        id: 'pkg.badEntity',
+        id: 'pkg_badEntity',
         tier: 'read',
         targetKind: 'entity',
         description: '缺少 entityRef',
@@ -866,7 +866,7 @@ describe('CP-C12：Schema 边界校验与动态注册前置校验', () => {
 
     expect(() =>
       registry.register({
-        id: 'pkg.noSchemaEntity',
+        id: 'pkg_noSchemaEntity',
         tier: 'read',
         targetKind: 'entity',
         description: '完全缺少 schema',
@@ -922,7 +922,7 @@ describe('CP-C13：AuditLog.recentLines 在重启后并发 appendIntentAsync + r
     const reopened = new AuditLog({ dir, clock, writer })
     const pIntent = reopened.appendIntentAsync({
       clientId: CLIENT,
-      capability: 'page.act',
+      capability: 'page_act',
       tier: 'act',
     })
     await syncStarted

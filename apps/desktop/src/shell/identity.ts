@@ -84,9 +84,9 @@ export interface SessionDropPlan {
 /**
  * 计算会话拖拽放置计划（支持同组调序与跨组自动切换固定态）：
  * - 同组：仅返回目标 `toIndex`（无位移返回 `null`）；
- * - 未固定 → 固定：`togglePin = true`（`session.togglePin` 会先追加到固定组末尾），
+ * - 未固定 → 固定：`togglePin = true`（`session_togglePin` 会先追加到固定组末尾），
  *   若目标插槽不是固定组末尾则继续 `reorder` 到 `toIndex`；
- * - 固定 → 未固定：`togglePin = true`（`session.togglePin` 会先插回普通组首位），
+ * - 固定 → 未固定：`togglePin = true`（`session_togglePin` 会先插回普通组首位），
  *   若目标插槽不是普通组首位则继续 `reorder` 到 `toIndex`。
  */
 export function computeSessionDropPlan(
@@ -128,7 +128,7 @@ export function computeSessionDropPlan(
 }
 
 /**
- * 计算会话同组拖拽放置后的目标下标（`session.reorder` 入参）。
+ * 计算会话同组拖拽放置后的目标下标（`session_reorder` 入参）。
  * 仅允许同组（同为固定或同为普通）重排；跨组或无位置变化返回 `null`。
  */
 export function computeSessionReorderIndex(

@@ -1,6 +1,6 @@
 # AGENTS.md — 协作约定与文档入口（L0）
 
-**Ginko**（四杏）：开源多身份日常浏览器 × Agent 控制面地基（MPL-2.0）——外部 harness 经 MCP 操作一切，独立签名平台插件（`ginko-pkg://` 隔离视图 + 伴生子进程动态 `<pkg>.*` 网关）按需扩展工作台与自动化采集。进度与数字只以 [`docs/state/status.md`](docs/state/status.md) 为准。
+**Ginko**（四杏）：开源多身份日常浏览器 × Agent 控制面地基（MPL-2.0）——外部 harness 经 MCP 操作一切，独立签名平台插件（`ginko-pkg://` 隔离视图 + 伴生子进程动态 `<pkg>_*` 网关）按需扩展工作台与自动化采集。进度与数字只以 [`docs/state/status.md`](docs/state/status.md) 为准。
 
 ## 0. 新会话读序
 

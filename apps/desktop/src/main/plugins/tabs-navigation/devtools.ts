@@ -1,5 +1,5 @@
 /**
- * 开发者工具控制器（`devtools.toggle` / `devtools.inspect`，`human-only`）。
+ * 开发者工具控制器（`devtools_toggle` / `devtools_inspect`，`human-only`）。
  *
  * 纪律（`I12` / `S5`）：
  * - 仅对未借出的人类可见标签开放；受控或借出中的标签 CDP 归 Agent 独占，拒绝抢占并给出轻提示；
@@ -210,7 +210,7 @@ export function bindDevToolsCommands(ctx: Context): void {
     }
   })
 
-  ctx.capabilities.bind('devtools.toggle', async (input, invocation) => {
+  ctx.capabilities.bind('devtools_toggle', async (input, invocation) => {
     const state = windows.requireWindow(invocation.windowId)
     const action = input.action ?? 'toggle'
 
@@ -285,7 +285,7 @@ export function bindDevToolsCommands(ctx: Context): void {
     return { open: false, dock: state.devTools.dock, sizePx: state.devTools.sizePx, tabId: null }
   })
 
-  ctx.capabilities.bind('devtools.inspect', async (input, invocation) => {
+  ctx.capabilities.bind('devtools_inspect', async (input, invocation) => {
     const state = windows.requireWindow(invocation.windowId)
     const found = resolveTargetTab(ctx, state, input.tabId)
     assertHumanUnlentTab(ctx, invocation.windowId, found.entry.tabId, found.entry.owner)

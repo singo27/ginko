@@ -1,6 +1,6 @@
 /**
  * 0032 P0 端到端单测：伴生凭据角色隔离、工具面净化、动态 instructions、
- * 恒放行 `ginko.overview` / `pkg.skill` 热更新，以及起始页未配对入口过滤伴生凭据。
+ * 恒放行 `ginko_overview` / `pkg_skill` 热更新，以及起始页未配对入口过滤伴生凭据。
  */
 import { mkdtempSync, rmSync } from 'node:fs'
 import { request as httpRequest } from 'node:http'
@@ -115,11 +115,11 @@ describe('0032 P0: MCP activation, companion isolation & protocolized skills', (
       windowManager: { broadcastAll: () => undefined },
     } as unknown as Context
 
-    registry.bind('ginko.overview', (_input, inv) => buildGinkoOverview(fakeCtx, inv.clientId, skillCatalog))
-    registry.bind('pkg.skill', (input) => getPkgSkill(skillCatalog, input.skillId))
-    registry.bind('grant.capabilities', (_input, inv) => listExposedGrantCapabilities(fakeCtx, inv.clientId))
-    registry.bind('grant.request', (input, inv) => requestGrant(fakeCtx, inv.clientId, input))
-    registry.bind('rpa.companion.reportState', () => ({ ok: true as const }))
+    registry.bind('ginko_overview', (_input, inv) => buildGinkoOverview(fakeCtx, inv.clientId, skillCatalog))
+    registry.bind('pkg_skill', (input) => getPkgSkill(skillCatalog, input.skillId))
+    registry.bind('grant_capabilities', (_input, inv) => listExposedGrantCapabilities(fakeCtx, inv.clientId))
+    registry.bind('grant_request', (input, inv) => requestGrant(fakeCtx, inv.clientId, input))
+    registry.bind('rpa_companion_reportState', () => ({ ok: true as const }))
 
     const gate = new ControlGate({
       registry,
@@ -161,24 +161,24 @@ describe('0032 P0: MCP activation, companion isolation & protocolized skills', (
     const listed = await listPairings(fakeCtx)
     expect(listed.pairings.map((p) => p.clientId)).toEqual([external.pairing.clientId])
 
-    // 2. 外部 Agent tools/list 隐藏 5 个伴生工具、保留 ginko.overview/pkg.skill 且无冗余后缀
+    // 2. 外部 Agent tools/list 隐藏 5 个伴生工具、保留 ginko_overview/pkg_skill 且无冗余后缀
     const extToolsRes = await postRpc(port, external.token, { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} })
     const extTools = (extToolsRes.json['result'] as { tools: Array<{ name: string; description: string }> }).tools
     expect(extTools).toHaveLength(43)
     for (const hidden of [
-      'rpa.companion.reportState',
-      'rpa.companion.syncBindings',
-      'platform.identityProbe',
-      'platform.signedFetch',
-      'platform.downloadFile',
+      'rpa_companion_reportState',
+      'rpa_companion_syncBindings',
+      'platform_identityProbe',
+      'platform_signedFetch',
+      'platform_downloadFile',
     ]) {
       expect(extTools.some((t) => t.name === hidden)).toBe(false)
     }
-    expect(extTools.some((t) => t.name === 'ginko.overview')).toBe(true)
-    expect(extTools.some((t) => t.name === 'pkg.skill')).toBe(true)
+    expect(extTools.some((t) => t.name === 'ginko_overview')).toBe(true)
+    expect(extTools.some((t) => t.name === 'pkg_skill')).toBe(true)
     expect(extTools.every((t) => !t.description.includes('no sessions authorized'))).toBe(true)
 
-    // 3. 伴生凭据仍可见全部 48 工具且可正常调用 rpa.companion.reportState；外部直调被 ControlGate 拒绝
+    // 3. 伴生凭据仍可见全部 48 工具且可正常调用 rpa_companion_reportState；外部直调被 ControlGate 拒绝
     const compToolsRes = await postRpc(port, companion.token, {
       jsonrpc: '2.0',
       id: 2,
@@ -187,7 +187,7 @@ describe('0032 P0: MCP activation, companion isolation & protocolized skills', (
     })
     const compTools = (compToolsRes.json['result'] as { tools: Array<{ name: string }> }).tools
     expect(compTools).toHaveLength(48)
-    expect(compTools.some((t) => t.name === 'rpa.companion.reportState')).toBe(true)
+    expect(compTools.some((t) => t.name === 'rpa_companion_reportState')).toBe(true)
 
     const reportPayload = {
       companionId: 'hello.companion',
@@ -200,7 +200,7 @@ describe('0032 P0: MCP activation, companion isolation & protocolized skills', (
       jsonrpc: '2.0',
       id: 3,
       method: 'tools/call',
-      params: { name: 'rpa.companion.reportState', arguments: reportPayload },
+      params: { name: 'rpa_companion_reportState', arguments: reportPayload },
     })
     const extCallErr = JSON.parse(
       ((extCallHidden.json['result'] as { content: Array<{ text: string }> }).content[0] as { text: string }).text,
@@ -211,11 +211,11 @@ describe('0032 P0: MCP activation, companion isolation & protocolized skills', (
       jsonrpc: '2.0',
       id: 4,
       method: 'tools/call',
-      params: { name: 'rpa.companion.reportState', arguments: reportPayload },
+      params: { name: 'rpa_companion_reportState', arguments: reportPayload },
     })
     expect((compCallOk.json['result'] as { isError: boolean }).isError).toBe(false)
 
-    // 4. 0 预授下 ginko.overview 与 pkg.skill 恒放行，并随 hello 插件技能热加载/卸载
+    // 4. 0 预授下 ginko_overview 与 pkg_skill 恒放行，并随 hello 插件技能热加载/卸载
     const helloSkills = await loadPackageSkills(HELLO_PACKAGE_DIR, 'hello')
     expect(helloSkills.map((s) => s.id)).toEqual(['hello/echo-check'])
     skillCatalog.syncPackageSkills([
@@ -237,7 +237,7 @@ describe('0032 P0: MCP activation, companion isolation & protocolized skills', (
       }
     }
     expect(initResult.instructions).toContain('hello/echo-check')
-    expect(initResult.instructions).toContain('ginko.overview')
+    expect(initResult.instructions).toContain('ginko_overview')
     expect(initResult.capabilities.prompts).toEqual({ listChanged: true })
     expect(initResult.capabilities.resources).toEqual({ listChanged: true })
 
@@ -265,7 +265,7 @@ describe('0032 P0: MCP activation, companion isolation & protocolized skills', (
       messages: Array<{ role: string; content: { type: string; text: string } }>
     }
     expect(promptGetResult.messages[0]?.role).toBe('user')
-    expect(promptGetResult.messages[0]?.content.text).toContain('hello.ping')
+    expect(promptGetResult.messages[0]?.content.text).toContain('hello_ping')
     expect(promptGetResult.messages[0]?.content.text).toContain('核验示例回显')
 
     // 4b. resources/list 与 resources/read（ginko://context、ginko://skills、ginko://skills/hello/echo-check）
@@ -321,13 +321,13 @@ describe('0032 P0: MCP activation, companion isolation & protocolized skills', (
       .contents[0]!
     expect(skillDocText.mimeType).toBe('text/markdown')
     expect(skillDocText.text).toContain('id: hello/echo-check')
-    expect(skillDocText.text).toContain('hello.ping')
+    expect(skillDocText.text).toContain('hello_ping')
 
     const overviewRes = await postRpc(port, external.token, {
       jsonrpc: '2.0',
       id: 6,
       method: 'tools/call',
-      params: { name: 'ginko.overview', arguments: {} },
+      params: { name: 'ginko_overview', arguments: {} },
     })
     const overviewPayload = JSON.parse(
       ((overviewRes.json['result'] as { content: Array<{ text: string }> }).content[0] as { text: string }).text,
@@ -350,22 +350,22 @@ describe('0032 P0: MCP activation, companion isolation & protocolized skills', (
       jsonrpc: '2.0',
       id: 7,
       method: 'tools/call',
-      params: { name: 'pkg.skill', arguments: { skillId: 'hello/echo-check' } },
+      params: { name: 'pkg_skill', arguments: { skillId: 'hello/echo-check' } },
     })
     const skillPayload = JSON.parse(
       ((skillRes.json['result'] as { content: Array<{ text: string }> }).content[0] as { text: string }).text,
     ) as { ok: true; data: { skill: { id: string; body: string } } }
     expect(skillPayload.ok).toBe(true)
     expect(skillPayload.data.skill.id).toBe('hello/echo-check')
-    expect(skillPayload.data.skill.body).toContain('hello.ping')
+    expect(skillPayload.data.skill.body).toContain('hello_ping')
 
-    // 停包卸载后自动消失（pkg.skill 返 NOT_FOUND，prompts/get 与 resources/read 返 -32602）
+    // 停包卸载后自动消失（pkg_skill 返 NOT_FOUND，prompts/get 与 resources/read 返 -32602）
     skillCatalog.syncPackageSkills([])
     const missingSkillRes = await postRpc(port, external.token, {
       jsonrpc: '2.0',
       id: 8,
       method: 'tools/call',
-      params: { name: 'pkg.skill', arguments: { skillId: 'hello/echo-check' } },
+      params: { name: 'pkg_skill', arguments: { skillId: 'hello/echo-check' } },
     })
     const missingErr = JSON.parse(
       ((missingSkillRes.json['result'] as { content: Array<{ text: string }> }).content[0] as { text: string }).text,
@@ -388,12 +388,12 @@ describe('0032 P0: MCP activation, companion isolation & protocolized skills', (
     })
     expect((missingResourceRes.json['error'] as { code: number }).code).toBe(-32602)
 
-    // 5. grant.capabilities / grant.request 伴生隔离与 scheduler 拦截
+    // 5. grant_capabilities / grant_request 伴生隔离与 scheduler 拦截
     const extGrantCapsRes = await postRpc(port, external.token, {
       jsonrpc: '2.0',
       id: 9,
       method: 'tools/call',
-      params: { name: 'grant.capabilities', arguments: {} },
+      params: { name: 'grant_capabilities', arguments: {} },
     })
     const extGrantCaps = JSON.parse(
       ((extGrantCapsRes.json['result'] as { content: Array<{ text: string }> }).content[0] as { text: string }).text,
@@ -401,11 +401,11 @@ describe('0032 P0: MCP activation, companion isolation & protocolized skills', (
     expect(extGrantCaps.ok).toBe(true)
     expect(extGrantCaps.data.capabilities).toHaveLength(43)
     for (const hidden of [
-      'rpa.companion.reportState',
-      'rpa.companion.syncBindings',
-      'platform.identityProbe',
-      'platform.signedFetch',
-      'platform.downloadFile',
+      'rpa_companion_reportState',
+      'rpa_companion_syncBindings',
+      'platform_identityProbe',
+      'platform_signedFetch',
+      'platform_downloadFile',
     ]) {
       expect(extGrantCaps.data.capabilities.some((c) => c.id === hidden)).toBe(false)
     }
@@ -416,9 +416,9 @@ describe('0032 P0: MCP activation, companion isolation & protocolized skills', (
       id: 10,
       method: 'tools/call',
       params: {
-        name: 'grant.request',
+        name: 'grant_request',
         arguments: {
-          capabilities: ['rpa.companion.reportState'],
+          capabilities: ['rpa_companion_reportState'],
           scope: { sessions: ['ses_work'], origins: ['https://example.com'] },
           reason: 'attempt companion capability',
         },
@@ -433,7 +433,7 @@ describe('0032 P0: MCP activation, companion isolation & protocolized skills', (
 
     await expect(
       requestGrant(fakeCtx, external.pairing.clientId, {
-        capabilities: ['platform.identityProbe'],
+        capabilities: ['platform_identityProbe'],
         scope: { sessions: ['ses_work'], origins: ['https://example.com'] },
         reason: 'direct handler guard',
       }),
@@ -442,14 +442,14 @@ describe('0032 P0: MCP activation, companion isolation & protocolized skills', (
 
     const schedulerCall = await gate.execute({
       caller: { kind: 'scheduler', planId: 'plan_daily' },
-      capabilityId: 'rpa.companion.reportState',
+      capabilityId: 'rpa_companion_reportState',
       rawInput: reportPayload,
     })
     expect(schedulerCall.ok).toBe(false)
     if (!schedulerCall.ok) expect(schedulerCall.error.code).toBe('GRANT_DENIED')
   })
 
-  it('ginko.overview reflects allSessions grants with excludeSessions accurately', () => {
+  it('ginko_overview reflects allSessions grants with excludeSessions accurately', () => {
     const store = new MemoryBrowserStore()
     const clock = systemClock
     const pairing = new PairingService({ store, clock })
@@ -692,5 +692,112 @@ describe('0032 P0: MCP activation, companion isolation & protocolized skills', (
     const resAfter = await fetch(startServer.urlForSession('ses_default'))
     const htmlAfter = await resAfter.text()
     expect(htmlAfter).not.toContain('ginko://pairing')
+  })
+
+  it('tools/list 全量工具名零点号（纯字母数字下划线），且 page_screenshot 返回标准 MCP image 内容块并剥离文本 base64', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ginko-0032-shot-'))
+    cleanups.push(() => rmSync(dir, { recursive: true, force: true }))
+    const store = new MemoryBrowserStore()
+    const clock = systemClock
+    const pairing = new PairingService({ store, clock })
+    const grants = new GrantService({ store, clock })
+    const confirmations = new ConfirmationService({ store, clock })
+    const auditLog = new AuditLog({ dir })
+    const registry = new CapabilityRegistry()
+    registry.loadCatalog(M1_CAPABILITY_SPECS)
+
+    store.insertSession(
+      createSessionRecord(
+        { name: '演示身份', platform: 'generic', storagePath: '/tmp/ginko-0032/ses_demo' },
+        'ses_demo',
+        clock.now(),
+      ),
+    )
+
+    registry.bind('page_screenshot', () => ({
+      untrusted: true as const,
+      origin: 'https://example.com',
+      mimeType: 'image/png' as const,
+      base64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+      width: 1280,
+      height: 720,
+      masked: true,
+      maskedCount: 2,
+    }))
+
+    const gate = new ControlGate({
+      registry,
+      grants,
+      confirmations,
+      audit: auditLog,
+      clock,
+      lookups: {
+        resolveWindowActiveTarget: () => null,
+        lookupTab: (id) =>
+          id === 'tab_demo'
+            ? { sessionId: 'ses_demo', origin: 'https://example.com', owner: 'human', lentToClientId: null }
+            : null,
+        lookupBookmark: () => null,
+        lookupDownload: () => null,
+        lookupSession: (id) => id === 'ses_demo',
+      },
+    })
+
+    const external = pairing.create({ displayName: 'Antigravity', harnessKind: 'generic' })
+    grants.createAdminPreset({
+      clientId: external.pairing.clientId,
+      scopeKind: 'session',
+      sessionId: 'ses_demo',
+      depth: 'readonly',
+      ttl: 'forever',
+    })
+
+    const server = new McpServer({
+      socketPath: '',
+      http: { enabled: true, preferredPort: 0 },
+      registry,
+      pairing,
+      grants,
+      gate,
+      version: '0.2.0',
+    })
+    await server.start()
+    cleanups.push(() => server.stop())
+    const port = server.httpPort!
+
+    const listRes = await postRpc(port, external.token, { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} })
+    const tools = (listRes.json['result'] as { tools: Array<{ name: string }> }).tools
+    expect(tools.length).toBeGreaterThanOrEqual(43)
+    for (const tool of tools) {
+      expect(tool.name).toMatch(/^[A-Za-z][A-Za-z0-9_-]*$/)
+      expect(tool.name.includes('.')).toBe(false)
+    }
+
+    const shotRes = await postRpc(port, external.token, {
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'tools/call',
+      params: { name: 'page_screenshot', arguments: { tabId: 'tab_demo' } },
+    })
+    const content = (
+      shotRes.json['result'] as {
+        content: Array<{ type: string; text?: string; data?: string; mimeType?: string }>
+        isError: boolean
+      }
+    ).content
+    expect(content).toHaveLength(2)
+    expect(content[0]?.type).toBe('text')
+    const parsedMeta = JSON.parse(content[0]?.text ?? '{}') as {
+      ok: boolean
+      data: Record<string, unknown>
+    }
+    expect(parsedMeta.ok).toBe(true)
+    expect(parsedMeta.data['base64']).toBeUndefined()
+    expect(parsedMeta.data['masked']).toBe(true)
+    expect(content[1]).toEqual({
+      type: 'image',
+      mimeType: 'image/png',
+      data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+    })
   })
 })

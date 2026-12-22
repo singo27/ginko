@@ -32,7 +32,7 @@
 
 ## 4. 跨层契约、全局作用域与写闸诚实披露（`0063`）
 
-- **结论（含最终现行态）**：`0063` 收口四处底座跨层缝隙：① 规范写端点闸门、两阶段审计与脱敏细则（归入 `docs/design/02-control/control-plane.md`）；② 继 `0061` 引入全局书签后，为 `Grant.scope` 增设显式 `global` 布尔位，单身份只读 Grant 不再隐式读取全局目标，全局写操作仍强制单次确认卡；③ 缺少平台写端点规则期间，绑实体会话继续锁死 `page.evaluate` 并保持受控浏览，同时在 `session.status`、`page.act` 与确认卡三处明示 `entity_bound_no_endpoints`；④ 移除最后一块本地 `Teleport` 模态，身份暴露面迁入真 Layer 4 浮层。
+- **结论（含最终现行态）**：`0063` 收口四处底座跨层缝隙：① 规范写端点闸门、两阶段审计与脱敏细则（归入 `docs/design/02-control/control-plane.md`）；② 继 `0061` 引入全局书签后，为 `Grant.scope` 增设显式 `global` 布尔位，单身份只读 Grant 不再隐式读取全局目标，全局写操作仍强制单次确认卡；③ 缺少平台写端点规则期间，绑实体会话继续锁死 `page_evaluate` 并保持受控浏览，同时在 `session_status`、`page_act` 与确认卡三处明示 `entity_bound_no_endpoints`；④ 移除最后一块本地 `Teleport` 模态，身份暴露面迁入真 Layer 4 浮层。
 - **理由**：缺少 `scope.global` 会让临时身份只读授权顺带窥探全局书签；三点披露兼顾日常可用性与安全透明度。
 - **否决方案**：调大预算掩盖文档膨胀；单身份 Grant 隐式读全局书签；无写端点规则时阻断所有非 GET 请求或伪装成已受写闸保护。
 
@@ -50,6 +50,6 @@
 
 ## 7. MCP 冷启动激活、伴生凭据角色隔离与协议化 Skill 体系（`0067`）
 
-- **结论（含最终现行态）**：`0067` 在严守 N1（零内置模型）、显式授权与宿主/插件解耦的前提下，确立四项约束：① **三层能力协议与一源四出**：握手动态 `instructions` + 极薄本机 Router Skill 负责 L1 路由；底座 3 项通用技能 + 插件包根目录自动扫描的 `skills/*.md`（L1 Frontmatter + L2 正文，纳入 I24 整目录 SHA-256 验签）负责 L2 剧本，统一投射到本机 Router Skill、MCP `prompts/*`、`resources/*` 及恒放行元工具 `ginko.overview` / `pkg.skill`，并消除 `tools/list` 工具描述末尾的重复授权后缀；② **本机技能双轨安装**：默认以「零侵入复制接入提示词，由 AI 自行配通 MCP、装 Router Skill 并汇报 3 条现成示例」为主路径，同时提供 `ginko skill sync` CLI 与设置页一键探测常见 Agent 技能目录（Claude Code / Codex / Cursor / Antigravity / `~/.agents/skills`）的显式确认写入能力；③ **绿灯后三选一起步授权**：配对向导监测到实时连接绿灯后自动展开三选一，默认高亮「只看不动（推荐）」（单次点击授予所选 1 身份只读 + `plugin:*:read`），并列「允许操作网页」与「严格模式（0 预授）」，未点击前仍保持 0 预授基线；④ **伴生凭据角色隔离与工具面净化**：配对凭据显式区分 `companion` 与外部 Agent，UI 未配对判定与用户配对列表默认过滤伴生凭据；`capability-catalog` 以 `companionOnly: true` 标定 5 项内部伴生工具（`rpa.companion.{reportState,syncBindings}`、`platform.{identityProbe,signedFetch,downloadFile}`），`McpServer.toolsFor` 对外部 AI 隐藏、`ControlGate` 拦截非伴生直调，`check:caps` 继续全量校验注册表以守住 I13。
+- **结论（含最终现行态）**：`0067` 在严守 N1（零内置模型）、显式授权与宿主/插件解耦的前提下，确立四项约束：① **三层能力协议与一源四出**：握手动态 `instructions` + 极薄本机 Router Skill 负责 L1 路由；底座 3 项通用技能 + 插件包根目录自动扫描的 `skills/*.md`（L1 Frontmatter + L2 正文，纳入 I24 整目录 SHA-256 验签）负责 L2 剧本，统一投射到本机 Router Skill、MCP `prompts/*`、`resources/*` 及恒放行元工具 `ginko_overview` / `pkg_skill`，并消除 `tools/list` 工具描述末尾的重复授权后缀；② **本机技能双轨安装**：默认以「零侵入复制接入提示词，由 AI 自行配通 MCP、装 Router Skill 并汇报 3 条现成示例」为主路径，同时提供 `ginko skill sync` CLI 与设置页一键探测常见 Agent 技能目录（Claude Code / Codex / Cursor / Antigravity / `~/.agents/skills`）的显式确认写入能力；③ **绿灯后三选一起步授权**：配对向导监测到实时连接绿灯后自动展开三选一，默认高亮「只看不动（推荐）」（单次点击授予所选 1 身份只读 + `plugin:*:read`），并列「允许操作网页」与「严格模式（0 预授）」，未点击前仍保持 0 预授基线；④ **伴生凭据角色隔离与工具面净化**：配对凭据显式区分 `companion` 与外部 Agent，UI 未配对判定与用户配对列表默认过滤伴生凭据；`capability-catalog` 以 `companionOnly: true` 标定 5 项内部伴生工具（`rpa.companion.{reportState,syncBindings}`、`platform.{identityProbe,signedFetch,downloadFile}`），`McpServer.toolsFor` 对外部 AI 隐藏、`ControlGate` 拦截非伴生直调，`check:caps` 继续全量校验注册表以守住 I13。
 - **理由**：仅有原子工具与静态 5 行 `instructions` 导致外部 AI 不知何时唤醒 Ginko 且不会组合插件工具；伴生沿用 `generic` 凭据既把内部管道暴露给对话 Agent，又会污染「未配对」首屏判定与用户配对列表；双轨技能同步与绿灯单点只读起步在零模型和显式授权底线内把首次成功路径压到 3 分钟内。
 - **否决方案**：内置模型或聊天侧栏（违 N1）；仅留手动复制不提供 `ginko skill sync`（CLI/IDE 跨会话路由难落地）或静默无提示写外部目录（越界侵入）；配对后保持起步授权折叠并全走收件箱逐次确认（首轮冷场且易撞 `GRANT_DENIED`）；将伴生内部工具移出注册表或豁免 `check:caps`（破坏 I13 单一真源）。

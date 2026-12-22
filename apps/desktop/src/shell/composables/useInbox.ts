@@ -51,10 +51,10 @@ export function useInbox() {
 
   async function loadInbox(): Promise<void> {
     const [confirmations, lends, needs, decisions] = await Promise.all([
-      store.invoke('confirmation.list', {}),
-      store.invoke('lend.listRequests', {}),
-      store.invoke('needsHuman.list', {}),
-      store.invoke('decision.listPending', {}),
+      store.invoke('confirmation_list', {}),
+      store.invoke('lend_listRequests', {}),
+      store.invoke('needsHuman_list', {}),
+      store.invoke('decision_listPending', {}),
     ])
     inboxCards.value = confirmations?.confirmations ?? []
     lendRequests.value = lends?.requests ?? []
@@ -87,35 +87,35 @@ export function useInbox() {
   }
 
   async function approveLendRequest(tabId: string): Promise<void> {
-    await store.invoke('tab.approveLend', { tabId })
+    await store.invoke('tab_approveLend', { tabId })
     await loadInbox()
   }
 
   async function rejectLendRequest(tabId: string): Promise<void> {
-    await store.invoke('tab.rejectLend', { tabId })
+    await store.invoke('tab_rejectLend', { tabId })
     await loadInbox()
   }
 
   async function approveActiveLend(): Promise<void> {
     const activeTab = store.activeTab
     if (activeTab === null) return
-    await store.invoke('tab.approveLend', { tabId: activeTab.tabId })
+    await store.invoke('tab_approveLend', { tabId: activeTab.tabId })
   }
 
   async function rejectActiveLend(): Promise<void> {
     const activeTab = store.activeTab
     if (activeTab === null) return
-    await store.invoke('tab.rejectLend', { tabId: activeTab.tabId })
+    await store.invoke('tab_rejectLend', { tabId: activeTab.tabId })
   }
 
   async function reclaimActiveLend(): Promise<void> {
     const activeTab = store.activeTab
     if (activeTab === null) return
-    await store.invoke('tab.reclaim', { tabId: activeTab.tabId })
+    await store.invoke('tab_reclaim', { tabId: activeTab.tabId })
   }
 
   async function handleNeedsHumanItem(tabId: string): Promise<void> {
-    await store.invoke('needsHuman.handle', { tabId })
+    await store.invoke('needsHuman_handle', { tabId })
     await store.closePanel('inbox')
     await store.selectSessionView()
     await loadInbox()
@@ -125,17 +125,17 @@ export function useInbox() {
     card: { confirmationId: string },
     mode: 'once' | 'day' | 'forever',
   ): Promise<void> {
-    await store.invoke('confirmation.approve', { confirmationId: card.confirmationId, mode })
+    await store.invoke('confirmation_approve', { confirmationId: card.confirmationId, mode })
     await loadInbox()
   }
 
   async function rejectConfirmation(card: { confirmationId: string }): Promise<void> {
-    await store.invoke('confirmation.reject', { confirmationId: card.confirmationId })
+    await store.invoke('confirmation_reject', { confirmationId: card.confirmationId })
     await loadInbox()
   }
 
   async function resolveInboxDecision(decisionId: string, actionId: string): Promise<void> {
-    await store.invoke('ui.resolveDecision', { decisionId, actionId })
+    await store.invoke('ui_resolveDecision', { decisionId, actionId })
     await loadInbox()
   }
 

@@ -55,7 +55,7 @@ export function requireClientMayNavigate(ctx: Context, clientId: string, tabId: 
         })
       }
       if (lend.lentOrigin !== undefined && lend.lentOrigin !== '' && origin !== lend.lentOrigin) {
-        throw new GinkoError('GRANT_DENIED', '单页借出仅限同源导航，跨域访问请使用 tab.open 在自有标签打开', {
+        throw new GinkoError('GRANT_DENIED', '单页借出仅限同源导航，跨域访问请使用 tab_open 在自有标签打开', {
           tabId,
           lentOrigin: lend.lentOrigin,
           targetOrigin: origin,
@@ -109,9 +109,15 @@ function resolveHistoryTargetUrl(webContents: unknown, delta: -1 | 1): string | 
   return typeof entry?.url === 'string' && entry.url !== '' ? entry.url : undefined
 }
 
+function isRedirectAbortError(error: unknown): boolean {
+  if (error instanceof GinkoError || !(error instanceof Error)) return false
+  const meta = error as Error & { errno?: number; code?: string }
+  return meta.errno === -3 || meta.code === 'ERR_ABORTED' || meta.message.includes('ERR_ABORTED')
+}
+
 export function bindPageNavWait(ctx: Context): void {
   const host = ctx.sessionHost
-  ctx.capabilities.bind('page.navigate', async (input, invocation) => {
+  ctx.capabilities.bind('page_navigate', async (input, invocation) => {
     const found = host.findTab(input.tabId)
     if (found === null) throw new GinkoError('NOT_FOUND', `标签不存在：${input.tabId}`)
     requireClientMayNavigate(ctx, invocation.clientId, input.tabId, input.url)
@@ -125,7 +131,24 @@ export function bindPageNavWait(ctx: Context): void {
       if (lease !== null) {
         host.leases.verify?.(input.tabId, invocation.clientId, lease.callId, lease.generation)
       }
-      await webContents.loadURL(input.url)
+      try {
+        await webContents.loadURL(input.url)
+      } catch (error) {
+        const wc = webContents as { isDestroyed?: () => boolean; isLoading?: () => boolean }
+        const signal = (invocation as { signal?: AbortSignal }).signal
+        if (!isRedirectAbortError(error) || wc.isDestroyed?.() === true || signal?.aborted === true) {
+          throw error
+        }
+        if (lease !== null) {
+          host.leases.verify?.(input.tabId, invocation.clientId, lease.callId, lease.generation)
+        }
+        if (wc.isLoading?.() === true) {
+          await host.tabGuard
+            .waitUntil(webContents, { load: 'complete' }, 8_000, signal !== undefined ? { signal } : undefined)
+            .catch(() => undefined)
+        }
+        if (webContents.getURL() === '') throw error
+      }
       if (lease !== null) {
         host.leases.verify?.(input.tabId, invocation.clientId, lease.callId, lease.generation)
       }
@@ -133,7 +156,7 @@ export function bindPageNavWait(ctx: Context): void {
       return { url: webContents.getURL(), title: webContents.getTitle() }
     })
   })
-  ctx.capabilities.bind('page.back', async (input, invocation) => {
+  ctx.capabilities.bind('page_back', async (input, invocation) => {
     requireClientMayNavigate(ctx, invocation.clientId, input.tabId)
     const found = host.requireFoundTab(input.tabId)
     if (invocation.clientId !== 'human' && host.tabs.get(input.tabId).owner === 'human') {
@@ -149,7 +172,7 @@ export function bindPageNavWait(ctx: Context): void {
       return result
     })
   })
-  ctx.capabilities.bind('page.forward', async (input, invocation) => {
+  ctx.capabilities.bind('page_forward', async (input, invocation) => {
     requireClientMayNavigate(ctx, invocation.clientId, input.tabId)
     const found = host.requireFoundTab(input.tabId)
     if (invocation.clientId !== 'human' && host.tabs.get(input.tabId).owner === 'human') {
@@ -165,7 +188,7 @@ export function bindPageNavWait(ctx: Context): void {
       return result
     })
   })
-  ctx.capabilities.bind('page.reload', async (input, invocation) => {
+  ctx.capabilities.bind('page_reload', async (input, invocation) => {
     requireClientMayNavigate(ctx, invocation.clientId, input.tabId)
     const found = host.requireFoundTab(input.tabId)
     return withTabLease(ctx, input.tabId, invocation.clientId, (lease) => {
@@ -177,14 +200,14 @@ export function bindPageNavWait(ctx: Context): void {
       return { ok: true }
     })
   })
-  ctx.capabilities.bind('page.findInPage', async (input, invocation) => {
+  ctx.capabilities.bind('page_findInPage', async (input, invocation) => {
     requireClientMayReadTab(ctx, invocation.clientId, input.tabId)
     const found = host.requireFoundTab(input.tabId)
     const result = await host.tabGuard.findInPage(found.runtime.webContentsFor(input.tabId), input.query)
     markReadIfPeeking(ctx, input.tabId, invocation.clientId, found.windowId, 'page_find_read')
     return result
   })
-  ctx.capabilities.bind('page.wait', async (input, invocation) => {
+  ctx.capabilities.bind('page_wait', async (input, invocation) => {
     requireClientMayReadTab(ctx, invocation.clientId, input.tabId)
     const found = host.requireFoundTab(input.tabId)
     host.noteAgentAction(input.tabId, '等待页面加载')

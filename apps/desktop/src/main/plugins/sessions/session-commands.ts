@@ -65,8 +65,8 @@ async function performDeleteSession(ctx: Context, windowId: string, sessionId: s
 export function bindSessionCommands(ctx: Context): void {
   const host = ctx.sessionHost
   const windows = ctx.windowManager
-  ctx.capabilities.bind('session.list', () => ({ sessions: host.listSessions() }))
-  ctx.capabilities.bind('session.status', (input) => {
+  ctx.capabilities.bind('session_list', () => ({ sessions: host.listSessions() }))
+  ctx.capabilities.bind('session_status', (input) => {
     const session = host.sessions.get(input.sessionId)
     const summary = host.listSessions().find((item) => item.id === input.sessionId)
     if (summary === undefined) throw new GinkoError('NOT_FOUND', `会话不存在：${input.sessionId}`)
@@ -82,10 +82,10 @@ export function bindSessionCommands(ctx: Context): void {
       writeGate,
     }
   })
-  ctx.capabilities.bind('session.setAllowEvaluate', async (input) =>
+  ctx.capabilities.bind('session_setAllowEvaluate', async (input) =>
     host.sessionLocks.withSessionLock(input.sessionId, 'identity', () => {
       if (host.sessions.isBound(input.sessionId)) {
-        throw new GinkoError('GRANT_DENIED', '存在业务实体绑定的会话永久禁用 page.evaluate（I21）', {
+        throw new GinkoError('GRANT_DENIED', '存在业务实体绑定的会话永久禁用 page_evaluate（I21）', {
           sessionId: input.sessionId,
         })
       }
@@ -95,7 +95,7 @@ export function bindSessionCommands(ctx: Context): void {
       return { ok: true }
     }),
   )
-  ctx.capabilities.bind('session.create', async (input, invocation) => {
+  ctx.capabilities.bind('session_create', async (input, invocation) => {
     const session = await host.createSessionInternal({
       name: input.name,
       ...(input.color !== undefined ? { color: input.color as Session['color'] } : {}),
@@ -109,7 +109,7 @@ export function bindSessionCommands(ctx: Context): void {
     windows.broadcastAll()
     return { sessionId: session.id }
   })
-  ctx.capabilities.bind('session.update', async (input) =>
+  ctx.capabilities.bind('session_update', async (input) =>
     host.sessionLocks.withSessionLock(input.sessionId, 'identity', async () => {
       const current = host.sessions.get(input.sessionId)
       const patch = {
@@ -169,7 +169,7 @@ export function bindSessionCommands(ctx: Context): void {
       return { ok: true }
     }),
   )
-  ctx.capabilities.bind('session.delete', async (input, invocation) => {
+  ctx.capabilities.bind('session_delete', async (input, invocation) => {
     windows.requireWindow(invocation.windowId)
     const session = host.sessions.get(input.sessionId)
     const decisionId = windows.openDecision(
@@ -192,21 +192,21 @@ export function bindSessionCommands(ctx: Context): void {
         if (resolution.actionId !== 'delete') return
         await performDeleteSession(ctx, invocation.windowId, input.sessionId)
       },
-      { capability: 'session.delete', tier: 'human-only' },
+      { capability: 'session_delete', tier: 'human-only' },
     )
     return { ok: true, pending: true, decisionId }
   })
-  ctx.capabilities.bind('session.switch', (input, invocation) =>
+  ctx.capabilities.bind('session_switch', (input, invocation) =>
     windows.switchSession(invocation.windowId, input.sessionId),
   )
-  ctx.capabilities.bind('session.togglePin', (input) => {
+  ctx.capabilities.bind('session_togglePin', (input) => {
     const current = host.sessions.get(input.sessionId)
     const updated = host.sessions.togglePin(input.sessionId)
     ctx.emit('ginko:session/updated', updated, current)
     windows.broadcastAll()
     return { pinned: updated.pinned }
   })
-  ctx.capabilities.bind('session.reorder', (input) => {
+  ctx.capabilities.bind('session_reorder', (input) => {
     const current = host.sessions.get(input.sessionId)
     host.sessions.reorder(input.sessionId, input.toIndex)
     const updated = host.sessions.get(input.sessionId)
@@ -214,7 +214,7 @@ export function bindSessionCommands(ctx: Context): void {
     windows.broadcastAll()
     return { ok: true }
   })
-  ctx.capabilities.bind('session.showMenu', (input, invocation) => {
+  ctx.capabilities.bind('session_showMenu', (input, invocation) => {
     const state = windows.requireWindow(invocation.windowId)
     const target = host.sessions.get(input.sessionId)
     const ordered = host.sessions.listOrdered()
@@ -226,29 +226,29 @@ export function bindSessionCommands(ctx: Context): void {
     Menu.buildFromTemplate([
       {
         label: target.pinned ? '取消固定' : '固定到顶部',
-        click: () => ctx.core.runHuman('session.togglePin', { sessionId }, windowId),
+        click: () => ctx.core.runHuman('session_togglePin', { sessionId }, windowId),
       },
       { type: 'separator' },
       {
         label: '上移',
         enabled: canMoveUp,
-        click: () => ctx.core.runHuman('session.reorder', { sessionId, toIndex: index - 1 }, windowId),
+        click: () => ctx.core.runHuman('session_reorder', { sessionId, toIndex: index - 1 }, windowId),
       },
       {
         label: '下移',
         enabled: canMoveDown,
-        click: () => ctx.core.runHuman('session.reorder', { sessionId, toIndex: index + 1 }, windowId),
+        click: () => ctx.core.runHuman('session_reorder', { sessionId, toIndex: index + 1 }, windowId),
       },
       { type: 'separator' },
       {
         label: '在新窗口打开',
-        click: () => ctx.core.runHuman('app.newWindow', { sessionId }, windowId),
+        click: () => ctx.core.runHuman('app_newWindow', { sessionId }, windowId),
       },
       {
         label: '编辑身份…',
         click: () =>
           ctx.core.runHuman(
-            'ui.openSurface',
+            'ui_openSurface',
             { band: 'modal', content: { key: 'identity-editor', props: { mode: 'edit', sessionId } } },
             windowId,
           ),
@@ -256,12 +256,12 @@ export function bindSessionCommands(ctx: Context): void {
       { type: 'separator' },
       {
         label: '删除身份…',
-        click: () => ctx.core.runHuman('session.delete', { sessionId }, windowId),
+        click: () => ctx.core.runHuman('session_delete', { sessionId }, windowId),
       },
     ]).popup({ window: state.host.window as unknown as BrowserWindow })
     return { ok: true }
   })
-  ctx.capabilities.bind('session.inspectExposure', (input) =>
+  ctx.capabilities.bind('session_inspectExposure', (input) =>
     inspectSessionExposure(
       {
         sessions: host.sessions,

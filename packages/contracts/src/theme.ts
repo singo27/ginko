@@ -3,7 +3,7 @@
  *
  * 权威出处：`docs/design/01-browser/browser-shell.md` §3.1。
  * - **默认浅色**，可显式切换为深色或跟随系统（`prefers-color-scheme`）；
- * - 主题偏好由 main 持有（持久化于 `app_settings`），壳层只读快照、只发 `ui.setThemePreference`；
+ * - 主题偏好由 main 持有（持久化于 `app_settings`），壳层只读快照、只发 `ui_setThemePreference`；
  * - main 负责同步 `nativeTheme.themeSource`、原生窗口底色与系统按钮配色。
  */
 
@@ -23,7 +23,7 @@ export type ShellTransparency = (typeof SHELL_TRANSPARENCY_LEVELS)[number]
 /** 默认壳层透明度：低透（克制毛玻璃，避免底层桌面干扰阅读）。 */
 export const DEFAULT_SHELL_TRANSPARENCY: ShellTransparency = 'low'
 
-/** 校验是否为合法壳层透明度档位（用于 settings.update 严格校验）。 */
+/** 校验是否为合法壳层透明度档位（用于 settings_update 严格校验）。 */
 export function isShellTransparency(raw: unknown): raw is ShellTransparency {
   return raw === 'opaque' || raw === 'low' || raw === 'medium' || raw === 'high'
 }

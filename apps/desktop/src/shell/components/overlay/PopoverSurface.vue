@@ -1,7 +1,7 @@
 <!--
   Layer 4 锚定气泡原语（Popover）：
   - 几何由 main 求解并经 OverlayApp 定位；本组件只渲染卡片内容；
-  - 点外关闭由 overlay catcher → `ui.pointerDown` 统一处理。
+  - 点外关闭由 overlay catcher → `ui_pointerDown` 统一处理。
 -->
 <template>
   <div class="h-full w-full" data-testid="popover-backdrop">
@@ -38,7 +38,7 @@ watch(
   () => [props.surfaceId, props.width, props.preferredMaxHeight, store.overlayUiScale] as const,
   ([surfaceId, width, height]) => {
     if (surfaceId === '') return
-    void store.invoke('ui.reportSurfaceMetrics', {
+    void store.invoke('ui_reportSurfaceMetrics', {
       surfaceId,
       intrinsicSize: { width, height },
     })

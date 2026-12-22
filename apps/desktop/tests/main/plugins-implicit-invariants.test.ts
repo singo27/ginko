@@ -216,8 +216,8 @@ describe('PL-A2: registry.json 并发读写串行与回滚 TOFU 哈希保留', (
   })
 })
 
-describe('PL-A3: 已启动包执行 pkg.install 切换新版本时同步热切 runtime 与伴生进程', () => {
-  it('pkg.install 切换已启动包版本后 runtime 与 companionHost 均收敛到新版本', async () => {
+describe('PL-A3: 已启动包执行 pkg_install 切换新版本时同步热切 runtime 与伴生进程', () => {
+  it('pkg_install 切换已启动包版本后 runtime 与 companionHost 均收敛到新版本', async () => {
     const root = makeTempDir('ginko-pla3-')
     const { publicKey, privateKey } = generateKeyPairSync('ed25519')
     const publicPem = publicKey.export({ type: 'spki', format: 'pem' }).toString()
@@ -361,15 +361,15 @@ describe('PL-A3: 已启动包执行 pkg.install 切换新版本时同步热切 r
       },
     })
 
-    await handlers.get('pkg.store.refresh')!({}, {})
-    await handlers.get('pkg.install')!({ packageId: 'alpha', version: '1.0.0' }, {})
-    await handlers.get('pkg.start')!({ packageId: 'alpha' }, {})
+    await handlers.get('pkg_store_refresh')!({}, {})
+    await handlers.get('pkg_install')!({ packageId: 'alpha', version: '1.0.0' }, {})
+    await handlers.get('pkg_start')!({ packageId: 'alpha' }, {})
     await new Promise((r) => setTimeout(r, 20))
     expect(readProj().packageGraphs?.[0]?.version).toBe('1.0.0')
     expect(spawnedPaths.at(-1)).toContain('alpha@1.0.0')
 
-    // 对已启动包直接调用 pkg.install 安装 1.1.0 → 必须同步热切 runtime 与伴生进程
-    await handlers.get('pkg.install')!({ packageId: 'alpha', version: '1.1.0' }, {})
+    // 对已启动包直接调用 pkg_install 安装 1.1.0 → 必须同步热切 runtime 与伴生进程
+    await handlers.get('pkg_install')!({ packageId: 'alpha', version: '1.1.0' }, {})
     expect(readProj().packageGraphs?.[0]?.version).toBe('1.1.0')
     expect(spawnedPaths.at(-1)).toContain('alpha@1.1.0')
   })
@@ -814,7 +814,7 @@ describe('PL-A9: signedFetch 并发 CDP 引用计数、跳过 HttpOnly、大小�
       },
     } as unknown as Partial<Context>)
     bindCompanionCapabilities(ctx, runtime, { snapshot: () => [] } as unknown as CompanionHost)
-    await handlers.get('platform.signedFetch')!(
+    await handlers.get('platform_signedFetch')!(
       { tabId: 'tab_1', packageId: 'alpha', endpointId: 'compass.json_ep' },
       { clientId: 'harness:c1' },
     )
@@ -887,7 +887,7 @@ describe('PL-A10: downloadFile IPv6/CGNAT SSRF 拦截与超限取消流 reader.c
   })
 })
 
-describe('PL-B2: proxy.profile.update 回滚金库凭据 & delete 重检在用 TOCTOU', () => {
+describe('PL-B2: proxy_profile_update 回滚金库凭据 & delete 重检在用 TOCTOU', () => {
   it('update 遇 syncSocks5Loopback 失败时同步恢复原金库凭据；delete 异步读凭据期间被会话绑定时拒绝删除并恢复凭据', async () => {
     const store = new MemoryBrowserStore()
     const clock = new ManualClock(1_000)
@@ -910,7 +910,7 @@ describe('PL-B2: proxy.profile.update 回滚金库凭据 & delete 重检在用 T
 
     // 1. 创建带凭据的代理配置
     vi.spyOn(proxyLoopback, 'syncSocks5Loopback').mockResolvedValueOnce(undefined)
-    const created = (await handlers.get('proxy.profile.create')!({
+    const created = (await handlers.get('proxy_profile_create')!({
       name: 'p1',
       protocol: 'http',
       host: '10.0.0.1',
@@ -923,7 +923,7 @@ describe('PL-B2: proxy.profile.update 回滚金库凭据 & delete 重检在用 T
     // 2. update 清空凭据但 syncSocks5Loopback 失败 → 必须把原凭据写回金库且恢复 hasCredential=true
     vi.spyOn(proxyLoopback, 'syncSocks5Loopback').mockRejectedValueOnce(new Error('loopback bind fail'))
     await expect(
-      handlers.get('proxy.profile.update')!({ profileId, patch: { name: 'p1-new' }, credential: null }),
+      handlers.get('proxy_profile_update')!({ profileId, patch: { name: 'p1-new' }, credential: null }),
     ).rejects.toThrow('loopback bind fail')
     expect(store.getProxyProfile(profileId)?.hasCredential).toBe(true)
     expect(store.getProxyProfile(profileId)?.name).toBe('p1')
@@ -949,7 +949,7 @@ describe('PL-B2: proxy.profile.update 回滚金库凭据 & delete 重检在用 T
         lastUsedAt: 1,
       })
     })
-    await expect(handlers.get('proxy.profile.delete')!({ profileId })).rejects.toThrow(GinkoError)
+    await expect(handlers.get('proxy_profile_delete')!({ profileId })).rejects.toThrow(GinkoError)
     expect(store.getProxyProfile(profileId)).not.toBeNull()
     expect(proxyVault.getCachedCredential(profileId)).toEqual({ username: 'u_old', password: 'p_old' })
   })
@@ -1050,7 +1050,7 @@ describe('PL-C1 [P1]: 受控下载强制 https、webContents=null fail-closed �
 })
 
 describe('PL-D1 [P0], PL-D2, PL-D4: 单页借出隔离、CDP/策略前置顺序与 Mirror 跨会话清理', () => {
-  it('PL-D1: about:blank 且空 allowedOrigins 拒绝借出；无锁定借出导航 fail-closed；page.back/forward 前置拦截跨域历史', async () => {
+  it('PL-D1: about:blank 且空 allowedOrigins 拒绝借出；无锁定借出导航 fail-closed；page_back/forward 前置拦截跨域历史', async () => {
     const clock = new ManualClock(1_000)
     const store = new MemoryBrowserStore()
     const sesId = 'ses_aaaaaaaaaaaaaaaaaaaaaaaaaa'
@@ -1128,7 +1128,7 @@ describe('PL-D1 [P0], PL-D2, PL-D4: 单页借出隔离、CDP/策略前置顺序�
       expect.objectContaining({ code: 'GRANT_DENIED' }),
     )
 
-    // page.back / page.forward 历史条目指向上一/下一跨域 URL 时，调用 goBackTab/goForwardTab 前即抛 GRANT_DENIED
+    // page_back / page_forward 历史条目指向上一/下一跨域 URL 时，调用 goBackTab/goForwardTab 前即抛 GRANT_DENIED
     const handlers = new Map<string, (input: unknown, inv: unknown) => Promise<unknown>>()
     const goBackTab = vi.fn()
     const goForwardTab = vi.fn()
@@ -1177,10 +1177,10 @@ describe('PL-D1 [P0], PL-D2, PL-D4: 单页借出隔离、CDP/策略前置顺序�
     } as unknown as Partial<Context>)
     bindPageNavWait(navCtx)
 
-    await expect(handlers.get('page.back')!({ tabId: 'tab_hist' }, { clientId: 'harness:1' })).rejects.toMatchObject({
+    await expect(handlers.get('page_back')!({ tabId: 'tab_hist' }, { clientId: 'harness:1' })).rejects.toMatchObject({
       code: 'GRANT_DENIED',
     })
-    await expect(handlers.get('page.forward')!({ tabId: 'tab_hist' }, { clientId: 'harness:1' })).rejects.toMatchObject(
+    await expect(handlers.get('page_forward')!({ tabId: 'tab_hist' }, { clientId: 'harness:1' })).rejects.toMatchObject(
       {
         code: 'GRANT_DENIED',
       },
@@ -1189,7 +1189,7 @@ describe('PL-D1 [P0], PL-D2, PL-D4: 单页借出隔离、CDP/策略前置顺序�
     expect(goForwardTab).not.toHaveBeenCalled()
   })
 
-  it('PL-D2: tab.open 等待 setControlledPolicy 完成后才 navigateEntry；resumeClientLends 在 CDP+策略就绪前保持 suspended', async () => {
+  it('PL-D2: tab_open 等待 setControlledPolicy 完成后才 navigateEntry；resumeClientLends 在 CDP+策略就绪前保持 suspended', async () => {
     const order: string[] = []
     let releasePolicy!: () => void
     const handlers = new Map<string, (input: unknown, inv: unknown) => Promise<unknown>>()
@@ -1226,7 +1226,7 @@ describe('PL-D1 [P0], PL-D2, PL-D4: 单页借出隔离、CDP/策略前置顺序�
     } as unknown as Partial<Context>)
     bindTabCommands(openCtx)
 
-    const openPromise = handlers.get('tab.open')!(
+    const openPromise = handlers.get('tab_open')!(
       { sessionId: 'ses_1', url: 'https://shop.example/1', render: 'background' },
       { clientId: 'harness:1', windowId: '' },
     )
@@ -1441,7 +1441,7 @@ describe('PL-F4: 设备权限 allow-run 撤销、单权限精确撤销与无 web
     ).toBe(true)
 
     // 2. 精确撤销 camera → 成功（不抛 NOT_FOUND）且保留 microphone！
-    handlers.get('permission.revoke')!({ sessionId: 'ses_p', origin: 'https://meet.example', permission: 'camera' })
+    handlers.get('permission_revoke')!({ sessionId: 'ses_p', origin: 'https://meet.example', permission: 'camera' })
     expect(
       provider.check({ sessionId: 'ses_p', origin: 'https://meet.example', permission: 'camera', webContentsId: 1 }),
     ).toBe(false)

@@ -674,15 +674,15 @@ describe('Section 3 适配器隐式不变量回归', () => {
     }
     const binding = { windowId: 'w1', packageId: 'alpha' }
 
-    // 1) 未启动插件调用 SAFE_BROWSER_CAPABILITIES / tab.open / platform.* → 一律 GRANT_DENIED
-    const stoppedRes = await handlePluginInvoke(port, binding, 'tab.close', { tabId: 't1' })
+    // 1) 未启动插件调用 SAFE_BROWSER_CAPABILITIES / tab_open / platform.* → 一律 GRANT_DENIED
+    const stoppedRes = await handlePluginInvoke(port, binding, 'tab_close', { tabId: 't1' })
     expect(stoppedRes.ok).toBe(false)
     if (!stoppedRes.ok) expect(stoppedRes.error.code).toBe('GRANT_DENIED')
     expect(invokeHuman).not.toHaveBeenCalled()
 
     // 2) 启动后：本地已安装包不并入远端 catalog latestVer 的 untrusted-new.example
     started = true
-    const remoteOriginTab = await handlePluginInvoke(port, binding, 'tab.open', {
+    const remoteOriginTab = await handlePluginInvoke(port, binding, 'tab_open', {
       sessionId: 'ses_1',
       url: 'https://untrusted-new.example/admin',
     })

@@ -101,16 +101,16 @@ const WRITE_ENDPOINT: EndpointDecl = {
 }
 
 const TOOLS = [
-  { name: 'alpha.compass.identity', uses: 'identity:alpha.compass.identity' },
-  { name: 'alpha.compass.collectGoodsDaily', uses: 'script:compass-goods-daily' },
-  { name: 'alpha.compass.collectOrders', uses: 'endpoint:compass.orders' },
-  { name: 'alpha.compass.getShopInfo', uses: 'endpoint:compass.get_shop_info' },
-  { name: 'alpha.compass.setBudget', uses: 'action:adcenter.set_budget' },
-  { name: 'alpha.compass.collectDeliveryAnalysis', uses: 'script:compass-delivery-analysis' },
-  { name: 'alpha.compass.missing', uses: 'endpoint:compass.not_declared' },
-  { name: 'alpha.compass.budgetWrite', uses: 'endpoint:adcenter.budget_update' },
-  { name: 'alpha.compass.mystery', uses: 'mystery:anything' },
-  { name: 'alpha.compass.malformed', uses: 'endpoint' },
+  { name: 'alpha_compass_identity', uses: 'identity:alpha.compass.identity' },
+  { name: 'alpha_compass_collectGoodsDaily', uses: 'script:compass-goods-daily' },
+  { name: 'alpha_compass_collectOrders', uses: 'endpoint:compass.orders' },
+  { name: 'alpha_compass_getShopInfo', uses: 'endpoint:compass.get_shop_info' },
+  { name: 'alpha_compass_setBudget', uses: 'action:adcenter.set_budget' },
+  { name: 'alpha_compass_collectDeliveryAnalysis', uses: 'script:compass-delivery-analysis' },
+  { name: 'alpha_compass_missing', uses: 'endpoint:compass.not_declared' },
+  { name: 'alpha_compass_budgetWrite', uses: 'endpoint:adcenter.budget_update' },
+  { name: 'alpha_compass_mystery', uses: 'mystery:anything' },
+  { name: 'alpha_compass_malformed', uses: 'endpoint' },
 ] as const
 
 function compassManifest(): PlatformPackageManifest {
@@ -168,32 +168,32 @@ function findInactive(result: ToolDerivation, name: string): InactiveTool {
 
 describe('deriveActiveTools：active 工具档位只由 uses 推导', () => {
   it('active endpoint → read', () => {
-    const tool = findActive(derive(), 'alpha.compass.getShopInfo')
+    const tool = findActive(derive(), 'alpha_compass_getShopInfo')
     expect(tool).toEqual({
-      name: 'alpha.compass.getShopInfo',
+      name: 'alpha_compass_getShopInfo',
       uses: 'endpoint:compass.get_shop_info',
       tier: 'read',
     })
   })
 
   it('active script → act', () => {
-    const tool = findActive(derive(), 'alpha.compass.collectGoodsDaily')
-    expect(tool).toEqual({ name: 'alpha.compass.collectGoodsDaily', uses: 'script:compass-goods-daily', tier: 'act' })
+    const tool = findActive(derive(), 'alpha_compass_collectGoodsDaily')
+    expect(tool).toEqual({ name: 'alpha_compass_collectGoodsDaily', uses: 'script:compass-goods-daily', tier: 'act' })
   })
 
   it('active identity → read', () => {
-    const tool = findActive(derive(), 'alpha.compass.identity')
+    const tool = findActive(derive(), 'alpha_compass_identity')
     expect(tool).toEqual({
-      name: 'alpha.compass.identity',
+      name: 'alpha_compass_identity',
       uses: 'identity:alpha.compass.identity',
       tier: 'read',
     })
   })
 
   it('active action → platform.write', () => {
-    const tool = findActive(derive(), 'alpha.compass.setBudget')
+    const tool = findActive(derive(), 'alpha_compass_setBudget')
     expect(tool).toEqual({
-      name: 'alpha.compass.setBudget',
+      name: 'alpha_compass_setBudget',
       uses: 'action:adcenter.set_budget',
       tier: 'platform.write',
     })
@@ -208,28 +208,28 @@ describe('deriveActiveTools：active 工具档位只由 uses 推导', () => {
 describe('deriveActiveTools：inactive 工具与原因', () => {
   it('gated 节点提供的 endpoint → inactive not-recorded', () => {
     const result = derive()
-    const tool = findInactive(result, 'alpha.compass.collectOrders')
+    const tool = findInactive(result, 'alpha_compass_collectOrders')
     expect(tool).toEqual({
-      name: 'alpha.compass.collectOrders',
+      name: 'alpha_compass_collectOrders',
       uses: 'endpoint:compass.orders',
       reason: 'not-recorded',
     })
-    expect(result.active.map((entry) => entry.name)).not.toContain('alpha.compass.collectOrders')
+    expect(result.active.map((entry) => entry.name)).not.toContain('alpha_compass_collectOrders')
   })
 
   it('optional 节点缺宿主依赖 → dependency-missing', () => {
     const result = derive()
-    expect(findInactive(result, 'alpha.compass.collectDeliveryAnalysis')).toEqual({
-      name: 'alpha.compass.collectDeliveryAnalysis',
+    expect(findInactive(result, 'alpha_compass_collectDeliveryAnalysis')).toEqual({
+      name: 'alpha_compass_collectDeliveryAnalysis',
       uses: 'script:compass-delivery-analysis',
       reason: 'dependency-missing',
     })
-    expect(result.active.map((entry) => entry.name)).not.toContain('alpha.compass.collectDeliveryAnalysis')
+    expect(result.active.map((entry) => entry.name)).not.toContain('alpha_compass_collectDeliveryAnalysis')
   })
 
   it('无人提供的键 → dependency-missing', () => {
-    expect(findInactive(derive(), 'alpha.compass.missing')).toEqual({
-      name: 'alpha.compass.missing',
+    expect(findInactive(derive(), 'alpha_compass_missing')).toEqual({
+      name: 'alpha_compass_missing',
       uses: 'endpoint:compass.not_declared',
       reason: 'dependency-missing',
     })
@@ -239,24 +239,24 @@ describe('deriveActiveTools：inactive 工具与原因', () => {
 describe('deriveActiveTools：声明错误只记 issues', () => {
   it('write endpoint 作为工具 → issue 且不 active', () => {
     const result = derive()
-    const issue = result.issues.find((entry) => entry.name === 'alpha.compass.budgetWrite')
+    const issue = result.issues.find((entry) => entry.name === 'alpha_compass_budgetWrite')
     expect(issue?.message).toContain('写端点')
-    expect(result.active.map((entry) => entry.name)).not.toContain('alpha.compass.budgetWrite')
-    expect(result.inactive.map((entry) => entry.name)).not.toContain('alpha.compass.budgetWrite')
+    expect(result.active.map((entry) => entry.name)).not.toContain('alpha_compass_budgetWrite')
+    expect(result.inactive.map((entry) => entry.name)).not.toContain('alpha_compass_budgetWrite')
   })
 
   it('未知 uses 前缀 → issue 且不 active', () => {
     const result = derive()
-    const issue = result.issues.find((entry) => entry.name === 'alpha.compass.mystery')
+    const issue = result.issues.find((entry) => entry.name === 'alpha_compass_mystery')
     expect(issue?.message).toContain('未知 uses 前缀：mystery')
-    expect(result.active.map((entry) => entry.name)).not.toContain('alpha.compass.mystery')
+    expect(result.active.map((entry) => entry.name)).not.toContain('alpha_compass_mystery')
   })
 
   it('畸形 uses → issue 且不 active', () => {
     const result = derive()
-    const issue = result.issues.find((entry) => entry.name === 'alpha.compass.malformed')
+    const issue = result.issues.find((entry) => entry.name === 'alpha_compass_malformed')
     expect(issue?.message).toContain('无法解析工具 uses')
-    expect(result.active.map((entry) => entry.name)).not.toContain('alpha.compass.malformed')
+    expect(result.active.map((entry) => entry.name)).not.toContain('alpha_compass_malformed')
   })
 })
 
@@ -290,7 +290,7 @@ describe('deriveActiveTools：激活优先级与输出稳定性', () => {
     const result = deriveActiveTools(manifest, resolution, declarations({ tools: [TOOLS[0]] }))
 
     expect(result.active).toEqual([
-      { name: 'alpha.compass.identity', uses: 'identity:alpha.compass.identity', tier: 'read' },
+      { name: 'alpha_compass_identity', uses: 'identity:alpha.compass.identity', tier: 'read' },
     ])
     expect(result.inactive).toEqual([])
   })
@@ -299,20 +299,20 @@ describe('deriveActiveTools：激活优先级与输出稳定性', () => {
     const result = derive()
 
     expect(result.active).toEqual([
-      { name: 'alpha.compass.identity', uses: 'identity:alpha.compass.identity', tier: 'read' },
-      { name: 'alpha.compass.collectGoodsDaily', uses: 'script:compass-goods-daily', tier: 'act' },
-      { name: 'alpha.compass.getShopInfo', uses: 'endpoint:compass.get_shop_info', tier: 'read' },
-      { name: 'alpha.compass.setBudget', uses: 'action:adcenter.set_budget', tier: 'platform.write' },
+      { name: 'alpha_compass_identity', uses: 'identity:alpha.compass.identity', tier: 'read' },
+      { name: 'alpha_compass_collectGoodsDaily', uses: 'script:compass-goods-daily', tier: 'act' },
+      { name: 'alpha_compass_getShopInfo', uses: 'endpoint:compass.get_shop_info', tier: 'read' },
+      { name: 'alpha_compass_setBudget', uses: 'action:adcenter.set_budget', tier: 'platform.write' },
     ])
     expect(result.inactive.map((entry) => entry.name)).toEqual([
-      'alpha.compass.collectOrders',
-      'alpha.compass.collectDeliveryAnalysis',
-      'alpha.compass.missing',
+      'alpha_compass_collectOrders',
+      'alpha_compass_collectDeliveryAnalysis',
+      'alpha_compass_missing',
     ])
     expect(result.issues.map((entry) => entry.name)).toEqual([
-      'alpha.compass.budgetWrite',
-      'alpha.compass.mystery',
-      'alpha.compass.malformed',
+      'alpha_compass_budgetWrite',
+      'alpha_compass_mystery',
+      'alpha_compass_malformed',
     ])
     expect(derive()).toEqual(result)
   })

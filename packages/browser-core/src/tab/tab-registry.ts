@@ -319,7 +319,7 @@ export class TabRegistry {
     return cloneTab(record)
   }
 
-  /** 取标签快照；不存在抛 `NOT_FOUND`（壳层与 MCP 的 `tab.list` 都应先 list 再 get）。 */
+  /** 取标签快照；不存在抛 `NOT_FOUND`（壳层与 MCP 的 `tab_list` 都应先 list 再 get）。 */
   get(tabId: string): TabRecord {
     return cloneTab(this.requireTab(tabId))
   }
@@ -497,7 +497,7 @@ export class TabRegistry {
   // ── 借出状态机（tab-model §1 / §3.1；仅人的可见标签 ①）───────────────────────
 
   /**
-   * 客户端申请借用（`tab.requestLend`，`read` 档；human 在收件箱批准后生效）。
+   * 客户端申请借用（`tab_requestLend`，`read` 档；human 在收件箱批准后生效）。
    *
    * `lendGen` 递增以作废未决确认卡；`allowedOrigins` 继承借出 Grant 的 origin 范围
    * （由调用方在批准链路中传入，缺省空数组）。
@@ -541,7 +541,7 @@ export class TabRegistry {
     return tab
   }
 
-  /** 人批准借用申请（`tab.approveLend`，human-only）→ `active`。 */
+  /** 人批准借用申请（`tab_approveLend`，human-only）→ `active`。 */
   approveLend(tabId: string, approver: 'human' = 'human', lentOrigin?: string): TabRecord {
     const record = this.requireTab(tabId)
     const lend = this.requireLend(record, 'approveLend')
@@ -838,7 +838,7 @@ export class TabRegistry {
   }
 
   /**
-   * 客户端调 `tab.close`：仅允许关闭该客户端自己拥有的 ② 或 ③（tab-model §7）；
+   * 客户端调 `tab_close`：仅允许关闭该客户端自己拥有的 ② 或 ③（tab-model §7）；
    * 试图关闭人的标签或他客户端标签返 `GRANT_DENIED`。客户端标签不进入最近关闭栈。
    */
   closeClientTab(tabId: string, clientId: string): CloseTabResult {
@@ -952,7 +952,7 @@ export class TabRegistry {
    * - `act`：自己的 ② / ③，或借给自己且借出生效中的 ①（`act.lent`）；
    * - `read`：本会话的人的 ①（未借出可读快照；借给他人时读快照仍可，输入 / 申借返
    *   `TAB_BUSY`）；
-   * - `none`：其他客户端的 ② / ③（`tab.list` 已过滤）。
+   * - `none`：其他客户端的 ② / ③（`tab_list` 已过滤）。
    *
    * 本方法不校验会话级 Grant 与连接状态（控制面职责），只表达标签维度的矩阵。
    */

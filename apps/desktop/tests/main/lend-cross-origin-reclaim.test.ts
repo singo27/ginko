@@ -136,7 +136,7 @@ describe('0025 单页借出跨域保护', () => {
     expect(notices).toHaveLength(1)
   })
 
-  it('page.navigate 对借出 ① 发起跨域跳转时前置拒绝（GRANT_DENIED），同源放行', () => {
+  it('page_navigate 对借出 ① 发起跨域跳转时前置拒绝（GRANT_DENIED），同源放行', () => {
     const ctx = {
       sessionHost: {
         tabs: {

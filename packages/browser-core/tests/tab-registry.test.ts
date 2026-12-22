@@ -522,7 +522,7 @@ describe('关闭与最近关闭：recently_closed 上限 20、恢复 LIFO', () =
     expect(store.listSessionTabsState(sessionA, 'recently_closed')).toHaveLength(1)
   })
 
-  it('客户端 tab.close 仅允许关闭自己拥有的标签（GRANT_DENIED）', () => {
+  it('客户端 tab_close 仅允许关闭自己拥有的标签（GRANT_DENIED）', () => {
     const { registry, sessionA } = setup()
     const human = registry.openHumanTab(sessionA, { url: 'https://a.com/human' })
     const owned = registry.openClientTab(sessionA, 'harness:one', {

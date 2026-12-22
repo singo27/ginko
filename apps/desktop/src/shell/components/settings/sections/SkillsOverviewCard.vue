@@ -264,7 +264,7 @@ async function loadSyncTargets(resetSelection: boolean): Promise<void> {
   if (loadingTargets.value) return
   loadingTargets.value = true
   try {
-    const res = await store.invoke('skill.sync.status', {})
+    const res = await store.invoke('skill_sync_status', {})
     if (res === null) return
     syncTargets.value = res.targets
     if (resetSelection) {
@@ -291,7 +291,7 @@ async function applySync(): Promise<void> {
   if (applyingSync.value || selectedAgentIds.value.length === 0) return
   applyingSync.value = true
   try {
-    const res = await store.invoke('skill.sync.apply', { agentIds: [...selectedAgentIds.value] })
+    const res = await store.invoke('skill_sync_apply', { agentIds: [...selectedAgentIds.value] })
     if (res === null) return
     syncTargets.value = res.targets
     const written = res.results.filter((item) => item.outcome === 'written').length

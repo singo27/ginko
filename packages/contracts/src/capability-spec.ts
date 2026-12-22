@@ -16,9 +16,9 @@ export type CapabilityTargetKind = 'none' | 'session' | 'tab' | 'bookmark' | 'bo
 
 /**
  * 标签类能力的归属守卫：
- * - `any-visible`：人的标签 ① 或本客户端自有 ② / ③（`page.snapshot` / `page.screenshot`）；
- * - `owned-only`：仅自有 ② / ③（`tab.close` / `tab.activate`）；
- * - `owned-or-lent`：自有 ② / ③ 或已借出的 ①（`page.act` / `page.navigate`）。
+ * - `any-visible`：人的标签 ① 或本客户端自有 ② / ③（`page_snapshot` / `page_screenshot`）；
+ * - `owned-only`：仅自有 ② / ③（`tab_close` / `tab_activate`）；
+ * - `owned-or-lent`：自有 ② / ③ 或已借出的 ①（`page_act` / `page_navigate`）。
  */
 export type TabAccess = 'any-visible' | 'owned-only' | 'owned-or-lent'
 
@@ -38,7 +38,7 @@ export type JsonSchemaProperty = {
 }
 
 /**
- * 允许递归嵌套的 object 属性节点（如 `session.update.patch`、动态插件工具的查询 AST / 规则对象）。
+ * 允许递归嵌套的 object 属性节点（如 `session_update.patch`、动态插件工具的查询 AST / 规则对象）。
  * 支持携带 `properties` / `required` / `additionalProperties` / `nullable`。
  */
 export type JsonSchemaObjectProperty = {
@@ -83,4 +83,12 @@ export type CapabilitySpec = {
   inputSchema?: JsonSchema
   auditFields?: readonly string[]
   taskSupport?: 'optional'
+}
+
+const PRESERVED_DOTTED_TIERS: ReadonlySet<string> = new Set(['act.lent', 'platform.write', 'data.write'])
+
+/** 将历史遗留的点分能力 ID（如 `tab.open`）幂等归一化为下划线命名（保留 `plugin:*:read` / `endpoint:*` 与档位枚举）。 */
+export function normalizeCapabilityId(capabilityId: string): string {
+  if (capabilityId.includes(':') || PRESERVED_DOTTED_TIERS.has(capabilityId)) return capabilityId
+  return capabilityId.includes('.') ? capabilityId.replaceAll('.', '_') : capabilityId
 }

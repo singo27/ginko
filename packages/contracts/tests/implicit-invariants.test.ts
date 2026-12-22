@@ -290,8 +290,8 @@ describe('CT-07 · protocol / search-engines / view-allowlist 守卫缺口', () 
   })
 
   it('isCapabilityAllowedForViewKind 对未知 viewKind 与原型键返回 false 而非抛异常', () => {
-    expect(isCapabilityAllowedForViewKind('invalid' as ViewKind, 'nav.go')).toBe(false)
-    expect(isCapabilityAllowedForViewKind('toString' as ViewKind, 'nav.go')).toBe(false)
-    expect(isCapabilityAllowedForViewKind('__proto__' as ViewKind, 'nav.go')).toBe(false)
+    expect(isCapabilityAllowedForViewKind('invalid' as ViewKind, 'nav_go')).toBe(false)
+    expect(isCapabilityAllowedForViewKind('toString' as ViewKind, 'nav_go')).toBe(false)
+    expect(isCapabilityAllowedForViewKind('__proto__' as ViewKind, 'nav_go')).toBe(false)
   })
 })

@@ -89,12 +89,12 @@ describe('probe-protocol 与 page.* 共享契约（0058 / 0016 §2.2）', () => 
     expect(response.ok && 'content' in response.result ? response.result.omittedChars : -1).toBe(0)
   })
 
-  it('CommandMap 覆盖 page.snapshot.mode、page.act(hover/clickCount) 与 page.read', () => {
-    const snapIn: CommandInput<'page.snapshot'> = { tabId: 'tab_1', mode: 'full' }
-    const hoverIn: CommandInput<'page.act'> = { tabId: 'tab_1', kind: 'hover', ref: 'g1:e1' }
-    const dblClickIn: CommandInput<'page.act'> = { tabId: 'tab_1', kind: 'click', ref: 'g1:e2', clickCount: 2 }
-    const readIn: CommandInput<'page.read'> = { tabId: 'tab_1', mode: 'text', maxChars: 4096 }
-    const readOut: CommandOutput<'page.read'> = {
+  it('CommandMap 覆盖 page_snapshot.mode、page_act(hover/clickCount) 与 page_read', () => {
+    const snapIn: CommandInput<'page_snapshot'> = { tabId: 'tab_1', mode: 'full' }
+    const hoverIn: CommandInput<'page_act'> = { tabId: 'tab_1', kind: 'hover', ref: 'g1:e1' }
+    const dblClickIn: CommandInput<'page_act'> = { tabId: 'tab_1', kind: 'click', ref: 'g1:e2', clickCount: 2 }
+    const readIn: CommandInput<'page_read'> = { tabId: 'tab_1', mode: 'text', maxChars: 4096 }
+    const readOut: CommandOutput<'page_read'> = {
       untrusted: true,
       origin: 'https://example.com',
       url: 'https://example.com/doc',
@@ -162,7 +162,7 @@ describe('probe-protocol 与 page.* 共享契约（0058 / 0016 §2.2）', () => 
       url: 'https://other.example/panel',
       title: 'Sub',
     }
-    const snapOut: CommandOutput<'page.snapshot'> = {
+    const snapOut: CommandOutput<'page_snapshot'> = {
       untrusted: true,
       origin: 'https://main.example',
       url: 'https://main.example/',
@@ -183,8 +183,8 @@ describe('probe-protocol 与 page.* 共享契约（0058 / 0016 §2.2）', () => 
     expect(snapOut.frames?.[0]?.frameId).toBe('f7')
   })
 
-  it('page.wait 契约支持 7 项动态 SPA 条件与 ProbeWaitCheckResult 分项标志（0060 / 0018 §2.1）', () => {
-    const waitIn: CommandInput<'page.wait'> = {
+  it('page_wait 契约支持 7 项动态 SPA 条件与 ProbeWaitCheckResult 分项标志（0060 / 0018 §2.1）', () => {
+    const waitIn: CommandInput<'page_wait'> = {
       tabId: 'tab_1',
       until: {
         text: '加载完成',

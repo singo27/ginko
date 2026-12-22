@@ -24,7 +24,7 @@ export function usePermissions() {
       loadedFor = null
       return
     }
-    const result = await store.invoke('permission.list', { sessionId })
+    const result = await store.invoke('permission_list', { sessionId })
     grants.value = result?.grants ?? []
     loadedFor = sessionId
   }
@@ -37,7 +37,7 @@ export function usePermissions() {
   async function revoke(origin: string, permission?: DevicePermissionKind): Promise<void> {
     const sessionId = activeSession.value?.id
     if (sessionId === undefined) return
-    const result = await store.invoke('permission.revoke', {
+    const result = await store.invoke('permission_revoke', {
       sessionId,
       origin,
       ...(permission !== undefined ? { permission } : {}),

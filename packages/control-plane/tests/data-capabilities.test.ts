@@ -1,5 +1,5 @@
 /**
- * 动态 `<packageId>.*` 插件能力完整回归单测：
+ * 动态 `<packageId>_*` 插件能力完整回归单测：
  * - 动态注册 → `buildToolList` 导出（含 `inputSchema`、`taskSupport: 'optional'`、非 read 附加 `confirmationId`）→ 可逆卸载；
  * - 多层嵌套 JSON Schema 与对象型数组 `items` 在 `ControlGate` 入口强校验；
  * - 多会话 `entityRef`（`lookupEntity` 返回 `sessionIds`）与通用参数 `sessionIds` / `targetSessionId` 的跨会话 Grant 范围与平台无关会话存在性校验；
@@ -28,10 +28,10 @@ const ENTITY_MULTI = 'workspace.shop:shp_multi'
 const CLIENT = 'harness:plugin'
 const WINDOW = 'win_plugin'
 
-const DYNAMIC_QUERY_ID = 'alpha-workspace.query'
-const DYNAMIC_IMPORT_ID = 'alpha-workspace.import.file'
-const DYNAMIC_REVERT_ID = 'alpha-workspace.ingest.revert'
-const DYNAMIC_ENTITY_UPDATE_ID = 'alpha-workspace.entity.update'
+const DYNAMIC_QUERY_ID = 'alpha-workspace_query'
+const DYNAMIC_IMPORT_ID = 'alpha-workspace_import_file'
+const DYNAMIC_REVERT_ID = 'alpha-workspace_ingest_revert'
+const DYNAMIC_ENTITY_UPDATE_ID = 'alpha-workspace_entity_update'
 
 const QUERY_SCHEMA: JsonSchema = {
   type: 'object',
@@ -248,7 +248,7 @@ function setup(options: SetupOptions = {}) {
 const client = { kind: 'client' as const, clientId: CLIENT, displayName: 'CommerceHarness' }
 const human = { kind: 'human' as const, windowId: WINDOW, viewKind: 'chrome' as const }
 
-describe('动态 <packageId>.* 工具注册 → buildToolList 导出 → 可逆卸载', () => {
+describe('动态 <packageId>_* 工具注册 → buildToolList 导出 → 可逆卸载', () => {
   it('动态工具进入 tools/list（保留嵌套 inputSchema、taskSupport 与非 read 的 confirmationId），卸载后立即消失', async () => {
     const { registry, gate, disposers } = setup()
     const tools = buildToolList(registry.list())
@@ -410,7 +410,7 @@ describe('多会话 entityRef 解析与 Grant 会话范围校验', () => {
     expect(partialDenied.ok).toBe(false)
     if (!partialDenied.ok) expect(partialDenied.error.code).toBe('GRANT_DENIED')
 
-    // 经 grant.request 申请覆盖 [SES_A, SES_B] + [ENTITY_MULTI] 并获批后放行
+    // 经 grant_request 申请覆盖 [SES_A, SES_B] + [ENTITY_MULTI] 并获批后放行
     const opened = openGrantRequestConfirmation({
       confirmations,
       audit,
@@ -499,13 +499,13 @@ describe('多会话 entityRef 解析与 Grant 会话范围校验', () => {
     }
   })
 
-  it('grant.request 支持申请动态注册的非写 <packageId>.* 能力，拒绝写档位与未知实体', async () => {
+  it('grant_request 支持申请动态注册的非写 <packageId>_* 能力，拒绝写档位与未知实体', async () => {
     const { gate, registry } = setup()
-    registry.bind('grant.request', (() => ({ confirmationId: 'conf_dyn_stub' })) as never)
+    registry.bind('grant_request', (() => ({ confirmationId: 'conf_dyn_stub' })) as never)
 
     const validReq = await gate.execute({
       caller: client,
-      capabilityId: 'grant.request',
+      capabilityId: 'grant_request',
       rawInput: {
         capabilities: [DYNAMIC_QUERY_ID],
         scope: { sessions: [SES_A], origins: [], entities: [ENTITY_SINGLE] },
@@ -516,7 +516,7 @@ describe('多会话 entityRef 解析与 Grant 会话范围校验', () => {
 
     const writeTierReq = await gate.execute({
       caller: client,
-      capabilityId: 'grant.request',
+      capabilityId: 'grant_request',
       rawInput: {
         capabilities: [DYNAMIC_IMPORT_ID],
         scope: { sessions: [SES_A], origins: [], entities: [ENTITY_SINGLE] },
@@ -528,7 +528,7 @@ describe('多会话 entityRef 解析与 Grant 会话范围校验', () => {
 
     const missingEntityReq = await gate.execute({
       caller: client,
-      capabilityId: 'grant.request',
+      capabilityId: 'grant_request',
       rawInput: {
         capabilities: [DYNAMIC_QUERY_ID],
         scope: { sessions: [SES_A], origins: [], entities: ['workspace.shop:not_found'] },

@@ -222,7 +222,7 @@ export class CapabilityRegistry {
     return this.bindings.get(id)?.precheck
   }
 
-  /** 动态注册元数据 + 执行器（支持内置 `CommandName` 与插件 `<packageId>.*` 动态能力）。返回的 disposer 同时移除 handler 与定义。 */
+  /** 动态注册元数据 + 执行器（支持内置 `CommandName` 与插件 `<packageId>_*` 动态能力）。返回的 disposer 同时移除 handler 与定义。 */
   register<C extends string = string>(definition: CapabilityDefinition<C>): () => void {
     if (this.catalog.has(definition.id) || this.dynamic.has(definition.id)) {
       throw new GinkoError('INVALID_INPUT', `能力重复注册：${definition.id}`)

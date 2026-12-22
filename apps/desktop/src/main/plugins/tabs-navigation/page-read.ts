@@ -1,5 +1,5 @@
 /**
- * 受控只读通道：`page.snapshot` / `page.read` / `page.screenshot` + 敏感矩形像素遮罩。
+ * 受控只读通道：`page_snapshot` / `page_read` / `page_screenshot` + 敏感矩形像素遮罩。
  *
  * 纪律（`I12` / `S1` / `I20`）：
  * - 三条只读能力全部走隔离世界探针或 `capturePage()`，绝不附加 CDP；
@@ -77,7 +77,7 @@ async function encodeScreenshotBase64(
 
 export function bindPageRead(ctx: Context): void {
   const host = ctx.sessionHost
-  ctx.capabilities.bind('page.snapshot', async (input, invocation) => {
+  ctx.capabilities.bind('page_snapshot', async (input, invocation) => {
     requireClientMayReadTab(ctx, invocation.clientId, input.tabId)
     const found = host.findTab(input.tabId)
     if (found === null) throw new GinkoError('NOT_FOUND', `标签不存在：${input.tabId}`)
@@ -104,7 +104,7 @@ export function bindPageRead(ctx: Context): void {
     }
   })
 
-  ctx.capabilities.bind('page.read', async (input, invocation) => {
+  ctx.capabilities.bind('page_read', async (input, invocation) => {
     requireClientMayReadTab(ctx, invocation.clientId, input.tabId)
     const found = host.findTab(input.tabId)
     if (found === null) throw new GinkoError('NOT_FOUND', `标签不存在：${input.tabId}`)
@@ -133,7 +133,7 @@ export function bindPageRead(ctx: Context): void {
     }
   })
 
-  ctx.capabilities.bind('page.screenshot', async (input, invocation) => {
+  ctx.capabilities.bind('page_screenshot', async (input, invocation) => {
     if (invocation.clientId !== 'human' && input.maskSensitive === false) {
       throw new GinkoError('GRANT_DENIED', '外部客户端截图强制开启敏感元素遮罩（I20 / S1）', {
         tabId: input.tabId,
@@ -201,7 +201,7 @@ export function bindPageRead(ctx: Context): void {
     }
   })
 
-  ctx.capabilities.bind('page.console', async (input, invocation) => {
+  ctx.capabilities.bind('page_console', async (input, invocation) => {
     requireClientMayReadTab(ctx, invocation.clientId, input.tabId)
     const found = host.findTab(input.tabId)
     if (found === null) throw new GinkoError('NOT_FOUND', `标签不存在：${input.tabId}`)
@@ -241,7 +241,7 @@ export function bindPageRead(ctx: Context): void {
     }
   })
 
-  ctx.capabilities.bind('page.network', async (input, invocation) => {
+  ctx.capabilities.bind('page_network', async (input, invocation) => {
     requireClientMayReadTab(ctx, invocation.clientId, input.tabId)
     const found = host.findTab(input.tabId)
     if (found === null) throw new GinkoError('NOT_FOUND', `标签不存在：${input.tabId}`)

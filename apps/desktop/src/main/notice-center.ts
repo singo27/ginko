@@ -5,7 +5,7 @@
  *
  * 语义：提示是**事件**，不是状态——但为了「渲染器重载不丢、几何由 main 求解」，
  * 由 main 持有每个窗口的存活提示并主动投递 `notice.show / hide`；
- * 壳层只做镜像渲染，点击关闭走 `notice.dismiss`。
+ * 壳层只做镜像渲染，点击关闭走 `notice_dismiss`。
  * 限流与冷却：同 `dedupeKey` 手动 dismiss 后 5s 冷却去重；每窗口每分钟 ≤3 条合并计数限流（`error` 关键通知永不丢弃）。
  */
 import { newId, type Clock } from '@ginko/browser-core'

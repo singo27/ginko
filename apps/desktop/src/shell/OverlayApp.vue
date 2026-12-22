@@ -115,7 +115,7 @@ useShellKeyboard((event) => {
   const hasFind = surfaces.value.some((surface) => surface.content.key === 'find')
   if (meta && hasFind && event.key.toLowerCase() === 'g') {
     event.preventDefault()
-    void store.invoke('find.next', { forward: !event.shiftKey })
+    void store.invoke('find_next', { forward: !event.shiftKey })
     return
   }
   if (meta && hasFind && event.key.toLowerCase() === 'f') {
@@ -133,7 +133,7 @@ useShellKeyboard((event) => {
   if (decision !== undefined && decision.cancelable === false) return
   event.preventDefault()
   if (top.content.key === 'find') {
-    void store.invoke('find.stop', {})
+    void store.invoke('find_stop', {})
     return
   }
   void store.closeSurface(top.surfaceId)

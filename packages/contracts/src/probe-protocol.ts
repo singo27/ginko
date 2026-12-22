@@ -8,7 +8,7 @@
  */
 
 /**
- * `page.snapshot` 返回节点数 / 序列化字符数上限。
+ * `page_snapshot` 返回节点数 / 序列化字符数上限。
  *
  * 为什么放在 contracts 而不是 `@ginko/browser-core/limits`：这两个值同时被**沙箱化的页面探针**
  * （`apps/desktop/src/probe/page-probe.ts`）与 main 侧使用，而探针只能依赖 electron 与
@@ -16,10 +16,10 @@
  * `docs/design/02-control/control-plane.md` §9；`browser-core` 的 `DEFAULT_LIMITS` 从这里再导出。
  */
 export const PAGE_SNAPSHOT_MAX_NODES = 2_000
-/** `page.snapshot` 返回序列化字符数上限（见上方说明与 `control-plane.md` §9）。 */
+/** `page_snapshot` 返回序列化字符数上限（见上方说明与 `control-plane.md` §9）。 */
 export const PAGE_SNAPSHOT_MAX_CHARS = 262_144
 /**
- * `page.read` 返回正文字符数上限（128 KiB）。
+ * `page_read` 返回正文字符数上限（128 KiB）。
  *
  * 与 `PAGE_SNAPSHOT_MAX_*` 同例：探针与 main 共用；权威数值见
  * `docs/design/02-control/control-plane.md` §9。
@@ -118,15 +118,15 @@ export type ProbeRequest =
       focusMode?: 'none' | 'focus' | 'select-all'
       allowHeal?: boolean
     }
-  /** 隔离世界只读正文与标题大纲提取（`page.read`；敏感元素原地脱敏，不挂 CDP）。 */
+  /** 隔离世界只读正文与标题大纲提取（`page_read`；敏感元素原地脱敏，不挂 CDP）。 */
   | { requestId: string; kind: 'read'; options?: { mode?: 'text' | 'outline'; maxChars?: number } }
   /** 上报敏感元素视口矩形（截图 / 审计媒体遮罩用）。 */
   | { requestId: string; kind: 'sensitive-rects' }
   /** 受控标签策略：阻断拖放 / 外部文件落入页面（tab-model §8）。 */
   | { requestId: string; kind: 'set-controlled'; controlled: boolean }
-  /** 只读统计可见文本匹配数（`page.findInPage`；绝不触碰原生查找高亮会话）。 */
+  /** 只读统计可见文本匹配数（`page_findInPage`；绝不触碰原生查找高亮会话）。 */
   | { requestId: string; kind: 'find-text'; query: string }
-  /** 隔离世界只读等待条件检测（`page.wait`：支持出现/消失/开放 Shadow DOM/`refGone`，零 Main World `executeJavaScript`）。 */
+  /** 隔离世界只读等待条件检测（`page_wait`：支持出现/消失/开放 Shadow DOM/`refGone`，零 Main World `executeJavaScript`）。 */
   | {
       requestId: string
       kind: 'wait-check'
@@ -243,7 +243,7 @@ export type ProbeResolveResult = {
   }
 }
 
-/** `page.read` 的隔离世界正文 / 标题大纲提取结果（敏感元素已原地脱敏为 `[REDACTED]`）。 */
+/** `page_read` 的隔离世界正文 / 标题大纲提取结果（敏感元素已原地脱敏为 `[REDACTED]`）。 */
 export type ProbeReadResult = {
   docGen: string
   url: string
@@ -281,10 +281,10 @@ export type ProbeFrameLocateResult = {
 /** 子帧 `focus-ref` 延迟聚焦返回结果。 */
 export type ProbeFocusResult = { focused: boolean }
 
-/** `page.findInPage` 的隔离世界只读统计结果（不驱动 Chromium 原生查找条）。 */
+/** `page_findInPage` 的隔离世界只读统计结果（不驱动 Chromium 原生查找条）。 */
 export type ProbeFindTextResult = { matches: number }
 
-/** `page.wait` / `verify-value` / `select-option` 的隔离世界布尔结果（含多帧聚合分项标志）。 */
+/** `page_wait` / `verify-value` / `select-option` 的隔离世界布尔结果（含多帧聚合分项标志）。 */
 export type ProbeWaitCheckResult = {
   matched: boolean
   found?: boolean

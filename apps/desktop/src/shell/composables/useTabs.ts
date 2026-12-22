@@ -82,18 +82,18 @@ export function useTabs() {
     if (store.ui.rightView !== 'session') {
       void store.selectSessionView()
     }
-    void store.invoke('tab.activate', { tabId })
+    void store.invoke('tab_activate', { tabId })
   }
 
   function closeTab(tabId: string): void {
-    void store.invoke('tab.close', { tabId })
+    void store.invoke('tab_close', { tabId })
   }
 
   function newTab(): void {
     if (store.ui.rightView !== 'session') {
       void store.selectSessionView()
     }
-    void store.invoke('tab.open', {})
+    void store.invoke('tab_open', {})
   }
 
   function onDragStart(tabId: string): void {
@@ -102,12 +102,12 @@ export function useTabs() {
 
   function onDropOnTab(index: number): void {
     if (dragTabId === null) return
-    void store.invoke('tab.reorder', { tabId: dragTabId, toIndex: index })
+    void store.invoke('tab_reorder', { tabId: dragTabId, toIndex: index })
     dragTabId = null
   }
 
   function openTabMenu(tabId: string): void {
-    void store.invoke('tab.showMenu', { tabId })
+    void store.invoke('tab_showMenu', { tabId })
   }
 
   /** 点击 Agent 标签胶囊主体：只预览不中断任务（② 激活带拦截层观看，③ 打开只读镜像）。 */
@@ -119,14 +119,14 @@ export function useTabs() {
     if (mirroringTabId.value !== null) {
       await stopMirrorFor()
     }
-    await store.invoke('tab.activate', { tabId: agentTab.tabId })
+    await store.invoke('tab_activate', { tabId: agentTab.tabId })
   }
 
   async function takeOverAgentTab(tabId: string): Promise<void> {
     if (mirroringTabId.value === tabId) {
       await stopMirrorFor()
     }
-    const result = await store.invoke('tab.takeOver', { tabId })
+    const result = await store.invoke('tab_takeOver', { tabId })
     if (result?.newTabId) {
       store.pushNotice('info', '已接管后台标签：已在当前身份新开人的标签处理该页面')
     }
@@ -134,11 +134,11 @@ export function useTabs() {
 
   async function startMirrorFor(tabId: string): Promise<void> {
     // main 依镜像态自行隐藏 page 平面，壳层不再驱动原生可见性
-    await store.invoke('tab.startMirror', { tabId })
+    await store.invoke('tab_startMirror', { tabId })
   }
 
   async function stopMirrorFor(): Promise<void> {
-    await store.invoke('tab.stopMirror', {})
+    await store.invoke('tab_stopMirror', {})
   }
 
   return {

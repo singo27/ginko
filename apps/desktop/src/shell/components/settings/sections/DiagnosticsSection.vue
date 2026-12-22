@@ -294,7 +294,7 @@ async function refresh(options: { append?: boolean } = {}): Promise<void> {
   }
   const filter = activeFilter
   try {
-    const result = await store.invoke('diagnostic.query', {
+    const result = await store.invoke('diagnostic_query', {
       ...(filter.level === '' ? {} : { level: filter.level }),
       ...(filter.subsystem === '' ? {} : { subsystem: filter.subsystem }),
       ...(filter.traceId === '' ? {} : { traceId: filter.traceId }),
@@ -337,7 +337,7 @@ function retryLoad(): void {
 async function exportPackage(): Promise<void> {
   busy.value = true
   try {
-    const result = await store.invoke('diagnostic.export', {})
+    const result = await store.invoke('diagnostic_export', {})
     if (result === null) {
       message.value = '导出失败（详见提示）'
       return

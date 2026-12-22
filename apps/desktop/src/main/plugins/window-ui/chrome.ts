@@ -85,7 +85,7 @@ export function bindChrome(ctx: Context): void {
     for (const timer of viewportBridgeTimers.values()) clearTimeout(timer)
     viewportBridgeTimers.clear()
   })
-  ctx.capabilities.bind('layout.reportViewport', async (input, invocation) => {
+  ctx.capabilities.bind('layout_reportViewport', async (input, invocation) => {
     const windowId = invocation.windowId
     const state = windows.windows.get(windowId)
     if (!state) return { ok: true }
@@ -157,15 +157,15 @@ export function bindChrome(ctx: Context): void {
     }
     return { ok: true }
   })
-  ctx.capabilities.bind('layout.updateWindowControls', async (input, invocation) => {
+  ctx.capabilities.bind('layout_updateWindowControls', async (input, invocation) => {
     if (typeof input.color !== 'string' || typeof input.symbolColor !== 'string') {
       throw new GinkoError('INVALID_INPUT', 'updateWindowControls 参数不完整')
     }
     windows.windows.get(invocation.windowId)?.host.updateWindowControls(input)
     return { ok: true }
   })
-  ctx.capabilities.bind('ui.setViewMode', (input, invocation) => setViewMode(ctx, invocation.windowId, input.mode))
-  ctx.capabilities.bind('ui.setContent', (input, invocation) => {
+  ctx.capabilities.bind('ui_setViewMode', (input, invocation) => setViewMode(ctx, invocation.windowId, input.mode))
+  ctx.capabilities.bind('ui_setContent', (input, invocation) => {
     const content = input.content
     if (content.kind === 'browse') return setViewMode(ctx, invocation.windowId, { kind: 'browse' })
     const route = content.route
@@ -183,7 +183,7 @@ export function bindChrome(ctx: Context): void {
     }
     throw new GinkoError('INVALID_INPUT', `未知应用路由：${String(route)}`)
   })
-  ctx.capabilities.bind('decision.listPending', () => {
+  ctx.capabilities.bind('decision_listPending', () => {
     const summaries = windows.resolution?.pendingSummaries() ?? windows.decisions.listPendingSummaries()
     const decisions = []
     for (const summary of summaries) {
@@ -195,7 +195,7 @@ export function bindChrome(ctx: Context): void {
     }
     return { decisions }
   })
-  ctx.capabilities.bind('notice.raise', async (input, invocation) => {
+  ctx.capabilities.bind('notice_raise', async (input, invocation) => {
     windows.requireWindow(invocation.windowId)
     const severity = input.severity
     const message = input.message
@@ -239,17 +239,17 @@ export function bindChrome(ctx: Context): void {
     })
     return { noticeId: notice.noticeId }
   })
-  ctx.capabilities.bind('notice.dismiss', (input, invocation) => {
+  ctx.capabilities.bind('notice_dismiss', (input, invocation) => {
     windows.requireWindow(invocation.windowId)
     windows.notices.dismiss(invocation.windowId, input.noticeId)
     return { ok: true }
   })
-  ctx.capabilities.bind('notice.setExpanded', (input, invocation) => {
+  ctx.capabilities.bind('notice_setExpanded', (input, invocation) => {
     windows.requireWindow(invocation.windowId)
     windows.notices.setExpanded(invocation.windowId, input.noticeId, input.expanded)
     return { ok: true }
   })
-  ctx.capabilities.bind('app.newWindow', async (input) => {
+  ctx.capabilities.bind('app_newWindow', async (input) => {
     ctx.sessionHost.sessions.get(input.sessionId)
     const existingWindowId = windows.windowIdShowingSession(input.sessionId)
     if (existingWindowId !== null) {
@@ -267,7 +267,7 @@ export function bindChrome(ctx: Context): void {
     const windowId = await windows.createWindow(input.sessionId, bounds !== undefined ? { bounds } : {})
     return { windowId }
   })
-  ctx.capabilities.bind('app.closeWindow', async (_input, invocation) => {
+  ctx.capabilities.bind('app_closeWindow', async (_input, invocation) => {
     windows.windows.get(invocation.windowId)?.host.close()
     return { ok: true }
   })

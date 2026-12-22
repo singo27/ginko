@@ -200,10 +200,10 @@ function createDeclarations(): PackageDeclarations {
     ['alpha-compass-orders', sourceDecl('alpha-compass-orders')],
   ])
   const tools: ToolDecl[] = [
-    { name: 'alpha.compass.getShopInfo', uses: 'endpoint:compass.get_shop_info' },
-    { name: 'alpha.compass.collectFinanceAnalysis', uses: 'script:compass-finance-analysis' },
-    { name: 'alpha.compass.identity', uses: 'identity:compass' },
-    { name: 'alpha.compass.exportOrders', uses: 'endpoint:compass.order_export' },
+    { name: 'alpha_compass_getShopInfo', uses: 'endpoint:compass.get_shop_info' },
+    { name: 'alpha_compass_collectFinanceAnalysis', uses: 'script:compass-finance-analysis' },
+    { name: 'alpha_compass_identity', uses: 'identity:compass' },
+    { name: 'alpha_compass_exportOrders', uses: 'endpoint:compass.order_export' },
   ]
   return { endpoints, sources, scripts, tools, schemas: new Map() }
 }
@@ -254,12 +254,12 @@ describe('package runtime', () => {
     })
 
     expect(result.snapshot.tools).toEqual([
-      { name: 'alpha.compass.getShopInfo', uses: 'endpoint:compass.get_shop_info', tier: 'read' },
-      { name: 'alpha.compass.collectFinanceAnalysis', uses: 'script:compass-finance-analysis', tier: 'act' },
-      { name: 'alpha.compass.identity', uses: 'identity:compass', tier: 'read' },
+      { name: 'alpha_compass_getShopInfo', uses: 'endpoint:compass.get_shop_info', tier: 'read' },
+      { name: 'alpha_compass_collectFinanceAnalysis', uses: 'script:compass-finance-analysis', tier: 'act' },
+      { name: 'alpha_compass_identity', uses: 'identity:compass', tier: 'read' },
     ])
     expect(result.snapshot.inactiveTools).toEqual([
-      { name: 'alpha.compass.exportOrders', uses: 'endpoint:compass.order_export', reason: 'not-recorded' },
+      { name: 'alpha_compass_exportOrders', uses: 'endpoint:compass.order_export', reason: 'not-recorded' },
     ])
     expect(result.snapshot.toolIssues).toEqual([])
 
@@ -320,12 +320,12 @@ describe('package runtime', () => {
     expectStarted(result)
 
     expect(result.snapshot.tools).toEqual([
-      { name: 'alpha.compass.getShopInfo', uses: 'endpoint:compass.get_shop_info', tier: 'read' },
-      { name: 'alpha.compass.collectFinanceAnalysis', uses: 'script:compass-finance-analysis', tier: 'act' },
-      { name: 'alpha.compass.identity', uses: 'identity:compass', tier: 'read' },
+      { name: 'alpha_compass_getShopInfo', uses: 'endpoint:compass.get_shop_info', tier: 'read' },
+      { name: 'alpha_compass_collectFinanceAnalysis', uses: 'script:compass-finance-analysis', tier: 'act' },
+      { name: 'alpha_compass_identity', uses: 'identity:compass', tier: 'read' },
     ])
     expect(result.snapshot.inactiveTools).toEqual([
-      { name: 'alpha.compass.exportOrders', uses: 'endpoint:compass.order_export', reason: 'not-recorded' },
+      { name: 'alpha_compass_exportOrders', uses: 'endpoint:compass.order_export', reason: 'not-recorded' },
     ])
     expect(result.snapshot.toolIssues).toEqual([])
 

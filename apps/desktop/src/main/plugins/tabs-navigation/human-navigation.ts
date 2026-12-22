@@ -27,7 +27,7 @@ async function applyPasteDecision(
     const existingWindowId = windows.windowIdShowingSession(fromSessionId)
     if (existingWindowId !== null) {
       windows.windows.get(existingWindowId)?.host.focus()
-      ctx.core.runHuman('tab.open', { sessionId: fromSessionId, url, activate: true }, existingWindowId)
+      ctx.core.runHuman('tab_open', { sessionId: fromSessionId, url, activate: true }, existingWindowId)
       windows.broadcast(existingWindowId)
       return
     }
@@ -45,7 +45,7 @@ async function applyPasteDecision(
 export function bindHumanNavigation(ctx: Context): void {
   const windows = ctx.windowManager
   const host = ctx.sessionHost
-  ctx.capabilities.bind('nav.go', async (input, invocation) => {
+  ctx.capabilities.bind('nav_go', async (input, invocation) => {
     const state = windows.requireWindow(invocation.windowId)
     const raw = input.input.trim()
     if (raw === '') throw new GinkoError('INVALID_INPUT', '地址栏输入为空')
@@ -79,7 +79,7 @@ export function bindHumanNavigation(ctx: Context): void {
         (resolved: DecisionResolution) =>
           applyPasteDecision(ctx, invocation.windowId, raw, fromSessionId, resolved.actionId),
         {
-          capability: 'nav.go',
+          capability: 'nav_go',
           tier: 'act',
           ...(origin !== null ? { paramsRedacted: { origin } } : {}),
         },
@@ -95,23 +95,23 @@ export function bindHumanNavigation(ctx: Context): void {
       ? { kind: 'navigated' as const, url: result.url }
       : { kind: 'search' as const, url: result.url }
   })
-  ctx.capabilities.bind('nav.back', async (_input, invocation) => {
+  ctx.capabilities.bind('nav_back', async (_input, invocation) => {
     windowRuntime(ctx, windows.requireWindow(invocation.windowId)).goBack()
     return { ok: true }
   })
-  ctx.capabilities.bind('nav.forward', async (_input, invocation) => {
+  ctx.capabilities.bind('nav_forward', async (_input, invocation) => {
     windowRuntime(ctx, windows.requireWindow(invocation.windowId)).goForward()
     return { ok: true }
   })
-  ctx.capabilities.bind('nav.reload', async (input, invocation) => {
+  ctx.capabilities.bind('nav_reload', async (input, invocation) => {
     windowRuntime(ctx, windows.requireWindow(invocation.windowId)).reload(input.ignoreCache === true)
     return { ok: true }
   })
-  ctx.capabilities.bind('nav.stop', async (_input, invocation) => {
+  ctx.capabilities.bind('nav_stop', async (_input, invocation) => {
     windowRuntime(ctx, windows.requireWindow(invocation.windowId)).stop()
     return { ok: true }
   })
-  ctx.capabilities.bind('nav.home', async (_input, invocation) => {
+  ctx.capabilities.bind('nav_home', async (_input, invocation) => {
     const state = windows.requireWindow(invocation.windowId)
     const sessionId = requireActiveSessionId(state)
     const runtime = windowRuntime(ctx, state)
@@ -123,12 +123,12 @@ export function bindHumanNavigation(ctx: Context): void {
     windows.broadcast(invocation.windowId)
     return { url: target }
   })
-  ctx.capabilities.bind('nav.zoom', async (input, invocation) => {
+  ctx.capabilities.bind('nav_zoom', async (input, invocation) => {
     const zoomFactor = windowRuntime(ctx, windows.requireWindow(invocation.windowId)).setZoom(input.action)
     windows.broadcast(invocation.windowId)
     return { zoomFactor }
   })
-  ctx.capabilities.bind('find.start', async (input, invocation) => {
+  ctx.capabilities.bind('find_start', async (input, invocation) => {
     const state = windows.requireWindow(invocation.windowId)
     const result = windowRuntime(ctx, state).find('start', input.query)
     // 关闭点外即关的锚定气泡，再挂载右上非模态悬浮查找（0056 零视口抖动；与同停靠区 inbox 共存）。
@@ -153,17 +153,17 @@ export function bindHumanNavigation(ctx: Context): void {
     windows.broadcast(invocation.windowId)
     return result
   })
-  ctx.capabilities.bind('find.update', async (input, invocation) => {
+  ctx.capabilities.bind('find_update', async (input, invocation) => {
     const result = windowRuntime(ctx, windows.requireWindow(invocation.windowId)).find('update', input.query)
     windows.broadcast(invocation.windowId)
     return result
   })
-  ctx.capabilities.bind('find.next', async (input, invocation) => {
+  ctx.capabilities.bind('find_next', async (input, invocation) => {
     const result = windowRuntime(ctx, windows.requireWindow(invocation.windowId)).find(input.forward ? 'next' : 'prev')
     windows.broadcast(invocation.windowId)
     return result
   })
-  ctx.capabilities.bind('find.stop', async (_input, invocation) => {
+  ctx.capabilities.bind('find_stop', async (_input, invocation) => {
     const result = windowRuntime(ctx, windows.requireWindow(invocation.windowId)).find('stop')
     for (const surface of windows.surfaces.list(invocation.windowId)) {
       if (surface.content.key === 'find') windows.surfaces.close(invocation.windowId, surface.surfaceId)

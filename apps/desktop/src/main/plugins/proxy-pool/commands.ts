@@ -58,10 +58,10 @@ function auditProfile(ctx: Context, type: string, profile: ProxyProfile): void {
 
 export function bindProxyProfileCommands(ctx: Context): void {
   const store = ctx.core.store
-  ctx.capabilities.bind('proxy.profile.list', () => ({
+  ctx.capabilities.bind('proxy_profile_list', () => ({
     profiles: store.listProxyProfiles().map(toProfileSummary),
   }))
-  ctx.capabilities.bind('proxy.profile.create', async (input) => {
+  ctx.capabilities.bind('proxy_profile_create', async (input) => {
     const profile = store.createProxyProfile(
       {
         name: input.name,
@@ -96,7 +96,7 @@ export function bindProxyProfileCommands(ctx: Context): void {
       throw error
     }
   })
-  ctx.capabilities.bind('proxy.profile.update', async (input) => {
+  ctx.capabilities.bind('proxy_profile_update', async (input) => {
     const previous = store.getProxyProfile(input.profileId)
     if (previous === null) {
       throw new GinkoError('NOT_FOUND', `代理配置不存在：${input.profileId}`)
@@ -155,7 +155,7 @@ export function bindProxyProfileCommands(ctx: Context): void {
     emitProxyProfilesChanged(ctx)
     return { profile: toProfileSummary(profile) }
   })
-  ctx.capabilities.bind('proxy.profile.delete', async (input) => {
+  ctx.capabilities.bind('proxy_profile_delete', async (input) => {
     const current = store.getProxyProfile(input.profileId)
     if (current === null) throw new GinkoError('NOT_FOUND', `代理配置不存在：${input.profileId}`)
     const assertNotInUse = (): void =>

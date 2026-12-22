@@ -137,7 +137,7 @@ export function normalizeAddressBarPins(raw: unknown): AddressBarPins {
   }
 }
 
-/** 非敏感 UI 偏好（只允许这些键经 settings.update 修改，见 control-plane §2 `system` 档）。 */
+/** 非敏感 UI 偏好（只允许这些键经 settings_update 修改，见 control-plane §2 `system` 档）。 */
 export type ShellPreferences = {
   /** 标签条下方常驻书签栏（左全局 + 右当前身份）。 */
   bookmarkBarVisible: boolean
@@ -196,14 +196,14 @@ const RESERVED_DATA_PANEL_IDS: ReadonlySet<string> = new Set(['browse', 'session
 
 export type DataPanelId = string
 
-/** 插件工作台面板路由校验（main 的 `ui.setViewMode` 校验与壳层导航共用）。 */
+/** 插件工作台面板路由校验（main 的 `ui_setViewMode` 校验与壳层导航共用）。 */
 export function isDataPanelId(value: unknown): value is DataPanelId {
   return typeof value === 'string' && DATA_PANEL_ID_PATTERN.test(value) && !RESERVED_DATA_PANEL_IDS.has(value)
 }
 
 /**
  * 窗口视图模式（main 权威，`docs/design/01-browser/window-and-surface.md` §3）：
- * 网页可见性与内容矩形只能由它推导，壳层只发 `ui.setViewMode` 意图。
+ * 网页可见性与内容矩形只能由它推导，壳层只发 `ui_setViewMode` 意图。
  */
 export type WindowViewModeView =
   | { kind: 'browse' }
@@ -387,7 +387,7 @@ export type WindowSnapshot = {
   devTools?: DevToolsStateView
 }
 
-/** 零 CDP 控制台观测条目（`page.console` 返回项，已脱敏截断）。 */
+/** 零 CDP 控制台观测条目（`page_console` 返回项，已脱敏截断）。 */
 export type PageConsoleLevel = 'verbose' | 'info' | 'warning' | 'error'
 
 export type PageConsoleEntry = {
@@ -398,7 +398,7 @@ export type PageConsoleEntry = {
   at: number
 }
 
-/** 零 CDP 网络请求摘要条目（`page.network` 返回项，URL 敏感查询参已脱敏，零 Cookie/Header/Body）。 */
+/** 零 CDP 网络请求摘要条目（`page_network` 返回项，URL 敏感查询参已脱敏，零 Cookie/Header/Body）。 */
 export type PageNetworkEntry = {
   method: string
   url: string
@@ -558,7 +558,7 @@ export type ExposureExitProbe =
   | { probed: true; ip?: string; colo?: string; loc?: string }
   | { probed: false; error: string }
 
-/** `session.inspectExposure` 只读报告（0014 F；不含账密）。 */
+/** `session_inspectExposure` 只读报告（0014 F；不含账密）。 */
 export type SessionExposureReport = {
   sessionId: string
   proxySource?: 'session' | 'software' | 'system'
@@ -657,7 +657,7 @@ export type ConfirmationSummary = {
   /** 目标站点 origin（脱敏后）。 */
   origin?: string
   /**
-   * 是否展示「仅这次」。缺省 true；`grant.request` 申请的是一段时间的授权范围，
+   * 是否展示「仅这次」。缺省 true；`grant_request` 申请的是一段时间的授权范围，
    * 不存在单次冻结工具调用可重调，必须为 false。
    */
   onceAllowed?: boolean
@@ -689,7 +689,7 @@ export type BookmarkListOutput = {
   favicons?: Record<string, string>
 }
 
-/** 书签树节点视图（`bookmark.tree` / 管理页共用）。 */
+/** 书签树节点视图（`bookmark_tree` / 管理页共用）。 */
 export type BookmarkNodeView = {
   bookmarkId: string
   scope: BookmarkScope
@@ -708,7 +708,7 @@ export type BookmarkTreeOutput = {
   favicons?: Record<string, string>
 }
 
-/** `page.wait` 的等待条件：文本/选择器出现与消失、`refGone`、URL 匹配、加载完成或真实网络静默（决策 `0060`）。 */
+/** `page_wait` 的等待条件：文本/选择器出现与消失、`refGone`、URL 匹配、加载完成或真实网络静默（决策 `0060`）。 */
 export type PageWaitUntil = {
   text?: string
   textGone?: string
@@ -723,7 +723,7 @@ export type PageWaitUntil = {
  *  M1b 起同一份能力注册表会额外派生 MCP 工具（100% 能力对等，见 0028 / 0027 §2）。 */
 export type CommandMap = {
   // 几何上报：壳层唯一允许的「非业务」通道（browser-shell §1.2）
-  'layout.reportViewport': {
+  layout_reportViewport: {
     input: {
       rect: ViewportRect
       /**
@@ -737,54 +737,54 @@ export type CommandMap = {
     output: { ok: true; snapshotDataUrl?: string | null }
   }
   // 壳层上报主题配色，main 单点计算系统窗口按钮 Overlay 高度（browser-shell §1.1）
-  'layout.updateWindowControls': {
+  layout_updateWindowControls: {
     input: { color: string; symbolColor: string }
     output: { ok: true }
   }
   // 窗口视图模式（浏览器 / 平台工作台 / 设置 / 沉浸）：main 推导网页可见性与内容矩形
-  'ui.setViewMode': { input: { mode: WindowViewModeView }; output: { ok: true } }
+  ui_setViewMode: { input: { mode: WindowViewModeView }; output: { ok: true } }
   // 内容模式（browse / 不透明 app route）；与 setViewMode 并存至 Phase 4
-  'ui.setContent': { input: { content: WindowContentMode }; output: { ok: true } }
+  ui_setContent: { input: { content: WindowContentMode }; output: { ok: true } }
   // 打开一个无决定浮层（带决定的浮层由 main 独占发起）
-  'ui.openSurface': { input: { surface: SurfaceRequest }; output: { surfaceId: string } }
+  ui_openSurface: { input: { surface: SurfaceRequest }; output: { surfaceId: string } }
   // 渲染器只报内在尺寸，main 求解最终矩形
-  'ui.reportSurfaceMetrics': {
+  ui_reportSurfaceMetrics: {
     input: { surfaceId: string; intrinsicSize: Size }
     output: { ok: true }
   }
   // 拖拽只报增量，main 夹取并持久化窗口内位置
-  'ui.moveSurface': { input: { surfaceId: string; delta: PointDelta }; output: { ok: true } }
+  ui_moveSurface: { input: { surfaceId: string; delta: PointDelta }; output: { ok: true } }
   // catcher / chrome 带指针按下（点外关闭轻浮层；shield 激活时同 tick 收回）
-  'ui.pointerDown': { input: { region: 'chrome' | 'catcher' }; output: { ok: true } }
+  ui_pointerDown: { input: { region: 'chrome' | 'catcher' }; output: { ok: true } }
   // 关闭浮层（缺省关栈顶）；关闭带决定的浮层等价于取消纯 UI 决定
-  'ui.closeSurface': { input: { surfaceId?: string }; output: { ok: true } }
+  ui_closeSurface: { input: { surfaceId?: string }; output: { ok: true } }
   // 解析决定（CAS 一次；二次调用返回 CONFIRMATION_ALREADY_CONSUMED，过期返回 CONFIRMATION_EXPIRED）
-  'ui.resolveDecision': {
+  ui_resolveDecision: {
     input: { decisionId: string; actionId: string; reason?: string }
     output: { ok: true }
   }
   // 提交或取消页面 HTTP Basic / Digest / Proxy 认证弹窗（human-only，凭据绝不落审计）
-  'ui.submitHttpAuth': {
+  ui_submitHttpAuth: {
     input: { challengeId: string; action: 'submit' | 'cancel'; username?: string; password?: string }
     output: { ok: true }
   }
   /** 全局收件箱：未绑定窗口呈现的待决决定（human-only）。 */
-  'decision.listPending': {
+  decision_listPending: {
     input: Record<string, never>
     output: { decisions: DecisionView[] }
   }
   // 主题偏好（main 持久化并同步 nativeTheme；壳层只读快照）
-  'ui.setThemePreference': {
+  ui_setThemePreference: {
     input: { preference: ThemePreference }
     output: { ok: true }
   }
   // 界面整体缩放（viewAction；main 落 app_settings + 三壳层视图 setZoomFactor）
-  'ui.setScale': {
+  ui_setScale: {
     input: { scale: UiScale }
     output: { ok: true; scale: UiScale }
   }
   // 一次性提示：壳层发起（同样由 main 持有与投递，几何才准确）
-  'notice.raise': {
+  notice_raise: {
     input: {
       severity: NoticeSeverity
       message: string
@@ -797,10 +797,10 @@ export type CommandMap = {
     output: { noticeId: string }
   }
   // 一次性提示：壳层主动关闭 / 展开全文（点击 / 手动）
-  'notice.dismiss': { input: { noticeId: string }; output: { ok: true } }
-  'notice.setExpanded': { input: { noticeId: string; expanded: boolean }; output: { ok: true } }
+  notice_dismiss: { input: { noticeId: string }; output: { ok: true } }
+  notice_setExpanded: { input: { noticeId: string; expanded: boolean }; output: { ok: true } }
   // 会话（身份）
-  'session.create': {
+  session_create: {
     input: {
       name: string
       color?: string
@@ -810,7 +810,7 @@ export type CommandMap = {
     }
     output: { sessionId: string }
   }
-  'session.update': {
+  session_update: {
     input: {
       sessionId: string
       patch: {
@@ -824,22 +824,22 @@ export type CommandMap = {
     output: { ok: true }
   }
   // 删除是安全动作：main 先生成决定浮层，人确认后才落库并回收
-  'session.delete': { input: { sessionId: string }; output: { ok: true; pending?: boolean; decisionId?: string } }
-  'session.switch': { input: { sessionId: string }; output: { ok: true } }
-  'session.togglePin': { input: { sessionId: string }; output: { pinned: boolean } }
-  'session.reorder': { input: { sessionId: string; toIndex: number }; output: { ok: true } }
-  'session.showMenu': { input: { sessionId: string }; output: { ok: true } }
+  session_delete: { input: { sessionId: string }; output: { ok: true; pending?: boolean; decisionId?: string } }
+  session_switch: { input: { sessionId: string }; output: { ok: true } }
+  session_togglePin: { input: { sessionId: string }; output: { pinned: boolean } }
+  session_reorder: { input: { sessionId: string; toIndex: number }; output: { ok: true } }
+  session_showMenu: { input: { sessionId: string }; output: { ok: true } }
   /** 站点设备权限白名单（「身份 × 站点」；human-only：人查看与撤销）。 */
-  'permission.list': {
+  permission_list: {
     input: { sessionId?: string }
     output: { grants: Array<{ origin: string; permissions: DevicePermissionKind[] }> }
   }
-  'permission.revoke': {
+  permission_revoke: {
     input: { sessionId?: string; origin: string; permission?: DevicePermissionKind }
     output: { ok: true }
   }
-  'session.list': { input: Record<string, never>; output: { sessions: SessionSummary[] } }
-  'session.status': {
+  session_list: { input: Record<string, never>; output: { sessions: SessionSummary[] } }
+  session_status: {
     input: { sessionId: string }
     output: {
       session: SessionSummary
@@ -852,15 +852,15 @@ export type CommandMap = {
       }
     }
   }
-  /** 人显式开关 `page.evaluate`（human-only；绑定会话永久锁死）。 */
-  'session.setAllowEvaluate': { input: { sessionId: string; allow: boolean }; output: { ok: true } }
+  /** 人显式开关 `page_evaluate`（human-only；绑定会话永久锁死）。 */
+  session_setAllowEvaluate: { input: { sessionId: string; allow: boolean }; output: { ok: true } }
   /** 身份暴露面自检（human-only；0014 F；`probeExit` 默认 false，不进 MCP）。 */
-  'session.inspectExposure': {
+  session_inspectExposure: {
     input: { sessionId: string; probeExit?: boolean }
     output: SessionExposureReport
   }
-  'proxy.profile.list': { input: Record<string, never>; output: { profiles: ProxyProfileSummary[] } }
-  'proxy.profile.create': {
+  proxy_profile_list: { input: Record<string, never>; output: { profiles: ProxyProfileSummary[] } }
+  proxy_profile_create: {
     input: {
       name: string
       protocol: 'http' | 'https' | 'socks5'
@@ -871,7 +871,7 @@ export type CommandMap = {
     }
     output: { profile: ProxyProfileSummary }
   }
-  'proxy.profile.update': {
+  proxy_profile_update: {
     input: {
       profileId: string
       patch: {
@@ -885,10 +885,10 @@ export type CommandMap = {
     }
     output: { profile: ProxyProfileSummary }
   }
-  'proxy.profile.delete': { input: { profileId: string }; output: { ok: true } }
+  proxy_profile_delete: { input: { profileId: string }; output: { ok: true } }
   // 标签
-  'tab.list': { input: { sessionId: string }; output: { tabs: TabSummary[] } }
-  'tab.open': {
+  tab_list: { input: { sessionId: string }; output: { tabs: TabSummary[] } }
+  tab_open: {
     input: {
       url?: string
       activate?: boolean
@@ -900,31 +900,31 @@ export type CommandMap = {
     output: { tabId: string }
   }
   /** 人接管客户端标签（② 原地转人标签；③ 停止客户端并在此处理新开人的标签）。 */
-  'tab.takeOver': { input: { tabId: string }; output: { ok: true; newTabId: string | null } }
-  'tab.close': { input: { tabId: string; sessionId?: string }; output: { ok: true } }
-  'tab.activate': { input: { tabId: string; sessionId?: string }; output: { ok: true } }
-  'tab.togglePin': { input: { tabId: string }; output: { pinned: boolean } }
-  'tab.toggleMute': { input: { tabId: string }; output: { muted: boolean } }
-  'tab.reorder': { input: { tabId: string; toIndex: number }; output: { ok: true } }
-  'tab.closeOthers': { input: { tabId: string }; output: { ok: true } }
-  'tab.restoreRecentlyClosed': { input: Record<string, never>; output: { tabId: string | null } }
+  tab_takeOver: { input: { tabId: string }; output: { ok: true; newTabId: string | null } }
+  tab_close: { input: { tabId: string; sessionId?: string }; output: { ok: true } }
+  tab_activate: { input: { tabId: string; sessionId?: string }; output: { ok: true } }
+  tab_togglePin: { input: { tabId: string }; output: { pinned: boolean } }
+  tab_toggleMute: { input: { tabId: string }; output: { muted: boolean } }
+  tab_reorder: { input: { tabId: string; toIndex: number }; output: { ok: true } }
+  tab_closeOthers: { input: { tabId: string }; output: { ok: true } }
+  tab_restoreRecentlyClosed: { input: Record<string, never>; output: { tabId: string | null } }
   /** 人主动交出标签（human-only）→ 直接进入 active 借出态，挂透明拦截层 + 附加 CDP。 */
-  'tab.lend': { input: { tabId: string; clientId: string; ttlMs?: number }; output: { ok: true } }
+  tab_lend: { input: { tabId: string; clientId: string; ttlMs?: number }; output: { ok: true } }
   /** 客户端申请借用人的标签（read 档；批准后获该标签临时 act.lent）。 */
-  'tab.requestLend': {
+  tab_requestLend: {
     input: { tabId: string; sessionId?: string; reason?: string }
     output: { tabId: string; requestId: string | null; status: string }
   }
   /** 人批准借用（human-only）→ active，并挂透明拦截层 + 附加 CDP。 */
-  'tab.approveLend': { input: { tabId: string }; output: { ok: true } }
+  tab_approveLend: { input: { tabId: string }; output: { ok: true } }
   /** 人拒绝借用申请（human-only）。 */
-  'tab.rejectLend': { input: { tabId: string }; output: { ok: true } }
+  tab_rejectLend: { input: { tabId: string }; output: { ok: true } }
   /** 人收回借出（human-only，两段式）。 */
-  'tab.reclaim': { input: { tabId: string }; output: { ok: true } }
+  tab_reclaim: { input: { tabId: string }; output: { ok: true } }
   /** 客户端主动释放借出的标签（act.lent；safeDegrade 免卡）。 */
-  'tab.release': { input: { tabId: string; sessionId?: string }; output: { ok: true } }
+  tab_release: { input: { tabId: string; sessionId?: string }; output: { ok: true } }
   /** 动作时间线（只追加审计的只读视图；human-only）。 */
-  'audit.list': {
+  audit_list: {
     input: { limit?: number; beforeSeq?: number; tier?: string }
     output: {
       lines: Array<{
@@ -947,16 +947,16 @@ export type CommandMap = {
     }
   }
   /** 壳层渲染错误经受控窄通道上报（viewAction；main 侧限流 + 二次脱敏）。 */
-  'shell.reportError': {
+  shell_reportError: {
     input: { level: 'warn' | 'error'; event: string; message: string; stack?: string }
     output: { ok: true }
   }
   /** 诊断日志查询（human-only；main 侧分页，不把全量日志推给渲染器）。 */
-  'diagnostic.query': { input: DiagnosticQueryInput; output: DiagnosticQueryResult }
+  diagnostic_query: { input: DiagnosticQueryInput; output: DiagnosticQueryResult }
   /** 导出脱敏诊断包（human-only；系统保存对话框）。 */
-  'diagnostic.export': { input: Record<string, never>; output: { ok: boolean; path?: string } }
+  diagnostic_export: { input: Record<string, never>; output: { ok: boolean; path?: string } }
   /** 收件箱：待批准的借用申请列表（human-only 读取）。 */
-  'lend.listRequests': {
+  lend_listRequests: {
     input: Record<string, never>
     output: {
       requests: Array<{
@@ -973,10 +973,10 @@ export type CommandMap = {
     }
   }
   /** 开始 / 停止查看后台 OSR 标签的只读镜像（人 watch；升帧 / 降帧）。 */
-  'tab.startMirror': { input: { tabId: string }; output: { ok: true } }
-  'tab.stopMirror': { input: Record<string, never>; output: { ok: true } }
+  tab_startMirror: { input: { tabId: string }; output: { ok: true } }
+  tab_stopMirror: { input: Record<string, never>; output: { ok: true } }
   /** 收件箱：需要人处理的后台标签（登录 / 验证 / 接管 / 文件选择器）。 */
-  'needsHuman.list': {
+  needsHuman_list: {
     input: Record<string, never>
     output: {
       items: Array<{
@@ -993,9 +993,9 @@ export type CommandMap = {
     }
   }
   /** 「在此处理」：同身份新开人的标签完成登录 / 验证。 */
-  'needsHuman.handle': { input: { tabId: string }; output: { newTabId: string } }
+  needsHuman_handle: { input: { tabId: string }; output: { newTabId: string } }
   /** 读取标签截图（敏感元素矩形默认遮罩；空白 / 无帧返回 SCREENSHOT_UNAVAILABLE）。 */
-  'page.screenshot': {
+  page_screenshot: {
     input: { tabId: string; sessionId?: string; maskSensitive?: boolean }
     output: {
       untrusted: true
@@ -1009,7 +1009,7 @@ export type CommandMap = {
     }
   }
   /** 在标签上执行可信输入（点击 / 悬浮 / 填表 / 输入 / 按键 / 滚动 / 下拉选择；需要自有标签或借出授权）。 */
-  'page.act': {
+  page_act: {
     input: {
       tabId: string
       sessionId?: string
@@ -1025,42 +1025,42 @@ export type CommandMap = {
     }
   }
   /** 打开标签原生右键菜单（固定 / 静音 / 复制 / 关闭其他 / 关闭 / 恢复）。 */
-  'tab.showMenu': { input: { tabId: string }; output: { ok: true } }
+  tab_showMenu: { input: { tabId: string }; output: { ok: true } }
   /** 按序号激活标签（`0..8`，`-1` 表示最后一个；Cmd/Ctrl+1..9）。 */
-  'tab.activateIndex': { input: { index: number }; output: { tabId: string | null } }
+  tab_activateIndex: { input: { index: number }; output: { tabId: string | null } }
   /** 在当前身份的标签间循环切换（Ctrl+Tab / Ctrl+Shift+Tab）。 */
-  'tab.cycle': { input: { step: 1 | -1 }; output: { tabId: string | null } }
+  tab_cycle: { input: { step: 1 | -1 }; output: { tabId: string | null } }
   // 导航
-  'nav.go': { input: { input: string }; output: NavResult }
-  /** 在指定标签内导航（客户端只能操作自有标签 / 借出标签；替代暴露 nav.go 的越权面）。 */
-  'page.navigate': {
+  nav_go: { input: { input: string }; output: NavResult }
+  /** 在指定标签内导航（客户端只能操作自有标签 / 借出标签；替代暴露 nav_go 的越权面）。 */
+  page_navigate: {
     input: { tabId: string; url: string; sessionId?: string }
     output: { url: string; title: string }
   }
-  'page.back': { input: { tabId: string; sessionId?: string }; output: { url: string; title: string } }
-  'page.forward': { input: { tabId: string; sessionId?: string }; output: { url: string; title: string } }
-  'page.reload': { input: { tabId: string; sessionId?: string; ignoreCache?: boolean }; output: { ok: true } }
-  'page.findInPage': {
+  page_back: { input: { tabId: string; sessionId?: string }; output: { url: string; title: string } }
+  page_forward: { input: { tabId: string; sessionId?: string }; output: { url: string; title: string } }
+  page_reload: { input: { tabId: string; sessionId?: string; ignoreCache?: boolean }; output: { ok: true } }
+  page_findInPage: {
     input: { tabId: string; sessionId?: string; query: string }
     output: { matches: number; activeMatchOrdinal: number }
   }
-  'page.wait': {
+  page_wait: {
     input: { tabId: string; sessionId?: string; until: PageWaitUntil; timeoutMs?: number }
     output: { ok: true }
   }
-  'page.evaluate': {
+  page_evaluate: {
     input: { tabId: string; sessionId?: string; expression: string }
     output: { untrusted: true; origin: string; result: unknown }
   }
-  'nav.back': { input: Record<string, never>; output: { ok: true } }
-  'nav.forward': { input: Record<string, never>; output: { ok: true } }
-  'nav.reload': { input: { ignoreCache?: boolean }; output: { ok: true } }
-  'nav.stop': { input: Record<string, never>; output: { ok: true } }
+  nav_back: { input: Record<string, never>; output: { ok: true } }
+  nav_forward: { input: Record<string, never>; output: { ok: true } }
+  nav_reload: { input: { ignoreCache?: boolean }; output: { ok: true } }
+  nav_stop: { input: Record<string, never>; output: { ok: true } }
   /** 主页：优先导航到已设置的主页地址，未设置时回到内置起始页（新标签页）。 */
-  'nav.home': { input: Record<string, never>; output: { url: string } }
-  'nav.zoom': { input: { action: 'in' | 'out' | 'reset' }; output: { zoomFactor: number } }
+  nav_home: { input: Record<string, never>; output: { url: string } }
+  nav_zoom: { input: { action: 'in' | 'out' | 'reset' }; output: { zoomFactor: number } }
   /** 开关或调整当前窗口激活网页的开发者工具（human-only；支持右侧/底部停靠与独立窗口）。 */
-  'devtools.toggle': {
+  devtools_toggle: {
     input: {
       action?: 'toggle' | 'open' | 'close' | 'set-dock' | 'resize'
       dock?: DevToolsDockMode
@@ -1070,12 +1070,12 @@ export type CommandMap = {
     output: { open: boolean; dock: DevToolsDockMode; sizePx: number; tabId: string | null }
   }
   /** 打开开发者工具并定位指定坐标或进入元素检查（human-only）。 */
-  'devtools.inspect': {
+  devtools_inspect: {
     input: { x?: number; y?: number; tabId?: string }
     output: { open: boolean; dock: DevToolsDockMode; tabId: string }
   }
   /** 零 CDP 读取标签近期控制台日志（已脱敏，页面内容不可信）。 */
-  'page.console': {
+  page_console: {
     input: { tabId: string; sessionId?: string; levels?: PageConsoleLevel[]; limit?: number; sinceTs?: number }
     output: {
       untrusted: true
@@ -1086,7 +1086,7 @@ export type CommandMap = {
     }
   }
   /** 零 CDP 读取标签近期网络请求摘要（URL 敏感参数已脱敏，零凭据/请求体）。 */
-  'page.network': {
+  page_network: {
     input: {
       tabId: string
       sessionId?: string
@@ -1104,7 +1104,7 @@ export type CommandMap = {
     }
   }
   /** 读取标签页面快照（隔离世界探针；敏感元素值已脱敏，支持同源与跨源子帧聚合）。 */
-  'page.snapshot': {
+  page_snapshot: {
     input: { tabId: string; sessionId?: string; mode?: 'interactive' | 'full' }
     output: {
       untrusted: true
@@ -1119,7 +1119,7 @@ export type CommandMap = {
     }
   }
   /** 读取标签可见正文或标题大纲（隔离世界探针；敏感元素原地脱敏，支持多帧聚合，不挂 CDP）。 */
-  'page.read': {
+  page_read: {
     input: { tabId: string; sessionId?: string; mode?: 'text' | 'outline'; maxChars?: number }
     output: {
       untrusted: true
@@ -1135,22 +1135,22 @@ export type CommandMap = {
     }
   }
   // 页内查找
-  'find.start': { input: { query?: string }; output: FindStateView }
-  'find.update': { input: { query: string }; output: FindStateView }
-  'find.next': { input: { forward: boolean }; output: FindStateView }
-  'find.stop': { input: Record<string, never>; output: FindStateView }
+  find_start: { input: { query?: string }; output: FindStateView }
+  find_update: { input: { query: string }; output: FindStateView }
+  find_next: { input: { forward: boolean }; output: FindStateView }
+  find_stop: { input: Record<string, never>; output: FindStateView }
   // 书签 / 历史 / 下载（业务能力去窗口化：目标 ID 由 MCP Schema 必填，人侧省略时由 ControlGate 补齐）
-  'bookmark.list': { input: { scope?: BookmarkScope; sessionId?: string }; output: BookmarkListOutput }
-  'bookmark.tree': { input: { scope?: BookmarkScope; sessionId?: string }; output: BookmarkTreeOutput }
-  'bookmark.createFolder': {
+  bookmark_list: { input: { scope?: BookmarkScope; sessionId?: string }; output: BookmarkListOutput }
+  bookmark_tree: { input: { scope?: BookmarkScope; sessionId?: string }; output: BookmarkTreeOutput }
+  bookmark_createFolder: {
     input: { scope?: BookmarkScope; sessionId?: string; parentId?: string; root: 'toolbar' | 'other'; title: string }
     output: { node: BookmarkNodeView }
   }
-  'bookmark.update': {
+  bookmark_update: {
     input: { bookmarkId: string; title?: string; url?: string }
     output: { node: BookmarkNodeView }
   }
-  'bookmark.move': {
+  bookmark_move: {
     input: {
       bookmarkId: string
       parentId: string
@@ -1161,15 +1161,15 @@ export type CommandMap = {
     }
     output: { node: BookmarkNodeView }
   }
-  'bookmark.exportHtml': {
+  bookmark_exportHtml: {
     input: { scope?: BookmarkScope; sessionId?: string }
     output: { ok: boolean; path?: string }
   }
-  'bookmark.openFolderMenu': {
+  bookmark_openFolderMenu: {
     input: { bookmarkId: string; x: number; y: number }
     output: { ok: true }
   }
-  'bookmark.add': {
+  bookmark_add: {
     input: {
       scope?: BookmarkScope
       sessionId?: string
@@ -1181,29 +1181,29 @@ export type CommandMap = {
     }
     output: { bookmark: BookmarkSummary }
   }
-  'bookmark.remove': { input: { bookmarkId: string; sessionId?: string }; output: { ok: true } }
-  'history.search': {
+  bookmark_remove: { input: { bookmarkId: string; sessionId?: string }; output: { ok: true } }
+  history_search: {
     input: { sessionId?: string; query?: string; limit?: number; beforeTs?: number; beforeId?: number }
     output: { entries: HistorySummary[] }
   }
-  'history.clear': { input: { sessionId?: string; fromTs?: number }; output: { deletedCount: number } }
-  'history.remove': { input: { entryId: number; sessionId?: string }; output: { ok: true } }
-  'download.list': { input: { sessionId?: string }; output: { downloads: DownloadSummary[] } }
-  'download.open': { input: { downloadId: string }; output: { ok: true } }
-  'download.showInFolder': { input: { downloadId: string }; output: { ok: true } }
-  'download.cancel': { input: { downloadId: string }; output: { ok: true } }
-  'download.retry': { input: { downloadId: string }; output: { ok: true } }
-  'download.clear': { input: { sessionId?: string }; output: { deletedCount: number } }
+  history_clear: { input: { sessionId?: string; fromTs?: number }; output: { deletedCount: number } }
+  history_remove: { input: { entryId: number; sessionId?: string }; output: { ok: true } }
+  download_list: { input: { sessionId?: string }; output: { downloads: DownloadSummary[] } }
+  download_open: { input: { downloadId: string }; output: { ok: true } }
+  download_showInFolder: { input: { downloadId: string }; output: { ok: true } }
+  download_cancel: { input: { downloadId: string }; output: { ok: true } }
+  download_retry: { input: { downloadId: string }; output: { ok: true } }
+  download_clear: { input: { sessionId?: string }; output: { deletedCount: number } }
   // 密码记忆、自动填充与设置管理（全量 human-only；MCP 物理不可见，密码零落日志）
-  'password.list': {
+  password_list: {
     input: { query?: string; scope?: PasswordScope | 'all'; sessionId?: string }
     output: { items: SavedPasswordSummary[]; available: boolean }
   }
-  'password.save': {
+  password_save: {
     input: { scope: PasswordScope; sessionId?: string; origin: string; username: string; password: string }
     output: { item: SavedPasswordSummary; updated: boolean }
   }
-  'password.update': {
+  password_update: {
     input: {
       credentialId: string
       origin?: string
@@ -1214,9 +1214,9 @@ export type CommandMap = {
     }
     output: { item: SavedPasswordSummary }
   }
-  'password.remove': { input: { credentialId: string }; output: { ok: true } }
-  'password.reveal': { input: { credentialId: string }; output: { password: string } }
-  'password.resolvePrompt': {
+  password_remove: { input: { credentialId: string }; output: { ok: true } }
+  password_reveal: { input: { credentialId: string }; output: { password: string } }
+  password_resolvePrompt: {
     input: {
       promptId: string
       action: 'save' | 'dismiss'
@@ -1226,57 +1226,57 @@ export type CommandMap = {
     }
     output: { ok: true; saved: boolean }
   }
-  'password.applyAutofill': {
+  password_applyAutofill: {
     input: { requestId: string; credentialId: string }
     output: { ok: true }
   }
   // Chrome 迁移（M1a 刚需，0029 §2）
-  'migrate.chromeBookmarks': {
+  migrate_chromeBookmarks: {
     input: { mode: 'html' | 'json'; scope?: BookmarkScope; sessionId?: string }
     output: ChromeImportResult
   }
-  'migrate.chromeHistory': { input: Record<string, never>; output: ChromeImportResult }
-  'migrate.chromePasswords': {
+  migrate_chromeHistory: { input: Record<string, never>; output: ChromeImportResult }
+  migrate_chromePasswords: {
     input: { mode?: 'direct' | 'csv'; scope?: PasswordScope; sessionId?: string }
     output: ChromeImportResult
   }
   // 应用 / 窗口
   // 配对与收件箱（human-only；MCP 工具面物理不存在）
-  'pairing.list': { input: Record<string, never>; output: { pairings: PairingSummary[] } }
-  'pairing.create': {
+  pairing_list: { input: Record<string, never>; output: { pairings: PairingSummary[] } }
+  pairing_create: {
     input: { displayName: string; harnessKind: ExternalHarnessKind }
     output: { clientId: string; token: string; tokenSha256: string }
   }
-  'pairing.revoke': { input: { clientId: string }; output: { ok: true } }
-  'pairing.delete': { input: { clientId: string }; output: { ok: true } }
-  'confirmation.list': {
+  pairing_revoke: { input: { clientId: string }; output: { ok: true } }
+  pairing_delete: { input: { clientId: string }; output: { ok: true } }
+  confirmation_list: {
     input: Record<string, never>
     output: { confirmations: ConfirmationSummary[] }
   }
-  'confirmation.approve': {
+  confirmation_approve: {
     input: { confirmationId: string; mode: 'once' | 'day' | 'forever' }
     output: { ok: true }
   }
-  'confirmation.reject': { input: { confirmationId: string }; output: { ok: true } }
+  confirmation_reject: { input: { confirmationId: string }; output: { ok: true } }
   // 平台包生命周期与官方托管商店（human-only，设置内人工操作；`decisions/0032`、`0064`）
-  'pkg.start': { input: { packageId: string }; output: { ok: true } }
-  'pkg.stop': { input: { packageId: string }; output: { ok: true } }
-  'pkg.store.refresh': { input: { force?: boolean }; output: { store: PackageStoreState } }
-  'pkg.store.preview': { input: { packageId: string; version?: string }; output: { preview: PackageInstallPreview } }
-  'pkg.install': {
+  pkg_start: { input: { packageId: string }; output: { ok: true } }
+  pkg_stop: { input: { packageId: string }; output: { ok: true } }
+  pkg_store_refresh: { input: { force?: boolean }; output: { store: PackageStoreState } }
+  pkg_store_preview: { input: { packageId: string; version?: string }; output: { preview: PackageInstallPreview } }
+  pkg_install: {
     input: { packageId: string; version?: string; expectedDirSha256?: string }
     output: { ok: true; installed: InstalledPackageView }
   }
-  'pkg.upgrade': {
+  pkg_upgrade: {
     input: { packageId: string; version?: string; expectedDirSha256?: string }
     output: { ok: true; installed: InstalledPackageView; upgradedFrom?: string }
   }
-  'pkg.rollback': {
+  pkg_rollback: {
     input: { packageId: string; targetVersion: string }
     output: { ok: true; installed: InstalledPackageView; previousVersion?: string }
   }
-  'pkg.uninstall': { input: { packageId: string }; output: { ok: true } }
-  'settings.get': {
+  pkg_uninstall: { input: { packageId: string }; output: { ok: true } }
+  settings_get: {
     input: Record<string, never>
     output: {
       searchEngineTemplate: string
@@ -1293,7 +1293,7 @@ export type CommandMap = {
       softwareProxy: SoftwareProxyInput
     }
   }
-  'settings.update': {
+  settings_update: {
     input: {
       patch: {
         bookmarkBarVisible?: boolean
@@ -1309,7 +1309,7 @@ export type CommandMap = {
     }
     output: { ok: true }
   }
-  'grant.list': {
+  grant_list: {
     input: Record<string, never>
     output: {
       grants: Array<{
@@ -1326,7 +1326,7 @@ export type CommandMap = {
       }>
     }
   }
-  'grant.capabilities': {
+  grant_capabilities: {
     input: Record<string, never>
     output: {
       capabilities: Array<{
@@ -1337,15 +1337,15 @@ export type CommandMap = {
       }>
     }
   }
-  'ginko.overview': {
+  ginko_overview: {
     input: Record<string, never>
     output: GinkoOverviewOutput
   }
-  'pkg.skill': {
+  pkg_skill: {
     input: { skillId: string }
     output: PkgSkillOutput
   }
-  'grant.request': {
+  grant_request: {
     input: {
       capabilities: string[]
       scope: { sessions: string[]; origins: string[]; entities?: string[]; global?: boolean }
@@ -1354,12 +1354,12 @@ export type CommandMap = {
     }
     output: { confirmationId: string }
   }
-  'grant.revoke': { input: { grantId: string }; output: { ok: true } }
-  'grant.admin.list': {
+  grant_revoke: { input: { grantId: string }; output: { ok: true } }
+  grant_admin_list: {
     input: { clientId?: string }
     output: { grants: AdminGrantView[] }
   }
-  'grant.admin.create': {
+  grant_admin_create: {
     input: {
       clientId: string
       scopeKind: GrantAdminScopeKind
@@ -1372,66 +1372,66 @@ export type CommandMap = {
     }
     output: { grant: AdminGrantView }
   }
-  'grant.admin.revoke': { input: { grantId: string }; output: { ok: true } }
-  'mcp.setHttpPort': {
+  grant_admin_revoke: { input: { grantId: string }; output: { ok: true } }
+  mcp_setHttpPort: {
     input: { port: number }
     output: { mcpHttp: McpHttpRuntimeStatus }
   }
-  'cli.status': {
+  cli_status: {
     input: Record<string, never>
     output: { cli: CliPathStatus }
   }
-  'cli.installPath': {
+  cli_installPath: {
     input: Record<string, never>
     output: { cli: CliPathStatus }
   }
-  'cli.uninstallPath': {
+  cli_uninstallPath: {
     input: Record<string, never>
     output: { cli: CliPathStatus }
   }
-  'skill.sync.status': {
+  skill_sync_status: {
     input: Record<string, never>
     output: { targets: RouterSkillTargetStatus[] }
   }
-  'skill.sync.apply': {
+  skill_sync_apply: {
     input: { agentIds: RouterSkillAgentId[] }
     output: { results: RouterSkillSyncResult[]; targets: RouterSkillTargetStatus[] }
   }
-  'confirmation.status': {
+  confirmation_status: {
     input: { confirmationId: string }
     output: { status: string; resultingGrantId?: string; errorCode?: string }
   }
-  'app.setDefaultBrowser': { input: { enable: boolean }; output: { isDefault: boolean } }
-  'app.clearSiteData': { input: { sessionId?: string; origin: string }; output: { ok: true } }
-  'app.newWindow': { input: { sessionId: string }; output: { windowId: string } }
-  'app.closeWindow': { input: Record<string, never>; output: { ok: true } }
+  app_setDefaultBrowser: { input: { enable: boolean }; output: { isDefault: boolean } }
+  app_clearSiteData: { input: { sessionId?: string; origin: string }; output: { ok: true } }
+  app_newWindow: { input: { sessionId: string }; output: { windowId: string } }
+  app_closeWindow: { input: Record<string, never>; output: { ok: true } }
 
   // ── 声明式平台只读三原语与伴生 RPA 托管桥（0065 / 0026） ─────────────────────────
-  'platform.identityProbe': {
+  platform_identityProbe: {
     input: PlatformIdentityProbeInput
     output: PlatformIdentityProbeOutput
   }
-  'platform.signedFetch': {
+  platform_signedFetch: {
     input: PlatformSignedFetchInput
     output: PlatformSignedFetchOutput
   }
-  'platform.downloadFile': {
+  platform_downloadFile: {
     input: PlatformDownloadFileInput
     output: PlatformDownloadFileOutput
   }
-  'rpa.companion.reportState': {
+  rpa_companion_reportState: {
     input: CompanionStateReport
     output: { ok: true; receivedAt: number }
   }
-  'rpa.companion.syncBindings': {
+  rpa_companion_syncBindings: {
     input: CompanionSyncBindingsInput
     output: CompanionSyncBindingsOutput
   }
-  'rpa.companion.control': {
+  rpa_companion_control: {
     input: CompanionControlRequest
     output: CompanionControlResult
   }
-  'rpa.companion.status': {
+  rpa_companion_status: {
     input: { companionId?: string }
     output: { companions: CompanionRuntimeState[] }
   }

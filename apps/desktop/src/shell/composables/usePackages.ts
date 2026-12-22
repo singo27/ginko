@@ -134,7 +134,7 @@ export function usePackages() {
     const url = store.packageStore?.webStoreUrl
     if (!url) return
     await store.selectSessionView()
-    await store.invoke('tab.open', { url, activate: true })
+    await store.invoke('tab_open', { url, activate: true })
   }
 
   async function openPackagePage(packageId: PackageId, panel?: DataPanelId): Promise<void> {
@@ -147,7 +147,7 @@ export function usePackages() {
 
   async function openPackagePortal(url: string): Promise<void> {
     await store.selectSessionView()
-    await store.invoke('tab.open', { url, activate: true })
+    await store.invoke('tab_open', { url, activate: true })
   }
 
   return {

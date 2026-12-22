@@ -9,8 +9,8 @@ import { permissionLabel } from '../../bedrock/api'
 import { runSystemEventFrame } from '../../event/cause'
 
 export const PERMISSIONS_CAPABILITIES = [
-  'permission.list',
-  'permission.revoke',
+  'permission_list',
+  'permission_revoke',
 ] as const satisfies readonly CommandName[]
 
 export const PERMISSION_DENIAL_TTL_MS = 5 * 60_000
@@ -163,7 +163,7 @@ export const permissionsPlugin: Plugin = {
       clearKeysWithPrefix(permissionDenials, prefix)
     })
 
-    ctx.capabilities.bind('permission.list', (input) => {
+    ctx.capabilities.bind('permission_list', (input) => {
       const sessionId = resolvePermissionSessionId(ctx, input.sessionId)
       const session = ctx.sessionHost.sessions.get(sessionId)
       return {
@@ -172,7 +172,7 @@ export const permissionsPlugin: Plugin = {
           .sort((left, right) => (left.origin < right.origin ? -1 : left.origin > right.origin ? 1 : 0)),
       }
     })
-    ctx.capabilities.bind('permission.revoke', (input) => {
+    ctx.capabilities.bind('permission_revoke', (input) => {
       const sessionId = resolvePermissionSessionId(ctx, input.sessionId)
       const session = ctx.sessionHost.sessions.get(sessionId)
       const current = session.policy.devicePermissions

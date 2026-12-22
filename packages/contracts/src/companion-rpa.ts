@@ -8,7 +8,7 @@ import type { CapabilityTier, JsonSchema } from './capability-spec'
 /** 伴生心跳陈旧阈值（超过该时长未上报心跳即视为离线）。 */
 export const COMPANION_HEARTBEAT_STALE_MS = 90_000
 
-/** 受控平台流式下载（`platform.downloadFile`）默认最大字节上限（512 MiB）。 */
+/** 受控平台流式下载（`platform_downloadFile`）默认最大字节上限（512 MiB）。 */
 export const PLATFORM_DOWNLOAD_MAX_BYTES = 512 * 1024 * 1024
 
 /** 伴生 RPA 采集计划状态闭集。 */
@@ -24,7 +24,7 @@ export type CompanionPauseReason =
   | 'script_error'
   | 'manual'
 
-/** 单条采集计划摘要（由伴生进程经 `rpa.companion.reportState` 上报，供工作台渲染计划卡）。 */
+/** 单条采集计划摘要（由伴生进程经 `rpa_companion_reportState` 上报，供工作台渲染计划卡）。 */
 export type CompanionPlanSummary = {
   planId: string
   entityRef: string
@@ -77,7 +77,7 @@ export type CompanionSyncBindingsOutput = {
   synced: number
 }
 
-/** `rpa.companion.reportState` 上报体（严禁含 Cookie / Token 明文）。 */
+/** `rpa_companion_reportState` 上报体（严禁含 Cookie / Token 明文）。 */
 export type CompanionStateReport = {
   companionId: string
   packageId: string
@@ -122,7 +122,7 @@ export type CompanionControlResult = {
   message?: string
 }
 
-/** `platform.identityProbe` 健康态闭集（I26：不可判定一律 `unknown`）。 */
+/** `platform_identityProbe` 健康态闭集（I26：不可判定一律 `unknown`）。 */
 export type PlatformIdentityHealth = 'valid' | 'expired' | 'challenge' | 'unknown'
 
 export type PlatformIdentityProbeInput = {

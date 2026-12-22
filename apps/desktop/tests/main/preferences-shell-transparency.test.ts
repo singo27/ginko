@@ -22,7 +22,7 @@ import { DEFAULT_PREFERENCES } from '../../src/main/bedrock/tab-summary'
 import { preferencesPlugin } from '../../src/main/plugins/preferences'
 
 describe('preferencesPlugin.shellTransparency', () => {
-  it('默认返回 low，settings.update 持久化合法档位并拒绝非法值', async () => {
+  it('默认返回 low，settings_update 持久化合法档位并拒绝非法值', async () => {
     const settings = new Map<string, unknown>()
     const handlers = new Map<string, (input: unknown) => unknown>()
     let broadcasts = 0
@@ -73,8 +73,8 @@ describe('preferencesPlugin.shellTransparency', () => {
 
     preferencesPlugin.apply(ctx, undefined)
 
-    const getSettings = handlers.get('settings.get')!
-    const updateSettings = handlers.get('settings.update')!
+    const getSettings = handlers.get('settings_get')!
+    const updateSettings = handlers.get('settings_update')!
 
     expect((getSettings({}) as { shellTransparency: string }).shellTransparency).toBe(DEFAULT_SHELL_TRANSPARENCY)
 

@@ -6,7 +6,7 @@ import type { Context } from '@ginko/cordis'
 import { GinkoError } from '@ginko/browser-core'
 import { approveLend } from '../../src/main/plugins/tab-lending/lend'
 
-describe('tab.approveLend 失败回滚', () => {
+describe('tab_approveLend 失败回滚', () => {
   it('写端点闸门挂载失败时回滚借出、摘除 CDP 并广播', async () => {
     const calls: string[] = []
     const audits: Array<{ type: string }> = []

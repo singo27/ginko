@@ -694,7 +694,7 @@ export class ProbeEngine {
     }
   }
 
-  /** 隔离世界只读正文与标题大纲提取（`page.read`，敏感元素原地脱敏）。 */
+  /** 隔离世界只读正文与标题大纲提取（`page_read`，敏感元素原地脱敏）。 */
   read(options?: ReadOptions): ProbeReadResult {
     return withProbePassCache(() =>
       collectPageRead(this.doc, this.win, options, {
@@ -827,7 +827,7 @@ export class ProbeEngine {
     return { matches: countCaseInsensitiveMatches(text, needle) }
   }
 
-  /** 隔离世界只读检查 `page.wait` 的出现/消失/开放 Shadow DOM/`refGone` 条件（决策 `0060`，不进 Main World）。 */
+  /** 隔离世界只读检查 `page_wait` 的出现/消失/开放 Shadow DOM/`refGone` 条件（决策 `0060`，不进 Main World）。 */
   checkWaitCondition(input: {
     text?: string
     textGone?: string

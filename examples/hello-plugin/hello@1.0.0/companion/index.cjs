@@ -2,8 +2,8 @@
 
 /**
  * Ginko 最小参考伴生进程（纯 Node 24 零第三方依赖）：
- * 1. 监听本机随机回环口 127.0.0.1:0，校验 `x-ginko-control-secret` 并响应动态工具 `hello.ping` 与 `hello.bindEntity`；
- * 2. 经 `GINKO_MCP_URL` + `GINKO_COMPANION_TOKEN_FILE` 完成 MCP 配对握手并周期上报 `rpa.companion.reportState`。
+ * 1. 监听本机随机回环口 127.0.0.1:0，校验 `x-ginko-control-secret` 并响应动态工具 `hello_ping` 与 `hello_bindEntity`；
+ * 2. 经 `GINKO_MCP_URL` + `GINKO_COMPANION_TOKEN_FILE` 完成 MCP 配对握手并周期上报 `rpa_companion_reportState`。
  */
 const { timingSafeEqual } = require('node:crypto')
 const { readFileSync } = require('node:fs')
@@ -16,7 +16,7 @@ const HEARTBEAT_MS = 30_000
 
 const DYNAMIC_TOOLS = [
   {
-    id: 'hello.ping',
+    id: 'hello_ping',
     tier: 'read',
     description: '示例平台插件连通性与动态 MCP 工具回显探针',
     targetKind: 'none',
@@ -30,9 +30,9 @@ const DYNAMIC_TOOLS = [
     },
   },
   {
-    id: 'hello.bindEntity',
+    id: 'hello_bindEntity',
     tier: 'data.write',
-    description: '示例实体会话绑定同步（触发宿主 I21 锁死该浏览器会话的 page.evaluate）',
+    description: '示例实体会话绑定同步（触发宿主 I21 锁死该浏览器会话的 page_evaluate）',
     targetKind: 'session',
     auditFields: ['sessionId', 'bindingKey'],
     inputSchema: {
@@ -85,7 +85,7 @@ function startControlServer(controlSecret, onBindEntity) {
           return
         }
         if (body.kind === 'tool_invoke') {
-          if (body.toolId === 'hello.ping') {
+          if (body.toolId === 'hello_ping') {
             const msg = body.input && typeof body.input.message === 'string' ? body.input.message : 'pong'
             res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
             res.end(
@@ -103,7 +103,7 @@ function startControlServer(controlSecret, onBindEntity) {
             )
             return
           }
-          if (body.toolId === 'hello.bindEntity') {
+          if (body.toolId === 'hello_bindEntity') {
             const sessionId = String((body.input && body.input.sessionId) || '').trim()
             const entityRef = String((body.input && body.input.bindingKey) || '').trim()
             if (body.phase === 'precheck') {
@@ -223,7 +223,7 @@ async function main() {
     if (idx >= 0) bindings[idx] = next
     else bindings.push(next)
     if (mcpRef) {
-      await mcpRef.callTool('rpa.companion.syncBindings', {
+      await mcpRef.callTool('rpa_companion_syncBindings', {
         companionId: COMPANION_ID,
         packageId: PACKAGE_ID,
         bindings,
@@ -235,7 +235,7 @@ async function main() {
 
   const report = () =>
     mcp
-      .callTool('rpa.companion.reportState', {
+      .callTool('rpa_companion_reportState', {
         companionId: COMPANION_ID,
         packageId: PACKAGE_ID,
         version: VERSION,

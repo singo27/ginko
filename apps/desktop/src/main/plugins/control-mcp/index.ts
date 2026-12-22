@@ -23,29 +23,29 @@ import { createPairing, deletePairing, listPairings, revokePairing } from './pai
 import { applyRouterSkillSync, buildGinkoOverview, getPkgSkill, getRouterSkillSyncStatus, SkillCatalog } from './skills'
 
 export const CONTROL_MCP_CAPABILITIES = [
-  'pairing.list',
-  'pairing.create',
-  'pairing.revoke',
-  'pairing.delete',
-  'confirmation.list',
-  'confirmation.approve',
-  'confirmation.reject',
-  'confirmation.status',
-  'grant.list',
-  'grant.capabilities',
-  'ginko.overview',
-  'pkg.skill',
-  'grant.request',
-  'grant.revoke',
-  'grant.admin.list',
-  'grant.admin.create',
-  'grant.admin.revoke',
-  'mcp.setHttpPort',
-  'cli.status',
-  'cli.installPath',
-  'cli.uninstallPath',
-  'skill.sync.status',
-  'skill.sync.apply',
+  'pairing_list',
+  'pairing_create',
+  'pairing_revoke',
+  'pairing_delete',
+  'confirmation_list',
+  'confirmation_approve',
+  'confirmation_reject',
+  'confirmation_status',
+  'grant_list',
+  'grant_capabilities',
+  'ginko_overview',
+  'pkg_skill',
+  'grant_request',
+  'grant_revoke',
+  'grant_admin_list',
+  'grant_admin_create',
+  'grant_admin_revoke',
+  'mcp_setHttpPort',
+  'cli_status',
+  'cli_installPath',
+  'cli_uninstallPath',
+  'skill_sync_status',
+  'skill_sync_apply',
 ] as const satisfies readonly CommandName[]
 
 const NOOP_MCP: McpServerService = {
@@ -113,7 +113,7 @@ function createMcpServer(ctx: Context, recentActivityAt: Map<string, number>, sk
               {
                 level: 'warn',
                 subsystem: 'mcp.server',
-                event: 'confirmation.reject.failed',
+                event: 'confirmation_reject.failed',
                 msg: '回收确认卡失败',
                 data: { confirmationId, error: error instanceof Error ? error.message : String(error) },
               },
@@ -219,42 +219,42 @@ export const controlMcpPlugin: Plugin = {
       }
     })
 
-    ctx.capabilities.bind('pairing.list', () => listPairings(ctx))
-    ctx.capabilities.bind('pairing.create', (input) => createPairing(ctx, input))
-    ctx.capabilities.bind('pairing.revoke', (input) => {
+    ctx.capabilities.bind('pairing_list', () => listPairings(ctx))
+    ctx.capabilities.bind('pairing_create', (input) => createPairing(ctx, input))
+    ctx.capabilities.bind('pairing_revoke', (input) => {
       recentActivityAt.delete(input.clientId)
       return revokePairing(ctx, mcpServer, input.clientId)
     })
-    ctx.capabilities.bind('pairing.delete', (input) => deletePairing(ctx, input.clientId))
-    ctx.capabilities.bind('confirmation.list', () => listConfirmations(ctx))
-    ctx.capabilities.bind('confirmation.approve', (input) => approveConfirmation(ctx, input.confirmationId, input.mode))
-    ctx.capabilities.bind('confirmation.reject', (input) => rejectConfirmation(ctx, input.confirmationId))
-    ctx.capabilities.bind('confirmation.status', (input, inv) =>
+    ctx.capabilities.bind('pairing_delete', (input) => deletePairing(ctx, input.clientId))
+    ctx.capabilities.bind('confirmation_list', () => listConfirmations(ctx))
+    ctx.capabilities.bind('confirmation_approve', (input) => approveConfirmation(ctx, input.confirmationId, input.mode))
+    ctx.capabilities.bind('confirmation_reject', (input) => rejectConfirmation(ctx, input.confirmationId))
+    ctx.capabilities.bind('confirmation_status', (input, inv) =>
       confirmationStatus(ctx, inv.clientId, input.confirmationId),
     )
-    ctx.capabilities.bind('grant.list', (_input, inv) => listClientGrants(ctx, inv.clientId))
-    ctx.capabilities.bind('grant.capabilities', (_input, inv) => listExposedGrantCapabilities(ctx, inv.clientId))
-    ctx.capabilities.bind('ginko.overview', (_input, inv) => buildGinkoOverview(ctx, inv.clientId, skillCatalog))
-    ctx.capabilities.bind('pkg.skill', (input) => getPkgSkill(skillCatalog, input.skillId))
-    ctx.capabilities.bind('grant.request', (input, inv) => requestGrant(ctx, inv.clientId, input))
-    ctx.capabilities.bind('grant.revoke', (input, inv) => revokeGrant(ctx, inv.clientId, input.grantId))
-    ctx.capabilities.bind('grant.admin.list', (input) => listAdminGrants(ctx, input.clientId))
-    ctx.capabilities.bind('grant.admin.create', (input) => createAdminGrant(ctx, input))
-    ctx.capabilities.bind('grant.admin.revoke', (input) => revokeAdminGrant(ctx, input.grantId))
-    ctx.capabilities.bind('mcp.setHttpPort', (input) => setMcpHttpPort(ctx, mcpServer, input.port))
-    ctx.capabilities.bind('cli.status', () => ({ cli: inspectCliPathStatus(resolveCliPathEnv(ctx)) }))
-    ctx.capabilities.bind('cli.installPath', () => {
+    ctx.capabilities.bind('grant_list', (_input, inv) => listClientGrants(ctx, inv.clientId))
+    ctx.capabilities.bind('grant_capabilities', (_input, inv) => listExposedGrantCapabilities(ctx, inv.clientId))
+    ctx.capabilities.bind('ginko_overview', (_input, inv) => buildGinkoOverview(ctx, inv.clientId, skillCatalog))
+    ctx.capabilities.bind('pkg_skill', (input) => getPkgSkill(skillCatalog, input.skillId))
+    ctx.capabilities.bind('grant_request', (input, inv) => requestGrant(ctx, inv.clientId, input))
+    ctx.capabilities.bind('grant_revoke', (input, inv) => revokeGrant(ctx, inv.clientId, input.grantId))
+    ctx.capabilities.bind('grant_admin_list', (input) => listAdminGrants(ctx, input.clientId))
+    ctx.capabilities.bind('grant_admin_create', (input) => createAdminGrant(ctx, input))
+    ctx.capabilities.bind('grant_admin_revoke', (input) => revokeAdminGrant(ctx, input.grantId))
+    ctx.capabilities.bind('mcp_setHttpPort', (input) => setMcpHttpPort(ctx, mcpServer, input.port))
+    ctx.capabilities.bind('cli_status', () => ({ cli: inspectCliPathStatus(resolveCliPathEnv(ctx)) }))
+    ctx.capabilities.bind('cli_installPath', () => {
       const cli = installCliPath(resolveCliPathEnv(ctx))
       ctx.core.onAudit({ type: 'cli_path_installed', targetPath: cli.targetPath })
       return { cli }
     })
-    ctx.capabilities.bind('cli.uninstallPath', () => {
+    ctx.capabilities.bind('cli_uninstallPath', () => {
       const cli = uninstallCliPath(resolveCliPathEnv(ctx))
       ctx.core.onAudit({ type: 'cli_path_uninstalled', targetPath: cli.targetPath })
       return { cli }
     })
-    ctx.capabilities.bind('skill.sync.status', () => getRouterSkillSyncStatus())
-    ctx.capabilities.bind('skill.sync.apply', (input) => applyRouterSkillSync(ctx, input.agentIds))
+    ctx.capabilities.bind('skill_sync_status', () => getRouterSkillSyncStatus())
+    ctx.capabilities.bind('skill_sync_apply', (input) => applyRouterSkillSync(ctx, input.agentIds))
 
     if (mcpServer instanceof McpServer) {
       const { paths, logger } = ctx.core

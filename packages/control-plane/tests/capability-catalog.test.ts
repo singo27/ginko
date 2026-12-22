@@ -15,9 +15,9 @@ describe('能力静态目录与审计字段', () => {
     const specs: readonly CapabilitySpec[] = M1_CAPABILITY_SPECS
     expect(specs).toHaveLength(160)
     expect(specs.filter((spec) => spec.id.startsWith('data.'))).toEqual([])
-    const tabLend = specs.find((spec) => spec.id === 'tab.lend')
+    const tabLend = specs.find((spec) => spec.id === 'tab_lend')
     expect(tabLend).toMatchObject({
-      id: 'tab.lend',
+      id: 'tab_lend',
       tier: 'human-only',
       humanOnly: true,
       targetKind: 'tab',
@@ -35,26 +35,26 @@ describe('能力静态目录与审计字段', () => {
       }
     }
     const byId = new Map<string, CapabilitySpec>(specs.map((spec) => [spec.id, spec]))
-    expect(byId.get('rpa.companion.reportState')?.auditFields).toEqual(['companionId', 'packageId'])
-    expect(byId.get('rpa.companion.syncBindings')).toMatchObject({
-      id: 'rpa.companion.syncBindings',
+    expect(byId.get('rpa_companion_reportState')?.auditFields).toEqual(['companionId', 'packageId'])
+    expect(byId.get('rpa_companion_syncBindings')).toMatchObject({
+      id: 'rpa_companion_syncBindings',
       tier: 'act',
       targetKind: 'none',
       auditFields: ['companionId', 'packageId'],
     })
   })
 
-  it('page.read / page.snapshot / page.act 目录元数据与审计字段符合 Spec 0016 §2.2', () => {
+  it('page_read / page_snapshot / page_act 目录元数据与审计字段符合 Spec 0016 §2.2', () => {
     const byId = new Map<string, CapabilitySpec>(M1_CAPABILITY_SPECS.map((spec) => [spec.id, spec]))
-    expect(byId.get('page.read')).toMatchObject({
-      id: 'page.read',
+    expect(byId.get('page_read')).toMatchObject({
+      id: 'page_read',
       tier: 'read',
       humanOnly: false,
       targetKind: 'tab',
       tabAccess: 'any-visible',
       auditFields: ['tabId', 'mode'],
     })
-    expect(byId.get('page.snapshot')?.auditFields).toEqual(['tabId', 'mode'])
-    expect(byId.get('page.act')?.auditFields).toEqual(['tabId', 'kind', 'ref', 'value', 'clickCount'])
+    expect(byId.get('page_snapshot')?.auditFields).toEqual(['tabId', 'mode'])
+    expect(byId.get('page_act')?.auditFields).toEqual(['tabId', 'kind', 'ref', 'value', 'clickCount'])
   })
 })

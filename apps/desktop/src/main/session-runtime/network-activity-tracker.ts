@@ -535,7 +535,7 @@ export class NetworkActivityTracker {
 }
 
 /**
- * 匹配 `page.wait` 的 `until.url` 条件（决策 `0060`）：
+ * 匹配 `page_wait` 的 `until.url` 条件（决策 `0060`）：
  * - 不含 `*` 时走纯子串包含；
  * - 含 `*` 时按分段 `indexOf` 线性匹配（零回溯，防 ReDoS）；以协议或 `*` 开头时全串锚定，否则子串匹配。
  */

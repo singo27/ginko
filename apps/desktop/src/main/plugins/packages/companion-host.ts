@@ -1,4 +1,4 @@
-/** 伴生 RPA 进程按需托管、动态 `<packageId>.*` 工具网关注册与双向状态桥（守 `check:host` ≤350 行）。 */
+/** 伴生 RPA 进程按需托管、动态 `<packageId>_*` 工具网关注册与双向状态桥（守 `check:host` ≤350 行）。 */
 import { randomBytes } from 'node:crypto'
 import { mkdir, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -303,7 +303,7 @@ export class CompanionHost {
     }
   }
 
-  /** 处理伴生进程上行的 `rpa.companion.reportState` 投影、实体绑定与动态工具注册上报。 */
+  /** 处理伴生进程上行的 `rpa_companion_reportState` 投影、实体绑定与动态工具注册上报。 */
   reportState(callerClientId: string | undefined, report: CompanionStateReport): { ok: true; receivedAt: number } {
     if (report.controlEndpoint !== undefined && report.controlEndpoint.trim() !== '') {
       disc.assertLoopbackControlEndpoint(report.controlEndpoint)

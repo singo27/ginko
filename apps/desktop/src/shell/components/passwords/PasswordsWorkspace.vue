@@ -371,7 +371,7 @@ function sessionLabel(sessionId: string | null): string {
 async function loadPasswords(): Promise<void> {
   loading.value = true
   try {
-    const res = await store.invoke('password.list', {
+    const res = await store.invoke('password_list', {
       scope: scopeFilter.value,
       ...(query.value.trim() !== '' ? { query: query.value.trim() } : {}),
     })
@@ -443,7 +443,7 @@ async function submitEditor(): Promise<void> {
   saving.value = true
   try {
     if (editingId.value === null) {
-      const res = await store.invoke('password.save', {
+      const res = await store.invoke('password_save', {
         scope: draftScope.value,
         origin,
         username: draftUsername.value.trim(),
@@ -456,7 +456,7 @@ async function submitEditor(): Promise<void> {
     } else {
       const targetSessionId =
         draftScope.value === 'session' ? (editingSessionId.value ?? activeSession.value?.id) : undefined
-      const res = await store.invoke('password.update', {
+      const res = await store.invoke('password_update', {
         credentialId: editingId.value,
         origin,
         username: draftUsername.value.trim(),
@@ -480,14 +480,14 @@ async function toggleReveal(credentialId: string): Promise<void> {
     delete revealedMap[credentialId]
     return
   }
-  const res = await store.invoke('password.reveal', { credentialId })
+  const res = await store.invoke('password_reveal', { credentialId })
   if (res !== null) {
     revealedMap[credentialId] = res.password
   }
 }
 
 async function copyPassword(credentialId: string): Promise<void> {
-  const res = await store.invoke('password.reveal', { credentialId })
+  const res = await store.invoke('password_reveal', { credentialId })
   if (res === null) return
   try {
     await navigator.clipboard.writeText(res.password)
@@ -515,7 +515,7 @@ async function requestDelete(credentialId: string): Promise<void> {
   if (deleteTimer !== null) clearTimeout(deleteTimer)
   deleteTimer = null
   confirmDeleteId.value = null
-  const res = await store.invoke('password.remove', { credentialId })
+  const res = await store.invoke('password_remove', { credentialId })
   if (res !== null) {
     delete revealedMap[credentialId]
     await loadPasswords()
@@ -526,7 +526,7 @@ async function importFromChrome(mode: 'direct' | 'csv'): Promise<void> {
   importing.value = true
   statusBanner.value = null
   try {
-    const res = await store.invoke('migrate.chromePasswords', { mode, scope: 'global' })
+    const res = await store.invoke('migrate_chromePasswords', { mode, scope: 'global' })
     if (res !== null) {
       statusBanner.value = {
         ok: res.ok,

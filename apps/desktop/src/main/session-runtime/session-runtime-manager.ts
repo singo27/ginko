@@ -60,7 +60,7 @@ export type SessionRuntimeHost = {
   isTabBlockedFromDiscard?: (tabId: string) => boolean
   /** 读取会话自定义 UA（供新建或水合 WebContents 应用）。 */
   resolveSessionUserAgent?: (sessionId: string) => string | undefined
-  /** 页面控制台消息回调（零 CDP 观测，供 `page.console` 有界环形缓冲）。 */
+  /** 页面控制台消息回调（零 CDP 观测，供 `page_console` 有界环形缓冲）。 */
   onConsoleMessage?: (info: {
     tabId: string
     webContentsId: number

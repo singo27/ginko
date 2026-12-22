@@ -90,8 +90,8 @@ const COMPANION_ENTITY_BINDING_ITEM: JsonSchemaObjectProperty = {
  */
 export const TOOL_INPUT_SCHEMAS: Record<string, JsonSchema> = {
   // ── 会话（身份）────────────────────────────────────────────────────────
-  'session.list': emptyInputSchema(),
-  'session.create': {
+  session_list: emptyInputSchema(),
+  session_create: {
     type: 'object',
     properties: {
       name: { type: 'string', description: '身份名称（显示在身份切换器与整窗色带）' },
@@ -129,14 +129,14 @@ export const TOOL_INPUT_SCHEMAS: Record<string, JsonSchema> = {
     required: ['name'],
     additionalProperties: false,
   },
-  'session.status': {
+  session_status: {
     type: 'object',
     properties: { sessionId: SESSION_ID },
     required: ['sessionId'],
     additionalProperties: false,
   },
-  'proxy.profile.list': emptyInputSchema(),
-  'session.update': {
+  proxy_profile_list: emptyInputSchema(),
+  session_update: {
     type: 'object',
     properties: {
       sessionId: SESSION_ID,
@@ -166,13 +166,13 @@ export const TOOL_INPUT_SCHEMAS: Record<string, JsonSchema> = {
   },
 
   // ── 标签 ───────────────────────────────────────────────────────────────
-  'tab.list': {
+  tab_list: {
     type: 'object',
     properties: { sessionId: SESSION_ID },
     required: ['sessionId'],
     additionalProperties: false,
   },
-  'tab.open': {
+  tab_open: {
     type: 'object',
     properties: {
       sessionId: SESSION_ID,
@@ -187,19 +187,19 @@ export const TOOL_INPUT_SCHEMAS: Record<string, JsonSchema> = {
     required: ['sessionId'],
     additionalProperties: false,
   },
-  'tab.close': {
+  tab_close: {
     type: 'object',
     properties: { tabId: TAB_ID, sessionId: OPTIONAL_SESSION_ID },
     required: ['tabId'],
     additionalProperties: false,
   },
-  'tab.activate': {
+  tab_activate: {
     type: 'object',
     properties: { tabId: TAB_ID, sessionId: OPTIONAL_SESSION_ID },
     required: ['tabId'],
     additionalProperties: false,
   },
-  'page.navigate': {
+  page_navigate: {
     type: 'object',
     properties: {
       tabId: TAB_ID,
@@ -209,19 +209,19 @@ export const TOOL_INPUT_SCHEMAS: Record<string, JsonSchema> = {
     required: ['tabId', 'url'],
     additionalProperties: false,
   },
-  'page.back': {
+  page_back: {
     type: 'object',
     properties: { tabId: TAB_ID, sessionId: OPTIONAL_SESSION_ID },
     required: ['tabId'],
     additionalProperties: false,
   },
-  'page.forward': {
+  page_forward: {
     type: 'object',
     properties: { tabId: TAB_ID, sessionId: OPTIONAL_SESSION_ID },
     required: ['tabId'],
     additionalProperties: false,
   },
-  'page.reload': {
+  page_reload: {
     type: 'object',
     properties: {
       tabId: TAB_ID,
@@ -231,7 +231,7 @@ export const TOOL_INPUT_SCHEMAS: Record<string, JsonSchema> = {
     required: ['tabId'],
     additionalProperties: false,
   },
-  'page.findInPage': {
+  page_findInPage: {
     type: 'object',
     properties: {
       tabId: TAB_ID,
@@ -241,7 +241,7 @@ export const TOOL_INPUT_SCHEMAS: Record<string, JsonSchema> = {
     required: ['tabId', 'query'],
     additionalProperties: false,
   },
-  'page.wait': {
+  page_wait: {
     type: 'object',
     properties: {
       tabId: TAB_ID,
@@ -257,7 +257,7 @@ export const TOOL_INPUT_SCHEMAS: Record<string, JsonSchema> = {
           selectorGone: { type: 'string', description: '等待该 CSS 选择器在全部活帧不再匹配可见元素' },
           refGone: {
             type: 'string',
-            description: '等待 page.snapshot 返回的 ref（主帧或子帧）脱离 DOM、换代次或变为不可见',
+            description: '等待 page_snapshot 返回的 ref（主帧或子帧）脱离 DOM、换代次或变为不可见',
           },
           url: { type: 'string', description: '等待顶层页面 URL 包含该子串或匹配 * 通配模式' },
           load: {
@@ -278,7 +278,7 @@ export const TOOL_INPUT_SCHEMAS: Record<string, JsonSchema> = {
     required: ['tabId', 'until'],
     additionalProperties: false,
   },
-  'page.evaluate': {
+  page_evaluate: {
     type: 'object',
     properties: {
       tabId: TAB_ID,
@@ -288,7 +288,7 @@ export const TOOL_INPUT_SCHEMAS: Record<string, JsonSchema> = {
     required: ['tabId', 'expression'],
     additionalProperties: false,
   },
-  'page.screenshot': {
+  page_screenshot: {
     type: 'object',
     properties: {
       tabId: TAB_ID,
@@ -297,7 +297,7 @@ export const TOOL_INPUT_SCHEMAS: Record<string, JsonSchema> = {
     required: ['tabId'],
     additionalProperties: false,
   },
-  'tab.requestLend': {
+  tab_requestLend: {
     type: 'object',
     properties: {
       tabId: { type: 'string', description: '要借用的人标签 id' },
@@ -307,13 +307,13 @@ export const TOOL_INPUT_SCHEMAS: Record<string, JsonSchema> = {
     required: ['tabId'],
     additionalProperties: false,
   },
-  'tab.release': {
+  tab_release: {
     type: 'object',
     properties: { tabId: { type: 'string', description: '要归还的借出标签 id' }, sessionId: OPTIONAL_SESSION_ID },
     required: ['tabId'],
     additionalProperties: false,
   },
-  'page.act': {
+  page_act: {
     type: 'object',
     properties: {
       tabId: { type: 'string', description: '目标标签 id（必须是自有标签或已借出的标签）' },
@@ -323,7 +323,7 @@ export const TOOL_INPUT_SCHEMAS: Record<string, JsonSchema> = {
         enum: ['click', 'hover', 'fill', 'type', 'press', 'scroll', 'select'],
         description: '输入类型；严禁传裸坐标',
       },
-      ref: { type: 'string', description: 'page.snapshot 返回的元素引用（含文档代次）' },
+      ref: { type: 'string', description: 'page_snapshot 返回的元素引用（含文档代次）' },
       value: {
         type: 'string',
         description:
@@ -338,7 +338,7 @@ export const TOOL_INPUT_SCHEMAS: Record<string, JsonSchema> = {
     required: ['tabId', 'kind', 'ref'],
     additionalProperties: false,
   },
-  'page.snapshot': {
+  page_snapshot: {
     type: 'object',
     properties: {
       tabId: { type: 'string', description: '要读取快照的标签 id（显式目标，I2）' },
@@ -352,7 +352,7 @@ export const TOOL_INPUT_SCHEMAS: Record<string, JsonSchema> = {
     required: ['tabId'],
     additionalProperties: false,
   },
-  'page.read': {
+  page_read: {
     type: 'object',
     properties: {
       tabId: { type: 'string', description: '要读取正文的标签 id（显式目标，I2）' },
@@ -371,7 +371,7 @@ export const TOOL_INPUT_SCHEMAS: Record<string, JsonSchema> = {
     required: ['tabId'],
     additionalProperties: false,
   },
-  'page.console': {
+  page_console: {
     type: 'object',
     properties: {
       tabId: { type: 'string', description: '标签 id（显式目标，I2）' },
@@ -391,7 +391,7 @@ export const TOOL_INPUT_SCHEMAS: Record<string, JsonSchema> = {
     required: ['tabId'],
     additionalProperties: false,
   },
-  'page.network': {
+  page_network: {
     type: 'object',
     properties: {
       tabId: { type: 'string', description: '标签 id（显式目标，I2）' },
@@ -410,7 +410,7 @@ export const TOOL_INPUT_SCHEMAS: Record<string, JsonSchema> = {
   },
 
   // ── 书签 / 历史 / 下载 ─────────────────────────────────────────────────
-  'bookmark.list': {
+  bookmark_list: {
     type: 'object',
     properties: {
       scope: { type: 'string', enum: ['session', 'global'], description: '作用域：session（默认）或 global' },
@@ -419,7 +419,7 @@ export const TOOL_INPUT_SCHEMAS: Record<string, JsonSchema> = {
     required: [],
     additionalProperties: false,
   },
-  'bookmark.add': {
+  bookmark_add: {
     type: 'object',
     properties: {
       scope: { type: 'string', enum: ['session', 'global'], description: '作用域：session（默认）或 global' },
@@ -433,7 +433,7 @@ export const TOOL_INPUT_SCHEMAS: Record<string, JsonSchema> = {
     required: ['title', 'url'],
     additionalProperties: false,
   },
-  'bookmark.tree': {
+  bookmark_tree: {
     type: 'object',
     properties: {
       scope: { type: 'string', enum: ['session', 'global'], description: '作用域：session（默认）或 global' },
@@ -442,7 +442,7 @@ export const TOOL_INPUT_SCHEMAS: Record<string, JsonSchema> = {
     required: [],
     additionalProperties: false,
   },
-  'bookmark.createFolder': {
+  bookmark_createFolder: {
     type: 'object',
     properties: {
       scope: { type: 'string', enum: ['session', 'global'], description: '作用域：session（默认）或 global' },
@@ -454,7 +454,7 @@ export const TOOL_INPUT_SCHEMAS: Record<string, JsonSchema> = {
     required: ['root', 'title'],
     additionalProperties: false,
   },
-  'bookmark.update': {
+  bookmark_update: {
     type: 'object',
     properties: {
       bookmarkId: { type: 'string', description: '书签 / 文件夹 id' },
@@ -464,7 +464,7 @@ export const TOOL_INPUT_SCHEMAS: Record<string, JsonSchema> = {
     required: ['bookmarkId'],
     additionalProperties: false,
   },
-  'bookmark.move': {
+  bookmark_move: {
     type: 'object',
     properties: {
       bookmarkId: { type: 'string', description: '要移动的节点 id' },
@@ -477,7 +477,7 @@ export const TOOL_INPUT_SCHEMAS: Record<string, JsonSchema> = {
     required: ['bookmarkId', 'parentId', 'root'],
     additionalProperties: false,
   },
-  'bookmark.remove': {
+  bookmark_remove: {
     type: 'object',
     properties: {
       bookmarkId: { type: 'string', description: '要删除的书签 id（显式目标，I2）' },
@@ -486,7 +486,7 @@ export const TOOL_INPUT_SCHEMAS: Record<string, JsonSchema> = {
     required: ['bookmarkId'],
     additionalProperties: false,
   },
-  'history.search': {
+  history_search: {
     type: 'object',
     properties: {
       sessionId: SESSION_ID,
@@ -498,7 +498,7 @@ export const TOOL_INPUT_SCHEMAS: Record<string, JsonSchema> = {
     required: ['sessionId'],
     additionalProperties: false,
   },
-  'history.clear': {
+  history_clear: {
     type: 'object',
     properties: {
       sessionId: SESSION_ID,
@@ -511,7 +511,7 @@ export const TOOL_INPUT_SCHEMAS: Record<string, JsonSchema> = {
     required: ['sessionId'],
     additionalProperties: false,
   },
-  'download.list': {
+  download_list: {
     type: 'object',
     properties: { sessionId: SESSION_ID },
     required: ['sessionId'],
@@ -519,11 +519,11 @@ export const TOOL_INPUT_SCHEMAS: Record<string, JsonSchema> = {
   },
 
   // ── 应用 / 偏好 ────────────────────────────────────────────────────────
-  'settings.get': emptyInputSchema(),
-  'grant.list': emptyInputSchema(),
-  'grant.capabilities': emptyInputSchema(),
-  'ginko.overview': emptyInputSchema(),
-  'pkg.skill': {
+  settings_get: emptyInputSchema(),
+  grant_list: emptyInputSchema(),
+  grant_capabilities: emptyInputSchema(),
+  ginko_overview: emptyInputSchema(),
+  pkg_skill: {
     type: 'object',
     properties: {
       skillId: {
@@ -534,7 +534,7 @@ export const TOOL_INPUT_SCHEMAS: Record<string, JsonSchema> = {
     required: ['skillId'],
     additionalProperties: false,
   },
-  'grant.request': {
+  grant_request: {
     type: 'object',
     properties: {
       capabilities: {
@@ -567,19 +567,19 @@ export const TOOL_INPUT_SCHEMAS: Record<string, JsonSchema> = {
     required: ['capabilities', 'scope', 'reason'],
     additionalProperties: false,
   },
-  'grant.revoke': {
+  grant_revoke: {
     type: 'object',
     properties: { grantId: { type: 'string', description: '要撤销的本客户端 Grant id' } },
     required: ['grantId'],
     additionalProperties: false,
   },
-  'confirmation.status': {
+  confirmation_status: {
     type: 'object',
     properties: { confirmationId: { type: 'string', description: '要查询的确认卡 id' } },
     required: ['confirmationId'],
     additionalProperties: false,
   },
-  'settings.update': {
+  settings_update: {
     type: 'object',
     properties: {
       patch: {
@@ -632,7 +632,7 @@ export const TOOL_INPUT_SCHEMAS: Record<string, JsonSchema> = {
   },
 
   // ── 平台声明式只读三原语与伴生 RPA 状态上报 / 绑定同步（0065 / 0026） ─────────
-  'platform.identityProbe': {
+  platform_identityProbe: {
     type: 'object',
     properties: {
       sessionId: SESSION_ID,
@@ -644,7 +644,7 @@ export const TOOL_INPUT_SCHEMAS: Record<string, JsonSchema> = {
     required: ['sessionId', 'packageId', 'platformId'],
     additionalProperties: false,
   },
-  'platform.signedFetch': {
+  platform_signedFetch: {
     type: 'object',
     properties: {
       tabId: TAB_ID,
@@ -656,7 +656,7 @@ export const TOOL_INPUT_SCHEMAS: Record<string, JsonSchema> = {
     required: ['tabId', 'packageId', 'endpointId'],
     additionalProperties: false,
   },
-  'platform.downloadFile': {
+  platform_downloadFile: {
     type: 'object',
     properties: {
       sessionId: SESSION_ID,
@@ -668,7 +668,7 @@ export const TOOL_INPUT_SCHEMAS: Record<string, JsonSchema> = {
     required: ['sessionId', 'packageId', 'url'],
     additionalProperties: false,
   },
-  'rpa.companion.reportState': {
+  rpa_companion_reportState: {
     type: 'object',
     properties: {
       companionId: { type: 'string', description: '伴生采集器 id' },
@@ -679,7 +679,7 @@ export const TOOL_INPUT_SCHEMAS: Record<string, JsonSchema> = {
       plans: { type: 'array', description: '采集计划只读投影列表' },
       tools: {
         type: 'array',
-        description: '可选：伴生声明的动态工具列表（<packageId>.*）',
+        description: '可选：伴生声明的动态工具列表（<packageId>_*）',
         items: {
           type: 'object',
           description: '动态工具元数据声明',
@@ -721,7 +721,7 @@ export const TOOL_INPUT_SCHEMAS: Record<string, JsonSchema> = {
     required: ['companionId', 'packageId', 'version', 'heartbeatAt', 'plans'],
     additionalProperties: false,
   },
-  'rpa.companion.syncBindings': {
+  rpa_companion_syncBindings: {
     type: 'object',
     properties: {
       companionId: { type: 'string', description: '伴生采集器 id' },
@@ -775,7 +775,7 @@ const POINT_DELTA: JsonSchemaObjectProperty = {
 /** human-only / viewAction 能力的运行期 Schema（不导出 MCP，但 ControlGate 同样强校验）。 */
 export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
   // ── 壳层几何 / 浮层（viewAction）───────────────────────────────────────
-  'layout.reportViewport': {
+  layout_reportViewport: {
     type: 'object',
     properties: {
       rect: RECT,
@@ -784,7 +784,7 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
     required: ['rect'],
     additionalProperties: false,
   },
-  'layout.updateWindowControls': {
+  layout_updateWindowControls: {
     type: 'object',
     properties: {
       color: { type: 'string', description: '标题栏底色' },
@@ -793,7 +793,7 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
     required: ['color', 'symbolColor'],
     additionalProperties: false,
   },
-  'ui.setScale': {
+  ui_setScale: {
     type: 'object',
     properties: {
       scale: { type: 'number', enum: [0.85, 0.9, 1, 1.1, 1.25, 1.5], description: '界面缩放档位' },
@@ -801,7 +801,7 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
     required: ['scale'],
     additionalProperties: false,
   },
-  'shell.reportError': {
+  shell_reportError: {
     type: 'object',
     properties: {
       level: { type: 'string', enum: ['warn', 'error'], description: '错误级别' },
@@ -812,7 +812,7 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
     required: ['level', 'event', 'message'],
     additionalProperties: false,
   },
-  'bookmark.exportHtml': {
+  bookmark_exportHtml: {
     type: 'object',
     properties: {
       scope: { type: 'string', enum: ['session', 'global'], description: '导出作用域' },
@@ -821,7 +821,7 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
     required: [],
     additionalProperties: false,
   },
-  'bookmark.openFolderMenu': {
+  bookmark_openFolderMenu: {
     type: 'object',
     properties: {
       bookmarkId: { type: 'string', description: '文件夹 id' },
@@ -831,7 +831,7 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
     required: ['bookmarkId', 'x', 'y'],
     additionalProperties: false,
   },
-  'diagnostic.query': {
+  diagnostic_query: {
     type: 'object',
     properties: {
       level: { type: 'string', enum: ['debug', 'info', 'warn', 'error', 'fatal'], description: '日志级别' },
@@ -847,32 +847,32 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
     required: [],
     additionalProperties: false,
   },
-  'diagnostic.export': emptyInputSchema(),
-  'ui.setViewMode': {
+  diagnostic_export: emptyInputSchema(),
+  ui_setViewMode: {
     type: 'object',
     properties: { mode: { type: 'object', description: '窗口视图模式' } },
     required: ['mode'],
     additionalProperties: false,
   },
-  'ui.setContent': {
+  ui_setContent: {
     type: 'object',
     properties: { content: { type: 'object', description: '窗口内容模式' } },
     required: ['content'],
     additionalProperties: false,
   },
-  'ui.openSurface': {
+  ui_openSurface: {
     type: 'object',
     properties: { surface: { type: 'object', description: '浮层请求' } },
     required: ['surface'],
     additionalProperties: false,
   },
-  'ui.closeSurface': {
+  ui_closeSurface: {
     type: 'object',
     properties: { surfaceId: { type: 'string', description: '要关闭的浮层 id；省略关栈顶' } },
     required: [],
     additionalProperties: false,
   },
-  'ui.reportSurfaceMetrics': {
+  ui_reportSurfaceMetrics: {
     type: 'object',
     properties: {
       surfaceId: { type: 'string', description: '浮层 id' },
@@ -881,7 +881,7 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
     required: ['surfaceId', 'intrinsicSize'],
     additionalProperties: false,
   },
-  'ui.moveSurface': {
+  ui_moveSurface: {
     type: 'object',
     properties: {
       surfaceId: { type: 'string', description: '浮层 id' },
@@ -890,7 +890,7 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
     required: ['surfaceId', 'delta'],
     additionalProperties: false,
   },
-  'ui.pointerDown': {
+  ui_pointerDown: {
     type: 'object',
     properties: {
       region: { type: 'string', enum: ['chrome', 'catcher'], description: '指针按下区域' },
@@ -898,7 +898,7 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
     required: ['region'],
     additionalProperties: false,
   },
-  'ui.setThemePreference': {
+  ui_setThemePreference: {
     type: 'object',
     properties: {
       preference: { type: 'string', enum: ['system', 'dark', 'light'], description: '主题偏好' },
@@ -906,7 +906,7 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
     required: ['preference'],
     additionalProperties: false,
   },
-  'notice.raise': {
+  notice_raise: {
     type: 'object',
     properties: {
       severity: { type: 'string', enum: ['info', 'success', 'warning', 'error'] },
@@ -919,13 +919,13 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
     required: ['severity', 'message'],
     additionalProperties: false,
   },
-  'notice.dismiss': {
+  notice_dismiss: {
     type: 'object',
     properties: { noticeId: { type: 'string' } },
     required: ['noticeId'],
     additionalProperties: false,
   },
-  'notice.setExpanded': {
+  notice_setExpanded: {
     type: 'object',
     properties: {
       noticeId: { type: 'string' },
@@ -934,7 +934,7 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
     required: ['noticeId', 'expanded'],
     additionalProperties: false,
   },
-  'ui.resolveDecision': {
+  ui_resolveDecision: {
     type: 'object',
     properties: {
       decisionId: { type: 'string' },
@@ -944,7 +944,7 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
     required: ['decisionId', 'actionId'],
     additionalProperties: false,
   },
-  'ui.submitHttpAuth': {
+  ui_submitHttpAuth: {
     type: 'object',
     properties: {
       challengeId: { type: 'string' },
@@ -955,7 +955,7 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
     required: ['challengeId', 'action'],
     additionalProperties: false,
   },
-  'password.list': {
+  password_list: {
     type: 'object',
     properties: {
       query: { type: 'string' },
@@ -965,7 +965,7 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
     required: [],
     additionalProperties: false,
   },
-  'password.save': {
+  password_save: {
     type: 'object',
     properties: {
       scope: { type: 'string', enum: ['global', 'session'] },
@@ -977,7 +977,7 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
     required: ['scope', 'origin', 'username', 'password'],
     additionalProperties: false,
   },
-  'password.update': {
+  password_update: {
     type: 'object',
     properties: {
       credentialId: { type: 'string' },
@@ -990,7 +990,7 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
     required: ['credentialId'],
     additionalProperties: false,
   },
-  'password.remove': {
+  password_remove: {
     type: 'object',
     properties: {
       credentialId: { type: 'string' },
@@ -998,7 +998,7 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
     required: ['credentialId'],
     additionalProperties: false,
   },
-  'password.reveal': {
+  password_reveal: {
     type: 'object',
     properties: {
       credentialId: { type: 'string' },
@@ -1006,7 +1006,7 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
     required: ['credentialId'],
     additionalProperties: false,
   },
-  'password.resolvePrompt': {
+  password_resolvePrompt: {
     type: 'object',
     properties: {
       promptId: { type: 'string' },
@@ -1018,7 +1018,7 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
     required: ['promptId', 'action'],
     additionalProperties: false,
   },
-  'password.applyAutofill': {
+  password_applyAutofill: {
     type: 'object',
     properties: {
       requestId: { type: 'string' },
@@ -1027,14 +1027,14 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
     required: ['requestId', 'credentialId'],
     additionalProperties: false,
   },
-  'decision.listPending': emptyInputSchema(),
-  'session.switch': {
+  decision_listPending: emptyInputSchema(),
+  session_switch: {
     type: 'object',
     properties: { sessionId: SESSION_ID },
     required: ['sessionId'],
     additionalProperties: false,
   },
-  'nav.zoom': {
+  nav_zoom: {
     type: 'object',
     properties: {
       action: { type: 'string', enum: ['in', 'out', 'reset'] },
@@ -1042,25 +1042,25 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
     required: ['action'],
     additionalProperties: false,
   },
-  'app.newWindow': {
+  app_newWindow: {
     type: 'object',
     properties: { sessionId: SESSION_ID },
     required: ['sessionId'],
     additionalProperties: false,
   },
-  'app.closeWindow': emptyInputSchema(),
+  app_closeWindow: emptyInputSchema(),
 
   // ── human-only 业务 / 壳层动作 ─────────────────────────────────────────
-  'session.setAllowEvaluate': {
+  session_setAllowEvaluate: {
     type: 'object',
     properties: {
       sessionId: SESSION_ID,
-      allow: { type: 'boolean', description: '是否允许 page.evaluate' },
+      allow: { type: 'boolean', description: '是否允许 page_evaluate' },
     },
     required: ['sessionId', 'allow'],
     additionalProperties: false,
   },
-  'session.inspectExposure': {
+  session_inspectExposure: {
     type: 'object',
     properties: {
       sessionId: SESSION_ID,
@@ -1069,13 +1069,13 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
     required: ['sessionId'],
     additionalProperties: false,
   },
-  'session.togglePin': {
+  session_togglePin: {
     type: 'object',
     properties: { sessionId: SESSION_ID },
     required: ['sessionId'],
     additionalProperties: false,
   },
-  'session.reorder': {
+  session_reorder: {
     type: 'object',
     properties: {
       sessionId: SESSION_ID,
@@ -1084,13 +1084,13 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
     required: ['sessionId', 'toIndex'],
     additionalProperties: false,
   },
-  'session.showMenu': {
+  session_showMenu: {
     type: 'object',
     properties: { sessionId: SESSION_ID },
     required: ['sessionId'],
     additionalProperties: false,
   },
-  'proxy.profile.create': {
+  proxy_profile_create: {
     type: 'object',
     properties: {
       name: { type: 'string', description: '配置显示名' },
@@ -1112,7 +1112,7 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
     required: ['name', 'protocol', 'host', 'port'],
     additionalProperties: false,
   },
-  'proxy.profile.update': {
+  proxy_profile_update: {
     type: 'object',
     properties: {
       profileId: { type: 'string', description: '要修改的配置 id（pxp_）' },
@@ -1143,31 +1143,31 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
     required: ['profileId', 'patch'],
     additionalProperties: false,
   },
-  'proxy.profile.delete': {
+  proxy_profile_delete: {
     type: 'object',
     properties: { profileId: { type: 'string', description: '要删除的配置 id（pxp_）' } },
     required: ['profileId'],
     additionalProperties: false,
   },
-  'session.delete': {
+  session_delete: {
     type: 'object',
     properties: { sessionId: SESSION_ID },
     required: ['sessionId'],
     additionalProperties: false,
   },
-  'tab.togglePin': {
+  tab_togglePin: {
     type: 'object',
     properties: { tabId: TAB_ID },
     required: ['tabId'],
     additionalProperties: false,
   },
-  'tab.toggleMute': {
+  tab_toggleMute: {
     type: 'object',
     properties: { tabId: TAB_ID },
     required: ['tabId'],
     additionalProperties: false,
   },
-  'tab.reorder': {
+  tab_reorder: {
     type: 'object',
     properties: {
       tabId: TAB_ID,
@@ -1176,13 +1176,13 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
     required: ['tabId', 'toIndex'],
     additionalProperties: false,
   },
-  'tab.closeOthers': {
+  tab_closeOthers: {
     type: 'object',
     properties: { tabId: TAB_ID },
     required: ['tabId'],
     additionalProperties: false,
   },
-  'tab.activateIndex': {
+  tab_activateIndex: {
     type: 'object',
     properties: {
       index: { type: 'integer', description: '0..8 或 -1 表示最后一个' },
@@ -1190,7 +1190,7 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
     required: ['index'],
     additionalProperties: false,
   },
-  'tab.cycle': {
+  tab_cycle: {
     type: 'object',
     properties: {
       step: { type: 'integer', enum: [1, -1], description: '循环方向' },
@@ -1198,14 +1198,14 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
     required: ['step'],
     additionalProperties: false,
   },
-  'tab.startMirror': {
+  tab_startMirror: {
     type: 'object',
     properties: { tabId: TAB_ID },
     required: ['tabId'],
     additionalProperties: false,
   },
-  'tab.stopMirror': emptyInputSchema(),
-  'audit.list': {
+  tab_stopMirror: emptyInputSchema(),
+  audit_list: {
     type: 'object',
     properties: {
       limit: { type: 'integer', minimum: 1, description: '最多返回条数' },
@@ -1215,20 +1215,20 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
     required: [],
     additionalProperties: false,
   },
-  'needsHuman.list': emptyInputSchema(),
-  'needsHuman.handle': {
+  needsHuman_list: emptyInputSchema(),
+  needsHuman_handle: {
     type: 'object',
     properties: { tabId: TAB_ID },
     required: ['tabId'],
     additionalProperties: false,
   },
-  'tab.takeOver': {
+  tab_takeOver: {
     type: 'object',
     properties: { tabId: TAB_ID },
     required: ['tabId'],
     additionalProperties: false,
   },
-  'tab.lend': {
+  tab_lend: {
     type: 'object',
     properties: {
       tabId: TAB_ID,
@@ -1238,68 +1238,68 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
     required: ['tabId', 'clientId'],
     additionalProperties: false,
   },
-  'tab.approveLend': {
+  tab_approveLend: {
     type: 'object',
     properties: { tabId: TAB_ID },
     required: ['tabId'],
     additionalProperties: false,
   },
-  'tab.rejectLend': {
+  tab_rejectLend: {
     type: 'object',
     properties: { tabId: TAB_ID },
     required: ['tabId'],
     additionalProperties: false,
   },
-  'tab.reclaim': {
+  tab_reclaim: {
     type: 'object',
     properties: { tabId: TAB_ID },
     required: ['tabId'],
     additionalProperties: false,
   },
-  'lend.listRequests': emptyInputSchema(),
-  'tab.showMenu': {
+  lend_listRequests: emptyInputSchema(),
+  tab_showMenu: {
     type: 'object',
     properties: { tabId: TAB_ID },
     required: ['tabId'],
     additionalProperties: false,
   },
-  'tab.restoreRecentlyClosed': emptyInputSchema(),
-  'nav.go': {
+  tab_restoreRecentlyClosed: emptyInputSchema(),
+  nav_go: {
     type: 'object',
     properties: { input: { type: 'string', description: '地址栏提交文本' } },
     required: ['input'],
     additionalProperties: false,
   },
-  'nav.back': emptyInputSchema(),
-  'nav.forward': emptyInputSchema(),
-  'nav.reload': {
+  nav_back: emptyInputSchema(),
+  nav_forward: emptyInputSchema(),
+  nav_reload: {
     type: 'object',
     properties: { ignoreCache: { type: 'boolean' } },
     required: [],
     additionalProperties: false,
   },
-  'nav.stop': emptyInputSchema(),
-  'nav.home': emptyInputSchema(),
-  'find.start': {
+  nav_stop: emptyInputSchema(),
+  nav_home: emptyInputSchema(),
+  find_start: {
     type: 'object',
     properties: { query: { type: 'string', description: '查找词' } },
     required: [],
     additionalProperties: false,
   },
-  'find.update': {
+  find_update: {
     type: 'object',
     properties: { query: { type: 'string', description: '查找词' } },
     required: ['query'],
     additionalProperties: false,
   },
-  'find.next': {
+  find_next: {
     type: 'object',
     properties: { forward: { type: 'boolean', description: 'true 下一处 / false 上一处' } },
     required: ['forward'],
     additionalProperties: false,
   },
-  'find.stop': emptyInputSchema(),
-  'history.remove': {
+  find_stop: emptyInputSchema(),
+  history_remove: {
     type: 'object',
     properties: {
       entryId: { type: 'integer', minimum: 1, description: '历史记录自增 id' },
@@ -1308,13 +1308,13 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
     required: ['entryId'],
     additionalProperties: false,
   },
-  'permission.list': {
+  permission_list: {
     type: 'object',
     properties: { sessionId: { type: 'string', description: '身份 id（缺省为当前窗口身份）' } },
     required: [],
     additionalProperties: false,
   },
-  'permission.revoke': {
+  permission_revoke: {
     type: 'object',
     properties: {
       sessionId: { type: 'string', description: '身份 id（缺省为当前窗口身份）' },
@@ -1328,37 +1328,37 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
     required: ['origin'],
     additionalProperties: false,
   },
-  'download.clear': {
+  download_clear: {
     type: 'object',
     properties: { sessionId: { type: 'string', description: '身份 id（缺省为当前窗口身份）' } },
     required: [],
     additionalProperties: false,
   },
-  'download.open': {
+  download_open: {
     type: 'object',
     properties: { downloadId: { type: 'string', description: '下载记录 id' } },
     required: ['downloadId'],
     additionalProperties: false,
   },
-  'download.showInFolder': {
+  download_showInFolder: {
     type: 'object',
     properties: { downloadId: { type: 'string', description: '下载记录 id' } },
     required: ['downloadId'],
     additionalProperties: false,
   },
-  'download.cancel': {
+  download_cancel: {
     type: 'object',
     properties: { downloadId: { type: 'string', description: '进行中的下载记录 id' } },
     required: ['downloadId'],
     additionalProperties: false,
   },
-  'download.retry': {
+  download_retry: {
     type: 'object',
     properties: { downloadId: { type: 'string', description: '中断或已取消的下载记录 id' } },
     required: ['downloadId'],
     additionalProperties: false,
   },
-  'migrate.chromeBookmarks': {
+  migrate_chromeBookmarks: {
     type: 'object',
     properties: {
       mode: { type: 'string', enum: ['html', 'json'], description: '导入文件格式' },
@@ -1372,8 +1372,8 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
     required: ['mode'],
     additionalProperties: false,
   },
-  'migrate.chromeHistory': emptyInputSchema(),
-  'migrate.chromePasswords': {
+  migrate_chromeHistory: emptyInputSchema(),
+  migrate_chromePasswords: {
     type: 'object',
     properties: {
       mode: {
@@ -1391,8 +1391,8 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
     required: [],
     additionalProperties: false,
   },
-  'pairing.list': emptyInputSchema(),
-  'pairing.create': {
+  pairing_list: emptyInputSchema(),
+  pairing_create: {
     type: 'object',
     properties: {
       displayName: { type: 'string', description: '客户端显示名' },
@@ -1405,25 +1405,25 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
     required: ['displayName', 'harnessKind'],
     additionalProperties: false,
   },
-  'pairing.revoke': {
+  pairing_revoke: {
     type: 'object',
     properties: { clientId: { type: 'string' } },
     required: ['clientId'],
     additionalProperties: false,
   },
-  'pairing.delete': {
+  pairing_delete: {
     type: 'object',
     properties: { clientId: { type: 'string' } },
     required: ['clientId'],
     additionalProperties: false,
   },
-  'grant.admin.list': {
+  grant_admin_list: {
     type: 'object',
     properties: { clientId: { type: 'string', description: '可选：按凭据 clientId 筛选' } },
     required: [],
     additionalProperties: false,
   },
-  'grant.admin.create': {
+  grant_admin_create: {
     type: 'object',
     properties: {
       clientId: { type: 'string', description: '目标配对凭据 clientId' },
@@ -1445,23 +1445,23 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
     required: ['clientId', 'scopeKind', 'depth', 'ttl'],
     additionalProperties: false,
   },
-  'grant.admin.revoke': {
+  grant_admin_revoke: {
     type: 'object',
     properties: { grantId: { type: 'string', description: '要撤销的 Grant id' } },
     required: ['grantId'],
     additionalProperties: false,
   },
-  'mcp.setHttpPort': {
+  mcp_setHttpPort: {
     type: 'object',
     properties: { port: { type: 'integer', minimum: 1024, maximum: 65535, description: '回环固定监听端口' } },
     required: ['port'],
     additionalProperties: false,
   },
-  'cli.status': emptyInputSchema(),
-  'cli.installPath': emptyInputSchema(),
-  'cli.uninstallPath': emptyInputSchema(),
-  'skill.sync.status': emptyInputSchema(),
-  'skill.sync.apply': {
+  cli_status: emptyInputSchema(),
+  cli_installPath: emptyInputSchema(),
+  cli_uninstallPath: emptyInputSchema(),
+  skill_sync_status: emptyInputSchema(),
+  skill_sync_apply: {
     type: 'object',
     properties: {
       agentIds: {
@@ -1476,8 +1476,8 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
     required: ['agentIds'],
     additionalProperties: false,
   },
-  'confirmation.list': emptyInputSchema(),
-  'confirmation.approve': {
+  confirmation_list: emptyInputSchema(),
+  confirmation_approve: {
     type: 'object',
     properties: {
       confirmationId: { type: 'string' },
@@ -1486,37 +1486,37 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
     required: ['confirmationId', 'mode'],
     additionalProperties: false,
   },
-  'confirmation.reject': {
+  confirmation_reject: {
     type: 'object',
     properties: { confirmationId: { type: 'string' } },
     required: ['confirmationId'],
     additionalProperties: false,
   },
-  'pkg.start': {
+  pkg_start: {
     type: 'object',
     properties: { packageId: { type: 'string' } },
     required: ['packageId'],
     additionalProperties: false,
   },
-  'pkg.stop': {
+  pkg_stop: {
     type: 'object',
     properties: { packageId: { type: 'string' } },
     required: ['packageId'],
     additionalProperties: false,
   },
-  'pkg.store.refresh': {
+  pkg_store_refresh: {
     type: 'object',
     properties: { force: { type: 'boolean' } },
     required: [],
     additionalProperties: false,
   },
-  'pkg.store.preview': {
+  pkg_store_preview: {
     type: 'object',
     properties: { packageId: { type: 'string' }, version: { type: 'string' } },
     required: ['packageId'],
     additionalProperties: false,
   },
-  'pkg.install': {
+  pkg_install: {
     type: 'object',
     properties: {
       packageId: { type: 'string' },
@@ -1526,7 +1526,7 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
     required: ['packageId'],
     additionalProperties: false,
   },
-  'pkg.upgrade': {
+  pkg_upgrade: {
     type: 'object',
     properties: {
       packageId: { type: 'string' },
@@ -1536,25 +1536,25 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
     required: ['packageId'],
     additionalProperties: false,
   },
-  'pkg.rollback': {
+  pkg_rollback: {
     type: 'object',
     properties: { packageId: { type: 'string' }, targetVersion: { type: 'string' } },
     required: ['packageId', 'targetVersion'],
     additionalProperties: false,
   },
-  'pkg.uninstall': {
+  pkg_uninstall: {
     type: 'object',
     properties: { packageId: { type: 'string' } },
     required: ['packageId'],
     additionalProperties: false,
   },
-  'app.setDefaultBrowser': {
+  app_setDefaultBrowser: {
     type: 'object',
     properties: { enable: { type: 'boolean' } },
     required: ['enable'],
     additionalProperties: false,
   },
-  'app.clearSiteData': {
+  app_clearSiteData: {
     type: 'object',
     properties: {
       sessionId: OPTIONAL_SESSION_ID,
@@ -1563,7 +1563,7 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
     required: ['origin'],
     additionalProperties: false,
   },
-  'devtools.toggle': {
+  devtools_toggle: {
     type: 'object',
     properties: {
       action: { type: 'string', enum: ['toggle', 'open', 'close', 'set-dock', 'resize'] },
@@ -1574,7 +1574,7 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
     required: [],
     additionalProperties: false,
   },
-  'devtools.inspect': {
+  devtools_inspect: {
     type: 'object',
     properties: {
       x: { type: 'number' },
@@ -1584,7 +1584,7 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
     required: [],
     additionalProperties: false,
   },
-  'rpa.companion.control': {
+  rpa_companion_control: {
     type: 'object',
     properties: {
       companionId: { type: 'string', description: '目标伴生采集器 id' },
@@ -1596,7 +1596,7 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
     required: ['companionId', 'action'],
     additionalProperties: false,
   },
-  'rpa.companion.status': {
+  rpa_companion_status: {
     type: 'object',
     properties: {
       companionId: { type: 'string', description: '可选：过滤单个伴生采集器 id' },

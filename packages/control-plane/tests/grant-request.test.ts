@@ -1,5 +1,5 @@
 /**
- * grant.request 六要素、intent/traceId、非法能力、once 拒绝、拒绝卡闭合 audit.result。
+ * grant_request 六要素、intent/traceId、非法能力、once 拒绝、拒绝卡闭合 audit.result。
  */
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -44,7 +44,7 @@ function setup() {
   const registry = new CapabilityRegistry().loadCatalog(M1_CAPABILITY_SPECS)
   for (const spec of M1_CAPABILITY_SPECS) {
     registry.bind(spec.id, ((input: unknown, ctx: { clientId: string; windowId: string }) => {
-      if (spec.id === 'grant.request') {
+      if (spec.id === 'grant_request') {
         const requested = input as {
           capabilities: string[]
           scope: { sessions: string[]; origins: string[] }
@@ -63,12 +63,12 @@ function setup() {
           ...(requested.constraints !== undefined ? { constraints: requested.constraints } : {}),
         })
       }
-      if (spec.id === 'confirmation.approve') {
+      if (spec.id === 'confirmation_approve') {
         const args = input as { confirmationId: string; mode: 'once' | 'day' | 'forever' }
         confirmations.approve(args.confirmationId, args.mode)
         return { ok: true }
       }
-      if (spec.id === 'confirmation.reject') {
+      if (spec.id === 'confirmation_reject') {
         const confirmationId = (input as { confirmationId: string }).confirmationId
         const record = confirmations.get(confirmationId)
         confirmations.reject(confirmationId)
@@ -104,7 +104,7 @@ function setup() {
   return { store, confirmations, audit, gate }
 }
 
-describe('grant.request 确认卡与审计闭环', () => {
+describe('grant_request 确认卡与审计闭环', () => {
   it('六要素列出 capabilities / sessions / origins，并写 intent 与 traceId', () => {
     const { store, confirmations, audit } = setup()
     const cause = newRootCause(1_700_000_000_000)
@@ -114,7 +114,7 @@ describe('grant.request 确认卡与审计闭环', () => {
         audit,
         clientId: CLIENT,
         clientDisplayName: '运营主力',
-        capabilities: ['page.snapshot', 'tab.list'],
+        capabilities: ['page_snapshot', 'tab_list'],
         sessions: [SES_A],
         origins: ['https://example.com'],
         reason: '对照页面结构',
@@ -127,8 +127,8 @@ describe('grant.request 确认卡与审计闭环', () => {
       paramsRedacted: string
       targetScope: string
     }
-    expect(six.paramsRedacted).toContain('page.snapshot')
-    expect(six.paramsRedacted).toContain('tab.list')
+    expect(six.paramsRedacted).toContain('page_snapshot')
+    expect(six.paramsRedacted).toContain('tab_list')
     expect(six.paramsRedacted).toContain(SES_A)
     expect(six.paramsRedacted).toContain('https://example.com')
     expect(six.targetScope).toContain(SES_A)
@@ -136,7 +136,7 @@ describe('grant.request 确认卡与审计闭环', () => {
     expect(six.targetScope).not.toContain('不限定目标')
     expect(record.originAuditId).toBe(opened.originAuditId)
     expect(confirmations.traceIdOf(record.id)).toBe(cause.traceId)
-    const intent = audit.readAll().find((line) => line.phase === 'intent' && line.capability === 'grant.request')
+    const intent = audit.readAll().find((line) => line.phase === 'intent' && line.capability === 'grant_request')
     expect(intent).toBeDefined()
     expect(intent?.traceId).toBe(cause.traceId)
     expect(intent?.callId).toBe(cause.callId)
@@ -147,7 +147,7 @@ describe('grant.request 确认卡与审计闭环', () => {
     const { gate } = setup()
     const unknown = await gate.execute({
       caller: { kind: 'client', clientId: CLIENT, displayName: 'Harness' },
-      capabilityId: 'grant.request',
+      capabilityId: 'grant_request',
       rawInput: {
         capabilities: ['not.a.capability'],
         scope: { sessions: [SES_A], origins: ['https://example.com'] },
@@ -162,9 +162,9 @@ describe('grant.request 确认卡与审计闭环', () => {
 
     const humanOnly = await gate.execute({
       caller: { kind: 'client', clientId: CLIENT, displayName: 'Harness' },
-      capabilityId: 'grant.request',
+      capabilityId: 'grant_request',
       rawInput: {
-        capabilities: ['nav.go'],
+        capabilities: ['nav_go'],
         scope: { sessions: [SES_A], origins: ['https://example.com'] },
         reason: 'x',
       },
@@ -174,9 +174,9 @@ describe('grant.request 确认卡与审计闭环', () => {
 
     const missingSession = await gate.execute({
       caller: { kind: 'client', clientId: CLIENT, displayName: 'Harness' },
-      capabilityId: 'grant.request',
+      capabilityId: 'grant_request',
       rawInput: {
-        capabilities: ['page.snapshot'],
+        capabilities: ['page_snapshot'],
         scope: { sessions: ['ses_does_not_exist'], origins: ['https://example.com'] },
         reason: 'x',
       },
@@ -189,9 +189,9 @@ describe('grant.request 确认卡与审计闭环', () => {
 
     const companionOnlyReq = await gate.execute({
       caller: { kind: 'client', clientId: CLIENT, displayName: 'Harness', clientRole: 'external' },
-      capabilityId: 'grant.request',
+      capabilityId: 'grant_request',
       rawInput: {
-        capabilities: ['rpa.companion.reportState'],
+        capabilities: ['rpa_companion_reportState'],
         scope: { sessions: [SES_A], origins: ['https://example.com'] },
         reason: 'try companion tool',
       },
@@ -201,7 +201,7 @@ describe('grant.request 确认卡与审计闭环', () => {
 
     const schedulerCompanionCall = await gate.execute({
       caller: { kind: 'scheduler', planId: 'plan_1' },
-      capabilityId: 'rpa.companion.reportState',
+      capabilityId: 'rpa_companion_reportState',
       rawInput: {
         companionId: 'comp_1',
         packageId: 'demo',
@@ -218,9 +218,9 @@ describe('grant.request 确认卡与审计闭环', () => {
     const { confirmations, audit, gate } = setup()
     const requested = await gate.execute({
       caller: { kind: 'client', clientId: CLIENT, displayName: 'Harness' },
-      capabilityId: 'grant.request',
+      capabilityId: 'grant_request',
       rawInput: {
-        capabilities: ['page.snapshot'],
+        capabilities: ['page_snapshot'],
         scope: { sessions: [SES_A], origins: ['https://example.com'] },
         reason: '看快照',
       },
@@ -230,7 +230,7 @@ describe('grant.request 确认卡与审计闭环', () => {
     const confirmationId = (requested.data as { confirmationId: string }).confirmationId
     const once = await gate.execute({
       caller: { kind: 'human', windowId: WINDOW, viewKind: 'overlay' },
-      capabilityId: 'confirmation.approve',
+      capabilityId: 'confirmation_approve',
       rawInput: { confirmationId, mode: 'once' },
     })
     expect(once.ok).toBe(false)
@@ -239,13 +239,13 @@ describe('grant.request 确认卡与审计闭环', () => {
 
     const rejected = await gate.execute({
       caller: { kind: 'human', windowId: WINDOW, viewKind: 'overlay' },
-      capabilityId: 'confirmation.reject',
+      capabilityId: 'confirmation_reject',
       rawInput: { confirmationId },
     })
     expect(rejected.ok).toBe(true)
     expect(confirmations.get(confirmationId)?.status).toBe('rejected')
     const lines = audit.readAll()
-    const intent = lines.find((line) => line.phase === 'intent' && line.capability === 'grant.request')
+    const intent = lines.find((line) => line.phase === 'intent' && line.capability === 'grant_request')
     const result = lines.find((line) => line.phase === 'result' && line.originAuditId === intent?.auditId)
     expect(intent).toBeDefined()
     expect(result).toBeDefined()
@@ -356,7 +356,7 @@ describe('写闸门审计链与单一 AsyncLocalStorage', () => {
   })
 })
 
-describe('grant.request 去重不产生孤儿审计', () => {
+describe('grant_request 去重不产生孤儿审计', () => {
   it('同键重复申请复用同一张卡，且只写一条 intent', () => {
     const { confirmations, audit } = setup()
     const input = {
@@ -364,7 +364,7 @@ describe('grant.request 去重不产生孤儿审计', () => {
       audit,
       clientId: CLIENT,
       clientDisplayName: '运营主力',
-      capabilities: ['page.snapshot'],
+      capabilities: ['page_snapshot'],
       sessions: [SES_A],
       origins: ['https://shop.example.com'],
       reason: '对照页面结构',
@@ -373,7 +373,7 @@ describe('grant.request 去重不产生孤儿审计', () => {
     const second = openGrantRequestConfirmation(input)
     expect(second.confirmationId).toBe(first.confirmationId)
     expect(confirmations.listPending()).toHaveLength(1)
-    const intents = audit.readAll().filter((line) => line.phase === 'intent' && line.capability === 'grant.request')
+    const intents = audit.readAll().filter((line) => line.phase === 'intent' && line.capability === 'grant_request')
     expect(intents).toHaveLength(1)
   })
 })

@@ -37,8 +37,8 @@ export function buildAiSetupPrompt(url: string, token: string): string {
     '',
     '请依次完成以下三件事：',
     '1. **配通 MCP**：如果你可以修改自己的 MCP 配置或执行 CLI（如 claude mcp add / codex mcp add / 编辑配置文件），请直接用上面的 URL 与 Bearer 令牌添加 ginko MCP 服务；如无法自动修改，请直接输出适配你当前客户端的确切配置片段与粘贴步骤。',
-    '2. **安装极薄 Router Skill（可选）**：如果你支持本机技能目录（如 ~/.claude/skills、~/.codex/skills、~/.cursor/skills、~/.agents/skills），请在 `ginko/SKILL.md` 写入一份极薄引导技能：说明“当任务需要访问用户已登录多账号网页、协同当前标签或使用 Ginko 已启用插件能力时优先使用 ginko MCP，先调 `ginko.overview` 再按需用 `pkg.skill` 拉取具体技能 SOP”。',
-    '3. **首轮总览与现成示例**：连接成功后立即调用一次 `ginko.overview`（恒放行只读），汇报你看到的身份列表、授权状态与已启用插件技能，并结合我的当前环境主动给我 **3 条马上就能直接发给你的现成指令示例**（如需重启客户端生效请提示我）。',
+    '2. **安装极薄 Router Skill（可选）**：如果你支持本机技能目录（如 ~/.claude/skills、~/.codex/skills、~/.cursor/skills、~/.agents/skills），请在 `ginko/SKILL.md` 写入一份极薄引导技能：说明“当任务需要访问用户已登录多账号网页、协同当前标签或使用 Ginko 已启用插件能力时优先使用 ginko MCP，先调 `ginko_overview` 再按需用 `pkg_skill` 拉取具体技能 SOP”。',
+    '3. **首轮总览与现成示例**：连接成功后立即调用一次 `ginko_overview`（恒放行只读），汇报你看到的身份列表、授权状态与已启用插件技能，并结合我的当前环境主动给我 **3 条马上就能直接发给你的现成指令示例**（如需重启客户端生效请提示我）。',
     '',
     '安全提示：该令牌仅作用于本机 127.0.0.1 回环地址，可随时在 Ginko「设置 → Agent 配对与授权」中吊销。',
   ].join('\n')
@@ -147,7 +147,7 @@ export function usePairing() {
   })
 
   async function loadPairings(): Promise<void> {
-    const result = await store.invoke('pairing.list', {})
+    const result = await store.invoke('pairing_list', {})
     pairings.value = result?.pairings ?? []
     loaded = true
   }
@@ -165,7 +165,7 @@ export function usePairing() {
 
   async function createPairing(): Promise<{ clientId: string; displayName: string; token: string } | null> {
     const displayName = pairingForm.displayName.trim() === '' ? '通用 MCP 接入' : pairingForm.displayName.trim()
-    const result = await store.invoke('pairing.create', {
+    const result = await store.invoke('pairing_create', {
       displayName,
       harnessKind: pairingForm.harnessKind,
     })
@@ -181,30 +181,30 @@ export function usePairing() {
   }
 
   async function revokePairing(clientId: string): Promise<void> {
-    await store.invoke('pairing.revoke', { clientId })
+    await store.invoke('pairing_revoke', { clientId })
     if (createdPairing.value?.clientId === clientId) clearCreatedPairing()
     await loadPairings()
   }
 
   async function deletePairing(clientId: string): Promise<void> {
-    await store.invoke('pairing.delete', { clientId })
+    await store.invoke('pairing_delete', { clientId })
     await loadPairings()
   }
 
   async function updateMcpHttpPort(port: number): Promise<boolean> {
-    const result = await store.invoke('mcp.setHttpPort', { port })
+    const result = await store.invoke('mcp_setHttpPort', { port })
     if (result === null) return false
     store.pushNotice('info', `本机 MCP 监听端口已切换至 ${result.mcpHttp.actualPort ?? port}`)
     return true
   }
 
   async function loadCliStatus(): Promise<void> {
-    const result = await store.invoke('cli.status', {})
+    const result = await store.invoke('cli_status', {})
     if (result !== null) cliStatus.value = result.cli
   }
 
   async function installCliToPath(): Promise<boolean> {
-    const result = await store.invoke('cli.installPath', {})
+    const result = await store.invoke('cli_installPath', {})
     if (result === null) return false
     cliStatus.value = result.cli
     store.pushNotice('info', `已安装 ginko 命令至 ${result.cli.targetPath}`)
@@ -212,7 +212,7 @@ export function usePairing() {
   }
 
   async function uninstallCliFromPath(): Promise<boolean> {
-    const result = await store.invoke('cli.uninstallPath', {})
+    const result = await store.invoke('cli_uninstallPath', {})
     if (result === null) return false
     cliStatus.value = result.cli
     store.pushNotice('info', '已卸载 ginko 命令行工具')

@@ -61,13 +61,13 @@ describe('bedrock seams', () => {
       inject: ['capabilities'],
       apply(scope) {
         scope.capabilities.bind(
-          'layout.reportViewport' as CommandName,
+          'layout_reportViewport' as CommandName,
           (async () => ({
             ok: true,
           })) as CapabilityHandler<CommandName>,
         )
         scope.capabilities.register({
-          id: 'test.ping' as CommandName,
+          id: 'test_ping' as CommandName,
           tier: 'read',
           description: 'ping',
           handler: (async () => ({ ok: true })) as CapabilityHandler<CommandName>,
@@ -75,11 +75,11 @@ describe('bedrock seams', () => {
       },
     })
     await fiber
-    expect(registry.isBound('layout.reportViewport')).toBe(true)
-    expect(registry.isBound('test.ping')).toBe(true)
+    expect(registry.isBound('layout_reportViewport')).toBe(true)
+    expect(registry.isBound('test_ping')).toBe(true)
     await fiber.dispose()
-    expect(registry.isBound('layout.reportViewport')).toBe(false)
-    expect(registry.isBound('test.ping')).toBe(false)
+    expect(registry.isBound('layout_reportViewport')).toBe(false)
+    expect(registry.isBound('test_ping')).toBe(false)
   })
 
   it('ProxyResolverService 缺省 system/session，useProvider 覆盖并在卸载时回滚', async () => {

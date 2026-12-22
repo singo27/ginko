@@ -355,17 +355,17 @@ describe('官方托管签名插件商店（0064）', () => {
     const host = createHost(root, registry)
 
     // 1. 拉取目录 + ETag 304 复用
-    const refreshed = await call<{ store: PackageStoreState }>(host, 'pkg.store.refresh', {})
+    const refreshed = await call<{ store: PackageStoreState }>(host, 'pkg_store_refresh', {})
     expect(refreshed.store.status).toBe('ready')
     expect(refreshed.store.catalogSeq).toBe(1)
     expect(refreshed.store.catalog?.packages).toHaveLength(1)
 
-    const notModified = await call<{ store: PackageStoreState }>(host, 'pkg.store.refresh', {})
+    const notModified = await call<{ store: PackageStoreState }>(host, 'pkg_store_refresh', {})
     expect(notModified.store.status).toBe('ready')
     expect(notModified.store.catalogSeq).toBe(1)
 
     // 2. 预览与安装（安装后未启动）
-    const preview1 = await call<{ preview: PackageInstallPreview }>(host, 'pkg.store.preview', {
+    const preview1 = await call<{ preview: PackageInstallPreview }>(host, 'pkg_store_preview', {
       packageId: 'alpha',
       version: '1.2.0',
     })
@@ -373,7 +373,7 @@ describe('官方托管签名插件商店（0064）', () => {
     expect(preview1.preview.diff.isFirstInstall).toBe(true)
     expect(preview1.preview.diff.addedOrigins).toEqual(['https://fxg.portal-alpha.com'])
 
-    const installed = await call<{ ok: true; installed: InstalledPackageView }>(host, 'pkg.install', {
+    const installed = await call<{ ok: true; installed: InstalledPackageView }>(host, 'pkg_install', {
       packageId: 'alpha',
       version: '1.2.0',
       expectedDirSha256: preview1.preview.dirSha256,
@@ -384,7 +384,7 @@ describe('官方托管签名插件商店（0064）', () => {
     expect(host.readProjection().installedPackages?.map((p) => p.version)).toEqual(['alpha@1.2.0'])
 
     // 3. 显式启动
-    await call(host, 'pkg.start', { packageId: 'alpha' })
+    await call(host, 'pkg_start', { packageId: 'alpha' })
     expect(host.readProjection().startedPackageIds).toEqual(['alpha'])
     expect(host.readProjection().packageGraphs?.[0]?.version).toBe('1.2.0')
 
@@ -402,13 +402,13 @@ describe('官方托管签名插件商店（0064）', () => {
         },
       ],
     })
-    const refreshed2 = await call<{ store: PackageStoreState }>(host, 'pkg.store.refresh', {})
+    const refreshed2 = await call<{ store: PackageStoreState }>(host, 'pkg_store_refresh', {})
     expect(refreshed2.store.updateCount).toBe(1)
     expect(host.readProjection().installedPackages?.[0]?.hasUpdate).toBe(true)
     expect(host.readProjection().installedPackages?.[0]?.latestCompatibleVersion).toBe('1.3.0')
 
     // 5. 预览升级权限 Diff
-    const preview2 = await call<{ preview: PackageInstallPreview }>(host, 'pkg.store.preview', {
+    const preview2 = await call<{ preview: PackageInstallPreview }>(host, 'pkg_store_preview', {
       packageId: 'alpha',
       version: '1.3.0',
     })
@@ -421,7 +421,7 @@ describe('官方托管签名插件商店（0064）', () => {
     // 6. 升级运行中包（热切并保留 1.2.0）
     const upgraded = await call<{ ok: true; installed: InstalledPackageView; upgradedFrom?: string }>(
       host,
-      'pkg.upgrade',
+      'pkg_upgrade',
       { packageId: 'alpha', version: '1.3.0', expectedDirSha256: preview2.preview.dirSha256 },
     )
     expect(upgraded.upgradedFrom).toBe('1.2.0')
@@ -432,7 +432,7 @@ describe('官方托管签名插件商店（0064）', () => {
     // 7. 离线一键回滚到 1.2.0
     const rolled = await call<{ ok: true; installed: InstalledPackageView; previousVersion?: string }>(
       host,
-      'pkg.rollback',
+      'pkg_rollback',
       { packageId: 'alpha', targetVersion: '1.2.0' },
     )
     expect(rolled.previousVersion).toBe('1.3.0')
@@ -444,7 +444,7 @@ describe('官方托管签名插件商店（0064）', () => {
     mkdirSync(dirname(dataKernelFile), { recursive: true })
     writeFileSync(dataKernelFile, 'precious-facts')
 
-    await call(host, 'pkg.uninstall', { packageId: 'alpha' })
+    await call(host, 'pkg_uninstall', { packageId: 'alpha' })
     expect(host.readProjection().installedPackages).toEqual([])
     expect(host.readProjection().startedPackageIds).toEqual([])
     expect(host.readProjection().packageGraphs).toEqual([])
@@ -472,20 +472,20 @@ describe('官方托管签名插件商店（0064）', () => {
     // 1. 篡改 catalog 字节 → Ed25519 验签失败
     const goodCatalog = registry.files.get('catalog.json')!
     registry.files.set('catalog.json', Buffer.from(goodCatalog.toString('utf8').replace('示例甲', '假示例甲'), 'utf8'))
-    const sigErr = await catchGinkoError(call(host, 'pkg.store.refresh', {}))
+    const sigErr = await catchGinkoError(call(host, 'pkg_store_refresh', {}))
     expect(sigErr.code).toBe('PACKAGE_INVALID')
     expect(sigErr.details?.['packageCode']).toBe('INVALID_SIGNATURE')
 
     // 恢复正确 catalog，成功推进 seq=5
     registry.files.set('catalog.json', goodCatalog)
-    await call(host, 'pkg.store.refresh', { force: true })
+    await call(host, 'pkg_store_refresh', { force: true })
 
     // 2. 重放旧 seq=3 → CATALOG_ROLLBACK 拒收
     registry.publish({
       seq: 3,
       versions: [{ id: 'alpha', version: '1.0.0', origins: ['https://fxg.portal-alpha.com'] }],
     })
-    const rollbackErr = await catchGinkoError(call(host, 'pkg.store.refresh', { force: true }))
+    const rollbackErr = await catchGinkoError(call(host, 'pkg_store_refresh', { force: true }))
     expect(rollbackErr.code).toBe('PACKAGE_INVALID')
     expect(rollbackErr.details?.['packageCode']).toBe('CATALOG_ROLLBACK')
 
@@ -497,18 +497,18 @@ describe('官方托管签名插件商店（0064）', () => {
         { id: 'alpha', version: '1.5.0', origins: ['https://fxg.portal-alpha.com'], minAppVersion: '0.1.0' },
       ],
     })
-    await call(host, 'pkg.store.refresh', { force: true })
-    const compatPreview = await call<{ preview: PackageInstallPreview }>(host, 'pkg.store.preview', {
+    await call(host, 'pkg_store_refresh', { force: true })
+    const compatPreview = await call<{ preview: PackageInstallPreview }>(host, 'pkg_store_preview', {
       packageId: 'alpha',
       version: '2.0.0',
     })
     expect(compatPreview.preview.compatible).toBe(false)
-    const compatErr = await catchGinkoError(call(host, 'pkg.install', { packageId: 'alpha', version: '2.0.0' }))
+    const compatErr = await catchGinkoError(call(host, 'pkg_install', { packageId: 'alpha', version: '2.0.0' }))
     expect(compatErr.details?.['packageCode']).toBe('APP_VERSION_INCOMPATIBLE')
 
     // 4. 篡改 .gpkg 字节 → ARCHIVE_HASH_MISMATCH 拒装
     registry.files.set('packages/alpha/alpha@1.5.0.gpkg', Buffer.from('corrupted-bytes'))
-    const hashErr = await catchGinkoError(call(host, 'pkg.install', { packageId: 'alpha', version: '1.5.0' }))
+    const hashErr = await catchGinkoError(call(host, 'pkg_install', { packageId: 'alpha', version: '1.5.0' }))
     expect(hashErr.code).toBe('PACKAGE_HASH_MISMATCH')
     expect(hashErr.details?.['packageCode']).toBe('ARCHIVE_HASH_MISMATCH')
   })
@@ -567,11 +567,11 @@ describe('官方托管签名插件商店（0064）', () => {
       ],
     })
     const host = createHost(root, registry)
-    await call(host, 'pkg.store.refresh', {})
-    await call(host, 'pkg.install', { packageId: 'alpha', version: '1.0.0' })
-    await call(host, 'pkg.start', { packageId: 'alpha' })
+    await call(host, 'pkg_store_refresh', {})
+    await call(host, 'pkg_install', { packageId: 'alpha', version: '1.0.0' })
+    await call(host, 'pkg_start', { packageId: 'alpha' })
 
-    const err = await catchGinkoError(call(host, 'pkg.upgrade', { packageId: 'alpha', version: '1.1.0' }))
+    const err = await catchGinkoError(call(host, 'pkg_upgrade', { packageId: 'alpha', version: '1.1.0' }))
     expect(err.code).toBe('PACKAGE_DEPENDENCY_MISSING')
 
     // 旧版仍在运行，registry.activeVersions 已回退至 1.0.0
@@ -649,16 +649,16 @@ describe('官方托管签名插件商店（0064）', () => {
       },
     })
 
-    await call(host, 'pkg.store.refresh', {})
-    await call(host, 'pkg.install', { packageId: 'alpha', version: '1.4.0' })
-    await call(host, 'pkg.start', { packageId: 'alpha' })
+    await call(host, 'pkg_store_refresh', {})
+    await call(host, 'pkg_install', { packageId: 'alpha', version: '1.4.0' })
+    await call(host, 'pkg_start', { packageId: 'alpha' })
     // 等待异步 ginko:packages/changed 拉起 1.4.0 伴生
     await new Promise((resolve) => setTimeout(resolve, 20))
     expect(spawned).toHaveLength(1)
     expect(spawned[0]!.entryPath).toContain('alpha@1.4.0')
 
-    // 1. 上报活跃 running 任务 → pkg.uninstall 拒卸且不停止伴生/不删文件
-    const reportHandler = host.handlers.get('rpa.companion.reportState')!
+    // 1. 上报活跃 running 任务 → pkg_uninstall 拒卸且不停止伴生/不删文件
+    const reportHandler = host.handlers.get('rpa_companion_reportState')!
     await reportHandler(
       {
         companionId: 'alpha-rpa',
@@ -678,7 +678,7 @@ describe('官方托管签名插件商店（0064）', () => {
       },
       { caller: { kind: 'client', clientId: 'harness:comp-test' } },
     )
-    const busyErr = await catchGinkoError(call(host, 'pkg.uninstall', { packageId: 'alpha' }))
+    const busyErr = await catchGinkoError(call(host, 'pkg_uninstall', { packageId: 'alpha' }))
     expect(busyErr.code).toBe('CAPACITY')
     expect(busyErr.details?.['packageCode']).toBe('ACTIVE_TASK_RUNNING')
     expect(spawned[0]!.child.killed).toBe(false)
@@ -686,7 +686,7 @@ describe('官方托管签名插件商店（0064）', () => {
 
     // 2. 升级 1.4.0 → 1.5.0：优雅停旧伴生、重发现并拉起 1.5.0 伴生，发出 ginko:packages/changed
     const changedBeforeUpgrade = host.changedEvents.length
-    await call(host, 'pkg.upgrade', { packageId: 'alpha', version: '1.5.0' })
+    await call(host, 'pkg_upgrade', { packageId: 'alpha', version: '1.5.0' })
     expect(spawned[0]!.child.killed).toBe(true)
     expect(spawned).toHaveLength(2)
     expect(spawned[1]!.entryPath).toContain('alpha@1.5.0')
@@ -699,7 +699,7 @@ describe('官方托管签名插件商店（0064）', () => {
 
     // 3. 回滚 1.5.0 → 1.4.0：优雅停 1.5.0 伴生并热切回 1.4.0 伴生，发出 ginko:packages/changed
     const changedBeforeRollback = host.changedEvents.length
-    await call(host, 'pkg.rollback', { packageId: 'alpha', targetVersion: '1.4.0' })
+    await call(host, 'pkg_rollback', { packageId: 'alpha', targetVersion: '1.4.0' })
     expect(spawned[1]!.child.killed).toBe(true)
     expect(spawned).toHaveLength(3)
     expect(spawned[2]!.entryPath).toContain('alpha@1.4.0')
@@ -730,7 +730,7 @@ describe('官方托管签名插件商店（0064）', () => {
       },
       { caller: { kind: 'client', clientId: 'harness:comp-test' } },
     )
-    await call(host, 'pkg.uninstall', { packageId: 'alpha' })
+    await call(host, 'pkg_uninstall', { packageId: 'alpha' })
     expect(spawned[2]!.child.killed).toBe(true)
     expect(existsSync(join(root, 'packages', 'alpha@1.4.0'))).toBe(false)
     expect(existsSync(join(root, 'packages', 'alpha@1.5.0'))).toBe(false)

@@ -31,7 +31,7 @@
 
 | ID | 硬约束 | 出处 | 验证 |
 | --- | --- | --- | --- |
-| I13 | 能力对等：壳层/插件视图业务 ⊆ 注册表，非 `human-only`（含动态 `<pkg>.*`）⊆ `tools/list`；可见与放行解耦 | `02-control/control-plane.md` §1、`02-control/mcp-protocol.md` §4 | `capability-parity.test.ts` |
+| I13 | 能力对等：壳层/插件视图业务 ⊆ 注册表，非 `human-only`（含动态 `<pkg>_*`）⊆ `tools/list`；可见与放行解耦 | `02-control/control-plane.md` §1、`02-control/mcp-protocol.md` §4 | `capability-parity.test.ts` |
 | I14 | 全进程零模型调用、不存模型凭据 | `architecture.md` §1 | `check:host` = 0 |
 | I15 | 七档由注册表写死；网页与不可信文本禁提权或批卡 | `02-control/control-plane.md` §2、§5 | 提示注入负例 |
 | I16 | `human-only` 真源在 `capability-catalog.ts`；MCP 工具面不存在且无后门 | `02-control/control-plane.md` §2 | `tools/list` + 负例 |
@@ -39,7 +39,7 @@
 | I18 | 平台写守 Grant 且高敏默认 `watch`；未授权写端点由 CDP 闸门挂起；绑实体无规则披露 `entity_bound_no_endpoints` | `02-control/control-plane.md` §4、§6 | 越界 / 离开 / 闸门 |
 | I19 | 审计只追加无删改，全记非 `read`/闸门/收回（文本永留；媒体按常量轮转） | `02-control/control-plane.md` §7 | 哈希链断言 |
 | I20 | 登录态锁 `Partitions/`，凭据仅 `safeStorage`；敏感输入 `[REDACTED]`+HMAC；遮罩败禁降级 | `02-control/security.md` §2、`02-control/control-plane.md` §8 | 金丝雀 + PII 扫描 |
-| I21 | `page.evaluate` 默认关，进入 `pkg.entityBindings` 的关联会话永久锁死不可开 | `01-browser/session-model.md` §2、`02-control/security.md` §2 | 绑定负例 + E2E |
+| I21 | `page_evaluate` 默认关，进入 `pkg.entityBindings` 的关联会话永久锁死不可开 | `01-browser/session-model.md` §2、`02-control/security.md` §2 | 绑定负例 + E2E |
 
 ## 3. 插件、伴生与脚本（I22–I27）
 

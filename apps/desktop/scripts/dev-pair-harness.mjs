@@ -26,19 +26,19 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
 /** 与 `packages/control-plane/src/grants.ts` 的 `GRANT_TEMPLATES.readonly.capabilities` 保持一致（联调只需只读面）。 */
 const READONLY_CAPABILITIES = [
-  'session.list',
-  'session.status',
-  'tab.list',
-  'tab.requestLend',
-  'page.snapshot',
-  'page.read',
-  'page.screenshot',
-  'page.findInPage',
-  'page.wait',
-  'bookmark.list',
-  'bookmark.tree',
-  'history.search',
-  'download.list',
+  'session_list',
+  'session_status',
+  'tab_list',
+  'tab_requestLend',
+  'page_snapshot',
+  'page_read',
+  'page_screenshot',
+  'page_findInPage',
+  'page_wait',
+  'bookmark_list',
+  'bookmark_tree',
+  'history_search',
+  'download_list',
 ]
 
 /** 与 `src/core/limits.ts` 的 `GRANT_TEMPLATE_TTL_DAYS` 保持一致。 */

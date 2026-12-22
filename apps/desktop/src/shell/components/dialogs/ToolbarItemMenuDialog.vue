@@ -98,7 +98,7 @@ async function togglePin(): Promise<void> {
 }
 
 async function setDevToolsDock(dock: DevToolsDockMode): Promise<void> {
-  await store.invoke('devtools.toggle', { action: 'set-dock', dock })
+  await store.invoke('devtools_toggle', { action: 'set-dock', dock })
   await close()
 }
 

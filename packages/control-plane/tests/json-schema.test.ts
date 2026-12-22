@@ -73,7 +73,7 @@ describe('validateAgainstJsonSchema', () => {
     ).not.toThrow()
   })
 
-  it('可选对象字段允许显式 null（proxy.profile.update credential: null 清密）', () => {
+  it('可选对象字段允许显式 null（proxy_profile_update credential: null 清密）', () => {
     expect(() => validateAgainstJsonSchema(schema, { sessionId: 'ses_1', patch: null })).not.toThrow()
     expectInvalid({ sessionId: 'ses_1', enable: null }, '类型应为 boolean')
   })
@@ -211,8 +211,8 @@ describe('validateAgainstJsonSchema', () => {
       }),
     ).toThrow(/字段 adAccounts\[0\]\.tags\[0\] 类型应为 string/)
 
-    // 内置 rpa.companion.syncBindings 同步校验对象数组
-    const syncSchema = TOOL_INPUT_SCHEMAS['rpa.companion.syncBindings']
+    // 内置 rpa_companion_syncBindings 同步校验对象数组
+    const syncSchema = TOOL_INPUT_SCHEMAS['rpa_companion_syncBindings']
     expect(syncSchema).toBeDefined()
     expect(() =>
       validateAgainstJsonSchema(syncSchema!, {

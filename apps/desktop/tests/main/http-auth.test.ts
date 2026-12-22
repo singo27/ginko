@@ -169,7 +169,7 @@ describe('HttpAuthManager', () => {
   it('Esc / 关闭浮层、关标签（destroyed）与关窗均自动释放挂起回调', () => {
     const { surfaces, manager } = createHarness(() => HUMAN_TARGET)
 
-    // 1. 浮层被关闭（Esc / ui.closeSurface）
+    // 1. 浮层被关闭（Esc / ui_closeSurface）
     const cbEsc = vi.fn()
     manager.handleLogin({
       webContentsId: 101,

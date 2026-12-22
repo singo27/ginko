@@ -1,5 +1,5 @@
 /**
- * 页面探针正文与标题大纲提取（`page.read`，纯逻辑，零 Electron / Node 依赖）。
+ * 页面探针正文与标题大纲提取（`page_read`，纯逻辑，零 Electron / Node 依赖）。
  *
  * 纪律（decisions/0058、docs/design/02-control/mcp-protocol.md §3.3、security.md S1/I20）：
  * - 优先选取可见 `main`/`[role="main"]` 或唯一 `article`/`[role="article"]`，无则回退 `document.body`；

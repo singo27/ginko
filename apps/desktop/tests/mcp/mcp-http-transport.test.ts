@@ -136,10 +136,10 @@ async function createHttpHarness(
       isPageEvaluateAllowed: () => false,
     },
   })
-  registry.bind('session.list', (input, inv) =>
+  registry.bind('session_list', (input, inv) =>
     overrides.onSessionList ? overrides.onSessionList(input, inv) : Promise.resolve({ sessions: [] }),
   )
-  registry.bind('settings.get', (input, inv) =>
+  registry.bind('settings_get', (input, inv) =>
     overrides.onSettingsGet ? overrides.onSettingsGet(input, inv) : Promise.resolve({ theme: 'system' }),
   )
 
@@ -250,7 +250,7 @@ describe('MCP 本机回环 Streamable HTTP 传输层', () => {
         jsonrpc: '2.0',
         id: 4,
         method: 'tools/call',
-        params: { name: 'session.list', arguments: {} },
+        params: { name: 'session_list', arguments: {} },
       }),
     })
     expect(call.statusCode).toBe(200)
@@ -326,7 +326,7 @@ describe('MCP 本机回环 Streamable HTTP 传输层', () => {
           jsonrpc: '2.0',
           id: 'a2',
           method: 'tools/call',
-          params: { name: 'session.list', arguments: {} },
+          params: { name: 'session_list', arguments: {} },
         }),
       }),
       sendRawHttp({
@@ -338,7 +338,7 @@ describe('MCP 本机回环 Streamable HTTP 传输层', () => {
           jsonrpc: '2.0',
           id: 'b2',
           method: 'tools/call',
-          params: { name: 'settings.get', arguments: {} },
+          params: { name: 'settings_get', arguments: {} },
         }),
       }),
       sendRawHttp({
@@ -526,7 +526,7 @@ describe('MCP 本机回环 Streamable HTTP 传输层', () => {
         jsonrpc: '2.0',
         id: 1,
         method: 'tools/call',
-        params: { name: 'session.list', arguments: {} },
+        params: { name: 'session_list', arguments: {} },
       }),
     })
     await startedPromise
@@ -572,8 +572,8 @@ describe('MCP 本机回环 Streamable HTTP 传输层', () => {
       path: '/mcp',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${hBatch.token}` },
       body: JSON.stringify([
-        { jsonrpc: '2.0', id: 'b1', method: 'tools/call', params: { name: 'session.list', arguments: {} } },
-        { jsonrpc: '2.0', id: 'b2', method: 'tools/call', params: { name: 'settings.get', arguments: {} } },
+        { jsonrpc: '2.0', id: 'b1', method: 'tools/call', params: { name: 'session_list', arguments: {} } },
+        { jsonrpc: '2.0', id: 'b2', method: 'tools/call', params: { name: 'settings_get', arguments: {} } },
       ]),
     })
     await batchStartedPromise
@@ -606,7 +606,7 @@ describe('MCP 本机回环 Streamable HTTP 传输层', () => {
     expect(hCap.server.connectionCount).toBe(64)
 
     hCap.registry.register({
-      id: 'alpha.import.file',
+      id: 'alpha_import_file',
       tier: 'data.write',
       description: '动态插件导入文件',
       targetKind: 'entity',
@@ -632,7 +632,7 @@ describe('MCP 本机回环 Streamable HTTP 传输层', () => {
         id: 'task_overflow',
         method: 'tools/call',
         params: {
-          name: 'alpha.import.file',
+          name: 'alpha_import_file',
           arguments: { entityRef: 'workspace.shop:shp_1', path: '/tmp/a.csv' },
           _meta: {
             'io.modelcontextprotocol/clientCapabilities': {

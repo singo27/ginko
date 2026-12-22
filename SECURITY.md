@@ -6,7 +6,7 @@ Ginko 将多身份物理隔离、本地凭据保护与 Agent 渐进授权视作�
 
 以下问题属于高优先级安全漏洞范畴：
 - **跨身份隔离击穿（I1 / I6）**：不同 `sessionId` 之间的 Cookie、Storage、Cache、代理、WebRTC 或站点权限串味。
-- **控制面与授权绕过（I13 / I15 / I16 / I17 / I18）**：未配对或越界 MCP 客户端绕过 `ControlGate`、确认卡单次 CAS、`human-only` 封锁、CDP 写端点闸门或 `page.evaluate` 实体绑定锁（I21）。
+- **控制面与授权绕过（I13 / I15 / I16 / I17 / I18）**：未配对或越界 MCP 客户端绕过 `ControlGate`、确认卡单次 CAS、`human-only` 封锁、CDP 写端点闸门或 `page_evaluate` 实体绑定锁（I21）。
 - **回环传输与插件验签绕过（I11 / I24）**：针对 `127.0.0.1` Streamable HTTP 的 DNS Rebinding / CSRF 绕过、`.gpkg` Ed25519 签名或整目录 `sha256` 校验绕过、归档解压路径穿越或 `ginko-pkg://` 沙箱逃逸。
 - **凭据明文落盘（I20）**：代理账密、配对明文 Token 或受遮罩敏感字段泄漏至 `browser.db`、审计 JSONL 或诊断日志。
 

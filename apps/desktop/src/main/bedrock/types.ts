@@ -285,19 +285,19 @@ export type TestHarnessService = {
   auditTypes(): string[]
   isCdpAttached(tabId: string): boolean
   closeWindow(windowId: string): Promise<{ ok: true }>
-  openTabAs(clientId: string, windowId: string, input: CommandInput<'tab.open'>): Promise<{ tabId: string }>
-  pageSnapshot(tabId: string, mode?: 'interactive' | 'full'): Promise<CommandOutput<'page.snapshot'>>
+  openTabAs(clientId: string, windowId: string, input: CommandInput<'tab_open'>): Promise<{ tabId: string }>
+  pageSnapshot(tabId: string, mode?: 'interactive' | 'full'): Promise<CommandOutput<'page_snapshot'>>
   pageRead(
     tabId: string,
     options?: { mode?: 'text' | 'outline'; maxChars?: number },
-  ): Promise<CommandOutput<'page.read'>>
+  ): Promise<CommandOutput<'page_read'>>
   requestLend(
     clientId: string,
     windowId: string,
     input: { tabId: string; reason?: string },
   ): Promise<{ tabId: string; requestId: string | null; status: string }>
   approveLend(windowId: string, tabId: string): Promise<{ ok: true }>
-  pageAct(clientId: string, windowId: string, input: CommandInput<'page.act'>): Promise<CommandOutput<'page.act'>>
+  pageAct(clientId: string, windowId: string, input: CommandInput<'page_act'>): Promise<CommandOutput<'page_act'>>
   reclaimTab(
     windowId: string,
     tabId: string,

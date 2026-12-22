@@ -48,7 +48,7 @@ const emptyTitle = computed(() => (searching.value ? '没有匹配的下载。' 
 const emptyHint = computed(() => (searching.value ? '换个关键词试试。' : ''))
 
 async function clearAll(): Promise<void> {
-  const result = await store.invoke('download.clear', {})
+  const result = await store.invoke('download_clear', {})
   if (result !== null) store.pushNotice('info', `已清空 ${result.deletedCount} 条下载记录（文件保留）`)
 }
 </script>

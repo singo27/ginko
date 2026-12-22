@@ -42,7 +42,7 @@ describe('isDataPanelId（`docs/design/01-browser/window-and-surface.md` §3 插
     }
   })
 
-  it('拒绝壳层保留视图态、越界字符与非字符串输入（main 的 ui.setViewMode 校验同源）', () => {
+  it('拒绝壳层保留视图态、越界字符与非字符串输入（main 的 ui_setViewMode 校验同源）', () => {
     expect(isDataPanelId('browse')).toBe(false)
     expect(isDataPanelId('session')).toBe(false)
     expect(isDataPanelId('settings')).toBe(false)

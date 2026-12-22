@@ -137,11 +137,11 @@ describe('侧栏展开/收起视口快照桥接状态机', () => {
     expect(store.ui.sidebarCollapsed).toBe(true)
     expect(store.ui.sidebarBridging).toBe(true)
     expect(store.ui.viewportSnapshotUrl).toBe('data:image/jpeg;base64,AAA=')
-    expect(invokeSpy).toHaveBeenNthCalledWith(1, 'layout.reportViewport', {
+    expect(invokeSpy).toHaveBeenNthCalledWith(1, 'layout_reportViewport', {
       rect: initialRect,
       transition: 'capture',
     })
-    expect(invokeSpy).toHaveBeenNthCalledWith(2, 'layout.reportViewport', {
+    expect(invokeSpy).toHaveBeenNthCalledWith(2, 'layout_reportViewport', {
       rect: initialRect,
       transition: 'hold',
     })
@@ -151,7 +151,7 @@ describe('侧栏展开/收起视口快照桥接状态机', () => {
 
     expect(store.ui.sidebarBridging).toBe(false)
     expect(store.ui.viewportSnapshotUrl).toBeNull()
-    expect(invokeSpy).toHaveBeenNthCalledWith(3, 'layout.reportViewport', {
+    expect(invokeSpy).toHaveBeenNthCalledWith(3, 'layout_reportViewport', {
       rect: collapsedRect,
       transition: 'commit',
     })
@@ -169,7 +169,7 @@ describe('侧栏展开/收起视口快照桥接状态机', () => {
     expect(store.ui.sidebarBridging).toBe(false)
     expect(store.ui.viewportSnapshotUrl).toBeNull()
     expect(invokeSpy).toHaveBeenCalledTimes(1)
-    expect(invokeSpy).toHaveBeenCalledWith('layout.reportViewport', {
+    expect(invokeSpy).toHaveBeenCalledWith('layout_reportViewport', {
       rect: initialRect,
       transition: 'capture',
     })
@@ -230,7 +230,7 @@ describe('侧栏展开/收起视口快照桥接状态机', () => {
 
     expect(store.ui.sidebarBridging).toBe(false)
     expect(store.ui.viewportSnapshotUrl).toBeNull()
-    expect(invokeSpy).toHaveBeenLastCalledWith('layout.reportViewport', {
+    expect(invokeSpy).toHaveBeenLastCalledWith('layout_reportViewport', {
       rect: initialRect,
       transition: 'commit',
     })

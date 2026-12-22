@@ -43,7 +43,7 @@
               v-if="row.view.canOpen"
               data-testid="download-open"
               class="text-2xs text-accent hover:underline"
-              @click="invoke('download.open', { downloadId: row.id })"
+              @click="invoke('download_open', { downloadId: row.id })"
             >
               打开
             </button>
@@ -51,7 +51,7 @@
               v-if="row.view.canReveal"
               data-testid="download-reveal"
               class="text-2xs text-text-muted hover:text-text-primary"
-              @click="invoke('download.showInFolder', { downloadId: row.id })"
+              @click="invoke('download_showInFolder', { downloadId: row.id })"
             >
               显示
             </button>
@@ -128,12 +128,12 @@ async function invoke<C extends CommandName>(
 }
 
 async function cancel(downloadId: string): Promise<void> {
-  await store.invoke('download.cancel', { downloadId })
+  await store.invoke('download_cancel', { downloadId })
   emit('refresh')
 }
 
 async function retry(downloadId: string): Promise<void> {
-  await store.invoke('download.retry', { downloadId })
+  await store.invoke('download_retry', { downloadId })
   emit('refresh')
 }
 

@@ -2,7 +2,7 @@
  * HTTP Basic / Digest / Proxy 认证弹窗插件接线（`window-ui`）。
  *
  * 监听 Electron `app.on('login')`，将未借出人类标签的 401/407 质询转给 Layer 4 `http-auth` 浮层，
- * 并绑定 `ui.submitHttpAuth`（`human-only`）回填或取消凭据。
+ * 并绑定 `ui_submitHttpAuth`（`human-only`）回填或取消凭据。
  */
 import {
   app,
@@ -119,7 +119,7 @@ export function bindHttpAuth(ctx: Context): void {
     manager.dispose()
   })
 
-  ctx.capabilities.bind('ui.submitHttpAuth', async (input, invocation) => {
+  ctx.capabilities.bind('ui_submitHttpAuth', async (input, invocation) => {
     windows.requireWindow(invocation.windowId)
     manager.submit(invocation.windowId, input)
     return { ok: true }

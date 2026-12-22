@@ -92,7 +92,7 @@ async function apply(credentialId: string): Promise<void> {
   if (applying.value || closed || autofillProps.value.requestId === '') return
   applying.value = true
   try {
-    await store.invoke('password.applyAutofill', {
+    await store.invoke('password_applyAutofill', {
       requestId: autofillProps.value.requestId,
       credentialId,
     })

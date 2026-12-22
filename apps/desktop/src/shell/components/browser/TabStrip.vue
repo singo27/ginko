@@ -176,7 +176,7 @@ const compactInactiveClose = ref(false)
 let resizeObserver: ResizeObserver | null = null
 
 async function toggleMute(tabId: string): Promise<void> {
-  await store.invoke('tab.toggleMute', { tabId })
+  await store.invoke('tab_toggleMute', { tabId })
 }
 
 const tabEls = new Map<string, HTMLElement>()

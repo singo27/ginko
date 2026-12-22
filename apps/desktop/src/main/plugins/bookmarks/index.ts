@@ -8,15 +8,15 @@ import { bindBookmarkRecords } from './records'
 import { bindBookmarkTree } from './tree'
 
 export const BOOKMARKS_CAPABILITIES: readonly CommandName[] = [
-  'bookmark.list',
-  'bookmark.tree',
-  'bookmark.createFolder',
-  'bookmark.update',
-  'bookmark.move',
-  'bookmark.exportHtml',
-  'bookmark.openFolderMenu',
-  'bookmark.add',
-  'bookmark.remove',
+  'bookmark_list',
+  'bookmark_tree',
+  'bookmark_createFolder',
+  'bookmark_update',
+  'bookmark_move',
+  'bookmark_exportHtml',
+  'bookmark_openFolderMenu',
+  'bookmark_add',
+  'bookmark_remove',
 ]
 
 const UPGRADE_NOTICE = '书签已升级为分组树；如需精确还原 Chrome 分组，请重新导入书签'
@@ -25,7 +25,7 @@ function maybeRaiseUpgradeNotice(ctx: Context): void {
   if (ctx.core.bootFlags.bookmarksTreeUpgraded !== true) return
   const raise = (windowId: string): void => {
     ctx.core.bootFlags.bookmarksTreeUpgraded = false
-    ctx.core.runHuman('notice.raise', { severity: 'info', message: UPGRADE_NOTICE }, windowId)
+    ctx.core.runHuman('notice_raise', { severity: 'info', message: UPGRADE_NOTICE }, windowId)
   }
   const existing = ctx.windowManager.focusedWindowId()
   if (existing !== null) {

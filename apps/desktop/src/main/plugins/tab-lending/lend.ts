@@ -142,7 +142,7 @@ export async function approveLend(ctx: Context, windowId: string, tabId: string)
 }
 
 /**
- * 人主动交出标签（`tab.lend`，human-only，tab-model §3.1）：
+ * 人主动交出标签（`tab_lend`，human-only，tab-model §3.1）：
  * 校验调用方为 `human`、目标为未借出人类 ① 标签、目标 `clientId` 为有效未吊销配对客户端，
  * 直接进入 `active` 借出态（同步冻结 `lentOrigin`、挂 `shield`、递增 `lendGen`、记审计、广播快照）。
  */
@@ -154,7 +154,7 @@ export async function lendTabDirectly(
   tracker?: ClientLendTracker,
 ): Promise<{ ok: true }> {
   if (callerClientId !== 'human') {
-    throw new GinkoError('GRANT_DENIED', 'tab.lend 仅允许人主动发起')
+    throw new GinkoError('GRANT_DENIED', 'tab_lend 仅允许人主动发起')
   }
   const targetClientId = typeof input.clientId === 'string' ? input.clientId.trim() : ''
   if (targetClientId === '') {
@@ -232,7 +232,7 @@ export async function lendTabDirectly(
     tracker.lendTtlTimers.set(input.tabId, { timer, lendGen: expectedGen })
   }
   ctx.core.onAudit({
-    type: 'tab.lend',
+    type: 'tab_lend',
     tabId: input.tabId,
     clientId: targetClientId,
     ...(currentOrigin !== null ? { lentOrigin: currentOrigin } : {}),

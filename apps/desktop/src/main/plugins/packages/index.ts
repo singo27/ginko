@@ -30,21 +30,21 @@ import { PackageStoreService, type PackageStoreConfig } from './store'
 import { assertValidPackageId as checkPackageId, startSilentCatalogCheckTimer } from './store-helpers'
 
 export const PACKAGES_CAPABILITIES: readonly CommandName[] = [
-  'pkg.start',
-  'pkg.stop',
-  'pkg.store.refresh',
-  'pkg.store.preview',
-  'pkg.install',
-  'pkg.upgrade',
-  'pkg.rollback',
-  'pkg.uninstall',
-  'platform.identityProbe',
-  'platform.signedFetch',
-  'platform.downloadFile',
-  'rpa.companion.reportState',
-  'rpa.companion.syncBindings',
-  'rpa.companion.control',
-  'rpa.companion.status',
+  'pkg_start',
+  'pkg_stop',
+  'pkg_store_refresh',
+  'pkg_store_preview',
+  'pkg_install',
+  'pkg_upgrade',
+  'pkg_rollback',
+  'pkg_uninstall',
+  'platform_identityProbe',
+  'platform_signedFetch',
+  'platform_downloadFile',
+  'rpa_companion_reportState',
+  'rpa_companion_syncBindings',
+  'rpa_companion_control',
+  'rpa_companion_status',
 ]
 
 const UPDATE_CHECK_INITIAL_DELAY_MS = 15_000
@@ -213,7 +213,7 @@ export const packagesPlugin: Plugin.Object<PackagesPluginConfig | undefined> = {
       companionStates: companionHost.snapshot(),
     }))
 
-    ctx.capabilities.bind('pkg.start', async (input) => {
+    ctx.capabilities.bind('pkg_start', async (input) => {
       const id = assertValidPackageId(input.packageId)
       const started = await startPackageFromDisk(ctx, runtime, id)
       if (started === undefined) throw new GinkoError('NOT_FOUND', `未安装平台包：${id}（请先从插件商店安装）`)
@@ -234,7 +234,7 @@ export const packagesPlugin: Plugin.Object<PackagesPluginConfig | undefined> = {
       return { ok: true }
     })
 
-    ctx.capabilities.bind('pkg.stop', async (input) => {
+    ctx.capabilities.bind('pkg_stop', async (input) => {
       const id = assertValidPackageId(input.packageId)
       await runtime.stop(id)
       const current = getStartedPackageIds()
@@ -249,7 +249,7 @@ export const packagesPlugin: Plugin.Object<PackagesPluginConfig | undefined> = {
       return { ok: true }
     })
 
-    ctx.capabilities.bind('pkg.store.refresh', async (input) => {
+    ctx.capabilities.bind('pkg_store_refresh', async (input) => {
       try {
         const nextState = await store.refreshCatalog({ force: input.force === true })
         await refreshInstalled()
@@ -261,7 +261,7 @@ export const packagesPlugin: Plugin.Object<PackagesPluginConfig | undefined> = {
       }
     })
 
-    ctx.capabilities.bind('pkg.store.preview', async (input) => ({
+    ctx.capabilities.bind('pkg_store_preview', async (input) => ({
       preview: await store.previewInstall(assertValidPackageId(input.packageId), input.version),
     }))
 
@@ -271,7 +271,7 @@ export const packagesPlugin: Plugin.Object<PackagesPluginConfig | undefined> = {
       ctx.emit('ginko:packages/changed', getStartedPackageIds())
     }
 
-    ctx.capabilities.bind('pkg.install', async (input) => {
+    ctx.capabilities.bind('pkg_install', async (input) => {
       const id = assertValidPackageId(input.packageId)
       const wasStarted = getStartedPackageIds().includes(id)
       const result = await store.installOrUpgrade(id, input.version, {
@@ -289,7 +289,7 @@ export const packagesPlugin: Plugin.Object<PackagesPluginConfig | undefined> = {
       return { ok: true, installed: result.installed }
     })
 
-    ctx.capabilities.bind('pkg.upgrade', async (input) => {
+    ctx.capabilities.bind('pkg_upgrade', async (input) => {
       const id = assertValidPackageId(input.packageId)
       const wasStarted = getStartedPackageIds().includes(id)
       const result = await store.installOrUpgrade(id, input.version, {
@@ -309,7 +309,7 @@ export const packagesPlugin: Plugin.Object<PackagesPluginConfig | undefined> = {
       return upgradedFrom === undefined ? { ok: true, installed } : { ok: true, installed, upgradedFrom }
     })
 
-    ctx.capabilities.bind('pkg.rollback', async (input) => {
+    ctx.capabilities.bind('pkg_rollback', async (input) => {
       const id = assertValidPackageId(input.packageId)
       const wasStarted = getStartedPackageIds().includes(id)
       const result = await store.rollback(id, input.targetVersion, { isCurrentlyStarted: wasStarted })
@@ -325,7 +325,7 @@ export const packagesPlugin: Plugin.Object<PackagesPluginConfig | undefined> = {
       return previousVersion === undefined ? { ok: true, installed } : { ok: true, installed, previousVersion }
     })
 
-    ctx.capabilities.bind('pkg.uninstall', async (input) => {
+    ctx.capabilities.bind('pkg_uninstall', async (input) => {
       const id = assertValidPackageId(input.packageId)
       await store.uninstall(id)
       const current = getStartedPackageIds()

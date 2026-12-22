@@ -20,7 +20,7 @@ afterEach(() => {
 })
 
 describe('ginko://pkg/install 深度链接安全路由（0064）', () => {
-  it('handleOpenUrl 识别合法 ginko://pkg/install 并向焦点窗派发 open-package-install，不走 nav.go', () => {
+  it('handleOpenUrl 识别合法 ginko://pkg/install 并向焦点窗派发 open-package-install，不走 nav_go', () => {
     const commands: Array<{ windowId: string; command: UiCommand }> = []
     const execute = vi.fn()
     const showMostRecentWindow = vi.fn()

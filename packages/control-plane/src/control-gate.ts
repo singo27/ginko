@@ -85,7 +85,7 @@ export type ControlGateLookups = {
    */
   lookupEntity?: (entityRef: string) => EntityLookup | null | undefined
   windowIdForSession?: (sessionId: string) => string | null
-  /** `page.evaluate`：会话策略已开启且无业务实体绑定。缺省视为关闭。 */
+  /** `page_evaluate`：会话策略已开启且无业务实体绑定。缺省视为关闭。 */
   isPageEvaluateAllowed?: (sessionId: string) => boolean
   /** 目标会话当前写端点闸门保护态（0063）：供确认卡六要素诚实披露。 */
   lookupWriteGateStatus?: (sessionId: string) => 'active' | 'entity_bound_no_endpoints' | 'unprotected'
@@ -102,7 +102,7 @@ export type ControlGateLookups = {
 export const PRECHECK_TIMEOUT_MS = 5_000
 
 /** 借出标签自动享受 `act.lent` 的页面导航 / 输入能力（control-plane §2）。 */
-const LENT_ACT_CAPABILITIES = new Set(['page.act', 'page.navigate', 'page.back', 'page.forward', 'page.reload'])
+const LENT_ACT_CAPABILITIES = new Set(['page_act', 'page_navigate', 'page_back', 'page_forward', 'page_reload'])
 
 export type ControlGateOptions = {
   registry: CapabilityRegistry
@@ -214,7 +214,7 @@ function assertTabAccess(access: TabAccess | undefined, clientId: string, tab: T
       if (lentToCaller) {
         throw new GinkoError('GRANT_DENIED', '借出只授予页面导航与输入，标签结构需由人操作')
       }
-      throw new GinkoError('NOT_LENT', '人的标签不允许客户端操作；请先 tab.requestLend 借用，或使用自有标签')
+      throw new GinkoError('NOT_LENT', '人的标签不允许客户端操作；请先 tab_requestLend 借用，或使用自有标签')
     }
     if (ownerClient !== clientId) {
       throw new GinkoError('GRANT_DENIED', '该标签属于其他客户端')
@@ -349,12 +349,12 @@ export class ControlGate {
     }
     const raw = input.rawInput !== undefined ? { ...input.rawInput } : {}
     // MCP 轮询重调令牌：只从非 read 且非业务 confirmationId 的客户端通道剥离。
-    // `confirmation.status` / 人侧 `confirmation.approve/reject` 的 confirmationId 是业务入参；
+    // `confirmation_status` / 人侧 `confirmation_approve/reject` 的 confirmationId 是业务入参；
     // read 档能力不接受重调令牌，传非法 confirmationId 须交由 Schema 校验拒绝。
     const confirmationIdIsBusinessArg =
-      definition.id === 'confirmation.status' ||
-      definition.id === 'confirmation.approve' ||
-      definition.id === 'confirmation.reject'
+      definition.id === 'confirmation_status' ||
+      definition.id === 'confirmation_approve' ||
+      definition.id === 'confirmation_reject'
     const allowsReplayConfirmationId =
       input.caller.kind !== 'human' && definition.tier !== 'read' && !confirmationIdIsBusinessArg
     const confirmationIdFromArgs = allowsReplayConfirmationId ? stringField(raw, 'confirmationId') : undefined
@@ -374,7 +374,7 @@ export class ControlGate {
       throw new GinkoError('INVALID_INPUT', `缺少能力 schema：${definition.id}`)
     }
     validateAgainstJsonSchema(schema, filled)
-    if (definition.id === 'grant.request') {
+    if (definition.id === 'grant_request') {
       this.assertGrantRequestInput(filled, input.caller)
     }
 
@@ -564,7 +564,7 @@ export class ControlGate {
               retryable: false,
               nextAction: approved
                 ? 'retry once with confirmationId and identical frozen params to consume the approved card'
-                : 'do not retry unchanged; ask the user to approve in the inbox, poll confirmation.status, then retry once with confirmationId and identical frozen params',
+                : 'do not retry unchanged; ask the user to approve in the inbox, poll confirmation_status, then retry once with confirmationId and identical frozen params',
               details: {
                 confirmationId: duplicate.id,
                 cardStatus: duplicate.status,
@@ -660,7 +660,7 @@ export class ControlGate {
             message: '已在全局收件箱生成确认卡，等待用户批准',
             retryable: false,
             nextAction:
-              'do not retry unchanged; ask the user to approve in the inbox, poll confirmation.status, then retry once with confirmationId and identical frozen params',
+              'do not retry unchanged; ask the user to approve in the inbox, poll confirmation_status, then retry once with confirmationId and identical frozen params',
             details: {
               confirmationId: created.record.id,
               inboxHint: 'Ginko 全局收件箱',
@@ -714,12 +714,12 @@ export class ControlGate {
   }
 
   private inheritResolutionTrace(capabilityId: string, filled: NormalizedArgs): string | undefined {
-    if (capabilityId === 'confirmation.approve' || capabilityId === 'confirmation.reject') {
+    if (capabilityId === 'confirmation_approve' || capabilityId === 'confirmation_reject') {
       const id = stringField(filled, 'confirmationId')
       if (id === undefined) return undefined
       return this.lookups.lookupConfirmationTraceId?.(id) ?? undefined
     }
-    if (capabilityId === 'ui.resolveDecision') {
+    if (capabilityId === 'ui_resolveDecision') {
       const id = stringField(filled, 'decisionId')
       if (id === undefined) return undefined
       return this.lookups.lookupDecisionTraceId?.(id) ?? undefined
@@ -757,7 +757,7 @@ export class ControlGate {
           actualSessionId: actual.sessionId,
         })
       }
-      // 导航类能力（如 page.navigate）携带目标 url：必须校验目标站点 origin，
+      // 导航类能力（如 page_navigate）携带目标 url：必须校验目标站点 origin，
       // 不得仅凭导航前 actual.origin 放行单站点 Grant 跳转到未授权站点（CP-C1）。
       const targetOrigin =
         typeof args.url === 'string'
@@ -993,7 +993,7 @@ export class ControlGate {
       throw new GinkoError('INVALID_INPUT', 'scope 必须是对象')
     }
     if ('allSessions' in scope || 'excludeSessions' in scope || 'allSessionEntities' in scope) {
-      throw new GinkoError('INVALID_INPUT', 'grant.request 禁止申请 allSessions / excludeSessions / allSessionEntities')
+      throw new GinkoError('INVALID_INPUT', 'grant_request 禁止申请 allSessions / excludeSessions / allSessionEntities')
     }
     const globalScope = (scope as { global?: unknown }).global
     if (globalScope !== undefined && typeof globalScope !== 'boolean') {
@@ -1102,11 +1102,11 @@ export class ControlGate {
   }
 
   private assertEvaluateAllowed(capabilityId: string, sessionId: string | undefined): void {
-    if (capabilityId !== 'page.evaluate') return
+    if (capabilityId !== 'page_evaluate') return
     if (sessionId === undefined || this.lookups.isPageEvaluateAllowed?.(sessionId) !== true) {
       throw new GinkoError(
         'GRANT_DENIED',
-        'page.evaluate 默认关闭：仅无业务实体绑定的 generic 会话经人显式开启后可用',
+        'page_evaluate 默认关闭：仅无业务实体绑定的 generic 会话经人显式开启后可用',
         { sessionId: sessionId ?? null },
       )
     }

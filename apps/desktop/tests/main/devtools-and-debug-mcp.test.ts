@@ -316,13 +316,13 @@ describe('devtools.ts 状态机 — Electron 45 停靠/独立/切标签/借出�
 
   it('停靠打开后即使 Electron isDevToolsOpened() 返回 false，再次 toggle 也能彻底关闭并销毁承载视图', async () => {
     const h = setupDevToolsHarness()
-    const opened = (await h.invoke('devtools.toggle', {})) as { open: boolean; dock: string; tabId: string | null }
+    const opened = (await h.invoke('devtools_toggle', {})) as { open: boolean; dock: string; tabId: string | null }
     expect(opened.open).toBe(true)
     expect(opened.dock).toBe('right')
     expect(opened.tabId).toBe('tab_1')
     expect(h.wc1.isDevToolsOpened()).toBe(false) // Electron 45 真实表现
 
-    const closed = (await h.invoke('devtools.toggle', {})) as { open: boolean; tabId: string | null }
+    const closed = (await h.invoke('devtools_toggle', {})) as { open: boolean; tabId: string | null }
     expect(closed.open).toBe(false)
     expect(closed.tabId).toBeNull()
     expect(h.state.devTools.openTabId).toBeNull()
@@ -331,12 +331,12 @@ describe('devtools.ts 状态机 — Electron 45 停靠/独立/切标签/借出�
 
   it('right ↔ bottom 原地重排零销毁零重开；right → detach 先销毁停靠视图再弹独立窗并设原生标题', async () => {
     const h = setupDevToolsHarness()
-    await h.invoke('devtools.toggle', { action: 'open', dock: 'right' })
+    await h.invoke('devtools_toggle', { action: 'open', dock: 'right' })
     const attachBefore = h.getAttachCount()
     const detachBefore = h.getDetachCount()
     const openBefore = h.wc1.openCalls
 
-    const moved = (await h.invoke('devtools.toggle', { action: 'set-dock', dock: 'bottom' })) as {
+    const moved = (await h.invoke('devtools_toggle', { action: 'set-dock', dock: 'bottom' })) as {
       open: boolean
       dock: string
       sizePx: number
@@ -349,7 +349,7 @@ describe('devtools.ts 状态机 — Electron 45 停靠/独立/切标签/借出�
     expect(h.wc1.openCalls).toBe(openBefore)
     expect(h.storedSettings.get('devtools.prefs')).toEqual({ dock: 'bottom', sizePx: 300 })
 
-    const detached = (await h.invoke('devtools.toggle', { action: 'set-dock', dock: 'detach' })) as {
+    const detached = (await h.invoke('devtools_toggle', { action: 'set-dock', dock: 'detach' })) as {
       open: boolean
       dock: string
     }
@@ -367,11 +367,11 @@ describe('devtools.ts 状态机 — Electron 45 停靠/独立/切标签/借出�
 
   it('跨标签切开停靠 DevTools 会先销毁旧标签视图再绑定新标签；关标签自动清理 openTabId', async () => {
     const h = setupDevToolsHarness()
-    await h.invoke('devtools.toggle', { action: 'open', dock: 'right' })
+    await h.invoke('devtools_toggle', { action: 'open', dock: 'right' })
     expect(h.state.devTools.openTabId).toBe('tab_1')
 
     h.setActive('tab_2')
-    await h.invoke('devtools.toggle', { action: 'open' })
+    await h.invoke('devtools_toggle', { action: 'open' })
     expect(h.state.devTools.openTabId).toBe('tab_2')
     expect(h.wc1.docked).toBe(false)
     expect(h.wc2.docked).toBe(true)
@@ -383,21 +383,21 @@ describe('devtools.ts 状态机 — Electron 45 停靠/独立/切标签/借出�
     expect(h.wc2.docked).toBe(false)
   })
 
-  it('devtools.inspect 支持右键坐标定位与无坐标元素拾取，且拒绝受控/借出与跨身份标签', async () => {
+  it('devtools_inspect 支持右键坐标定位与无坐标元素拾取，且拒绝受控/借出与跨身份标签', async () => {
     const h = setupDevToolsHarness()
-    await h.invoke('devtools.inspect', { x: 120, y: 240 })
+    await h.invoke('devtools_inspect', { x: 120, y: 240 })
     expect(h.wc1.inspectCalls).toEqual([[120, 240]])
 
     // 已打开时再按 Cmd/Ctrl+Shift+C（无坐标）派发原生拾取器按键
-    await h.invoke('devtools.inspect', {})
+    await h.invoke('devtools_inspect', {})
     expect(h.sendInputEvents.length).toBe(2)
 
     // 跨身份标签拒绝
-    await expect(h.invoke('devtools.toggle', { tabId: 'tab_other' })).rejects.toMatchObject({ code: 'GRANT_DENIED' })
+    await expect(h.invoke('devtools_toggle', { tabId: 'tab_other' })).rejects.toMatchObject({ code: 'GRANT_DENIED' })
 
     // 借出标签拒绝并弹出提示
     h.tabsMap.get('tab_1')!.lend = { status: 'active', clientId: 'cli_1' }
-    await expect(h.invoke('devtools.toggle', { tabId: 'tab_1' })).rejects.toMatchObject({ code: 'GRANT_DENIED' })
+    await expect(h.invoke('devtools_toggle', { tabId: 'tab_1' })).rejects.toMatchObject({ code: 'GRANT_DENIED' })
     expect(h.notices.some((n) => n.message.includes('收回控制权'))).toBe(true)
   })
 })
@@ -534,7 +534,7 @@ describe('零 CDP 开发者观测 — 脱敏加固、跨站点隔离、未水合
     guard.dispose()
   })
 
-  it('未水合人标签调用 page.console 与 page.network 仍触发只读审计（markReadIfPeeking）', async () => {
+  it('未水合人标签调用 page_console 与 page_network 仍触发只读审计（markReadIfPeeking）', async () => {
     const handlers = new Map<string, (input: Record<string, unknown>, inv: { clientId: string }) => Promise<unknown>>()
     const audits: Array<Record<string, unknown>> = []
     const markedRead: Array<[string, string]> = []
@@ -569,11 +569,11 @@ describe('零 CDP 开发者观测 — 脱敏加固、跨站点隔离、未水合
     } as unknown as Context
 
     bindPageRead(ctx)
-    const cRes = (await handlers.get('page.console')!({ tabId: 'tab_idle' }, { clientId: 'cli_1' })) as {
+    const cRes = (await handlers.get('page_console')!({ tabId: 'tab_idle' }, { clientId: 'cli_1' })) as {
       entries: unknown[]
       origin: string
     }
-    const nRes = (await handlers.get('page.network')!({ tabId: 'tab_idle' }, { clientId: 'cli_1' })) as {
+    const nRes = (await handlers.get('page_network')!({ tabId: 'tab_idle' }, { clientId: 'cli_1' })) as {
       entries: unknown[]
       origin: string
     }

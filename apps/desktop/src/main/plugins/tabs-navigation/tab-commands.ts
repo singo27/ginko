@@ -34,7 +34,7 @@ export function requireClientMayOperateTab(ctx: Context, clientId: string, tabId
         lendStatus: lend.status,
       })
     }
-    throw new GinkoError('NOT_LENT', `人的标签不允许客户端${action}；请先 tab.requestLend 借用，或使用自有标签`, {
+    throw new GinkoError('NOT_LENT', `人的标签不允许客户端${action}；请先 tab_requestLend 借用，或使用自有标签`, {
       tabId,
       action,
       lendStatus: lend?.status ?? 'none',
@@ -58,7 +58,7 @@ export function openInOtherIdentity(ctx: Context, url: string, fromSessionId: st
     .sort((a, b) => b.lastUsedAt - a.lastUsedAt)
   if (candidates.length === 0) {
     void windows.createWindow().then((createdWindowId) => {
-      ctx.core.runHuman('tab.open', { url, activate: true }, createdWindowId)
+      ctx.core.runHuman('tab_open', { url, activate: true }, createdWindowId)
     })
     return
   }
@@ -67,7 +67,7 @@ export function openInOtherIdentity(ctx: Context, url: string, fromSessionId: st
     click: () => {
       void (async () => {
         const targetWindowId = windows.windowIdShowingSession(session.id) ?? (await windows.createWindow(session.id))
-        ctx.core.runHuman('tab.open', { sessionId: session.id, url, activate: true }, targetWindowId)
+        ctx.core.runHuman('tab_open', { sessionId: session.id, url, activate: true }, targetWindowId)
       })()
     },
   }))
@@ -78,7 +78,7 @@ async function openTabAs(
   ctx: Context,
   clientId: string,
   windowId: string,
-  input: CommandInput<'tab.open'>,
+  input: CommandInput<'tab_open'>,
 ): Promise<{ tabId: string }> {
   const host = ctx.sessionHost
   const windows = ctx.windowManager
@@ -149,7 +149,7 @@ async function activateTabAs(ctx: Context, clientId: string, windowId: string, t
 export function bindTabCommands(ctx: Context): void {
   const host = ctx.sessionHost
   const windows = ctx.windowManager
-  ctx.capabilities.bind('tab.list', (input, invocation) => {
+  ctx.capabilities.bind('tab_list', (input, invocation) => {
     if (typeof input.sessionId !== 'string' || input.sessionId === '') {
       throw new GinkoError('INVALID_INPUT', '缺少 sessionId')
     }
@@ -182,10 +182,10 @@ export function bindTabCommands(ctx: Context): void {
       }))
     return { tabs: [...humanTabs, ...ownClientTabs] }
   })
-  ctx.capabilities.bind('tab.open', (input, invocation) =>
+  ctx.capabilities.bind('tab_open', (input, invocation) =>
     openTabAs(ctx, invocation.clientId, invocation.windowId, input),
   )
-  ctx.capabilities.bind('tab.close', async (input, invocation) => {
+  ctx.capabilities.bind('tab_close', async (input, invocation) => {
     if (!host.tabs.has(input.tabId)) {
       const residual = host.findTab(input.tabId)
       if (residual !== null && residual.entry.owner !== 'human') {
@@ -237,25 +237,25 @@ export function bindTabCommands(ctx: Context): void {
     windows.maybeQuitWhenIdle()
     return { ok: true }
   })
-  ctx.capabilities.bind('tab.activate', (input, invocation) =>
+  ctx.capabilities.bind('tab_activate', (input, invocation) =>
     activateTabAs(ctx, invocation.clientId, invocation.windowId, input.tabId),
   )
-  ctx.capabilities.bind('tab.togglePin', (input, invocation) => {
+  ctx.capabilities.bind('tab_togglePin', (input, invocation) => {
     const pinned = windowRuntime(ctx, windows.requireWindow(invocation.windowId)).togglePin(input.tabId)
     windows.broadcast(invocation.windowId)
     return { pinned }
   })
-  ctx.capabilities.bind('tab.toggleMute', (input, invocation) => {
+  ctx.capabilities.bind('tab_toggleMute', (input, invocation) => {
     const muted = windowRuntime(ctx, windows.requireWindow(invocation.windowId)).toggleMute(input.tabId)
     windows.broadcast(invocation.windowId)
     return { muted }
   })
-  ctx.capabilities.bind('tab.reorder', (input, invocation) => {
+  ctx.capabilities.bind('tab_reorder', (input, invocation) => {
     windowRuntime(ctx, windows.requireWindow(invocation.windowId)).reorderTab(input.tabId, input.toIndex)
     windows.broadcast(invocation.windowId)
     return { ok: true }
   })
-  ctx.capabilities.bind('tab.closeOthers', async (input, invocation) => {
+  ctx.capabilities.bind('tab_closeOthers', async (input, invocation) => {
     const runtime = windowRuntime(ctx, windows.requireWindow(invocation.windowId))
     const keep = runtime.getEntry(input.tabId)
     for (const entry of runtime.listForSession(keep.sessionId)) {
@@ -274,7 +274,7 @@ export function bindTabCommands(ctx: Context): void {
     windows.broadcast(invocation.windowId)
     return { ok: true }
   })
-  ctx.capabilities.bind('tab.activateIndex', async (input, invocation) => {
+  ctx.capabilities.bind('tab_activateIndex', async (input, invocation) => {
     const state = windows.requireWindow(invocation.windowId)
     const tabs = windowRuntime(ctx, state).summaries(requireActiveSessionId(state))
     const target = input.index < 0 ? tabs[tabs.length - 1] : tabs[input.index]
@@ -282,7 +282,7 @@ export function bindTabCommands(ctx: Context): void {
     await activateTabAs(ctx, 'human', invocation.windowId, target.tabId)
     return { tabId: target.tabId }
   })
-  ctx.capabilities.bind('tab.cycle', async (input, invocation) => {
+  ctx.capabilities.bind('tab_cycle', async (input, invocation) => {
     const state = windows.requireWindow(invocation.windowId)
     const tabs = windowRuntime(ctx, state).summaries(requireActiveSessionId(state))
     if (tabs.length <= 1) return { tabId: tabs[0]?.tabId ?? null }
@@ -293,7 +293,7 @@ export function bindTabCommands(ctx: Context): void {
     await activateTabAs(ctx, 'human', invocation.windowId, target.tabId)
     return { tabId: target.tabId }
   })
-  ctx.capabilities.bind('tab.showMenu', async (input, invocation) => {
+  ctx.capabilities.bind('tab_showMenu', async (input, invocation) => {
     const state = windows.requireWindow(invocation.windowId)
     const entry = windowRuntime(ctx, state).getEntry(input.tabId)
     const { tabId } = input
@@ -306,30 +306,30 @@ export function bindTabCommands(ctx: Context): void {
     const pairings = canLend ? ctx.core.pairing.list().filter((p) => p.revokedAt === null) : []
     const lendSub: Electron.MenuItemConstructorOptions[] =
       pairings.length > 0
-        ? pairings.map((p) => ({ label: p.displayName, click: () => run('tab.lend', { tabId, clientId: p.clientId }) }))
+        ? pairings.map((p) => ({ label: p.displayName, click: () => run('tab_lend', { tabId, clientId: p.clientId }) }))
         : [{ label: '暂无已配对客户端', enabled: false }]
     const lendSection: Electron.MenuItemConstructorOptions[] = canLend
       ? [{ type: 'separator' }, { label: '交给 Agent', submenu: lendSub }]
       : []
     Menu.buildFromTemplate([
-      { label: entry.pinned ? '取消固定标签' : '固定标签', click: () => run('tab.togglePin', { tabId }) },
-      { label: entry.muted ? '取消静音' : '静音标签', click: () => run('tab.toggleMute', { tabId }) },
+      { label: entry.pinned ? '取消固定标签' : '固定标签', click: () => run('tab_togglePin', { tabId }) },
+      { label: entry.muted ? '取消静音' : '静音标签', click: () => run('tab_toggleMute', { tabId }) },
       { type: 'separator' },
-      { label: '复制标签', click: () => run('tab.open', { url: entry.url, activate: true }) },
-      { label: '关闭其他标签', click: () => run('tab.closeOthers', { tabId }) },
+      { label: '复制标签', click: () => run('tab_open', { url: entry.url, activate: true }) },
+      { label: '关闭其他标签', click: () => run('tab_closeOthers', { tabId }) },
       ...lendSection,
       { type: 'separator' },
       {
         label: '恢复刚关闭的标签',
         accelerator: 'CmdOrCtrl+Shift+T',
-        click: () => run('tab.restoreRecentlyClosed', {}),
+        click: () => run('tab_restoreRecentlyClosed', {}),
       },
       { type: 'separator' },
-      { label: '关闭标签', accelerator: 'CmdOrCtrl+W', click: () => run('tab.close', { tabId }) },
+      { label: '关闭标签', accelerator: 'CmdOrCtrl+W', click: () => run('tab_close', { tabId }) },
     ]).popup({ window: state.host.window as unknown as BrowserWindow })
     return { ok: true }
   })
-  ctx.capabilities.bind('tab.restoreRecentlyClosed', (_input, invocation) => {
+  ctx.capabilities.bind('tab_restoreRecentlyClosed', (_input, invocation) => {
     const state = windows.requireWindow(invocation.windowId)
     const tabId = windowRuntime(ctx, state).restoreRecentlyClosed(requireActiveSessionId(state))
     windows.broadcast(invocation.windowId)

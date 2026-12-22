@@ -1,5 +1,5 @@
 /**
- * 通用会话实体锁表 `pkg.entityBindings`（守 `I21` / `I2`）与伴生动态 `<packageId>.*` 工具网关注册转发单测。
+ * 通用会话实体锁表 `pkg.entityBindings`（守 `I21` / `I2`）与伴生动态 `<packageId>_*` 工具网关注册转发单测。
  */
 import { EventEmitter } from 'node:events'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
@@ -251,8 +251,8 @@ describe('通用会话实体锁表 pkg.entityBindings（守 I21 + 多会话解�
   })
 })
 
-describe('伴生动态 <packageId>.* 工具注册、ControlGate 预检/转发与生命周期清理', () => {
-  it('校验 <packageId>.* 前缀防覆盖内置能力，转发 data.write precheck/execute 并在停伴生时彻底卸载', async () => {
+describe('伴生动态 <packageId>_* 工具注册、ControlGate 预检/转发与生命周期清理', () => {
+  it('校验 <packageId>_* 前缀防覆盖内置能力，转发 data.write precheck/execute 并在停伴生时彻底卸载', async () => {
     const { handle, root } = await createMountedHost()
     const sPrimary = await handle.sessionHost.createSessionInternal({ name: '主店身份' })
     const compDir = join(root, 'installed-pkg', 'alpha@1.0.0', 'companion')
@@ -285,7 +285,7 @@ describe('伴生动态 <packageId>.* 工具注册、ControlGate 预检/转发与
       fetchFn: async (_url, init) => {
         const parsedBody = JSON.parse(init.body) as Record<string, unknown>
         invokedRequests.push({ headers: init.headers, body: parsedBody })
-        if (parsedBody['toolId'] === 'alpha.query') {
+        if (parsedBody['toolId'] === 'alpha_query') {
           if ((parsedBody['input'] as { fail?: boolean })?.fail === true) {
             return {
               ok: false,
@@ -302,7 +302,7 @@ describe('伴生动态 <packageId>.* 工具注册、ControlGate 预检/转发与
             json: async () => ({ ok: true, data: { rows: [{ gmv: 12800 }] } }),
           }
         }
-        if (parsedBody['toolId'] === 'alpha.import.file' && parsedBody['phase'] === 'precheck') {
+        if (parsedBody['toolId'] === 'alpha_import_file' && parsedBody['phase'] === 'precheck') {
           return {
             ok: true,
             status: 200,
@@ -332,7 +332,7 @@ describe('伴生动态 <packageId>.* 工具注册、ControlGate 预检/转发与
 
     const dynamicTools: CompanionDynamicToolSpec[] = [
       {
-        id: 'alpha.query',
+        id: 'alpha_query',
         tier: 'read',
         description: '示例甲经营指标查询',
         targetKind: 'entity',
@@ -348,7 +348,7 @@ describe('伴生动态 <packageId>.* 工具注册、ControlGate 预检/转发与
         },
       },
       {
-        id: 'alpha.import.file',
+        id: 'alpha_import_file',
         tier: 'data.write',
         description: '导入示例甲导出报表',
         targetKind: 'entity',
@@ -373,7 +373,7 @@ describe('伴生动态 <packageId>.* 工具注册、ControlGate 预检/转发与
         inputSchema: { type: 'object', properties: {}, required: [], additionalProperties: false },
       },
       {
-        id: 'session.list',
+        id: 'session_list',
         tier: 'read',
         description: '覆盖内置能力',
         targetKind: 'none',
@@ -394,21 +394,21 @@ describe('伴生动态 <packageId>.* 工具注册、ControlGate 预检/转发与
       tools: dynamicTools,
     })
 
-    expect(host.snapshot('alpha-rpa')[0]?.registeredTools).toEqual(['alpha.query', 'alpha.import.file'])
+    expect(host.snapshot('alpha-rpa')[0]?.registeredTools).toEqual(['alpha_query', 'alpha_import_file'])
     expect(handle.core.registry.isBound('mentor.hijack')).toBe(false)
     expect(warnings.length).toBe(2)
 
     // 1. 人侧调用动态 read 工具 → 经 ControlGate 转发并携带 x-ginko-control-secret
     const queryOk = await handle.core.controlGate.execute({
       caller: { kind: 'human', windowId: 'win_1', viewKind: 'chrome' },
-      capabilityId: 'alpha.query',
+      capabilityId: 'alpha_query',
       rawInput: { entityRef: 'workspace.shop:shp_01' },
     })
     expect(queryOk).toEqual({ ok: true, data: { rows: [{ gmv: 12800 }] } })
     expect(invokedRequests[0]?.headers['x-ginko-control-secret']).toBeTruthy()
     expect(invokedRequests[0]?.body).toMatchObject({
       kind: 'tool_invoke',
-      toolId: 'alpha.query',
+      toolId: 'alpha_query',
       caller: { kind: 'human' },
       phase: 'execute',
     })
@@ -416,7 +416,7 @@ describe('伴生动态 <packageId>.* 工具注册、ControlGate 预检/转发与
     // 2. 伴生返回 { ok: false, error } → 映射为 GinkoError 错误信封
     const queryErr = await handle.core.controlGate.execute({
       caller: { kind: 'human', windowId: 'win_1', viewKind: 'chrome' },
-      capabilityId: 'alpha.query',
+      capabilityId: 'alpha_query',
       rawInput: { entityRef: 'workspace.shop:shp_01', fail: true },
     })
     expect(queryErr).toMatchObject({
@@ -428,7 +428,7 @@ describe('伴生动态 <packageId>.* 工具注册、ControlGate 预检/转发与
     const paired = handle.core.pairing.create({ displayName: 'Harness', harnessKind: 'generic' })
     const importAsk = await handle.core.controlGate.execute({
       caller: { kind: 'client', clientId: paired.pairing.clientId, displayName: 'Harness' },
-      capabilityId: 'alpha.import.file',
+      capabilityId: 'alpha_import_file',
       rawInput: { entityRef: 'workspace.shop:shp_01', path: '/tmp/order.csv' },
     })
     expect(importAsk.ok).toBe(false)
@@ -441,7 +441,7 @@ describe('伴生动态 <packageId>.* 工具注册、ControlGate 预检/转发与
       handle.core.confirmations.approve(confId, 'once')
       const importExec = await handle.core.controlGate.execute({
         caller: { kind: 'client', clientId: paired.pairing.clientId, displayName: 'Harness' },
-        capabilityId: 'alpha.import.file',
+        capabilityId: 'alpha_import_file',
         rawInput: { entityRef: 'workspace.shop:shp_01', path: '/tmp/order.csv' },
         confirmationId: confId,
       })
@@ -450,8 +450,8 @@ describe('伴生动态 <packageId>.* 工具注册、ControlGate 预检/转发与
 
     // 4. 停止伴生后，动态工具立即从 CapabilityRegistry 彻底卸载
     await host.stopCompanion('alpha-rpa')
-    expect(handle.core.registry.has('alpha.query')).toBe(false)
-    expect(handle.core.registry.has('alpha.import.file')).toBe(false)
+    expect(handle.core.registry.has('alpha_query')).toBe(false)
+    expect(handle.core.registry.has('alpha_import_file')).toBe(false)
     expect(host.snapshot('alpha-rpa')[0]?.registeredTools).toEqual([])
   })
 })

@@ -1,5 +1,5 @@
 /**
- * Wave 1A 安全审计持久化、写闸门 OPTIONS 放行与 grant.request 防提权单测。
+ * Wave 1A 安全审计持久化、写闸门 OPTIONS 放行与 grant_request 防提权单测。
  */
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -48,7 +48,7 @@ afterEach(() => {
   }
 })
 
-describe('安全审计持久化白名单、写闸门 OPTIONS 放行与 grant.request 防提权', () => {
+describe('安全审计持久化白名单、写闸门 OPTIONS 放行与 grant_request 防提权', () => {
   it('PERSISTED_SECURITY_AUDITS 将 page_console_read / page_network_read / lend.cross_origin_reclaimed 落盘进审计链', () => {
     const dir = mkdtempSync(join(tmpdir(), 'ginko-sec-audit-'))
     cleanupDirs.push(dir)

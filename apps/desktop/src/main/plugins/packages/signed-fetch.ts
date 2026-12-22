@@ -1,5 +1,5 @@
 /**
- * 平台声明式只读签名请求执行器（`platform.signedFetch`，`docs/design/03-packages/companion-rpa.md` §3）。
+ * 平台声明式只读签名请求执行器（`platform_signedFetch`，`docs/design/03-packages/companion-rpa.md` §3）。
  *
  * 五道硬校验（守 I4 / I21 / I23 / I24 / I27）：
  * 1. `tabId` 必须是调用方自有标签（②/③）或有效借出中的 ① 标签，严禁触碰未借出人标签；
@@ -60,9 +60,9 @@ function assertTabAccessibleForSignedFetch(tab: ResolvedSignedFetchTab, caller: 
   if (tab.owner === 'client' && tab.ownerClientId === cid) return
   if (tab.owner === 'human' && tab.lendStatus === 'active' && tab.lendClientId === cid) return
   if (tab.owner === 'human') {
-    throw new GinkoError('NOT_LENT', '无法在未借出的人类标签上执行 platform.signedFetch；请先 tab.open 自有后台标签')
+    throw new GinkoError('NOT_LENT', '无法在未借出的人类标签上执行 platform_signedFetch；请先 tab_open 自有后台标签')
   }
-  throw new GinkoError('TAB_BUSY', '目标标签属于其他客户端，禁止执行 platform.signedFetch')
+  throw new GinkoError('TAB_BUSY', '目标标签属于其他客户端，禁止执行 platform_signedFetch')
 }
 
 /** 按端点声明拼装最终 URL 并强制校验 origin 零逃逸。 */
@@ -136,7 +136,7 @@ export async function executeSignedFetch(
     throw new GinkoError('NOT_FOUND', `平台包 ${input.packageId} 未声明端点：${input.endpointId}`)
   }
   if (endpoint.effect !== 'read') {
-    throw new GinkoError('GRANT_DENIED', `platform.signedFetch 仅允许 effect=read 端点，已拒绝写端点：${endpoint.id}`)
+    throw new GinkoError('GRANT_DENIED', `platform_signedFetch 仅允许 effect=read 端点，已拒绝写端点：${endpoint.id}`)
   }
   if ((endpoint.method === 'GET' || endpoint.method === 'HEAD') && input.body !== undefined) {
     throw new GinkoError('INVALID_INPUT', `端点 ${endpoint.id} 为 ${endpoint.method}，禁止传 body`)

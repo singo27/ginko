@@ -1,5 +1,5 @@
 /**
- * 受控输入与求值：`page.act`（7 原语可信输入 + 可动作性校验 + 失效自愈边界）与 `page.evaluate`。
+ * 受控输入与求值：`page_act`（7 原语可信输入 + 可动作性校验 + 失效自愈边界）与 `page_evaluate`。
  */
 import type { Context } from '@ginko/cordis'
 import { GinkoError } from '@ginko/browser-core'
@@ -68,7 +68,7 @@ function assertElementActionable(ref: string, resolved: ProbeResolveResult): voi
 export function bindPageInspectAct(ctx: Context): void {
   const host = ctx.sessionHost
 
-  ctx.capabilities.bind('page.act', async (input, invocation) => {
+  ctx.capabilities.bind('page_act', async (input, invocation) => {
     const found = host.findTab(input.tabId)
     if (found === null) throw new GinkoError('NOT_FOUND', `标签不存在：${input.tabId}`)
     const record = host.tabs.get(input.tabId)
@@ -111,7 +111,7 @@ export function bindPageInspectAct(ctx: Context): void {
           })
           assertActionStillAllowed(ctx, input.tabId, invocation.clientId, expectedLendGen, lease)
           if (!resolved.found) {
-            throw new GinkoError('STALE_REF', '元素引用已失效，请重新 page.snapshot', {
+            throw new GinkoError('STALE_REF', '元素引用已失效，请重新 page_snapshot', {
               reason: 'stale_ref',
               ref: input.ref,
             })
@@ -127,7 +127,7 @@ export function bindPageInspectAct(ctx: Context): void {
         const selected = await host.tabGuard.probe.selectOption(webContents, input.ref, input.value ?? '')
         assertActionStillAllowed(ctx, input.tabId, invocation.clientId, expectedLendGen, lease)
         if (selected.found === false) {
-          throw new GinkoError('STALE_REF', '下拉元素引用已失效，请重新 page.snapshot', {
+          throw new GinkoError('STALE_REF', '下拉元素引用已失效，请重新 page_snapshot', {
             reason: 'stale_ref',
             ref: input.ref,
           })
@@ -144,7 +144,7 @@ export function bindPageInspectAct(ctx: Context): void {
       const resolved = await host.tabGuard.probe.resolve(webContents, input.ref, { focusMode, allowHeal })
       assertActionStillAllowed(ctx, input.tabId, invocation.clientId, expectedLendGen, lease)
       if (!resolved.found || resolved.rect === undefined) {
-        throw new GinkoError('STALE_REF', '元素引用已失效，请重新 page.snapshot', {
+        throw new GinkoError('STALE_REF', '元素引用已失效，请重新 page_snapshot', {
           reason: 'stale_ref',
           ref: input.ref,
         })
@@ -205,12 +205,12 @@ export function bindPageInspectAct(ctx: Context): void {
     })
   })
 
-  ctx.capabilities.bind('page.evaluate', async (input, invocation) => {
+  ctx.capabilities.bind('page_evaluate', async (input, invocation) => {
     requireClientMayNavigate(ctx, invocation.clientId, input.tabId)
     const found = host.requireFoundTab(input.tabId)
     const session = host.sessions.get(found.sessionId)
     if (host.sessions.isBound(found.sessionId) || session.policy.evaluate !== true) {
-      throw new GinkoError('GRANT_DENIED', 'page.evaluate 默认关闭：仅无业务实体绑定的会话经人显式开启后可用', {
+      throw new GinkoError('GRANT_DENIED', 'page_evaluate 默认关闭：仅无业务实体绑定的会话经人显式开启后可用', {
         sessionId: found.sessionId,
       })
     }

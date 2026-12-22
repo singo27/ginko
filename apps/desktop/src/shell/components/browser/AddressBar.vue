@@ -20,7 +20,7 @@
         :disabled="!canGoBack"
         title="后退"
         aria-label="后退"
-        @click="invoke('nav.back', {})"
+        @click="invoke('nav_back', {})"
       >
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <polyline points="15 18 9 12 15 6" />
@@ -31,7 +31,7 @@
         :disabled="!canGoForward"
         title="前进"
         aria-label="前进"
-        @click="invoke('nav.forward', {})"
+        @click="invoke('nav_forward', {})"
       >
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <polyline points="9 18 15 12 9 6" />
@@ -41,7 +41,7 @@
         class="shell-nav-btn"
         :title="loading ? '停止加载' : '刷新'"
         :aria-label="loading ? '停止加载' : '刷新'"
-        @click="loading ? invoke('nav.stop', {}) : invoke('nav.reload', {})"
+        @click="loading ? invoke('nav_stop', {}) : invoke('nav_reload', {})"
       >
         <span v-if="loading" class="text-sm leading-none">×</span>
         <svg v-else width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -318,7 +318,7 @@
         :class="cn('shell-nav-btn', devToolsOpen && 'active')"
         :title="devToolsOpen ? '关闭开发者工具（F12；右键切换停靠位置）' : '打开开发者工具（F12；右键切换停靠位置）'"
         aria-label="开发者工具"
-        @click="invoke('devtools.toggle', {})"
+        @click="invoke('devtools_toggle', {})"
         @contextmenu.prevent="openToolbarItemMenu('devtools', $event)"
       >
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -457,7 +457,7 @@ function resetAddressValue(): void {
 }
 
 async function resetZoom(): Promise<void> {
-  await store.invoke('nav.zoom', { action: 'reset' })
+  await store.invoke('nav_zoom', { action: 'reset' })
 }
 
 async function invoke<C extends CommandName>(

@@ -346,6 +346,6 @@ const uiScaleOptions = UI_SCALE_STEPS
 
 function chooseUiScale(value: number): void {
   const scale: UiScale = normalizeUiScale(value)
-  void store.invoke('ui.setScale', { scale })
+  void store.invoke('ui_setScale', { scale })
 }
 </script>

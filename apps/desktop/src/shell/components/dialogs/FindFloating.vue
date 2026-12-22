@@ -68,7 +68,7 @@ const findHint = computed(() => {
   return `${find.value.activeMatchOrdinal} / ${find.value.matches}`
 })
 
-// 外部（如 find.start 带初始词）更新 query 时同步输入框，同时避免打断用户连续键入。
+// 外部（如 find_start 带初始词）更新 query 时同步输入框，同时避免打断用户连续键入。
 watch(
   () => find.value.query,
   (query) => {

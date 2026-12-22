@@ -62,7 +62,7 @@ export function useIdentities() {
   }
 
   async function loadEditorProfiles(): Promise<void> {
-    const result = await store.invoke('proxy.profile.list', {})
+    const result = await store.invoke('proxy_profile_list', {})
     editorProfiles.value = result?.profiles ?? []
   }
 
@@ -70,7 +70,7 @@ export function useIdentities() {
     await store.closeIdentitySwitcher()
     await store.selectSessionView()
     if (activeSession.value?.id !== sessionId) {
-      await store.invoke('session.switch', { sessionId })
+      await store.invoke('session_switch', { sessionId })
     }
   }
 
@@ -130,7 +130,7 @@ export function useIdentities() {
     const mode = editorState?.mode
     if (mode === 'create') {
       const userAgent = editor.userAgent.trim()
-      const result = await store.invoke('session.create', {
+      const result = await store.invoke('session_create', {
         name: editor.name.trim(),
         color: editor.color,
         proxy: buildProxyInput(),
@@ -145,7 +145,7 @@ export function useIdentities() {
     }
     const sessionId = editorState?.sessionId
     if (sessionId === undefined) return
-    const result = await store.invoke('session.update', {
+    const result = await store.invoke('session_update', {
       sessionId,
       patch: {
         name: editor.name.trim(),
@@ -168,7 +168,7 @@ export function useIdentities() {
 
   async function openSessionInNewWindow(sessionId: string): Promise<void> {
     await store.closeIdentitySwitcher()
-    await store.invoke('app.newWindow', { sessionId })
+    await store.invoke('app_newWindow', { sessionId })
   }
 
   /** 删除身份：main 先生成安全决定浮层，人确认后才真正删除。 */
@@ -176,15 +176,15 @@ export function useIdentities() {
     const session = activeSession.value
     if (session === null) return
     await store.closeIdentitySwitcher()
-    await store.invoke('session.delete', { sessionId: session.id })
+    await store.invoke('session_delete', { sessionId: session.id })
   }
 
   async function togglePinSession(sessionId: string): Promise<void> {
-    await store.invoke('session.togglePin', { sessionId })
+    await store.invoke('session_togglePin', { sessionId })
   }
 
   async function reorderSession(sessionId: string, toIndex: number): Promise<void> {
-    await store.invoke('session.reorder', { sessionId, toIndex })
+    await store.invoke('session_reorder', { sessionId, toIndex })
   }
 
   /** 执行拖拽放置：支持同组调序以及跨分隔线自动切换固定态并落位。 */
@@ -196,11 +196,11 @@ export function useIdentities() {
     const plan = computeSessionDropPlan(sessions.value, dragSessionId, targetSessionId, edge)
     if (plan === null) return
     if (plan.togglePin) {
-      const toggled = await store.invoke('session.togglePin', { sessionId: dragSessionId })
+      const toggled = await store.invoke('session_togglePin', { sessionId: dragSessionId })
       if (toggled === null) return
     }
     if (plan.toIndex !== null) {
-      await store.invoke('session.reorder', { sessionId: dragSessionId, toIndex: plan.toIndex })
+      await store.invoke('session_reorder', { sessionId: dragSessionId, toIndex: plan.toIndex })
     }
   }
 
@@ -216,7 +216,7 @@ export function useIdentities() {
   }
 
   function openSessionMenu(sessionId: string): void {
-    void store.invoke('session.showMenu', { sessionId })
+    void store.invoke('session_showMenu', { sessionId })
   }
 
   return {

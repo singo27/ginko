@@ -7,7 +7,7 @@ import type { BookmarkNotify } from './helpers'
 import { faviconsForUrls, resolveBookmarkTarget } from './helpers'
 
 export function bindBookmarkRecords(ctx: Context, notify: BookmarkNotify): void {
-  ctx.capabilities.bind('bookmark.list', async (input, inv) => {
+  ctx.capabilities.bind('bookmark_list', async (input, inv) => {
     const target = resolveBookmarkTarget(ctx, input)
     const records = ctx.core.store.listBookmarks(target)
     const activeSessionId =
@@ -32,7 +32,7 @@ export function bindBookmarkRecords(ctx: Context, notify: BookmarkNotify): void 
         : {}),
     }
   })
-  ctx.capabilities.bind('bookmark.add', async (input) => {
+  ctx.capabilities.bind('bookmark_add', async (input) => {
     const target = resolveBookmarkTarget(ctx, input)
     const sessionId = target.scope === 'global' ? null : target.sessionId
     if (!isAllowedNavigationUrl(input.url)) {
@@ -99,7 +99,7 @@ export function bindBookmarkRecords(ctx: Context, notify: BookmarkNotify): void 
       },
     }
   })
-  ctx.capabilities.bind('bookmark.remove', async (input) => {
+  ctx.capabilities.bind('bookmark_remove', async (input) => {
     const node = ctx.core.store.getBookmarkNode(input.bookmarkId)
     if (node !== null) {
       ctx.core.store.removeBookmarkNode(input.bookmarkId)

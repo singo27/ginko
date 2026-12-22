@@ -87,7 +87,7 @@ export function buildFolderMenuTemplate(options: {
 export function showFolderMenu(
   ctx: Context,
   windowId: string,
-  input: CommandInput<'bookmark.openFolderMenu'>,
+  input: CommandInput<'bookmark_openFolderMenu'>,
 ): { ok: true } {
   const state = ctx.windowManager.windows.get(windowId)
   if (state === undefined) throw new GinkoError('INVALID_INPUT', '窗口不存在')
@@ -134,7 +134,7 @@ export function showFolderMenu(
     const latest = ctx.windowManager.windows.get(windowId)
     if (latest === undefined || latest.sessionId === null) return
     if (folder.scope === 'session' && latest.sessionId !== folder.sessionId) return
-    ctx.core.runHuman('nav.go', { input: url }, windowId)
+    ctx.core.runHuman('nav_go', { input: url }, windowId)
   }
   const template = buildFolderMenuTemplate({
     folderId: folder.id,
@@ -154,7 +154,7 @@ export function showFolderMenu(
 async function exportHtml(
   ctx: Context,
   windowId: string,
-  input: CommandInput<'bookmark.exportHtml'>,
+  input: CommandInput<'bookmark_exportHtml'>,
 ): Promise<{ ok: boolean; path?: string }> {
   const state = ctx.windowManager.windows.get(windowId)
   const activeSessionId = state?.sessionId ?? null
@@ -199,7 +199,7 @@ async function exportHtml(
 }
 
 export function bindBookmarkTree(ctx: Context, notify: BookmarkNotify): void {
-  ctx.capabilities.bind('bookmark.tree', (input, inv) => {
+  ctx.capabilities.bind('bookmark_tree', (input, inv) => {
     const target = resolveBookmarkTarget(ctx, input)
     const nodes = ctx.core.store.listBookmarkTree(target)
     const activeSessionId =
@@ -217,7 +217,7 @@ export function bindBookmarkTree(ctx: Context, notify: BookmarkNotify): void {
         : {}),
     }
   })
-  ctx.capabilities.bind('bookmark.createFolder', (input) => {
+  ctx.capabilities.bind('bookmark_createFolder', (input) => {
     const target = resolveBookmarkTarget(ctx, input)
     const sessionId = target.scope === 'global' ? null : target.sessionId
     const node = ctx.core.store.createBookmarkFolder({
@@ -231,7 +231,7 @@ export function bindBookmarkTree(ctx: Context, notify: BookmarkNotify): void {
     notify(sessionId)
     return { node: toView(node) }
   })
-  ctx.capabilities.bind('bookmark.update', (input) => {
+  ctx.capabilities.bind('bookmark_update', (input) => {
     if (input.url !== undefined) {
       if (!isAllowedNavigationUrl(input.url)) throw new GinkoError('INVALID_INPUT', '书签 URL 只允许 http(s)')
       if (input.url.length > MAX_PAGE_URL_CHARS) {
@@ -246,7 +246,7 @@ export function bindBookmarkTree(ctx: Context, notify: BookmarkNotify): void {
     notify(node.sessionId)
     return { node: toView(node) }
   })
-  ctx.capabilities.bind('bookmark.move', (input) => {
+  ctx.capabilities.bind('bookmark_move', (input) => {
     const before = ctx.core.store.getBookmarkNode(input.bookmarkId)
     const node = ctx.core.store.moveBookmarkNode(
       input.bookmarkId,
@@ -269,6 +269,6 @@ export function bindBookmarkTree(ctx: Context, notify: BookmarkNotify): void {
     notify(node.sessionId)
     return { node: toView(node) }
   })
-  ctx.capabilities.bind('bookmark.exportHtml', (input, inv) => exportHtml(ctx, inv.windowId, input))
-  ctx.capabilities.bind('bookmark.openFolderMenu', (input, inv) => showFolderMenu(ctx, inv.windowId, input))
+  ctx.capabilities.bind('bookmark_exportHtml', (input, inv) => exportHtml(ctx, inv.windowId, input))
+  ctx.capabilities.bind('bookmark_openFolderMenu', (input, inv) => showFolderMenu(ctx, inv.windowId, input))
 }

@@ -1,7 +1,7 @@
 /**
  * 平台包启动路径（M2 D1 / P1；`0064` 升级为显式 `activeVersions[id]` 钉版启动）。
  *
- * `pkg.start`、重启重放、`pkg.upgrade` 与 `pkg.rollback` 共用本模块，保证永不绕过 I24：
+ * `pkg_start`、重启重放、`pkg_upgrade` 与 `pkg_rollback` 共用本模块，保证永不绕过 I24：
  * 显式活跃版本（缺省回退磁盘最新）→ registry 期望哈希校验 → 组件图运行时挂载 → 首次 TOFU 记录。
  */
 import { readdir } from 'node:fs/promises'

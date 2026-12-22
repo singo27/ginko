@@ -244,11 +244,11 @@ limits:
 `
 
 const TOOL_PACKAGE_TOOLS = `tools:
-  - name: alpha.compass.getShopInfo
+  - name: alpha_compass_getShopInfo
     uses: endpoint:compass.get_shop_info
-  - name: alpha.compass.collectFinanceAnalysis
+  - name: alpha_compass_collectFinanceAnalysis
     uses: script:compass-finance-analysis
-  - name: alpha.compass.identity
+  - name: alpha_compass_identity
     uses: identity:compass
 `
 
@@ -277,10 +277,10 @@ describe('packages plugin runtime wiring', () => {
     const root = createTempDir()
     const host = createHost(root)
 
-    // 零内置底座：未安装任何包时，投影显式给出空集合，pkg.start 返回 NOT_FOUND。
+    // 零内置底座：未安装任何包时，投影显式给出空集合，pkg_start 返回 NOT_FOUND。
     expect(readAppProjection(host)).toMatchObject({ startedPackageIds: [], packageGraphs: [], installedPackages: [] })
 
-    const err = await catchErrorFrom(invoke(host, 'pkg.start', 'alpha'))
+    const err = await catchErrorFrom(invoke(host, 'pkg_start', 'alpha'))
     expect(err).toBeInstanceOf(GinkoError)
     if (!(err instanceof GinkoError)) throw new Error('预期 GinkoError')
     expect(err.code).toBe('NOT_FOUND')
@@ -293,7 +293,7 @@ describe('packages plugin runtime wiring', () => {
     writePackage(root, 'alpha@1.0.0', REQUIRED_EXTERNAL_MANIFEST)
     const host = createHost(root)
 
-    const error = await catchErrorFrom(invoke(host, 'pkg.start', 'alpha'))
+    const error = await catchErrorFrom(invoke(host, 'pkg_start', 'alpha'))
     expect(error).toBeInstanceOf(GinkoError)
     if (!(error instanceof GinkoError)) throw new Error('预期 GinkoError')
     expect(error.code).toBe('PACKAGE_DEPENDENCY_MISSING')
@@ -308,7 +308,7 @@ describe('packages plugin runtime wiring', () => {
     writePackage(root, 'alpha@1.0.0', PLATFORM_ONLY_MANIFEST)
     const host = createHost(root)
 
-    await expect(invoke(host, 'pkg.start', 'alpha')).resolves.toEqual({ ok: true })
+    await expect(invoke(host, 'pkg_start', 'alpha')).resolves.toEqual({ ok: true })
     expect(host.settings.get(STARTED_PACKAGES_SETTING_KEY)).toEqual(['alpha'])
     expect(host.audits).toEqual([{ type: 'package_started', packageId: 'alpha' }])
 
@@ -329,10 +329,10 @@ describe('packages plugin runtime wiring', () => {
     expect(graph.frozenDeps).toEqual({})
 
     // 重复 start 幂等：状态与审计不重复。
-    await expect(invoke(host, 'pkg.start', 'alpha')).resolves.toEqual({ ok: true })
+    await expect(invoke(host, 'pkg_start', 'alpha')).resolves.toEqual({ ok: true })
     expect(host.audits).toHaveLength(1)
 
-    await expect(invoke(host, 'pkg.stop', 'alpha')).resolves.toEqual({ ok: true })
+    await expect(invoke(host, 'pkg_stop', 'alpha')).resolves.toEqual({ ok: true })
     expect(host.settings.get(STARTED_PACKAGES_SETTING_KEY)).toEqual([])
     // 停包后快照为空：投影不残留已停包的 active 节点（已安装包仍在 installedPackages 中）。
     expect(readAppProjection(host)).toMatchObject({ startedPackageIds: [], packageGraphs: [] })
@@ -344,7 +344,7 @@ describe('packages plugin runtime wiring', () => {
     writePackage(root, 'alpha@1.0.0', PLATFORM_ONLY_MANIFEST)
     const host = createHost(root)
 
-    await expect(invoke(host, 'pkg.start', 'alpha')).resolves.toEqual({ ok: true })
+    await expect(invoke(host, 'pkg_start', 'alpha')).resolves.toEqual({ ok: true })
     const graph = readAppProjection(host).packageGraphs?.[0]
     if (graph === undefined) throw new Error('预期 packageGraphs 含一个包快照')
 
@@ -356,7 +356,7 @@ describe('packages plugin runtime wiring', () => {
     expect(registry.packages['alpha@1.0.0']?.recordedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/)
 
     const before = readFileSync(registryPath(root), 'utf8')
-    await expect(invoke(host, 'pkg.start', 'alpha')).resolves.toEqual({ ok: true })
+    await expect(invoke(host, 'pkg_start', 'alpha')).resolves.toEqual({ ok: true })
     expect(readFileSync(registryPath(root), 'utf8')).toBe(before)
   })
 
@@ -366,12 +366,12 @@ describe('packages plugin runtime wiring', () => {
     const host = createHost(root)
 
     // 首次启动记录哈希，然后篡改包内容（追加一个文件）。
-    await expect(invoke(host, 'pkg.start', 'alpha')).resolves.toEqual({ ok: true })
+    await expect(invoke(host, 'pkg_start', 'alpha')).resolves.toEqual({ ok: true })
     const recorded = readRegistry(root).packages['alpha@1.0.0']
     if (recorded === undefined) throw new Error('预期 registry 有记录')
     writeFileSync(join(root, 'packages', 'alpha@1.0.0', 'injected.js'), 'console.log("tampered")\n')
 
-    const error = await catchErrorFrom(invoke(host, 'pkg.start', 'alpha'))
+    const error = await catchErrorFrom(invoke(host, 'pkg_start', 'alpha'))
     expect(error).toBeInstanceOf(GinkoError)
     if (!(error instanceof GinkoError)) throw new Error('预期 GinkoError')
     expect(error.code).toBe('PACKAGE_HASH_MISMATCH')
@@ -395,7 +395,7 @@ describe('packages plugin runtime wiring', () => {
       writeFileSync(registryPath(root), registry)
       const host = createHost(root)
 
-      const error = await catchErrorFrom(invoke(host, 'pkg.start', 'alpha'))
+      const error = await catchErrorFrom(invoke(host, 'pkg_start', 'alpha'))
       expect(error, registry).toBeInstanceOf(GinkoError)
       if (!(error instanceof GinkoError)) throw new Error('预期 GinkoError')
       expect(error.code, registry).toBe('PACKAGE_INVALID')
@@ -411,7 +411,7 @@ describe('packages plugin runtime wiring', () => {
     const host = createHost(root)
     host.control.failSetStarted = true
 
-    const error = await catchErrorFrom(invoke(host, 'pkg.start', 'alpha'))
+    const error = await catchErrorFrom(invoke(host, 'pkg_start', 'alpha'))
     expect(error).toBeInstanceOf(Error)
     expect(host.settings.has(STARTED_PACKAGES_SETTING_KEY)).toBe(false)
     expect(host.audits).toEqual([])
@@ -419,7 +419,7 @@ describe('packages plugin runtime wiring', () => {
     expect(readAppProjection(host)).toMatchObject({ startedPackageIds: [], packageGraphs: [] })
 
     host.control.failSetStarted = false
-    await expect(invoke(host, 'pkg.start', 'alpha')).resolves.toEqual({ ok: true })
+    await expect(invoke(host, 'pkg_start', 'alpha')).resolves.toEqual({ ok: true })
     expect(readAppProjection(host).packageGraphs).toHaveLength(1)
   })
 
@@ -428,7 +428,7 @@ describe('packages plugin runtime wiring', () => {
     writePackage(root, 'alpha@1.0.0', GATED_ORDER_MANIFEST)
     const host = createHost(root)
 
-    await expect(invoke(host, 'pkg.start', 'alpha')).resolves.toEqual({ ok: true })
+    await expect(invoke(host, 'pkg_start', 'alpha')).resolves.toEqual({ ok: true })
     const graph = readAppProjection(host).packageGraphs?.[0]
     if (graph === undefined) throw new Error('预期 packageGraphs 含一个包快照')
     expect(graph.activeNodes).toEqual(['compass.platform'])
@@ -445,21 +445,21 @@ describe('packages plugin runtime wiring', () => {
     })
     const host = createHost(root)
 
-    await expect(invoke(host, 'pkg.start', 'alpha')).resolves.toEqual({ ok: true })
+    await expect(invoke(host, 'pkg_start', 'alpha')).resolves.toEqual({ ok: true })
     const startedProjection = readAppProjection(host)
     expect(startedProjection.startedPackageIds).toEqual(['alpha'])
     const graph = startedProjection.packageGraphs?.[0]
     if (graph === undefined) throw new Error('预期 packageGraphs 含一个包快照')
 
     expect(graph.tools).toEqual([
-      { name: 'alpha.compass.getShopInfo', uses: 'endpoint:compass.get_shop_info', tier: 'read' },
-      { name: 'alpha.compass.collectFinanceAnalysis', uses: 'script:compass-finance-analysis', tier: 'act' },
-      { name: 'alpha.compass.identity', uses: 'identity:compass', tier: 'read' },
+      { name: 'alpha_compass_getShopInfo', uses: 'endpoint:compass.get_shop_info', tier: 'read' },
+      { name: 'alpha_compass_collectFinanceAnalysis', uses: 'script:compass-finance-analysis', tier: 'act' },
+      { name: 'alpha_compass_identity', uses: 'identity:compass', tier: 'read' },
     ])
     expect(graph.inactiveTools).toEqual([])
     expect(graph.toolIssues).toEqual([])
 
-    await expect(invoke(host, 'pkg.stop', 'alpha')).resolves.toEqual({ ok: true })
+    await expect(invoke(host, 'pkg_stop', 'alpha')).resolves.toEqual({ ok: true })
     // 停包后投影不残留工具：快照整体移除，壳层读到的是空列表。
     expect(readAppProjection(host)).toMatchObject({ startedPackageIds: [], packageGraphs: [] })
   })
@@ -470,7 +470,7 @@ describe('packages plugin runtime wiring', () => {
     writePackage(root, 'alpha@2.0.0', 'components: [\n')
     const host = createHost(root)
 
-    const error = await catchErrorFrom(invoke(host, 'pkg.start', 'alpha'))
+    const error = await catchErrorFrom(invoke(host, 'pkg_start', 'alpha'))
     expect(error).toBeInstanceOf(GinkoError)
     if (!(error instanceof GinkoError)) throw new Error('预期 GinkoError')
     expect(error.code).toBe('PACKAGE_INVALID')

@@ -96,7 +96,7 @@ describe('errors：统一错误形状', () => {
   it('ELEMENT_NOT_ACTIONABLE 可重试并携带预期 nextAction 与 details', () => {
     expect(ERROR_META.ELEMENT_NOT_ACTIONABLE).toEqual({
       retryable: true,
-      nextAction: 'dismiss covering overlay or scroll into view, then call page.snapshot and retry',
+      nextAction: 'dismiss covering overlay or scroll into view, then call page_snapshot and retry',
     })
     const err = ginkoErrorWithReason('ELEMENT_NOT_ACTIONABLE', 'element_occluded', 'covered by modal', {
       occludedBy: { tag: 'div', role: 'dialog', name: 'Modal' },
@@ -105,7 +105,7 @@ describe('errors：统一错误形状', () => {
       code: 'ELEMENT_NOT_ACTIONABLE',
       message: 'covered by modal',
       retryable: true,
-      nextAction: 'dismiss covering overlay or scroll into view, then call page.snapshot and retry',
+      nextAction: 'dismiss covering overlay or scroll into view, then call page_snapshot and retry',
       details: {
         reason: 'element_occluded',
         occludedBy: { tag: 'div', role: 'dialog', name: 'Modal' },
@@ -120,18 +120,18 @@ describe('errors：统一错误形状', () => {
     expect(ERROR_META.WAIT_TIMEOUT).toEqual({
       retryable: true,
       nextAction:
-        'inspect current page via page.snapshot or page.read, then retry page.wait with adjusted condition or timeoutMs',
+        'inspect current page via page_snapshot or page_read, then retry page_wait with adjusted condition or timeoutMs',
     })
-    const err = new GinkoError('WAIT_TIMEOUT', 'page.wait 等待条件超时', {
+    const err = new GinkoError('WAIT_TIMEOUT', 'page_wait 等待条件超时', {
       timeoutMs: 1_500,
       conditions: ['textGone', 'load'],
     })
     expect(toErrorPayload(err)).toEqual({
       code: 'WAIT_TIMEOUT',
-      message: 'page.wait 等待条件超时',
+      message: 'page_wait 等待条件超时',
       retryable: true,
       nextAction:
-        'inspect current page via page.snapshot or page.read, then retry page.wait with adjusted condition or timeoutMs',
+        'inspect current page via page_snapshot or page_read, then retry page_wait with adjusted condition or timeoutMs',
       details: { timeoutMs: 1_500, conditions: ['textGone', 'load'] },
     })
   })

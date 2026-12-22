@@ -41,7 +41,7 @@
 
 ### 5.2 五轴推导、仲裁与两段式几何
 
-- `slot/modality` 由 `band` 推导不可覆盖：`inline`→`chrome/none`（暂未实现拒）；`float`→`overlay/none|pointer`（崩 `drop`）；`modal`/`critical`→`overlay/window`（崩 `reload`，`critical` 挂起 `notice` 关后补发）。带 `decisionId` 浮层仅渲 `DecisionView` 回传 `ui.resolveDecision`。
+- `slot/modality` 由 `band` 推导不可覆盖：`inline`→`chrome/none`（暂未实现拒）；`float`→`overlay/none|pointer`（崩 `drop`）；`modal`/`critical`→`overlay/window`（崩 `reload`，`critical` 挂起 `notice` 关后补发）。带 `decisionId` 浮层仅渲 `DecisionView` 回传 `ui_resolveDecision`。
 - 仲裁：同槽同时刻一不相交 hull；嵌套必 `parentId`；无决定同键模态不叠，带决定模态可叠但下层 `inert`；冲突返 `INVALID_INPUT`/`CAPACITY` 不静默关（同键 toggle 除外）。
 - 几何两段式：渲染器只报 `reportSurfaceMetrics` 与拖拽 `moveSurface(delta)`，翻转夹取由 `main` 求解。
 

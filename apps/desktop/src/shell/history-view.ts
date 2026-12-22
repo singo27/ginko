@@ -2,7 +2,7 @@
 import type { HistorySummary } from '@ginko/contracts'
 
 /**
- * 历史条目视图（与 `history.search` 输出同构）。
+ * 历史条目视图（与 `history_search` 输出同构）。
  *
  * 类型从 `useRecords` 抽到这里，让纯展示组件只依赖纯函数模块，不反向依赖 composable。
  */

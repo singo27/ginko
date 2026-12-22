@@ -27,7 +27,7 @@ function createInput(overrides: Record<string, unknown> = {}) {
   return {
     clientId: 'harness:one',
     clientDisplayName: '运营主力 Claude',
-    capability: 'tab.open',
+    capability: 'tab_open',
     tier: 'act' as const,
     description: '在当前身份新开一个标签',
     args: { sessionId: SESSION, url: 'https://fxg.portal-alpha.com/goods', password: 'hunter2-secret' },
@@ -91,11 +91,11 @@ describe('ConfirmationService：六要素、去重与状态机', () => {
     const frozen = confirmations.beginConsume({
       confirmationId: created.record.id,
       clientId: 'harness:one',
-      capability: 'tab.open',
+      capability: 'tab_open',
       args: frozenArgs(),
       target: { sessionId: SESSION },
     })
-    expect(frozen.capability).toBe('tab.open')
+    expect(frozen.capability).toBe('tab_open')
     expect(frozen.args.password).toBe('hunter2-secret')
     expect(confirmations.get(created.record.id)?.status).toBe('consuming')
     confirmations.finishConsume(created.record.id)
@@ -105,7 +105,7 @@ describe('ConfirmationService：六要素、去重与状态机', () => {
       confirmations.beginConsume({
         confirmationId: created.record.id,
         clientId: 'harness:one',
-        capability: 'tab.open',
+        capability: 'tab_open',
         args: frozenArgs(),
         target: { sessionId: SESSION },
       }),
@@ -120,7 +120,7 @@ describe('ConfirmationService：六要素、去重与状态机', () => {
       confirmations.beginConsume({
         confirmationId: created.record.id,
         clientId: 'harness:one',
-        capability: 'tab.open',
+        capability: 'tab_open',
         args: { sessionId: SESSION, url: 'https://evil.example.com/' },
         target: { sessionId: SESSION },
       }),
@@ -129,7 +129,7 @@ describe('ConfirmationService：六要素、去重与状态机', () => {
       confirmations.beginConsume({
         confirmationId: created.record.id,
         clientId: 'harness:other',
-        capability: 'tab.open',
+        capability: 'tab_open',
         args: frozenArgs(),
         target: { sessionId: SESSION },
       }),
@@ -143,7 +143,7 @@ describe('ConfirmationService：六要素、去重与状态机', () => {
       confirmations.beginConsume({
         confirmationId: created.record.id,
         clientId: 'harness:one',
-        capability: 'tab.open',
+        capability: 'tab_open',
         args: frozenArgs(),
         target: { sessionId: SESSION },
       }),
@@ -197,11 +197,11 @@ describe('ConfirmationService：六要素、去重与状态机', () => {
     expect(() => confirmations.approve(staleCard.record.id, 'once')).toThrow(GinkoError)
   })
 
-  it('page.act.value 落库脱敏、内存冻结仍保留原文', () => {
+  it('page_act.value 落库脱敏、内存冻结仍保留原文', () => {
     const { store, confirmations } = setup()
     const created = confirmations.create(
       createInput({
-        capability: 'page.act',
+        capability: 'page_act',
         args: { tabId: 'tab_aaaaaaaaaaaaaaaaaaaaaaaaaa', kind: 'fill', ref: 'n1', value: 'CANARY_SECRET' },
         target: { sessionId: SESSION, tabId: 'tab_aaaaaaaaaaaaaaaaaaaaaaaaaa' },
         redactedArgsOverride: {
@@ -229,7 +229,7 @@ describe('ConfirmationService：六要素、去重与状态机', () => {
     const frozen = confirmations.beginConsume({
       confirmationId: created.record.id,
       clientId: 'harness:one',
-      capability: 'page.act',
+      capability: 'page_act',
       args: { tabId: 'tab_aaaaaaaaaaaaaaaaaaaaaaaaaa', kind: 'fill', ref: 'n1', value: 'CANARY_SECRET' },
       target: { sessionId: SESSION, tabId: 'tab_aaaaaaaaaaaaaaaaaaaaaaaaaa' },
     })
@@ -264,7 +264,7 @@ describe('ConfirmationService：六要素、去重与状态机', () => {
       confirmations.beginConsume({
         confirmationId: second.record.id,
         clientId: 'harness:one',
-        capability: 'tab.open',
+        capability: 'tab_open',
         args: { sessionId: SESSION, url: 'https://example.com/other' },
         target: { sessionId: SESSION },
       }),
@@ -274,7 +274,7 @@ describe('ConfirmationService：六要素、去重与状态机', () => {
       confirmations.beginConsume({
         confirmationId: second.record.id,
         clientId: 'harness:one',
-        capability: 'tab.open',
+        capability: 'tab_open',
         args: { sessionId: SESSION, url: 'https://example.com/other' },
         target: { sessionId: SESSION },
       })
@@ -284,7 +284,7 @@ describe('ConfirmationService：六要素、去重与状态机', () => {
     }
   })
 
-  it('不同 hmacKey 产出不同 params_hash；grant.request 点 once 被 INVALID_INPUT 拒绝', () => {
+  it('不同 hmacKey 产出不同 params_hash；grant_request 点 once 被 INVALID_INPUT 拒绝', () => {
     const store = new MemoryBrowserStore()
     const clock = new ManualClock(1_700_000_000_000)
     const grantsA = new GrantService({ store, clock })
@@ -294,7 +294,7 @@ describe('ConfirmationService：六要素、去重与状态机', () => {
     const created = confirmationsA.create(createInput() as never)
     const hashA = created.record.paramsHash
     const hashB = paramsHashOf(
-      'tab.open',
+      'tab_open',
       { sessionId: SESSION, url: 'https://fxg.portal-alpha.com/goods', password: 'hunter2-secret' },
       { sessionId: SESSION },
       keyB,
@@ -304,16 +304,16 @@ describe('ConfirmationService：六要素、去重与状态机', () => {
 
     const grantCard = confirmationsA.create(
       createInput({
-        capability: 'grant.request',
+        capability: 'grant_request',
         tier: 'read',
         args: {
-          capabilities: ['page.snapshot'],
+          capabilities: ['page_snapshot'],
           scope: { sessions: [SESSION], origins: ['https://example.com'] },
           reason: '分析页面',
         },
         target: { sessionId: SESSION, origin: 'https://example.com' },
         redactedArgsOverride: {
-          capabilities: ['page.snapshot'],
+          capabilities: ['page_snapshot'],
           sessions: [SESSION],
           origins: ['https://example.com'],
           reasonLength: 4,
@@ -364,17 +364,17 @@ describe('ConfirmationService：target 冻结借出代次', () => {
     const { confirmations } = setup()
     const created = confirmations.create(
       createInput({
-        capability: 'page.act',
+        capability: 'page_act',
         target: { sessionId: SESSION, tabId: 'tab_aaaaaaaaaaaaaaaaaaaaaaaaaa', lendGen: 2 },
       }) as never,
     )
     confirmations.approve(created.record.id, 'once')
-    const args = createInput({ capability: 'page.act' }).args as Record<string, unknown>
+    const args = createInput({ capability: 'page_act' }).args as Record<string, unknown>
     expect(() =>
       confirmations.beginConsume({
         confirmationId: created.record.id,
         clientId: 'harness:one',
-        capability: 'page.act',
+        capability: 'page_act',
         args,
         target: { sessionId: SESSION, tabId: 'tab_aaaaaaaaaaaaaaaaaaaaaaaaaa', lendGen: 3 },
       }),

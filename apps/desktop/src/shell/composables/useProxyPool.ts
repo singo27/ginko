@@ -59,9 +59,9 @@ export function useProxyPool() {
   const store = useShellStore()
 
   async function load(): Promise<void> {
-    const listed = await store.invoke('proxy.profile.list', {})
+    const listed = await store.invoke('proxy_profile_list', {})
     profiles.value = listed?.profiles ?? []
-    const settings = await store.invoke('settings.get', {})
+    const settings = await store.invoke('settings_get', {})
     const software = settings?.softwareProxy
     softwareMode.value = software?.mode ?? 'system'
     softwareProfileId.value = software?.mode === 'profile' ? software.profileId : ''
@@ -73,7 +73,7 @@ export function useProxyPool() {
       await load()
       return
     }
-    await store.invoke('settings.update', { patch: { softwareProxy: softwareInput() } })
+    await store.invoke('settings_update', { patch: { softwareProxy: softwareInput() } })
     await load()
   }
 
@@ -87,7 +87,7 @@ export function useProxyPool() {
     }
     try {
       const credential = readCredential(draft.username, draft.password)
-      const result = await store.invoke('proxy.profile.create', {
+      const result = await store.invoke('proxy_profile_create', {
         name,
         protocol: draft.protocol,
         host,
@@ -127,7 +127,7 @@ export function useProxyPool() {
     try {
       const { host, port } = parseEndpoint(editEndpoint.value)
       const credential = editClearCredential.value ? null : readCredential(editUsername.value, editPassword.value)
-      const result = await store.invoke('proxy.profile.update', {
+      const result = await store.invoke('proxy_profile_update', {
         profileId,
         patch: { name: editName.value.trim(), host, port },
         ...(credential !== undefined ? { credential } : {}),
@@ -143,7 +143,7 @@ export function useProxyPool() {
   }
 
   async function removeProfile(profileId: string): Promise<void> {
-    const result = await store.invoke('proxy.profile.delete', { profileId })
+    const result = await store.invoke('proxy_profile_delete', { profileId })
     if (result !== null) {
       if (softwareProfileId.value === profileId) softwareProfileId.value = ''
       await load()

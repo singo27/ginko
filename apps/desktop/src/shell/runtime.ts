@@ -99,7 +99,7 @@ function reportRendererIssue(level: 'warn' | 'error', event: string, error: unkn
   const stack = error instanceof Error ? error.stack?.split('\n').slice(1, 4).join('\n') : undefined
   try {
     void getBridge()
-      .invoke('shell.reportError', {
+      .invoke('shell_reportError', {
         level,
         event,
         message: message.slice(0, 500),

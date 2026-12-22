@@ -376,7 +376,7 @@ describe('WindowHost 系统窗口按钮（titleBarOverlay）主题同步', () =>
     await flushAsync()
 
     expect(invokeSpy).toHaveBeenCalledTimes(1)
-    expect(invokeSpy).toHaveBeenLastCalledWith('layout.updateWindowControls', THEME_CHROME_PALETTE.light)
+    expect(invokeSpy).toHaveBeenLastCalledWith('layout_updateWindowControls', THEME_CHROME_PALETTE.light)
 
     // 再次触发 platform 监听（如快照重连）：因上次失败已回滚去重键，同一浅色载荷可成功重发
     store.snapshot = null
@@ -385,7 +385,7 @@ describe('WindowHost 系统窗口按钮（titleBarOverlay）主题同步', () =>
     await flushAsync()
 
     expect(invokeSpy).toHaveBeenCalledTimes(2)
-    expect(invokeSpy).toHaveBeenLastCalledWith('layout.updateWindowControls', THEME_CHROME_PALETTE.light)
+    expect(invokeSpy).toHaveBeenLastCalledWith('layout_updateWindowControls', THEME_CHROME_PALETTE.light)
 
     // 第 2 次已成功缓存去重键：即使再次重连且配色未变化，也不再重复发送 IPC
     store.snapshot = null

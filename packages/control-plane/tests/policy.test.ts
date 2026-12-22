@@ -25,7 +25,7 @@ function makeGrant(overrides: Partial<Grant> = {}): Grant {
       origins: ['https://*.portal-alpha.com'],
       entities: [],
     },
-    capabilities: ['page.navigate', 'tab.requestLend', 'session.status'],
+    capabilities: ['page_navigate', 'tab_requestLend', 'session_status'],
     constraints: {},
     presence: 'none',
     expiresAt: null,
@@ -39,7 +39,7 @@ function makeRequest(overrides: Partial<PolicyRequest> = {}): PolicyRequest {
   return {
     clientId: 'harness:one',
     clientKind: 'harness',
-    capability: 'page.navigate',
+    capability: 'page_navigate',
     tier: 'act',
     requiresTarget: true,
     target: {
@@ -69,7 +69,7 @@ describe('策略引擎：决策矩阵', () => {
   })
 
   it('read 越界立即拒绝（不弹卡），命中 Grant 则放行', () => {
-    const request = makeRequest({ tier: 'read', capability: 'session.status' })
+    const request = makeRequest({ tier: 'read', capability: 'session_status' })
     expect(evaluatePolicy(request, [])).toEqual({ decision: 'deny', reason: 'no_grant_read' })
     expect(evaluatePolicy(request, [makeGrant()])).toEqual({
       decision: 'allow',
@@ -109,7 +109,7 @@ describe('策略引擎：决策矩阵', () => {
       decision: 'confirmation',
       reason: 'out_of_scope',
     })
-    expect(evaluatePolicy(base, [makeGrant({ capabilities: ['session.status'] })])).toEqual({
+    expect(evaluatePolicy(base, [makeGrant({ capabilities: ['session_status'] })])).toEqual({
       decision: 'confirmation',
       reason: 'out_of_scope',
     })
@@ -175,7 +175,7 @@ describe('策略引擎：决策矩阵', () => {
   it('scheduler 只持有计划专属 Grant 时按普通客户端求值', () => {
     const grant = makeGrant({
       clientId: 'scheduler:plan_1',
-      capabilities: ['script.run'],
+      capabilities: ['script_run'],
       scope: { sessions: ['ses_aaaaaaaaaaaaaaaaaaaaaaaaaa'], origins: 'all', entities: [] },
       source: 'plan',
       plan: { planId: 'plan_1', scriptIds: ['alpha.compass-goods-daily'], maxLookbackDays: 7 },
@@ -185,7 +185,7 @@ describe('策略引擎：决策矩阵', () => {
         makeRequest({
           clientId: 'scheduler:plan_1',
           clientKind: 'scheduler',
-          capability: 'script.run',
+          capability: 'script_run',
           tier: 'act',
           target: { sessionId: 'ses_aaaaaaaaaaaaaaaaaaaaaaaaaa' },
         }),

@@ -2,7 +2,7 @@
  * MCP Tasks 双模（`docs/design/02-control/mcp-protocol.md` §5）：
  * - modern `server/discover` 协商（只有 Tasks 开关打开才声明 `io.modelcontextprotocol/tasks`）；
  * - legacy `initialize` 回显客户端代次（不固定 modern 修订）；
- * - `_meta` 声明判定 → `alpha.import.file` 任务状态机 `working ⇄ input_required → completed / failed / cancelled`；
+ * - `_meta` 声明判定 → `alpha_import_file` 任务状态机 `working ⇄ input_required → completed / failed / cancelled`；
  * - 未声明 Tasks 的客户端 → 轮询降级（`CONFIRMATION_REQUIRED` + 确认卡 + 带 `confirmationId` 重调）；
  * - 批准后续跑（不死锁）、拒绝 / 过期 / 取消 / 断连都收口到终态。
  *
@@ -47,7 +47,7 @@ function confirmationRequired(confirmationId: string, precheck?: Record<string, 
       code: 'CONFIRMATION_REQUIRED',
       message: '等待人批准',
       retryable: false,
-      nextAction: 'poll confirmation.status',
+      nextAction: 'poll confirmation_status',
       details: {
         confirmationId,
         inboxHint: 'Ginko 全局收件箱',
@@ -58,7 +58,7 @@ function confirmationRequired(confirmationId: string, precheck?: Record<string, 
 }
 
 const IMPORT_CAPABILITY: CapabilityInfo = {
-  id: 'alpha.import.file',
+  id: 'alpha_import_file',
   tier: 'data.write',
   description: '导入本地文件',
   humanOnly: false,
@@ -315,9 +315,9 @@ describe('MCP modern / legacy 协商', () => {
       tools: Array<{ name: string; taskSupport?: string }>
     }
     expect(listedResult.resultType).toBe('complete')
-    expect(listedResult.tools.find((t) => t.name === 'alpha.import.file')?.taskSupport).toBe('optional')
+    expect(listedResult.tools.find((t) => t.name === 'alpha_import_file')?.taskSupport).toBe('optional')
     const called = await client.request('tools/call', {
-      name: 'alpha.import.file',
+      name: 'alpha_import_file',
       arguments: { entityRef: 'e', path: '/p.csv' },
     })
     expect(called['result']).toMatchObject({ resultType: 'complete', isError: false })
@@ -359,7 +359,7 @@ describe('MCP modern / legacy 协商', () => {
 
     const client = await McpTestClient.connect(socketPath)
     const dispose = registry.register({
-      id: 'alpha.query',
+      id: 'alpha_query',
       tier: 'read',
       targetKind: 'entity',
       description: '动态查询工具',
@@ -377,8 +377,8 @@ describe('MCP modern / legacy 协商', () => {
 
     const listed = await client.request('tools/list', {})
     const tools = (listed['result'] as { tools: Array<{ name: string; taskSupport?: string }> }).tools
-    expect(tools.find((t) => t.name === 'alpha.query')).toBeDefined()
-    expect(tools.find((t) => t.name === 'alpha.query')?.taskSupport).toBeUndefined()
+    expect(tools.find((t) => t.name === 'alpha_query')).toBeDefined()
+    expect(tools.find((t) => t.name === 'alpha_query')?.taskSupport).toBeUndefined()
 
     dispose()
     const removedNotif = await client.waitForNotification()
@@ -386,7 +386,7 @@ describe('MCP modern / legacy 协商', () => {
   })
 })
 
-describe('MCP Tasks 状态机（alpha.import.file）', () => {
+describe('MCP Tasks 状态机（alpha_import_file）', () => {
   it('未声明 _meta → 轮询降级：CONFIRMATION_REQUIRED → 确认后带 confirmationId 重调成功', async () => {
     const script: GateScript = ({ confirmationId, rawInput }) => {
       if (confirmationId === undefined && rawInput['confirmationId'] === undefined) {
@@ -398,7 +398,7 @@ describe('MCP Tasks 状态机（alpha.import.file）', () => {
     const client = await McpTestClient.connect(harness.socketPath)
     const args = { entityRef: 'workspace.shop:shp_01', path: '/tmp/订单.csv' }
 
-    const first = await client.request('tools/call', { name: 'alpha.import.file', arguments: args })
+    const first = await client.request('tools/call', { name: 'alpha_import_file', arguments: args })
     const firstResult = first['result'] as { isError: boolean; content: Array<{ text: string }> }
     expect(firstResult.isError).toBe(true)
     expect(JSON.parse(firstResult.content[0]!.text)).toMatchObject({
@@ -407,7 +407,7 @@ describe('MCP Tasks 状态机（alpha.import.file）', () => {
     })
 
     const retried = await client.request('tools/call', {
-      name: 'alpha.import.file',
+      name: 'alpha_import_file',
       arguments: { ...args, confirmationId: 'conf_poll_1' },
     })
     const retriedResult = retried['result'] as { isError: boolean; content: Array<{ text: string }> }
@@ -440,7 +440,7 @@ describe('MCP Tasks 状态机（alpha.import.file）', () => {
     })
     const client = await McpTestClient.connect(harness.socketPath)
     const created = await client.request('tools/call', {
-      name: 'alpha.import.file',
+      name: 'alpha_import_file',
       arguments: { entityRef: 'workspace.shop:shp_01', path: '/tmp/订单.csv' },
       _meta: TASKS_META,
     })
@@ -480,7 +480,7 @@ describe('MCP Tasks 状态机（alpha.import.file）', () => {
     const harness = await startServer({ script, lookupConfirmation: () => ({ status: 'pending' }) })
     const client = await McpTestClient.connect(harness.socketPath)
     const created = await client.request('tools/call', {
-      name: 'alpha.import.file',
+      name: 'alpha_import_file',
       arguments: { entityRef: 'workspace.shop:shp_01', path: '/tmp/订单.csv' },
       _meta: TASKS_META,
     })
@@ -490,7 +490,7 @@ describe('MCP Tasks 状态机（alpha.import.file）', () => {
       (waiting['inputRequests'] as Record<string, { params: Record<string, unknown> }>)['confirmation']!.params,
     ).toMatchObject({
       confirmationId: 'conf_precheck_1',
-      capability: 'alpha.import.file',
+      capability: 'alpha_import_file',
       precheck: precheckPayload,
     })
   })
@@ -501,7 +501,7 @@ describe('MCP Tasks 状态机（alpha.import.file）', () => {
     const harness = await startServer({ script, lookupConfirmation: () => state })
     const client = await McpTestClient.connect(harness.socketPath)
     const created = await client.request('tools/call', {
-      name: 'alpha.import.file',
+      name: 'alpha_import_file',
       arguments: { entityRef: 'workspace.shop:shp_01', path: '/tmp/订单.csv' },
       _meta: TASKS_META,
     })
@@ -517,7 +517,7 @@ describe('MCP Tasks 状态机（alpha.import.file）', () => {
     const harness = await startServer({ script, lookupConfirmation: () => ({ status: 'pending' }) })
     const client = await McpTestClient.connect(harness.socketPath)
     const created = await client.request('tools/call', {
-      name: 'alpha.import.file',
+      name: 'alpha_import_file',
       arguments: { entityRef: 'workspace.shop:shp_01', path: '/tmp/订单.csv' },
       _meta: TASKS_META,
     })
@@ -543,7 +543,7 @@ describe('MCP Tasks 状态机（alpha.import.file）', () => {
     })
     const client = await McpTestClient.connect(harness.socketPath)
     const created = await client.request('tools/call', {
-      name: 'alpha.import.file',
+      name: 'alpha_import_file',
       arguments: { entityRef: 'workspace.shop:shp_01', path: '/tmp/订单.csv' },
       _meta: TASKS_META,
     })
@@ -552,7 +552,7 @@ describe('MCP Tasks 状态机（alpha.import.file）', () => {
     const cancelled = await client.request('tasks/cancel', { taskId, _meta: TASKS_META })
     expect((cancelled['result'] as Record<string, unknown>)['resultType']).toBe('complete')
     await waitForTaskStatus(client, taskId, 'cancelled')
-    expect(harness.warnings).toContain('confirmation.reject.failed')
+    expect(harness.warnings).toContain('confirmation_reject.failed')
   })
 
   it('tasks/cancel 真的 abort 执行中的导入（H4：不是只标状态）', async () => {
@@ -564,7 +564,7 @@ describe('MCP Tasks 状态机（alpha.import.file）', () => {
     const harness = await startServer({ script, lookupConfirmation: () => ({ status: 'pending' }) })
     const client = await McpTestClient.connect(harness.socketPath)
     const created = await client.request('tools/call', {
-      name: 'alpha.import.file',
+      name: 'alpha_import_file',
       arguments: { entityRef: 'workspace.shop:shp_01', path: '/tmp/订单.csv' },
       _meta: TASKS_META,
     })
@@ -582,7 +582,7 @@ describe('MCP Tasks 状态机（alpha.import.file）', () => {
     const harness = await startServer({ script, lookupConfirmation: () => ({ status: 'pending' }) })
     const client = await McpTestClient.connect(harness.socketPath)
     const created = await client.request('tools/call', {
-      name: 'alpha.import.file',
+      name: 'alpha_import_file',
       arguments: { entityRef: 'workspace.shop:shp_01', path: '/tmp/订单.csv' },
       _meta: TASKS_META,
     })
@@ -604,14 +604,14 @@ describe('活跃任务上限与主动清扫（H5 / L3）', () => {
     const client = await McpTestClient.connect(harness.socketPath)
     for (let index = 0; index < MAX_ACTIVE_TASKS_PER_CONNECTION; index += 1) {
       const created = await client.request('tools/call', {
-        name: 'alpha.import.file',
+        name: 'alpha_import_file',
         arguments: { entityRef: 'workspace.shop:shp_01', path: '/tmp/订单.csv' },
         _meta: TASKS_META,
       })
       expect((created['result'] as Record<string, unknown>)['resultType']).toBe('task')
     }
     const overflow = await client.request('tools/call', {
-      name: 'alpha.import.file',
+      name: 'alpha_import_file',
       arguments: { entityRef: 'workspace.shop:shp_01', path: '/tmp/订单.csv' },
       _meta: TASKS_META,
     })
@@ -625,8 +625,8 @@ describe('活跃任务上限与主动清扫（H5 / L3）', () => {
   it('sweepStale 收口长时间无进展的在途任务（TTL 不再只被动 prune）', () => {
     let now = 1_700_000_000_000
     const store = new McpTaskStore({ now: () => now })
-    const first = store.create({ capability: 'alpha.import.file', clientId: 'c1', connectionId: 'conn_1', args: {} })
-    const second = store.create({ capability: 'alpha.import.file', clientId: 'c1', connectionId: 'conn_1', args: {} })
+    const first = store.create({ capability: 'alpha_import_file', clientId: 'c1', connectionId: 'conn_1', args: {} })
+    const second = store.create({ capability: 'alpha_import_file', clientId: 'c1', connectionId: 'conn_1', args: {} })
     expect(store.activeCount()).toBe(2)
     expect(store.activeCount('conn_1')).toBe(2)
     expect(store.activeCount('conn_2')).toBe(0)

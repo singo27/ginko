@@ -94,16 +94,16 @@ function setup(options: { lastActValue?: { value?: string }; evaluateSessions?: 
   const registry = new CapabilityRegistry().loadCatalog(M1_CAPABILITY_SPECS)
   for (const spec of M1_CAPABILITY_SPECS) {
     registry.bind(spec.id, ((input: unknown, ctx: { clientId: string; windowId: string }) => {
-      if (spec.id === 'page.act') {
+      if (spec.id === 'page_act') {
         lastAct.value = (input as { value?: string }).value
         return { ok: true, interceptedWrites: [] }
       }
-      if (spec.id === 'session.list') return { sessions: [] }
-      if (spec.id === 'tab.list') return { tabs: [] }
-      if (spec.id === 'bookmark.list') return { bookmarks: [] }
-      if (spec.id === 'history.search') return { entries: [] }
-      if (spec.id === 'download.list') return { downloads: [] }
-      if (spec.id === 'page.snapshot') {
+      if (spec.id === 'session_list') return { sessions: [] }
+      if (spec.id === 'tab_list') return { tabs: [] }
+      if (spec.id === 'bookmark_list') return { bookmarks: [] }
+      if (spec.id === 'history_search') return { entries: [] }
+      if (spec.id === 'download_list') return { downloads: [] }
+      if (spec.id === 'page_snapshot') {
         return {
           untrusted: true,
           origin: 'https://example.com',
@@ -115,27 +115,27 @@ function setup(options: { lastActValue?: { value?: string }; evaluateSessions?: 
           omitted: { nodes: 0, chars: 0 },
         }
       }
-      if (spec.id === 'tab.open') return { tabId: 'tab_opened' }
-      if (spec.id === 'bookmark.add') {
+      if (spec.id === 'tab_open') return { tabId: 'tab_opened' }
+      if (spec.id === 'bookmark_add') {
         return {
           bookmark: { bookmarkId: 'bm_new', sessionId: SES_A, title: 't', url: 'https://example.com/', folder: '' },
         }
       }
-      if (spec.id === 'history.clear') return { deletedCount: 1 }
-      if (spec.id === 'session.create') {
+      if (spec.id === 'history_clear') return { deletedCount: 1 }
+      if (spec.id === 'session_create') {
         createSessionCalls.push([input, ctx.clientId, ctx.windowId])
         return { sessionId: SES_A }
       }
-      if (spec.id === 'confirmation.approve') {
+      if (spec.id === 'confirmation_approve') {
         const args = input as { confirmationId: string; mode: 'once' | 'day' | 'forever' }
         confirmations.approve(args.confirmationId, args.mode)
         return { ok: true }
       }
-      if (spec.id === 'confirmation.reject') {
+      if (spec.id === 'confirmation_reject') {
         confirmations.reject((input as { confirmationId: string }).confirmationId)
         return { ok: true }
       }
-      if (spec.id === 'confirmation.status') {
+      if (spec.id === 'confirmation_status') {
         confirmations.expireStale()
         const confirmationId = (input as { confirmationId: string }).confirmationId
         const record = confirmations.get(confirmationId)
@@ -151,8 +151,8 @@ function setup(options: { lastActValue?: { value?: string }; evaluateSessions?: 
             : {}),
         }
       }
-      if (spec.id === 'grant.request') return { confirmationId: 'conf_requested' }
-      if (spec.id === 'page.evaluate') {
+      if (spec.id === 'grant_request') return { confirmationId: 'conf_requested' }
+      if (spec.id === 'page_evaluate') {
         return { untrusted: true, origin: 'https://example.com', result: 1 }
       }
       return { ok: true }
@@ -197,7 +197,7 @@ describe('ControlGate 审计 fail-closed', () => {
     }
     const result = await gate.execute({
       caller: { kind: 'human', windowId: WINDOW, viewKind: 'chrome' },
-      capabilityId: 'history.clear',
+      capabilityId: 'history_clear',
       rawInput: { sessionId: SES_A },
     })
     ;(audit as unknown as { appendResult: unknown }).appendResult = original
@@ -212,24 +212,24 @@ describe('ControlGate 确认卡去重', () => {
   it('同键重复越界调用复用同一张卡且只写一条 intent（不产生孤儿审计）', async () => {
     const { audit, gate } = setup()
     const raw = { tabId: TAB_OWNED, kind: 'click', ref: 'n1' }
-    const first = await gate.execute({ caller: clientCaller(), capabilityId: 'page.act', rawInput: raw })
-    const second = await gate.execute({ caller: clientCaller(), capabilityId: 'page.act', rawInput: raw })
+    const first = await gate.execute({ caller: clientCaller(), capabilityId: 'page_act', rawInput: raw })
+    const second = await gate.execute({ caller: clientCaller(), capabilityId: 'page_act', rawInput: raw })
     expect(first.ok).toBe(false)
     expect(second.ok).toBe(false)
     if (first.ok || second.ok) throw new Error('应当出卡')
     expect(first.error.details?.confirmationId).toBe(second.error.details?.confirmationId)
-    const intents = audit.readAll().filter((line) => line.phase === 'intent' && line.capability === 'page.act')
+    const intents = audit.readAll().filter((line) => line.phase === 'intent' && line.capability === 'page_act')
     expect(intents).toHaveLength(1)
   })
 })
 
 describe('ControlGate Phase 0+1', () => {
-  it('P0-1：无 Grant 的 page.act 建卡路径金丝雀不落盘，批准后重调拿到原文', async () => {
+  it('P0-1：无 Grant 的 page_act 建卡路径金丝雀不落盘，批准后重调拿到原文', async () => {
     const { store, confirmations, audit, gate, lastAct } = setup()
     const raw = { tabId: TAB_OWNED, kind: 'fill', ref: 'n1', value: CANARY }
     const denied = await gate.execute({
       caller: clientCaller(),
-      capabilityId: 'page.act',
+      capabilityId: 'page_act',
       rawInput: raw,
     })
     expect(denied.ok).toBe(false)
@@ -245,7 +245,7 @@ describe('ControlGate Phase 0+1', () => {
     confirmations.approve(confirmationId, 'once')
     const executed = await gate.execute({
       caller: clientCaller(),
-      capabilityId: 'page.act',
+      capabilityId: 'page_act',
       rawInput: raw,
       confirmationId,
     })
@@ -265,7 +265,7 @@ describe('ControlGate Phase 0+1', () => {
     })
     const confusedTab = await gate.execute({
       caller: clientCaller(),
-      capabilityId: 'page.snapshot',
+      capabilityId: 'page_snapshot',
       rawInput: { tabId: TAB_HUMAN, sessionId: SES_B },
     })
     expect(confusedTab.ok).toBe(false)
@@ -273,7 +273,7 @@ describe('ControlGate Phase 0+1', () => {
 
     const confusedBookmark = await gate.execute({
       caller: clientCaller(),
-      capabilityId: 'bookmark.remove',
+      capabilityId: 'bookmark_remove',
       rawInput: { bookmarkId: BM_A, sessionId: SES_B },
     })
     expect(confusedBookmark.ok).toBe(false)
@@ -281,7 +281,7 @@ describe('ControlGate Phase 0+1', () => {
 
     const extraField = await gate.execute({
       caller: clientCaller(),
-      capabilityId: 'page.snapshot',
+      capabilityId: 'page_snapshot',
       rawInput: { tabId: TAB_HUMAN, extra: true },
     })
     expect(extraField.ok).toBe(false)
@@ -289,7 +289,7 @@ describe('ControlGate Phase 0+1', () => {
 
     const crossClient = await gate.execute({
       caller: clientCaller(),
-      capabilityId: 'page.snapshot',
+      capabilityId: 'page_snapshot',
       rawInput: { tabId: TAB_OTHER },
     })
     expect(crossClient.ok).toBe(false)
@@ -315,12 +315,12 @@ describe('ControlGate Phase 0+1', () => {
     }
   })
 
-  it('人侧 confirmation.approve 保留业务 confirmationId，不当成 MCP 重调令牌', async () => {
+  it('人侧 confirmation_approve 保留业务 confirmationId，不当成 MCP 重调令牌', async () => {
     const { confirmations, gate } = setup()
     const created = confirmations.create({
       clientId: CLIENT,
       clientDisplayName: 'Harness',
-      capability: 'tab.open',
+      capability: 'tab_open',
       tier: 'act',
       description: '开标签',
       args: { sessionId: SES_A, url: 'https://example.com/' },
@@ -329,35 +329,35 @@ describe('ControlGate Phase 0+1', () => {
     })
     const result = await gate.execute({
       caller: { kind: 'human', windowId: WINDOW, viewKind: 'chrome' },
-      capabilityId: 'confirmation.approve',
+      capabilityId: 'confirmation_approve',
       rawInput: { confirmationId: created.record.id, mode: 'once' },
     })
     expect(result.ok).toBe(true)
     expect(confirmations.get(created.record.id)?.status).toBe('approved_once')
   })
 
-  it('人侧 bookmark.add / history.clear / tab.close 审计含非空 sessionId、traceId、callId', async () => {
+  it('人侧 bookmark_add / history_clear / tab_close 审计含非空 sessionId、traceId、callId', async () => {
     const { audit, gate } = setup()
     const add = await gate.execute({
       caller: { kind: 'human', windowId: WINDOW, viewKind: 'chrome' },
-      capabilityId: 'bookmark.add',
+      capabilityId: 'bookmark_add',
       rawInput: { title: '首页', url: 'https://example.com/' },
     })
     expect(add.ok).toBe(true)
     const clear = await gate.execute({
       caller: { kind: 'human', windowId: WINDOW, viewKind: 'chrome' },
-      capabilityId: 'history.clear',
+      capabilityId: 'history_clear',
       rawInput: {},
     })
     expect(clear.ok).toBe(true)
     const close = await gate.execute({
       caller: { kind: 'human', windowId: WINDOW, viewKind: 'chrome' },
-      capabilityId: 'tab.close',
+      capabilityId: 'tab_close',
       rawInput: { tabId: TAB_HUMAN },
     })
     expect(close.ok).toBe(true)
     const lines = audit.readAll().filter((line) => line.phase === 'intent')
-    for (const capability of ['bookmark.add', 'history.clear', 'tab.close']) {
+    for (const capability of ['bookmark_add', 'history_clear', 'tab_close']) {
       const line = lines.find((item) => item.capability === capability)
       expect(line, capability).toBeDefined()
       if (line === undefined) continue
@@ -369,12 +369,12 @@ describe('ControlGate Phase 0+1', () => {
     }
   })
 
-  it('confirmation.status 轮询闭环：pending → 批准 → approved_once', async () => {
+  it('confirmation_status 轮询闭环：pending → 批准 → approved_once', async () => {
     const { confirmations, gate } = setup()
     const created = confirmations.create({
       clientId: CLIENT,
       clientDisplayName: 'Harness',
-      capability: 'tab.open',
+      capability: 'tab_open',
       tier: 'act',
       description: '开标签',
       args: { sessionId: SES_A, url: 'https://example.com/' },
@@ -383,7 +383,7 @@ describe('ControlGate Phase 0+1', () => {
     })
     const pending = await gate.execute({
       caller: clientCaller(),
-      capabilityId: 'confirmation.status',
+      capabilityId: 'confirmation_status',
       rawInput: { confirmationId: created.record.id },
     })
     expect(pending.ok).toBe(true)
@@ -391,25 +391,25 @@ describe('ControlGate Phase 0+1', () => {
     confirmations.approve(created.record.id, 'once')
     const approved = await gate.execute({
       caller: clientCaller(),
-      capabilityId: 'confirmation.status',
+      capabilityId: 'confirmation_status',
       rawInput: { confirmationId: created.record.id },
     })
     expect(approved.ok).toBe(true)
     if (approved.ok) expect(approved.data).toMatchObject({ status: 'approved_once' })
     const foreign = await gate.execute({
       caller: { kind: 'client', clientId: OTHER_CLIENT, displayName: 'Other' },
-      capabilityId: 'confirmation.status',
+      capabilityId: 'confirmation_status',
       rawInput: { confirmationId: created.record.id },
     })
     expect(foreign.ok).toBe(false)
     if (!foreign.ok) expect(foreign.error.code).toBe('NOT_FOUND')
   })
 
-  it('confirmation.status 即使外层显式传 confirmationId 也不误入消费路径（pending / approved_once / approved_grant）', async () => {
+  it('confirmation_status 即使外层显式传 confirmationId 也不误入消费路径（pending / approved_once / approved_grant）', async () => {
     const { confirmations, gate } = setup()
     const firstTry = await gate.execute({
       caller: clientCaller(),
-      capabilityId: 'tab.open',
+      capabilityId: 'tab_open',
       rawInput: { sessionId: SES_A, url: 'https://example.com/', render: 'visible' },
     })
     expect(firstTry.ok).toBe(false)
@@ -419,7 +419,7 @@ describe('ControlGate Phase 0+1', () => {
 
     const pending = await gate.execute({
       caller: clientCaller(),
-      capabilityId: 'confirmation.status',
+      capabilityId: 'confirmation_status',
       rawInput: { confirmationId: onceCardId },
       confirmationId: onceCardId,
     })
@@ -429,7 +429,7 @@ describe('ControlGate Phase 0+1', () => {
     confirmations.approve(onceCardId, 'once')
     const approvedOnce = await gate.execute({
       caller: clientCaller(),
-      capabilityId: 'confirmation.status',
+      capabilityId: 'confirmation_status',
       rawInput: { confirmationId: onceCardId },
       confirmationId: onceCardId,
     })
@@ -439,7 +439,7 @@ describe('ControlGate Phase 0+1', () => {
     expect(confirmations.get(onceCardId)?.status).toBe('approved_once')
     const consumed = await gate.execute({
       caller: clientCaller(),
-      capabilityId: 'tab.open',
+      capabilityId: 'tab_open',
       rawInput: { sessionId: SES_A, url: 'https://example.com/', render: 'visible' },
       confirmationId: onceCardId,
     })
@@ -448,7 +448,7 @@ describe('ControlGate Phase 0+1', () => {
 
     const secondTry = await gate.execute({
       caller: clientCaller(),
-      capabilityId: 'tab.open',
+      capabilityId: 'tab_open',
       rawInput: { sessionId: SES_A, url: 'https://example.org/', render: 'background' },
     })
     expect(secondTry.ok).toBe(false)
@@ -457,7 +457,7 @@ describe('ControlGate Phase 0+1', () => {
     confirmations.approve(grantCardId, 'forever')
     const approvedGrant = await gate.execute({
       caller: clientCaller(),
-      capabilityId: 'confirmation.status',
+      capabilityId: 'confirmation_status',
       rawInput: { confirmationId: grantCardId },
       confirmationId: grantCardId,
     })
@@ -465,11 +465,11 @@ describe('ControlGate Phase 0+1', () => {
     if (approvedGrant.ok) expect(approvedGrant.data).toMatchObject({ status: 'approved_grant' })
   })
 
-  it('page.evaluate 默认锁死，确认卡不能突破；未开启会话恒 GRANT_DENIED', async () => {
+  it('page_evaluate 默认锁死，确认卡不能突破；未开启会话恒 GRANT_DENIED', async () => {
     const { gate, confirmations } = setup()
     const denied = await gate.execute({
       caller: clientCaller(),
-      capabilityId: 'page.evaluate',
+      capabilityId: 'page_evaluate',
       rawInput: { tabId: TAB_OWNED, expression: '1+1' },
     })
     expect(denied.ok).toBe(false)
@@ -477,7 +477,7 @@ describe('ControlGate Phase 0+1', () => {
     const created = confirmations.create({
       clientId: CLIENT,
       clientDisplayName: 'Harness',
-      capability: 'page.evaluate',
+      capability: 'page_evaluate',
       tier: 'act',
       description: '执行表达式',
       args: { tabId: TAB_OWNED, expression: '1+1' },
@@ -487,7 +487,7 @@ describe('ControlGate Phase 0+1', () => {
     confirmations.approve(created.record.id, 'once')
     const retry = await gate.execute({
       caller: clientCaller(),
-      capabilityId: 'page.evaluate',
+      capabilityId: 'page_evaluate',
       rawInput: { tabId: TAB_OWNED, expression: '1+1' },
       confirmationId: created.record.id,
     })
@@ -495,18 +495,18 @@ describe('ControlGate Phase 0+1', () => {
     if (!retry.ok) expect(retry.error.code).toBe('GRANT_DENIED')
   })
 
-  it('page.evaluate 仅在无绑定会话经人开启后放行', async () => {
+  it('page_evaluate 仅在无绑定会话经人开启后放行', async () => {
     const { gate, grants } = setup({ evaluateSessions: new Set([SES_A]) })
     grants.createFromRequest({
       clientId: CLIENT,
-      capabilities: ['page.evaluate'],
+      capabilities: ['page_evaluate'],
       sessions: [SES_A],
       origins: ['https://example.com'],
       expiresAt: null,
     })
     const allowed = await gate.execute({
       caller: clientCaller(),
-      capabilityId: 'page.evaluate',
+      capabilityId: 'page_evaluate',
       rawInput: { tabId: TAB_OWNED, expression: '1+1' },
     })
     expect(allowed.ok).toBe(true)
@@ -516,7 +516,7 @@ describe('ControlGate Phase 0+1', () => {
     const { gate } = setup()
     const result = await gate.execute({
       caller: { kind: 'human', windowId: WINDOW, viewKind: 'chrome' },
-      capabilityId: 'app.clearSiteData',
+      capabilityId: 'app_clearSiteData',
       rawInput: { origin: 'https://example.com' },
     })
     expect(result.ok).toBe(true)
@@ -526,7 +526,7 @@ describe('ControlGate Phase 0+1', () => {
     const { gate } = setup()
     const extra = await gate.execute({
       caller: { kind: 'human', windowId: WINDOW, viewKind: 'chrome' },
-      capabilityId: 'nav.go',
+      capabilityId: 'nav_go',
       rawInput: { input: 'https://example.com/', extra: true },
     })
     expect(extra.ok).toBe(false)
@@ -534,7 +534,7 @@ describe('ControlGate Phase 0+1', () => {
 
     const badMode = await gate.execute({
       caller: { kind: 'human', windowId: WINDOW, viewKind: 'chrome' },
-      capabilityId: 'confirmation.approve',
+      capabilityId: 'confirmation_approve',
       rawInput: { confirmationId: 'conf_x', mode: 1 },
     })
     expect(badMode.ok).toBe(false)
@@ -542,7 +542,7 @@ describe('ControlGate Phase 0+1', () => {
 
     const badRegion = await gate.execute({
       caller: { kind: 'human', windowId: WINDOW, viewKind: 'chrome' },
-      capabilityId: 'ui.pointerDown',
+      capabilityId: 'ui_pointerDown',
       rawInput: { region: 'page' },
     })
     expect(badRegion.ok).toBe(false)
@@ -550,7 +550,7 @@ describe('ControlGate Phase 0+1', () => {
 
     const extraView = await gate.execute({
       caller: { kind: 'human', windowId: WINDOW, viewKind: 'chrome' },
-      capabilityId: 'ui.setThemePreference',
+      capabilityId: 'ui_setThemePreference',
       rawInput: { preference: 'dark', unknown: true },
     })
     expect(extraView.ok).toBe(false)
@@ -561,14 +561,14 @@ describe('ControlGate Phase 0+1', () => {
     const { gate, audit } = setup()
     const listed = await gate.execute({
       caller: { kind: 'human', windowId: WINDOW, viewKind: 'overlay' },
-      capabilityId: 'proxy.profile.list',
+      capabilityId: 'proxy_profile_list',
       rawInput: {},
     })
     expect(listed.ok).toBe(true)
 
     const created = await gate.execute({
       caller: { kind: 'human', windowId: WINDOW, viewKind: 'overlay' },
-      capabilityId: 'proxy.profile.create',
+      capabilityId: 'proxy_profile_create',
       rawInput: { name: '住宅', protocol: 'http', host: '127.0.0.1', port: 7890 },
     })
     expect(created.ok).toBe(false)
@@ -576,7 +576,7 @@ describe('ControlGate Phase 0+1', () => {
     expect(created.error.code).toBe('GRANT_DENIED')
     expect(created.error.message).toContain('overlay')
     expect(
-      audit.readAll().some((line) => line.capability === 'proxy.profile.create' && line.resultCode === 'GRANT_DENIED'),
+      audit.readAll().some((line) => line.capability === 'proxy_profile_create' && line.resultCode === 'GRANT_DENIED'),
     ).toBe(true)
   })
 
@@ -584,21 +584,21 @@ describe('ControlGate Phase 0+1', () => {
     const { gate, audit } = setup()
     const result = await gate.execute({
       caller: { kind: 'human', windowId: WINDOW, viewKind: 'notice' },
-      capabilityId: 'tab.close',
+      capabilityId: 'tab_close',
       rawInput: { tabId: TAB_HUMAN },
     })
     expect(result.ok).toBe(false)
     if (result.ok) throw new Error('unreachable')
     expect(result.error.code).toBe('GRANT_DENIED')
     const lines = audit.readAll()
-    expect(lines.some((line) => line.capability === 'tab.close' && line.resultCode === 'GRANT_DENIED')).toBe(true)
+    expect(lines.some((line) => line.capability === 'tab_close' && line.resultCode === 'GRANT_DENIED')).toBe(true)
   })
 
-  it('session.create 把 clientId / windowId 传给 bridge；MCP 不带窗口', async () => {
+  it('session_create 把 clientId / windowId 传给 bridge；MCP 不带窗口', async () => {
     const { gate, grants, createSessionCalls } = setup()
     const human = await gate.execute({
       caller: { kind: 'human', windowId: WINDOW, viewKind: 'chrome' },
-      capabilityId: 'session.create',
+      capabilityId: 'session_create',
       rawInput: { name: '人建身份' },
     })
     expect(human.ok).toBe(true)
@@ -606,13 +606,13 @@ describe('ControlGate Phase 0+1', () => {
 
     grants.createFromCard({
       clientId: CLIENT,
-      capability: 'session.create',
+      capability: 'session_create',
       tier: 'system',
       mode: 'day',
     })
     const mcp = await gate.execute({
       caller: clientCaller(),
-      capabilityId: 'session.create',
+      capabilityId: 'session_create',
       rawInput: { name: '机建身份' },
     })
     expect(mcp.ok).toBe(true)
@@ -622,9 +622,9 @@ describe('ControlGate Phase 0+1', () => {
   it('human 调用全局书签增改移删（targetKind=bookmark）时不误注入活跃窗口 sessionId', async () => {
     const { gate } = setup()
     for (const [capabilityId, rawInput] of [
-      ['bookmark.remove', { bookmarkId: 'bm_global' }],
-      ['bookmark.update', { bookmarkId: 'bm_global', title: '新全局标题' }],
-      ['bookmark.move', { bookmarkId: 'bm_global', parentId: '', root: 'other' }],
+      ['bookmark_remove', { bookmarkId: 'bm_global' }],
+      ['bookmark_update', { bookmarkId: 'bm_global', title: '新全局标题' }],
+      ['bookmark_move', { bookmarkId: 'bm_global', parentId: '', root: 'other' }],
     ] as const) {
       const res = await gate.execute({
         caller: { kind: 'human', windowId: WINDOW, viewKind: 'chrome' },

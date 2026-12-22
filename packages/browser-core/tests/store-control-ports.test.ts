@@ -40,7 +40,7 @@ function makeGrant(id: string, clientId: string, overrides: Partial<GrantRecord>
     id,
     clientId,
     scopeJson: '{"sessions":[],"origins":[],"entities":[]}',
-    capabilitiesJson: '["session.status","page.snapshot"]',
+    capabilitiesJson: '["session_status","page_snapshot"]',
     constraintsJson: '{}',
     presence: 'none',
     expiresAt: null,
@@ -60,7 +60,7 @@ function makeConfirmation(
     id,
     clientId,
     mode: 'tool_call',
-    capability: 'page.act',
+    capability: 'page_act',
     tier: 'act',
     targetJson:
       '{"sessionId":"ses_aaaaaaaaaaaaaaaaaaaaaaaaaa","tabId":"tab_aaaaaaaaaaaaaaaaaaaaaaaaaa","leaseGen":1,"identityEpoch":0,"lendGen":0}',
@@ -195,7 +195,7 @@ describe('MemoryBrowserStore：授权端口', () => {
     const scopeJson = '{ "origins" : [ "https://*.portal-alpha.com" ], "sessions":[], "entities":[] }'
     const record = makeGrant('grant_1', 'client-a', {
       scopeJson,
-      capabilitiesJson: '["page.act", "session.status"]',
+      capabilitiesJson: '["page_act", "session_status"]',
       constraintsJson: '{}',
     })
     store.insertGrant(record)

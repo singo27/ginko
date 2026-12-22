@@ -1,5 +1,5 @@
 /**
- * Wave 2A 单测：`platform.identityProbe` 健康机回写（`SessionRegistry.applyProbeResult`）与会话身份锁串行。
+ * Wave 2A 单测：`platform_identityProbe` 健康机回写（`SessionRegistry.applyProbeResult`）与会话身份锁串行。
  */
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -85,7 +85,7 @@ function createBedrock() {
   return { dir, clock, store, bedrock }
 }
 
-describe('platform.identityProbe 健康机回写与身份锁', () => {
+describe('platform_identityProbe 健康机回写与身份锁', () => {
   it('真实探测 valid / expired / challenge 回写 SessionRegistry，变更指纹递增 identityEpoch，unknown 不污染已生效健康态', async () => {
     const { dir, clock, bedrock } = createBedrock()
     const pkg = makeAlphaPackage()

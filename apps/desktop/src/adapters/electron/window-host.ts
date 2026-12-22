@@ -538,7 +538,7 @@ export class WindowHost {
 
   /**
    * 对三个特权视图应用界面缩放（`decisions/0039`）。
-   * 只作用于 chrome / overlay / notice；`page` 的网页缩放仍由 `nav.zoom` 独立控制。
+   * 只作用于 chrome / overlay / notice；`page` 的网页缩放仍由 `nav_zoom` 独立控制。
    */
   applyUiScale(scale: number): void {
     if (this.closed) return

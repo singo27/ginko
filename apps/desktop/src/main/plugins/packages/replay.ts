@@ -1,7 +1,7 @@
 /**
  * 重启后重放已启动平台包（M2 D6b；`0064` 零内置底座后直接从 `<userData>/packages/` 重放）。
  *
- * - **同路径**：走 `startPackageFromDisk`（与 `pkg.start` 完全相同的显式活跃版本加载 / I24 校验 / 组件图挂载）；
+ * - **同路径**：走 `startPackageFromDisk`（与 `pkg_start` 完全相同的显式活跃版本加载 / I24 校验 / 组件图挂载）；
  * - **异步非阻塞**：由装配点 `void` 触发，绝不 reject 宿主装配；单包失败记 `app.warning` 后继续；
  * - **不刷时间线**：重放不写 `started` 设置、不写 audit `package_started`。
  */

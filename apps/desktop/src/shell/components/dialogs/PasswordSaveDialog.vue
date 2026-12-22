@@ -148,7 +148,7 @@ async function confirmSave(): Promise<void> {
   if (submitting.value || promptProps.value.promptId === '') return
   submitting.value = true
   try {
-    await store.invoke('password.resolvePrompt', {
+    await store.invoke('password_resolvePrompt', {
       promptId: promptProps.value.promptId,
       action: 'save',
       scope: scope.value,
@@ -163,7 +163,7 @@ async function dismiss(): Promise<void> {
   if (submitting.value || promptProps.value.promptId === '') return
   submitting.value = true
   try {
-    await store.invoke('password.resolvePrompt', {
+    await store.invoke('password_resolvePrompt', {
       promptId: promptProps.value.promptId,
       action: 'dismiss',
     })

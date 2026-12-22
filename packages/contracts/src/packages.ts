@@ -7,7 +7,7 @@
  * - **纯净底座零内置**：取消旧 `BUILTIN_PLATFORM_PACKAGES` 静态目录硬编码，壳层完全由
  *   main 投影的 `app.installedPackages` 与 `app.packageStore` 驱动渲染（I9）；
  * - **安装 ≠ 启动**：商店安装仅落盘并记录 `registry.json` v2，启用仍需人在设置页显式调用
- *   `pkg.start`（`human-only`）；
+ *   `pkg_start`（`human-only`）；
  * - **零特权桥深度链接**：`parsePackageDeepLink` 仅提取严格白名单 `id` 与可选 `version`，
  *   丢弃任何外部 URL 或额外参数。
  */

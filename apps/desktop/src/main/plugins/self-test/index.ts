@@ -55,11 +55,11 @@ function createHarness(ctx: Context): TestHarnessService {
       ctx.windowManager.windowHandleFor(windowId)?.close()
       return { ok: true }
     },
-    openTabAs: (clientId, windowId, input) => invokeAs(ctx, 'tab.open', input, clientId, windowId),
+    openTabAs: (clientId, windowId, input) => invokeAs(ctx, 'tab_open', input, clientId, windowId),
     pageSnapshot: (tabId, mode) =>
       invokeAs(
         ctx,
-        'page.snapshot',
+        'page_snapshot',
         { tabId, ...(mode !== undefined ? { mode } : {}) },
         'human',
         ctx.windowManager.focusedWindowId() ?? '',
@@ -67,7 +67,7 @@ function createHarness(ctx: Context): TestHarnessService {
     pageRead: (tabId, options) =>
       invokeAs(
         ctx,
-        'page.read',
+        'page_read',
         {
           tabId,
           ...(options?.mode !== undefined ? { mode: options.mode } : {}),
@@ -76,9 +76,9 @@ function createHarness(ctx: Context): TestHarnessService {
         'human',
         ctx.windowManager.focusedWindowId() ?? '',
       ),
-    requestLend: (clientId, windowId, input) => invokeAs(ctx, 'tab.requestLend', input, clientId, windowId),
-    approveLend: (windowId, tabId) => invokeAs(ctx, 'tab.approveLend', { tabId }, 'human', windowId),
-    pageAct: (clientId, windowId, input) => invokeAs(ctx, 'page.act', input, clientId, windowId),
+    requestLend: (clientId, windowId, input) => invokeAs(ctx, 'tab_requestLend', input, clientId, windowId),
+    approveLend: (windowId, tabId) => invokeAs(ctx, 'tab_approveLend', { tabId }, 'human', windowId),
+    pageAct: (clientId, windowId, input) => invokeAs(ctx, 'page_act', input, clientId, windowId),
     reclaimTab: (windowId, tabId, reason = 'human_input') => ctx.sessionHost.reclaimTab(windowId, tabId, reason),
   }
 }

@@ -133,7 +133,7 @@ describe('CP-C2 & CP-C8（control-mcp/grants.ts）：requestGrant 拒绝写档�
   it('拒绝 data.write / platform.write 能力与公共托管域通配 / 非法 origin', async () => {
     const { ctx, clientId, registry } = setupPluginCtx()
     registry.register({
-      id: 'alpha.import.file',
+      id: 'alpha_import_file',
       tier: 'data.write',
       targetKind: 'entity',
       description: '导入数据',
@@ -148,7 +148,7 @@ describe('CP-C2 & CP-C8（control-mcp/grants.ts）：requestGrant 拒绝写档�
 
     await expect(
       requestGrant(ctx, clientId, {
-        capabilities: ['alpha.import.file'],
+        capabilities: ['alpha_import_file'],
         scope: { sessions: [SES_A], origins: [], entities: ['workspace.shop:shp_1'] },
         reason: 'write',
       }),
@@ -156,7 +156,7 @@ describe('CP-C2 & CP-C8（control-mcp/grants.ts）：requestGrant 拒绝写档�
 
     await expect(
       requestGrant(ctx, clientId, {
-        capabilities: ['page.snapshot'],
+        capabilities: ['page_snapshot'],
         scope: { sessions: [SES_A], origins: ['https://*.github.io'] },
         reason: 'public wildcard',
       }),
@@ -164,7 +164,7 @@ describe('CP-C2 & CP-C8（control-mcp/grants.ts）：requestGrant 拒绝写档�
 
     await expect(
       requestGrant(ctx, clientId, {
-        capabilities: ['page.snapshot'],
+        capabilities: ['page_snapshot'],
         scope: { sessions: [SES_A], origins: ['http://localhost:80@evil.com'] },
         reason: 'userinfo',
       }),
@@ -177,14 +177,14 @@ describe('CP-C9（control-mcp 与 write-gate）：approved_grant 与 supersedeGa
     const { ctx, clientId, confirmations, auditLog } = setupPluginCtx()
     const intent = auditLog.appendIntent({
       clientId,
-      capability: 'tab.open',
+      capability: 'tab_open',
       tier: 'act',
       sessionId: SES_A,
     })
     const created = confirmations.create({
       clientId,
       clientDisplayName: 'TestHarness',
-      capability: 'tab.open',
+      capability: 'tab_open',
       tier: 'act',
       description: '开标签',
       args: { sessionId: SES_A, url: 'https://shop.example.com/' },
@@ -267,7 +267,7 @@ describe('CP-C11(b)：gate_request 批准核销失败时不滞留 approved_once 
   })
 })
 
-describe('CP-C15：grant.revoke 必须留审计记录', () => {
+describe('CP-C15：grant_revoke 必须留审计记录', () => {
   it('revokeGrant 吊销 Grant 时触发 ctx.core.onAudit(grant_revoked)', async () => {
     const { ctx, clientId, grants, audits } = setupPluginCtx()
     const grant = grants.createFromTemplate({

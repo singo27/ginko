@@ -55,7 +55,7 @@ export const ERROR_META: Readonly<Record<ErrorCode, ErrorMeta>> = Object.freeze(
   },
   NOT_FOUND: {
     retryable: false,
-    nextAction: 'call session.list / tab.list to obtain current ids',
+    nextAction: 'call session_list / tab_list to obtain current ids',
   },
   PAIRING_INVALID: {
     retryable: false,
@@ -63,12 +63,12 @@ export const ERROR_META: Readonly<Record<ErrorCode, ErrorMeta>> = Object.freeze(
   },
   GRANT_DENIED: {
     retryable: false,
-    nextAction: 'stop; if access is truly needed call grant.request with a reason',
+    nextAction: 'stop; if access is truly needed call grant_request with a reason',
   },
   CONFIRMATION_REQUIRED: {
     retryable: false,
     nextAction:
-      'do not retry unchanged; ask the user to approve in the inbox, poll confirmation.status, then retry once with confirmationId and identical frozen params',
+      'do not retry unchanged; ask the user to approve in the inbox, poll confirmation_status, then retry once with confirmationId and identical frozen params',
   },
   CONFIRMATION_ALREADY_CONSUMED: {
     retryable: false,
@@ -88,7 +88,7 @@ export const ERROR_META: Readonly<Record<ErrorCode, ErrorMeta>> = Object.freeze(
   },
   NOT_LENT: {
     retryable: false,
-    nextAction: 'call tab.requestLend first, or create an owned tab via tab.open',
+    nextAction: 'call tab_requestLend first, or create an owned tab via tab_open',
   },
   TAB_BUSY: {
     retryable: true,
@@ -104,11 +104,11 @@ export const ERROR_META: Readonly<Record<ErrorCode, ErrorMeta>> = Object.freeze(
   },
   STALE_REF: {
     retryable: true,
-    nextAction: 'call page.snapshot again to get fresh refs',
+    nextAction: 'call page_snapshot again to get fresh refs',
   },
   ELEMENT_NOT_ACTIONABLE: {
     retryable: true,
-    nextAction: 'dismiss covering overlay or scroll into view, then call page.snapshot and retry',
+    nextAction: 'dismiss covering overlay or scroll into view, then call page_snapshot and retry',
   },
   WRONG_IDENTITY: {
     retryable: false,
@@ -137,11 +137,11 @@ export const ERROR_META: Readonly<Record<ErrorCode, ErrorMeta>> = Object.freeze(
   WAIT_TIMEOUT: {
     retryable: true,
     nextAction:
-      'inspect current page via page.snapshot or page.read, then retry page.wait with adjusted condition or timeoutMs',
+      'inspect current page via page_snapshot or page_read, then retry page_wait with adjusted condition or timeoutMs',
   },
   SCREENSHOT_UNAVAILABLE: {
     retryable: true,
-    nextAction: 'wait for the first frame via page.wait and retry once',
+    nextAction: 'wait for the first frame via page_wait and retry once',
   },
   CAPACITY: {
     retryable: true,

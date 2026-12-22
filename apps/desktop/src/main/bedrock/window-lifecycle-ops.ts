@@ -222,7 +222,7 @@ export async function createWindow(
       }, 40).unref?.()
     },
     onDevToolsShortcut: (windowId) => {
-      ctx.core.runHuman('devtools.toggle', {}, windowId)
+      ctx.core.runHuman('devtools_toggle', {}, windowId)
     },
     onDevToolsClosed: (windowId) => {
       const current = wm.windows.get(windowId)

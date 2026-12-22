@@ -24,9 +24,9 @@ export type ControlledTabGuardDeps = {
   onAudit: (event: { type: string; [key: string]: unknown }) => void
   onFileChooser: (tabId: string) => void
   onGatedRequest: (tabId: string, details: GateRequestDetails) => Promise<'continue' | 'hold'>
-  /** 测试注入用：覆盖 `page.wait` 轮询休眠实现（注入时同步使用 `clock.now()` 计超时）。 */
+  /** 测试注入用：覆盖 `page_wait` 轮询休眠实现（注入时同步使用 `clock.now()` 计超时）。 */
   sleep?: (ms: number) => Promise<void>
-  /** 测试注入用：覆盖 `page.wait` 轮询间隔（默认 80ms）。 */
+  /** 测试注入用：覆盖 `page_wait` 轮询间隔（默认 80ms）。 */
   pollIntervalMs?: number
 }
 
@@ -173,18 +173,18 @@ export class ControlledTabGuard {
     if (conditions.length === 0) {
       throw new GinkoError(
         'INVALID_INPUT',
-        'page.wait 需要至少一项等待条件（text / textGone / selector / selectorGone / refGone / url / load）',
+        'page_wait 需要至少一项等待条件（text / textGone / selector / selectorGone / refGone / url / load）',
       )
     }
     if (this.disposed) {
-      throw new GinkoError('STAGE_UNAVAILABLE', '标签守卫已释放，page.wait 中止')
+      throw new GinkoError('STAGE_UNAVAILABLE', '标签守卫已释放，page_wait 中止')
     }
     if (webContents.isDestroyed()) {
-      throw new GinkoError('STAGE_UNAVAILABLE', '标签已销毁，page.wait 中止')
+      throw new GinkoError('STAGE_UNAVAILABLE', '标签已销毁，page_wait 中止')
     }
     const signal = options?.signal
     if (signal?.aborted) {
-      throw new GinkoError('STAGE_UNAVAILABLE', 'page.wait 已取消')
+      throw new GinkoError('STAGE_UNAVAILABLE', 'page_wait 已取消')
     }
     const sessionTracked =
       until.load === 'networkidle'
@@ -217,13 +217,13 @@ export class ControlledTabGuard {
 
     for (;;) {
       if (this.disposed) {
-        throw new GinkoError('STAGE_UNAVAILABLE', '标签守卫已释放，page.wait 中止')
+        throw new GinkoError('STAGE_UNAVAILABLE', '标签守卫已释放，page_wait 中止')
       }
       if (signal?.aborted) {
-        throw new GinkoError('STAGE_UNAVAILABLE', 'page.wait 已取消')
+        throw new GinkoError('STAGE_UNAVAILABLE', 'page_wait 已取消')
       }
       if (webContents.isDestroyed()) {
-        throw new GinkoError('STAGE_UNAVAILABLE', '标签已销毁，page.wait 中止')
+        throw new GinkoError('STAGE_UNAVAILABLE', '标签已销毁，page_wait 中止')
       }
       const remainingBeforeCheck = Math.max(1, deadline - nowFn())
       const outcome = await this.conditionMet(
@@ -239,10 +239,10 @@ export class ControlledTabGuard {
         return { ok: true }
       }
       if (this.disposed) {
-        throw new GinkoError('STAGE_UNAVAILABLE', '标签守卫已释放，page.wait 中止')
+        throw new GinkoError('STAGE_UNAVAILABLE', '标签守卫已释放，page_wait 中止')
       }
       if (signal?.aborted) {
-        throw new GinkoError('STAGE_UNAVAILABLE', 'page.wait 已取消')
+        throw new GinkoError('STAGE_UNAVAILABLE', 'page_wait 已取消')
       }
       const remaining = deadline - nowFn()
       if (remaining <= 0) break
@@ -251,10 +251,10 @@ export class ControlledTabGuard {
       }
       await sleepWithSignal(Math.min(pollMs, remaining))
     }
-    throw new GinkoError('WAIT_TIMEOUT', 'page.wait 等待条件超时', { timeoutMs: budget, conditions })
+    throw new GinkoError('WAIT_TIMEOUT', 'page_wait 等待条件超时', { timeoutMs: budget, conditions })
   }
 
-  async evaluate(webContents: WebContents, expression: string): Promise<CommandOutput<'page.evaluate'>> {
+  async evaluate(webContents: WebContents, expression: string): Promise<CommandOutput<'page_evaluate'>> {
     const result: unknown = await webContents.executeJavaScript(expression)
     const origin = originOf(webContents.getURL()) ?? ''
     return { untrusted: true, origin, result }
@@ -356,13 +356,13 @@ export class ControlledTabGuard {
   ): Promise<{ matched: boolean; eventDrivenAwaited: boolean }> {
     let eventDrivenAwaited = false
     if (this.disposed) {
-      throw new GinkoError('STAGE_UNAVAILABLE', '标签守卫已释放，page.wait 中止')
+      throw new GinkoError('STAGE_UNAVAILABLE', '标签守卫已释放，page_wait 中止')
     }
     if (signal?.aborted) {
-      throw new GinkoError('STAGE_UNAVAILABLE', 'page.wait 已取消')
+      throw new GinkoError('STAGE_UNAVAILABLE', 'page_wait 已取消')
     }
     if (webContents.isDestroyed()) {
-      throw new GinkoError('STAGE_UNAVAILABLE', '标签已销毁，page.wait 中止')
+      throw new GinkoError('STAGE_UNAVAILABLE', '标签已销毁，page_wait 中止')
     }
     if (until.url !== undefined && until.url !== '') {
       if (!matchesWaitUrl(webContents.getURL(), until.url)) return { matched: false, eventDrivenAwaited }
@@ -392,13 +392,13 @@ export class ControlledTabGuard {
           const quietWait = Math.min(NETWORK_IDLE_QUIET_MS, Math.max(1, remainingMs))
           await sleepFn(quietWait)
           if (this.disposed) {
-            throw new GinkoError('STAGE_UNAVAILABLE', '标签守卫已释放，page.wait 中止')
+            throw new GinkoError('STAGE_UNAVAILABLE', '标签守卫已释放，page_wait 中止')
           }
           if (signal?.aborted) {
-            throw new GinkoError('STAGE_UNAVAILABLE', 'page.wait 已取消')
+            throw new GinkoError('STAGE_UNAVAILABLE', 'page_wait 已取消')
           }
           if (webContents.isDestroyed()) {
-            throw new GinkoError('STAGE_UNAVAILABLE', '标签已销毁，page.wait 中止')
+            throw new GinkoError('STAGE_UNAVAILABLE', '标签已销毁，page_wait 中止')
           }
           if (webContents.isLoading() || quietWait < NETWORK_IDLE_QUIET_MS) {
             return { matched: false, eventDrivenAwaited: true }
@@ -436,10 +436,10 @@ export class ControlledTabGuard {
         if (!result.matched) return { matched: false, eventDrivenAwaited }
       } catch {
         if (this.disposed) {
-          throw new GinkoError('STAGE_UNAVAILABLE', '标签守卫已释放，page.wait 中止')
+          throw new GinkoError('STAGE_UNAVAILABLE', '标签守卫已释放，page_wait 中止')
         }
         if (webContents.isDestroyed()) {
-          throw new GinkoError('STAGE_UNAVAILABLE', '标签已销毁，page.wait 中止')
+          throw new GinkoError('STAGE_UNAVAILABLE', '标签已销毁，page_wait 中止')
         }
         return { matched: false, eventDrivenAwaited }
       }

@@ -34,7 +34,7 @@
 
 ### 3.1 借出入口与跨域收回
 
-① 人主动交出（右键/地址栏 `tab.lend`，`human-only`）；② 客户端申借（`tab.requestLend`，`read` 档进收件箱，人批 `tab.approveLend` 生效，拒返 `GRANT_DENIED`）。借出自动暂闭该页 DevTools 防 CDP 独占冲突，并赋该 `tabId` 临时 `act.lent`（冻结 `lentOrigin`，借出 ≠ `platform.write`）；顶层主框架跨域导航时自动按 §3.3 两段收回并审计提示，关标签即失效。
+① 人主动交出（右键/地址栏 `tab_lend`，`human-only`）；② 客户端申借（`tab_requestLend`，`read` 档进收件箱，人批 `tab_approveLend` 生效，拒返 `GRANT_DENIED`）。借出自动暂闭该页 DevTools 防 CDP 独占冲突，并赋该 `tabId` 临时 `act.lent`（冻结 `lentOrigin`，借出 ≠ `platform.write`）；顶层主框架跨域导航时自动按 §3.3 两段收回并审计提示，关标签即失效。
 
 ### 3.2 透明拦截层（`shield`）隔离
 
@@ -68,7 +68,7 @@
 
 ## 7. 断连与崩溃生命周期
 
-人关未借 ① 记 `recently_closed`（≤20）；关借出 ①/②/③ 先两段收回；客户端 `tab.close` 仅自有 ②/③。借出 ① 断连转 `suspended`（`LEND_GRACE_MS`），吊销租约与未决卡，宽限内同 `clientId` 原令牌重连回 `active`，到期收回。② 断连标「已断开」可重连或人关；空闲 ③ 释放，运行中跑完销毁；单标签崩显重试页，③ 记 `script_error`。
+人关未借 ① 记 `recently_closed`（≤20）；关借出 ①/②/③ 先两段收回；客户端 `tab_close` 仅自有 ②/③。借出 ① 断连转 `suspended`（`LEND_GRACE_MS`），吊销租约与未决卡，宽限内同 `clientId` 原令牌重连回 `active`，到期收回。② 断连标「已断开」可重连或人关；空闲 ③ 释放，运行中跑完销毁；单标签崩显重试页，③ 记 `script_error`。
 
 ## 8. 受控标签原生 UI 策略
 

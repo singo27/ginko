@@ -563,7 +563,7 @@ function showContextMenu(host: TabPageHost, entry: TabViewEntry, params: Electro
         const preferences = host.deps.store.getSetting('preferences') as { searchEngineTemplate?: string } | null
         const engine = preferences?.searchEngineTemplate ?? DEFAULT_SEARCH_ENGINE_TEMPLATE
         const searchUrl = buildSearchUrl(engine, params.selectionText)
-        invokeMenuAction(host, 'tab.open', { sessionId: entry.sessionId, url: searchUrl, activate: true })
+        invokeMenuAction(host, 'tab_open', { sessionId: entry.sessionId, url: searchUrl, activate: true })
       },
     })
     template.push({ type: 'separator' })
@@ -585,7 +585,7 @@ function showContextMenu(host: TabPageHost, entry: TabViewEntry, params: Electro
       {
         label: '在新标签打开链接',
         click: () =>
-          invokeMenuAction(host, 'tab.open', { sessionId: entry.sessionId, url: params.linkURL, activate: true }),
+          invokeMenuAction(host, 'tab_open', { sessionId: entry.sessionId, url: params.linkURL, activate: true }),
       },
       {
         label: '在其他身份中打开链接',
@@ -606,7 +606,7 @@ function showContextMenu(host: TabPageHost, entry: TabViewEntry, params: Electro
       {
         label: '在新标签页中打开图片',
         click: () =>
-          invokeMenuAction(host, 'tab.open', { sessionId: entry.sessionId, url: params.srcURL, activate: true }),
+          invokeMenuAction(host, 'tab_open', { sessionId: entry.sessionId, url: params.srcURL, activate: true }),
       },
       {
         label: '复制图片',
@@ -636,14 +636,14 @@ function showContextMenu(host: TabPageHost, entry: TabViewEntry, params: Electro
     {
       label: '后退',
       enabled: host.webContentsOf(entry).navigationHistory.canGoBack(),
-      click: () => invokeMenuAction(host, 'nav.back', {}),
+      click: () => invokeMenuAction(host, 'nav_back', {}),
     },
     {
       label: '前进',
       enabled: host.webContentsOf(entry).navigationHistory.canGoForward(),
-      click: () => invokeMenuAction(host, 'nav.forward', {}),
+      click: () => invokeMenuAction(host, 'nav_forward', {}),
     },
-    { label: '重新加载', click: () => invokeMenuAction(host, 'nav.reload', {}) },
+    { label: '重新加载', click: () => invokeMenuAction(host, 'nav_reload', {}) },
   )
   // 起始页 / about:blank / 内部页没有可收藏的 http(s) 地址：不显示注定失败的菜单项。
   const isEntryInternal =
@@ -654,7 +654,7 @@ function showContextMenu(host: TabPageHost, entry: TabViewEntry, params: Electro
       {
         label: '收藏当前页',
         click: () =>
-          invokeMenuAction(host, 'bookmark.add', {
+          invokeMenuAction(host, 'bookmark_add', {
             sessionId: entry.sessionId,
             title: entry.title === '' ? entry.url : entry.title,
             url: entry.url,
@@ -675,7 +675,7 @@ function showContextMenu(host: TabPageHost, entry: TabViewEntry, params: Electro
           activePairings.length > 0
             ? activePairings.map((pairing) => ({
                 label: pairing.displayName,
-                click: () => invokeMenuAction(host, 'tab.lend', { tabId: entry.tabId, clientId: pairing.clientId }),
+                click: () => invokeMenuAction(host, 'tab_lend', { tabId: entry.tabId, clientId: pairing.clientId }),
               }))
             : [{ label: '暂无已配对客户端', enabled: false }],
       },
@@ -684,7 +684,7 @@ function showContextMenu(host: TabPageHost, entry: TabViewEntry, params: Electro
         label: '检查元素',
         click: () => {
           if (host.deps.invokeHumanCapability !== undefined) {
-            invokeMenuAction(host, 'devtools.inspect', { x: params.x, y: params.y, tabId: entry.tabId })
+            invokeMenuAction(host, 'devtools_inspect', { x: params.x, y: params.y, tabId: entry.tabId })
             return
           }
           const wc = host.webContentsOf(entry)

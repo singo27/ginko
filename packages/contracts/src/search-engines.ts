@@ -2,7 +2,7 @@
  * 默认搜索引擎清单（单一真源）：设置页下拉、地址栏占位符、main 侧默认模板都从这里取。
  *
  * 纪律：模板必须包含 `%s`（查询占位符）且为 `https://`；用户自定义模板仍由
- * `settings.update` 校验（`plugins/preferences`），本文件只定义内置四档与展示名。
+ * `settings_update` 校验（`plugins/preferences`），本文件只定义内置四档与展示名。
  */
 export type SearchEngine = {
   /** 稳定 id（仅用于列表 key 与日志，不进用户可见文案以外的契约）。 */

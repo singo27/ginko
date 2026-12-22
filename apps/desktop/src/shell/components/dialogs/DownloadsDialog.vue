@@ -59,7 +59,7 @@ let refreshTimer: ReturnType<typeof setInterval> | null = null
 async function loadDownloads(): Promise<void> {
   // 没有活跃身份时不要每秒发一次注定失败的请求（会在提示栈里堆积错误）。
   if (store.activeSession === null) return
-  const result = await store.invoke('download.list', {})
+  const result = await store.invoke('download_list', {})
   if (result !== null) downloads.value = result.downloads
 }
 
@@ -79,7 +79,7 @@ async function openAllDownloads(): Promise<void> {
 }
 
 async function clearAll(): Promise<void> {
-  const result = await store.invoke('download.clear', {})
+  const result = await store.invoke('download_clear', {})
   if (result !== null) store.pushNotice('info', `已清空 ${result.deletedCount} 条下载记录（文件保留）`)
   await loadDownloads()
 }

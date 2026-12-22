@@ -9,10 +9,10 @@ import { resolveEffectiveProxy } from './resolver'
 import { clearProxyVaultCache, getCachedCredential, warmupProxyVault } from './vault'
 
 export const PROXY_POOL_CAPABILITIES: readonly CommandName[] = [
-  'proxy.profile.list',
-  'proxy.profile.create',
-  'proxy.profile.update',
-  'proxy.profile.delete',
+  'proxy_profile_list',
+  'proxy_profile_create',
+  'proxy_profile_update',
+  'proxy_profile_delete',
 ]
 
 export const proxyPoolPlugin: Plugin = {

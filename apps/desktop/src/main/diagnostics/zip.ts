@@ -1,7 +1,7 @@
 /**
  * 最小 ZIP 写入器（store-only，无压缩、零依赖）。
  *
- * 用途：`diagnostic.export` 生成脱敏诊断包。只写少量 JSONL / JSON 文本，
+ * 用途：`diagnostic_export` 生成脱敏诊断包。只写少量 JSONL / JSON 文本，
  * 不需要压缩；这样避免为一个导出动作引入新的运行时依赖。
  */
 

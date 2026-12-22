@@ -113,8 +113,8 @@ describe('preferencesPlugin.hideClientUserAgent', () => {
 
     preferencesPlugin.apply(ctx, undefined)
 
-    const getSettings = handlers.get('settings.get')!
-    const updateSettings = handlers.get('settings.update')!
+    const getSettings = handlers.get('settings_get')!
+    const updateSettings = handlers.get('settings_update')!
 
     expect((getSettings({}) as { hideClientUserAgent: boolean }).hideClientUserAgent).toBe(false)
 

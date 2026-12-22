@@ -58,18 +58,18 @@ export function describeGrantScope(
 
 export function describeGrantDepth(grant: AdminGrantView): string {
   const hasOperate = grant.capabilities.some(
-    (cap) => cap === 'page.act' || cap === 'tab.open' || cap === 'page.navigate',
+    (cap) => cap === 'page_act' || cap === 'tab_open' || cap === 'page_navigate',
   )
   if (hasOperate) return '操作（看 + 动）'
   if (
     grant.capabilities.some(
       (cap) =>
-        cap === 'page.snapshot' ||
-        cap === 'tab.list' ||
-        cap === 'data.query' ||
-        cap.endsWith('.query') ||
-        cap.endsWith('.catalog') ||
-        cap.endsWith('.health'),
+        cap === 'page_snapshot' ||
+        cap === 'tab_list' ||
+        cap === 'data_query' ||
+        cap.endsWith('_query') ||
+        cap.endsWith('_catalog') ||
+        cap.endsWith('_health'),
     )
   ) {
     return '只读（看）'
@@ -91,7 +91,7 @@ export function useGrants() {
   const store = useShellStore()
 
   async function loadGrants(clientId?: string): Promise<void> {
-    const result = await store.invoke('grant.admin.list', clientId !== undefined ? { clientId } : {})
+    const result = await store.invoke('grant_admin_list', clientId !== undefined ? { clientId } : {})
     if (result === null) return
     grants.value = result.grants
     loaded = true
@@ -116,7 +116,7 @@ export function useGrants() {
     excludeSessions?: string[]
     ttl: GrantAdminTtl
   }): Promise<AdminGrantView | null> {
-    const result = await store.invoke('grant.admin.create', input)
+    const result = await store.invoke('grant_admin_create', input)
     if (result === null) return null
     await loadGrants()
     store.pushNotice('info', '已添加 Agent 权限并即时生效')
@@ -124,7 +124,7 @@ export function useGrants() {
   }
 
   async function revokeGrant(grantId: string): Promise<boolean> {
-    const result = await store.invoke('grant.admin.revoke', { grantId })
+    const result = await store.invoke('grant_admin_revoke', { grantId })
     if (result === null) return false
     await loadGrants()
     store.pushNotice('info', '已撤销该条权限')

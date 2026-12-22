@@ -23,35 +23,35 @@ describe('companion-rpa capabilities & minimal collect grant（0026 Phase 1）',
     expect(Object.keys(TOOL_INPUT_SCHEMAS)).toHaveLength(48)
 
     const byId = new Map<string, CapabilitySpec>(SPECS.map((spec) => [spec.id, spec]))
-    expect(byId.get('platform.identityProbe')?.tier).toBe('read')
-    expect(byId.get('platform.signedFetch')?.tier).toBe('act')
-    expect(byId.get('platform.downloadFile')?.tier).toBe('act')
-    expect(byId.get('rpa.companion.reportState')?.tier).toBe('act')
-    expect(byId.get('rpa.companion.syncBindings')?.tier).toBe('act')
-    expect(byId.get('rpa.companion.control')?.humanOnly).toBe(true)
-    expect(byId.get('rpa.companion.status')?.humanOnly).toBe(true)
+    expect(byId.get('platform_identityProbe')?.tier).toBe('read')
+    expect(byId.get('platform_signedFetch')?.tier).toBe('act')
+    expect(byId.get('platform_downloadFile')?.tier).toBe('act')
+    expect(byId.get('rpa_companion_reportState')?.tier).toBe('act')
+    expect(byId.get('rpa_companion_syncBindings')?.tier).toBe('act')
+    expect(byId.get('rpa_companion_control')?.humanOnly).toBe(true)
+    expect(byId.get('rpa_companion_status')?.humanOnly).toBe(true)
 
     for (const id of [
-      'platform.identityProbe',
-      'platform.signedFetch',
-      'platform.downloadFile',
-      'rpa.companion.reportState',
-      'rpa.companion.syncBindings',
-      'rpa.companion.control',
-      'rpa.companion.status',
+      'platform_identityProbe',
+      'platform_signedFetch',
+      'platform_downloadFile',
+      'rpa_companion_reportState',
+      'rpa_companion_syncBindings',
+      'rpa_companion_control',
+      'rpa_companion_status',
     ] as const) {
       expect(ALL_CAPABILITY_SCHEMAS[id]).toBeDefined()
     }
   })
 
-  it('COMPANION_COLLECT_CAPABILITIES 守最小权限红线：零 page.evaluate、零 platform.write、零系统写、零 humanOnly', () => {
+  it('COMPANION_COLLECT_CAPABILITIES 守最小权限红线：零 page_evaluate、零 platform.write、零系统写、零 humanOnly', () => {
     const byId = new Map<string, CapabilitySpec>(SPECS.map((spec) => [spec.id, spec]))
 
-    expect(COMPANION_COLLECT_CAPABILITIES).not.toContain('page.evaluate')
-    expect(COMPANION_COLLECT_CAPABILITIES).not.toContain('settings.update')
-    expect(COMPANION_COLLECT_CAPABILITIES).not.toContain('history.clear')
-    expect(COMPANION_COLLECT_CAPABILITIES).not.toContain('rpa.companion.control')
-    expect(COMPANION_COLLECT_CAPABILITIES).not.toContain('rpa.companion.status')
+    expect(COMPANION_COLLECT_CAPABILITIES).not.toContain('page_evaluate')
+    expect(COMPANION_COLLECT_CAPABILITIES).not.toContain('settings_update')
+    expect(COMPANION_COLLECT_CAPABILITIES).not.toContain('history_clear')
+    expect(COMPANION_COLLECT_CAPABILITIES).not.toContain('rpa_companion_control')
+    expect(COMPANION_COLLECT_CAPABILITIES).not.toContain('rpa_companion_status')
 
     for (const capId of COMPANION_COLLECT_CAPABILITIES) {
       const spec = byId.get(capId)
@@ -109,7 +109,7 @@ describe('companion-rpa capabilities & minimal collect grant（0026 Phase 1）',
         {
           clientId: 'harness:comp1',
           clientKind: 'harness',
-          capability: 'platform.signedFetch',
+          capability: 'platform_signedFetch',
           tier: 'act',
           requiresTarget: true,
           target: { sessionId: 'ses_1', origin: 'https://compass.portal-alpha.com' },
@@ -124,7 +124,7 @@ describe('companion-rpa capabilities & minimal collect grant（0026 Phase 1）',
         {
           clientId: 'harness:comp1',
           clientKind: 'harness',
-          capability: 'rpa.companion.syncBindings',
+          capability: 'rpa_companion_syncBindings',
           tier: 'act',
           requiresTarget: false,
           now: clock.now(),
@@ -138,7 +138,7 @@ describe('companion-rpa capabilities & minimal collect grant（0026 Phase 1）',
         {
           clientId: 'harness:comp1',
           clientKind: 'harness',
-          capability: 'page.evaluate',
+          capability: 'page_evaluate',
           tier: 'act',
           requiresTarget: true,
           target: { sessionId: 'ses_1', origin: 'https://compass.portal-alpha.com' },
@@ -153,7 +153,7 @@ describe('companion-rpa capabilities & minimal collect grant（0026 Phase 1）',
         {
           clientId: 'harness:comp1',
           clientKind: 'harness',
-          capability: 'platform.signedFetch',
+          capability: 'platform_signedFetch',
           tier: 'act',
           requiresTarget: true,
           target: { sessionId: 'ses_other', origin: 'https://compass.portal-alpha.com' },
@@ -169,7 +169,7 @@ describe('companion-rpa capabilities & minimal collect grant（0026 Phase 1）',
     const clock = new ManualClock(1_700_000_000_000)
     const grants = new GrantService({ store, clock })
 
-    expect(COMPANION_HEARTBEAT_CAPABILITIES).toEqual(['rpa.companion.reportState', 'rpa.companion.syncBindings'])
+    expect(COMPANION_HEARTBEAT_CAPABILITIES).toEqual(['rpa_companion_reportState', 'rpa_companion_syncBindings'])
     grants.createCompanionHeartbeatGrant('harness:comp_hb')
     const active = grants.listForClient('harness:comp_hb')
 
@@ -178,7 +178,7 @@ describe('companion-rpa capabilities & minimal collect grant（0026 Phase 1）',
         {
           clientId: 'harness:comp_hb',
           clientKind: 'harness',
-          capability: 'rpa.companion.reportState',
+          capability: 'rpa_companion_reportState',
           tier: 'act',
           requiresTarget: false,
           now: clock.now(),
@@ -192,7 +192,7 @@ describe('companion-rpa capabilities & minimal collect grant（0026 Phase 1）',
         {
           clientId: 'harness:comp_hb',
           clientKind: 'harness',
-          capability: 'rpa.companion.syncBindings',
+          capability: 'rpa_companion_syncBindings',
           tier: 'act',
           requiresTarget: false,
           now: clock.now(),
@@ -206,7 +206,7 @@ describe('companion-rpa capabilities & minimal collect grant（0026 Phase 1）',
         {
           clientId: 'harness:comp_hb',
           clientKind: 'harness',
-          capability: 'platform.identityProbe',
+          capability: 'platform_identityProbe',
           tier: 'read',
           requiresTarget: true,
           target: { sessionId: 'ses_1' },

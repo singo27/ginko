@@ -1,5 +1,5 @@
 /**
- * 伴生进程动态 `<packageId>.*` 工具校验、注册与回环 HTTP 网关转发（守 `check:host` ≤350 行门禁）。
+ * 伴生进程动态 `<packageId>_*` 工具校验、注册与回环 HTTP 网关转发（守 `check:host` ≤350 行门禁）。
  *
  * 安全红线：
  * - 每个动态工具 `id` 必须严格以 `${packageId}.` 开头，且不得覆盖任何内置静态能力或其他伴生已注册能力；
@@ -30,7 +30,7 @@ const ALLOWED_DYNAMIC_TIERS = new Set<Exclude<CapabilityTier, 'human-only'>>([
 ])
 
 const ALLOWED_TARGET_KINDS = new Set<CompanionDynamicToolSpec['targetKind']>(['none', 'session', 'entity'])
-const DYNAMIC_TOOL_SUFFIX_PATTERN = /^[A-Za-z][A-Za-z0-9_.-]{0,95}$/
+const DYNAMIC_TOOL_SUFFIX_PATTERN = /^[A-Za-z][A-Za-z0-9_-]{0,95}$/
 
 export type CompanionToolEndpoint = {
   readonly controlEndpoint?: string
@@ -182,14 +182,14 @@ type RegisteredToolEntry = {
   readonly dispose: () => void
 }
 
-/** 管理所有伴生实例动态注册的 `<packageId>.*` 工具及其可逆 disposer。 */
+/** 管理所有伴生实例动态注册的 `<packageId>_*` 工具及其可逆 disposer。 */
 export class CompanionToolRegistrar {
   private readonly byCompanion = new Map<string, Map<string, RegisteredToolEntry>>()
 
   constructor(private readonly deps: CompanionToolRegistrarDeps) {}
 
   validateToolSpec(companionId: string, packageId: string, spec: CompanionDynamicToolSpec): string | null {
-    const prefix = `${packageId}.`
+    const prefix = `${packageId}_`
     if (typeof spec.id !== 'string' || !spec.id.startsWith(prefix)) {
       return `工具 id 必须以 "${prefix}" 开头：${String(spec.id)}`
     }

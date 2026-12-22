@@ -33,14 +33,14 @@ describe('个人数据设置分栏路由与失败回滚', () => {
     delete (globalThis as { ginko?: ShellBridge }).ginko
   })
 
-  it('setViewMode 把个人数据 settings 分栏映射到 rightView 并下发 ui.setViewMode', async () => {
+  it('setViewMode 把个人数据 settings 分栏映射到 rightView 并下发 ui_setViewMode', async () => {
     const store = useShellStore()
     const sections = ['downloads', 'history', 'bookmarks'] as const
     for (const section of sections) {
       await store.setViewMode({ kind: 'settings', section })
       expect(store.ui.rightView).toBe('settings')
       expect(store.ui.settingsSection).toBe(section)
-      expect(invokeSpy).toHaveBeenCalledWith('ui.setViewMode', { mode: { kind: 'settings', section } })
+      expect(invokeSpy).toHaveBeenCalledWith('ui_setViewMode', { mode: { kind: 'settings', section } })
     }
   })
 
@@ -55,7 +55,7 @@ describe('个人数据设置分栏路由与失败回滚', () => {
       await store.handleUiCommand({ type })
       expect(store.ui.rightView).toBe('settings')
       expect(store.ui.settingsSection).toBe(section)
-      expect(invokeSpy).toHaveBeenCalledWith('ui.setViewMode', { mode: { kind: 'settings', section } })
+      expect(invokeSpy).toHaveBeenCalledWith('ui_setViewMode', { mode: { kind: 'settings', section } })
     }
   })
 
@@ -64,15 +64,15 @@ describe('个人数据设置分栏路由与失败回滚', () => {
     await store.openPersonalDataSection('downloads')
     expect(store.ui.rightView).toBe('settings')
     expect(store.ui.settingsSection).toBe('downloads')
-    expect(invokeSpy).toHaveBeenCalledWith('ui.setViewMode', {
+    expect(invokeSpy).toHaveBeenCalledWith('ui_setViewMode', {
       mode: { kind: 'settings', section: 'downloads' },
     })
   })
 
-  it('main 拒绝 ui.setViewMode 时回滚 rightView 与 settingsSection', async () => {
+  it('main 拒绝 ui_setViewMode 时回滚 rightView 与 settingsSection', async () => {
     const store = useShellStore()
     invokeSpy.mockImplementation(async (channel: string) =>
-      channel === 'ui.setViewMode'
+      channel === 'ui_setViewMode'
         ? { ok: false, error: { code: 'INVALID_INPUT', message: 'main 拒绝打开分栏' } }
         : okEnvelope,
     )
@@ -80,7 +80,7 @@ describe('个人数据设置分栏路由与失败回滚', () => {
     await store.openPersonalDataSection('history')
     expect(store.ui.rightView).toBe('session')
     expect(store.ui.settingsSection).toBe('pairing')
-    expect(invokeSpy).toHaveBeenCalledWith('ui.setViewMode', {
+    expect(invokeSpy).toHaveBeenCalledWith('ui_setViewMode', {
       mode: { kind: 'settings', section: 'history' },
     })
   })
@@ -90,7 +90,7 @@ describe('个人数据设置分栏路由与失败回滚', () => {
     store.ui.rightView = 'settings'
     store.ui.settingsSection = 'appearance'
     invokeSpy.mockImplementation(async (channel: string) =>
-      channel === 'ui.setViewMode'
+      channel === 'ui_setViewMode'
         ? { ok: false, error: { code: 'INTERNAL', message: 'main 拒绝打开分栏' } }
         : okEnvelope,
     )

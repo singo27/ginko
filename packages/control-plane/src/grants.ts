@@ -8,6 +8,7 @@
  * `constraints` 恒为 `{}`、`presence` 恒为 `'none'`（M2 才求值）；写类长期 Grant 不创建。
  */
 import { GinkoError, GRANT_TEMPLATE_TTL_DAYS, newId } from '@ginko/browser-core'
+import { normalizeCapabilityId } from '@ginko/contracts'
 import type { BrowserStore, Clock, GrantRecord } from '@ginko/browser-core'
 import {
   PLUGIN_READ_CAPABILITY,
@@ -21,50 +22,50 @@ import {
   type PolicyTier,
 } from './policy'
 
-/** 0025 权限管理预设：纯净底座内置浏览只读与普通操作预设（不含 page.evaluate/写闸门/系统写）。 */
+/** 0025 权限管理预设：纯净底座内置浏览只读与普通操作预设（不含 page_evaluate/写闸门/系统写）。 */
 export const ADMIN_GRANT_PRESET_CAPABILITIES: Readonly<Record<'readonly' | 'operate', readonly string[]>> =
   Object.freeze({
     readonly: [
-      'session.list',
-      'session.status',
-      'tab.list',
-      'tab.requestLend',
-      'page.snapshot',
-      'page.read',
-      'page.console',
-      'page.network',
-      'page.screenshot',
-      'page.findInPage',
-      'page.wait',
-      'bookmark.list',
-      'bookmark.tree',
-      'history.search',
-      'download.list',
+      'session_list',
+      'session_status',
+      'tab_list',
+      'tab_requestLend',
+      'page_snapshot',
+      'page_read',
+      'page_console',
+      'page_network',
+      'page_screenshot',
+      'page_findInPage',
+      'page_wait',
+      'bookmark_list',
+      'bookmark_tree',
+      'history_search',
+      'download_list',
     ],
     operate: [
-      'session.list',
-      'session.status',
-      'tab.list',
-      'tab.requestLend',
-      'page.snapshot',
-      'page.read',
-      'page.console',
-      'page.network',
-      'page.screenshot',
-      'page.findInPage',
-      'page.wait',
-      'bookmark.list',
-      'bookmark.tree',
-      'history.search',
-      'download.list',
-      'tab.open',
-      'tab.close',
-      'tab.activate',
-      'page.navigate',
-      'page.back',
-      'page.forward',
-      'page.reload',
-      'page.act',
+      'session_list',
+      'session_status',
+      'tab_list',
+      'tab_requestLend',
+      'page_snapshot',
+      'page_read',
+      'page_console',
+      'page_network',
+      'page_screenshot',
+      'page_findInPage',
+      'page_wait',
+      'bookmark_list',
+      'bookmark_tree',
+      'history_search',
+      'download_list',
+      'tab_open',
+      'tab_close',
+      'tab_activate',
+      'page_navigate',
+      'page_back',
+      'page_forward',
+      'page_reload',
+      'page_act',
     ],
   })
 
@@ -98,28 +99,28 @@ export type CreateCompanionCollectGrantInput = {
  * 伴生 RPA 进程基础心跳与实体绑定同步能力集（空作用域即可调用，零会话/站点越权面）。
  */
 export const COMPANION_HEARTBEAT_CAPABILITIES: readonly string[] = Object.freeze([
-  'rpa.companion.reportState',
-  'rpa.companion.syncBindings',
+  'rpa_companion_reportState',
+  'rpa_companion_syncBindings',
 ])
 
 /**
  * 伴生 RPA 采集器最小权限能力集（`0065` / `0026` Phase 1）：
  * 仅含目标身份/实体的后台标签导航、声明式只读三原语及状态上报与绑定同步；
- * **严禁**包含 `page.evaluate`、`platform.write`、`settings.update`、`history.clear` 与任何 `human-only` 能力。
+ * **严禁**包含 `page_evaluate`、`platform.write`、`settings_update`、`history_clear` 与任何 `human-only` 能力。
  */
 export const COMPANION_COLLECT_CAPABILITIES: readonly string[] = Object.freeze([
-  'session.list',
-  'session.status',
-  'tab.list',
-  'tab.open',
-  'tab.close',
-  'page.navigate',
-  'page.wait',
-  'platform.identityProbe',
-  'platform.signedFetch',
-  'platform.downloadFile',
-  'rpa.companion.reportState',
-  'rpa.companion.syncBindings',
+  'session_list',
+  'session_status',
+  'tab_list',
+  'tab_open',
+  'tab_close',
+  'page_navigate',
+  'page_wait',
+  'platform_identityProbe',
+  'platform_signedFetch',
+  'platform_downloadFile',
+  'rpa_companion_reportState',
+  'rpa_companion_syncBindings',
 ])
 
 /** M1 可用的两套默认模板能力集（写类 / 采集 / 数据模板分别属 M2 / M3）。 */
@@ -128,49 +129,49 @@ export const GRANT_TEMPLATES: Readonly<Record<GrantTemplateId, { label: string; 
     readonly: {
       label: '只读分析',
       capabilities: [
-        'session.list',
-        'session.status',
-        'tab.list',
-        'tab.requestLend',
-        'page.snapshot',
-        'page.read',
-        'page.console',
-        'page.network',
-        'page.screenshot',
-        'page.findInPage',
-        'page.wait',
-        'bookmark.list',
-        'bookmark.tree',
-        'history.search',
-        'download.list',
+        'session_list',
+        'session_status',
+        'tab_list',
+        'tab_requestLend',
+        'page_snapshot',
+        'page_read',
+        'page_console',
+        'page_network',
+        'page_screenshot',
+        'page_findInPage',
+        'page_wait',
+        'bookmark_list',
+        'bookmark_tree',
+        'history_search',
+        'download_list',
       ],
     },
     autobrowse: {
       label: '全自动浏览',
       capabilities: [
-        'session.list',
-        'session.status',
-        'tab.list',
-        'tab.requestLend',
-        'page.snapshot',
-        'page.read',
-        'page.console',
-        'page.network',
-        'page.screenshot',
-        'page.findInPage',
-        'page.wait',
-        'bookmark.list',
-        'bookmark.tree',
-        'history.search',
-        'download.list',
-        'tab.open',
-        'tab.close',
-        'tab.activate',
-        'page.navigate',
-        'page.back',
-        'page.forward',
-        'page.reload',
-        'page.act',
+        'session_list',
+        'session_status',
+        'tab_list',
+        'tab_requestLend',
+        'page_snapshot',
+        'page_read',
+        'page_console',
+        'page_network',
+        'page_screenshot',
+        'page_findInPage',
+        'page_wait',
+        'bookmark_list',
+        'bookmark_tree',
+        'history_search',
+        'download_list',
+        'tab_open',
+        'tab_close',
+        'tab_activate',
+        'page_navigate',
+        'page_back',
+        'page_forward',
+        'page_reload',
+        'page_act',
       ],
     },
   })
@@ -195,7 +196,7 @@ export type CreateGrantFromCardInput = {
   capability: string
   tier: PolicyTier
   sessionId?: string | null
-  /** 卡片目标 origin；`'all'` 用于窗口级动作（tab.open 等无站点目标）；缺省为空数组。 */
+  /** 卡片目标 origin；`'all'` 用于窗口级动作（tab_open 等无站点目标）；缺省为空数组。 */
   origin?: string | null | 'all'
   /**
    * 卡片冻结的实体目标（`targetKind: 'entity'` 的 `data.*` 能力）：落 `scope.entities`。
@@ -334,15 +335,15 @@ export class GrantService {
     return record === null ? null : deserializeGrant(record)
   }
 
-  /** `grant.request` 获批后按申请的能力与作用域落地 Grant。 */
+  /** `grant_request` 获批后按申请的能力与作用域落地 Grant。 */
   createFromRequest(input: {
     clientId: string
     capabilities: string[]
     sessions: string[]
     origins: string[]
-    /** `grant.request` 里人批准过的实体目标；缺省 = 不授予任何实体（不悄悄放大作用域）。 */
+    /** `grant_request` 里人批准过的实体目标；缺省 = 不授予任何实体（不悄悄放大作用域）。 */
     entities?: readonly string[]
-    /** `grant.request` 里人批准过的全局共享只读域；缺省 false。 */
+    /** `grant_request` 里人批准过的全局共享只读域；缺省 false。 */
     global?: boolean
     expiresAt: number | null
   }): Grant {
@@ -370,7 +371,7 @@ export class GrantService {
 
   /**
    * 人工管理端（human-only）按「范围 × 深度 × 有效期」直接创建 Grant（0025）。
-   * 仅 `source: 'manual'` 允许 `allSessions: true`；不含 `page.evaluate` / 系统写 / 资金写闸门。
+   * 仅 `source: 'manual'` 允许 `allSessions: true`；不含 `page_evaluate` / 系统写 / 资金写闸门。
    */
   createAdminPreset(input: CreateAdminPresetGrantInput): Grant {
     const capabilities = ADMIN_GRANT_PRESET_CAPABILITIES[input.depth]
@@ -440,7 +441,7 @@ export class GrantService {
       throw new GinkoError('INVALID_INPUT', `未知权限范围：${String(input.scopeKind)}`)
     }
 
-    // 单身份 / 全浏览器预设同时放行已启用插件的动态 <pkg>.* 只读工具（绝不含写/操作/human-only）；
+    // 单身份 / 全浏览器预设同时放行已启用插件的动态 <pkg>_* 只读工具（绝不含写/操作/human-only）；
     // 单站点范围（site）不自动赋予实体动态工具。
     const grantedCapabilities =
       input.scopeKind === 'site' ? [...capabilities] : [...capabilities, PLUGIN_READ_CAPABILITY]
@@ -457,7 +458,7 @@ export class GrantService {
   /**
    * 为伴生 RPA 进程创建受限采集 Grant（`0065` / `0026` Phase 1）：
    * 仅授予 `COMPANION_COLLECT_CAPABILITIES`，强制显式 `sessions`、`origins`（禁 `'all'`）与 `entities`，
-   * 绝不含 `page.evaluate`、`platform.write`、`settings.update` 或任何 `human-only` 能力。
+   * 绝不含 `page_evaluate`、`platform.write`、`settings_update` 或任何 `human-only` 能力。
    */
   createCompanionCollectGrant(input: CreateCompanionCollectGrantInput): Grant {
     const sessions = [...new Set(input.sessions.map((id) => id.trim()).filter((id) => id !== ''))]
@@ -579,7 +580,10 @@ export function serializeGrant(grant: Grant): GrantRecord {
 export function deserializeGrant(record: GrantRecord): Grant {
   try {
     const scope = JSON.parse(record.scopeJson) as GrantScope
-    const capabilities = JSON.parse(record.capabilitiesJson) as string[]
+    const rawCapabilities = JSON.parse(record.capabilitiesJson) as string[]
+    const capabilities = [
+      ...new Set(rawCapabilities.map((cap) => (typeof cap === 'string' ? normalizeCapabilityId(cap) : cap))),
+    ]
     const constraints = JSON.parse(record.constraintsJson) as GrantConstraints
     const grant: Grant = {
       id: record.id,

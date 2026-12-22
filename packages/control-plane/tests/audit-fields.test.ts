@@ -76,7 +76,7 @@ describe('projectAuditParams', () => {
     expect(projectAuditParams({}, ['value']).value).toBeUndefined()
   })
 
-  it('page.act.clickCount 与 page.read / page.snapshot 的 mode 按 text 规则投影，value 仍脱敏', () => {
+  it('page_act.clickCount 与 page_read / page_snapshot 的 mode 按 text 规则投影，value 仍脱敏', () => {
     const actOut = projectAuditParams({ tabId: 'tab_1', kind: 'click', ref: 'g1:e2', clickCount: 2, value: 'SECRET' }, [
       'tabId',
       'kind',

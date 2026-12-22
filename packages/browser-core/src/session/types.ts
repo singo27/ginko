@@ -86,7 +86,7 @@ export type SessionPolicy = {
   downloads: boolean
   /** key 为 origin（如 `https://app.example.com`），默认空（全拒）。 */
   devicePermissions: Record<string, PermissionKind[]>
-  /** `page.evaluate` 开关；默认 false，存在业务实体绑定后强制锁死 false（I21）。 */
+  /** `page_evaluate` 开关；默认 false，存在业务实体绑定后强制锁死 false（I21）。 */
   evaluate: boolean
 }
 
@@ -423,7 +423,7 @@ export function normalizeUserAgent(userAgent: unknown): string | undefined {
   return trimmed
 }
 
-/** 新建会话的默认策略：允许下载、设备权限全拒、`page.evaluate` 关闭。 */
+/** 新建会话的默认策略：允许下载、设备权限全拒、`page_evaluate` 关闭。 */
 export function createDefaultSessionPolicy(): SessionPolicy {
   return { downloads: true, devicePermissions: {}, evaluate: false }
 }

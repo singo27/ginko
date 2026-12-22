@@ -40,7 +40,7 @@ function scaleSurfaceRequest(request: SurfaceRequest, scale: number): SurfaceReq
 
 export function bindSurfaces(ctx: Context): void {
   const windows = ctx.windowManager
-  ctx.capabilities.bind('ui.openSurface', async (input, invocation) => {
+  ctx.capabilities.bind('ui_openSurface', async (input, invocation) => {
     windows.requireWindow(invocation.windowId)
     const request = input.surface
     if (request?.decisionId !== undefined) {
@@ -63,13 +63,13 @@ export function bindSurfaces(ctx: Context): void {
     const surface = windows.surfaces.open(invocation.windowId, scaled)
     return { surfaceId: surface.surfaceId }
   })
-  ctx.capabilities.bind('ui.closeSurface', async (input, invocation) => {
+  ctx.capabilities.bind('ui_closeSurface', async (input, invocation) => {
     windows.requireWindow(invocation.windowId)
     const removed = windows.surfaces.close(invocation.windowId, input.surfaceId)
     if (removed?.decisionId !== undefined) windows.releaseDecisionOnSurfaceClose(removed.decisionId)
     return { ok: true }
   })
-  ctx.capabilities.bind('ui.reportSurfaceMetrics', async (input, invocation) => {
+  ctx.capabilities.bind('ui_reportSurfaceMetrics', async (input, invocation) => {
     const state = windows.requireWindow(invocation.windowId)
     const scale = state.uiScale
     const size: Size = input.intrinsicSize
@@ -79,13 +79,13 @@ export function bindSurfaces(ctx: Context): void {
     })
     return { ok: true }
   })
-  ctx.capabilities.bind('ui.moveSurface', async (input, invocation) => {
+  ctx.capabilities.bind('ui_moveSurface', async (input, invocation) => {
     windows.requireWindow(invocation.windowId)
     const delta: PointDelta = input.delta
     windows.surfaces.move(invocation.windowId, input.surfaceId, delta)
     return { ok: true }
   })
-  ctx.capabilities.bind('ui.pointerDown', async (input, invocation) => {
+  ctx.capabilities.bind('ui_pointerDown', async (input, invocation) => {
     windows.requireWindow(invocation.windowId)
     windows.closeOutsideSurfaces(invocation.windowId)
     if (input.region === 'catcher') {
@@ -98,7 +98,7 @@ export function bindSurfaces(ctx: Context): void {
     windows.broadcast(invocation.windowId)
     return { ok: true }
   })
-  ctx.capabilities.bind('ui.resolveDecision', async (input, invocation) => {
+  ctx.capabilities.bind('ui_resolveDecision', async (input, invocation) => {
     windows.requireWindow(invocation.windowId)
     const record = windows.decisions.get(input.decisionId)
     if (record === null) throw new GinkoError('NOT_FOUND', `决定不存在：${input.decisionId}`)

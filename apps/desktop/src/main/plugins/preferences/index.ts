@@ -29,12 +29,12 @@ import { HOME_URL_MAX_CHARS } from '../../bedrock/api'
 import { logRecord } from '../../diagnostics'
 
 export const PREFERENCES_CAPABILITIES: readonly CommandName[] = [
-  'ui.setThemePreference',
-  'ui.setScale',
-  'settings.get',
-  'settings.update',
-  'app.setDefaultBrowser',
-  'app.clearSiteData',
+  'ui_setThemePreference',
+  'ui_setScale',
+  'settings_get',
+  'settings_update',
+  'app_setDefaultBrowser',
+  'app_clearSiteData',
 ]
 
 const UI_SCALE_TIMEOUT_MS = 300
@@ -246,7 +246,7 @@ export const preferencesPlugin: Plugin = {
       }
     }, 'nativeTheme.updated')
 
-    ctx.capabilities.bind('ui.setThemePreference', async (input) => {
+    ctx.capabilities.bind('ui_setThemePreference', async (input) => {
       const preference: ThemePreference = input.preference
       if (preference !== 'system' && preference !== 'dark' && preference !== 'light') {
         throw new GinkoError('INVALID_INPUT', '未知主题偏好')
@@ -256,13 +256,13 @@ export const preferencesPlugin: Plugin = {
       ctx.windowManager.broadcastAll()
       return { ok: true }
     })
-    ctx.capabilities.bind('ui.setScale', (input) => {
+    ctx.capabilities.bind('ui_setScale', (input) => {
       const scale = normalizeUiScale(input?.scale)
       ctx.core.store.setSetting('ui.scale', scale, ctx.core.clock.now())
       setUiScale(ctx, scale)
       return { ok: true, scale }
     })
-    ctx.capabilities.bind('settings.get', () => {
+    ctx.capabilities.bind('settings_get', () => {
       const prefs = ctx.projection.getPreferences()
       const limits = ctx.sessionHost.tabs.limitsSnapshot
       return {
@@ -280,8 +280,8 @@ export const preferencesPlugin: Plugin = {
         softwareProxy: normalizeSoftwareProxy(ctx.core.store.getSetting(SOFTWARE_PROXY_SETTING_KEY)),
       }
     })
-    ctx.capabilities.bind('settings.update', (input) => updateSettings(ctx, input.patch))
-    ctx.capabilities.bind('app.setDefaultBrowser', async (input) => {
+    ctx.capabilities.bind('settings_update', (input) => updateSettings(ctx, input.patch))
+    ctx.capabilities.bind('app_setDefaultBrowser', async (input) => {
       const protocols = ['http', 'https'] as const
       if (input.enable) {
         for (const protocol of protocols) app.setAsDefaultProtocolClient(protocol)
@@ -292,7 +292,7 @@ export const preferencesPlugin: Plugin = {
       ctx.windowManager.broadcastAll()
       return { isDefault: isDefaultBrowser() }
     })
-    ctx.capabilities.bind('app.clearSiteData', async (input) => {
+    ctx.capabilities.bind('app_clearSiteData', async (input) => {
       const sessionId = requireSessionId(input)
       ctx.sessionHost.sessions.get(sessionId)
       const normalized = tryNormalizeOrigin(input.origin)

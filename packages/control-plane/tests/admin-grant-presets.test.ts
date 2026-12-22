@@ -31,31 +31,31 @@ function setup() {
 }
 
 describe('0025 人工权限预设与护栏', () => {
-  it('操作深度不含 page.evaluate、系统写、资金写、数据写与 human-only 能力', () => {
+  it('操作深度不含 page_evaluate、系统写、资金写、数据写与 human-only 能力', () => {
     const operate = ADMIN_GRANT_PRESET_CAPABILITIES.operate
     for (const forbidden of [
-      'page.evaluate',
-      'history.clear',
-      'settings.update',
-      'session.create',
-      'session.update',
-      'session.delete',
-      'bookmark.add',
-      'bookmark.remove',
-      'data.import.file',
-      'data.entity.create',
-      'grant.admin.create',
-      'grant.admin.revoke',
-      'mcp.setHttpPort',
+      'page_evaluate',
+      'history_clear',
+      'settings_update',
+      'session_create',
+      'session_update',
+      'session_delete',
+      'bookmark_add',
+      'bookmark_remove',
+      'data_import_file',
+      'data_entity_create',
+      'grant_admin_create',
+      'grant_admin_revoke',
+      'mcp_setHttpPort',
     ]) {
       expect(operate, `operate 预设绝不应包含 ${forbidden}`).not.toContain(forbidden)
     }
-    expect(operate).toContain('tab.open')
-    expect(operate).toContain('page.act')
+    expect(operate).toContain('tab_open')
+    expect(operate).toContain('page_act')
     expect(operate.some((id) => id.startsWith('data.'))).toBe(false)
     expect(ADMIN_GRANT_PRESET_CAPABILITIES.readonly.some((id) => id.startsWith('data.'))).toBe(false)
-    expect(ADMIN_GRANT_PRESET_CAPABILITIES.readonly).not.toContain('tab.open')
-    expect(ADMIN_GRANT_PRESET_CAPABILITIES.readonly).not.toContain('page.act')
+    expect(ADMIN_GRANT_PRESET_CAPABILITIES.readonly).not.toContain('tab_open')
+    expect(ADMIN_GRANT_PRESET_CAPABILITIES.readonly).not.toContain('page_act')
   })
 
   it('单站点 / 单身份 / 全浏览器（含排除隐私身份）作用域精确生效', () => {
@@ -77,7 +77,7 @@ describe('0025 人工权限预设与护栏', () => {
         {
           clientId: 'harness:site',
           clientKind: 'harness',
-          capability: 'page.snapshot',
+          capability: 'page_snapshot',
           tier: 'read',
           requiresTarget: true,
           target: { sessionId: 'ses_shop_a', origin: 'https://fxg.portal-alpha.com' },
@@ -91,7 +91,7 @@ describe('0025 人工权限预设与护栏', () => {
         {
           clientId: 'harness:site',
           clientKind: 'harness',
-          capability: 'page.snapshot',
+          capability: 'page_snapshot',
           tier: 'read',
           requiresTarget: true,
           target: { sessionId: 'ses_shop_a', origin: 'https://mail.google.com' },
@@ -115,7 +115,7 @@ describe('0025 人工权限预设与护栏', () => {
         {
           clientId: 'harness:ses',
           clientKind: 'harness',
-          capability: 'page.act',
+          capability: 'page_act',
           tier: 'act',
           requiresTarget: true,
           target: { sessionId: 'ses_shop_a', origin: 'https://anything.example.com' },
@@ -129,7 +129,7 @@ describe('0025 人工权限预设与护栏', () => {
         {
           clientId: 'harness:ses',
           clientKind: 'harness',
-          capability: 'page.snapshot',
+          capability: 'page_snapshot',
           tier: 'read',
           requiresTarget: true,
           target: { sessionId: 'ses_shop_a', entityRef: 'workspace.shop:shp_1' },
@@ -143,7 +143,7 @@ describe('0025 人工权限预设与护栏', () => {
         {
           clientId: 'harness:ses',
           clientKind: 'harness',
-          capability: 'page.snapshot',
+          capability: 'page_snapshot',
           tier: 'read',
           requiresTarget: true,
           target: { sessionId: 'ses_bank', origin: 'https://bank.example.com' },
@@ -171,7 +171,7 @@ describe('0025 人工权限预设与护栏', () => {
         {
           clientId: 'harness:all',
           clientKind: 'harness',
-          capability: 'page.act',
+          capability: 'page_act',
           tier: 'act',
           requiresTarget: true,
           target: { sessionId: 'ses_new_shop', origin: 'https://shop.example.com' },
@@ -185,7 +185,7 @@ describe('0025 人工权限预设与护栏', () => {
         {
           clientId: 'harness:all',
           clientKind: 'harness',
-          capability: 'page.snapshot',
+          capability: 'page_snapshot',
           tier: 'read',
           requiresTarget: true,
           target: { sessionId: 'ses_bank', origin: 'https://bank.example.com' },
@@ -194,13 +194,13 @@ describe('0025 人工权限预设与护栏', () => {
         allList,
       ).decision,
     ).toBe('deny')
-    // 全浏览器操作也不自动放行全局书签写操作或 page.evaluate
+    // 全浏览器操作也不自动放行全局书签写操作或 page_evaluate
     expect(
       evaluatePolicy(
         {
           clientId: 'harness:all',
           clientKind: 'harness',
-          capability: 'page.evaluate',
+          capability: 'page_evaluate',
           tier: 'act',
           requiresTarget: true,
           target: { sessionId: 'ses_new_shop', origin: 'https://shop.example.com' },
@@ -216,7 +216,7 @@ describe('0025 人工权限预设与护栏', () => {
       id: 'grant_forged',
       clientId: 'harness:x',
       scope: { sessions: [], allSessions: true, origins: 'all', entities: [] },
-      capabilities: ['page.snapshot'],
+      capabilities: ['page_snapshot'],
       constraints: {},
       presence: 'none',
       expiresAt: null,
@@ -281,7 +281,7 @@ describe('0025 人工权限预设与护栏', () => {
         {
           clientId: 'harness:site',
           clientKind: 'harness',
-          capability: 'page.snapshot',
+          capability: 'page_snapshot',
           tier: 'read',
           requiresTarget: true,
           target: { sessionId: 'ses_1', origin: 'https://fxg.portal-alpha.com' },
@@ -402,13 +402,13 @@ describe('0025 人工权限预设与护栏', () => {
     ).toThrow(/不能同时使用/)
   })
 
-  it('ControlGate 拒绝 grant.request 注入 allSessions 或 sessions=["*"]（一律 INVALID_INPUT）', async () => {
+  it('ControlGate 拒绝 grant_request 注入 allSessions 或 sessions=["*"]（一律 INVALID_INPUT）', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'ginko-0025-gate-'))
     try {
       const store = new MemoryBrowserStore()
       const clock = new ManualClock(1_700_000_000_000)
       const registry = new CapabilityRegistry().loadCatalog(M1_CAPABILITY_SPECS)
-      registry.bind('grant.request', (() => ({ confirmationId: 'conf_stub' })) as never)
+      registry.bind('grant_request', (() => ({ confirmationId: 'conf_stub' })) as never)
       const grants = new GrantService({ store, clock })
       const audit = new AuditLog({ dir, clock })
       const confirmations = new ConfirmationService({ store, clock, grants })
@@ -429,9 +429,9 @@ describe('0025 人工权限预设与护栏', () => {
 
       const withAllSessions = await gate.execute({
         caller: { kind: 'client', clientId: 'harness:evil', displayName: 'Evil' },
-        capabilityId: 'grant.request',
+        capabilityId: 'grant_request',
         rawInput: {
-          capabilities: ['page.snapshot'],
+          capabilities: ['page_snapshot'],
           scope: { sessions: ['ses_1'], allSessions: true, origins: ['https://example.com'] },
           reason: 'escalate',
         },
@@ -441,9 +441,9 @@ describe('0025 人工权限预设与护栏', () => {
 
       const withWildcardSession = await gate.execute({
         caller: { kind: 'client', clientId: 'harness:evil', displayName: 'Evil' },
-        capabilityId: 'grant.request',
+        capabilityId: 'grant_request',
         rawInput: {
-          capabilities: ['page.snapshot'],
+          capabilities: ['page_snapshot'],
           scope: { sessions: ['*'], origins: ['https://example.com'] },
           reason: 'wildcard',
         },
@@ -451,10 +451,10 @@ describe('0025 人工权限预设与护栏', () => {
       expect(withWildcardSession.ok).toBe(false)
       if (!withWildcardSession.ok) expect(withWildcardSession.error.code).toBe('INVALID_INPUT')
 
-      // grant.request 同样禁止直接申请 plugin:*:read
+      // grant_request 同样禁止直接申请 plugin:*:read
       const withPluginRead = await gate.execute({
         caller: { kind: 'client', clientId: 'harness:evil', displayName: 'Evil' },
-        capabilityId: 'grant.request',
+        capabilityId: 'grant_request',
         rawInput: {
           capabilities: [PLUGIN_READ_CAPABILITY],
           scope: { sessions: ['ses_1'], origins: ['https://example.com'] },
@@ -468,16 +468,16 @@ describe('0025 人工权限预设与护栏', () => {
     }
   })
 
-  it('单身份 / 全浏览器只读与操作预设放行动态 <pkg>.* 只读工具，拒绝 data.write / 单站点 / 隐私排除会话与非 manual 提权', async () => {
+  it('单身份 / 全浏览器只读与操作预设放行动态 <pkg>_* 只读工具，拒绝 data.write / 单站点 / 隐私排除会话与非 manual 提权', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'ginko-0025-plugin-read-'))
     try {
       const store = new MemoryBrowserStore()
       const clock = new ManualClock(1_700_000_000_000)
       const registry = new CapabilityRegistry().loadCatalog(M1_CAPABILITY_SPECS)
-      registry.bind('platform.identityProbe', (() => ({ ok: true })) as never)
-      registry.bind('platform.downloadFile', (() => ({ ok: true })) as never)
+      registry.bind('platform_identityProbe', (() => ({ ok: true })) as never)
+      registry.bind('platform_downloadFile', (() => ({ ok: true })) as never)
       registry.register({
-        id: 'alpha.query',
+        id: 'alpha_query',
         tier: 'read',
         targetKind: 'entity',
         description: '查询示例甲经营指标',
@@ -490,7 +490,7 @@ describe('0025 人工权限预设与护栏', () => {
         handler: () => ({ rows: [{ gmv: 100 }] }),
       })
       registry.register({
-        id: 'alpha.health',
+        id: 'alpha_health',
         tier: 'read',
         targetKind: 'session',
         description: '查询示例甲健康状态',
@@ -503,7 +503,7 @@ describe('0025 人工权限预设与护栏', () => {
         handler: () => ({ healthy: true }),
       })
       registry.register({
-        id: 'alpha.import.file',
+        id: 'alpha_import_file',
         tier: 'data.write',
         targetKind: 'entity',
         description: '导入示例甲数据文件',
@@ -547,7 +547,7 @@ describe('0025 人工权限预设与护栏', () => {
         },
       })
 
-      // 1. 单身份只读 & 单身份操作：均放行动态 alpha.query / alpha.health，拒绝 alpha.import.file 与其他身份实体
+      // 1. 单身份只读 & 单身份操作：均放行动态 alpha_query / alpha_health，拒绝 alpha_import_file 与其他身份实体
       for (const depth of ['readonly', 'operate'] as const) {
         const clientId = `harness:ses:${depth}`
         grants.createAdminPreset({
@@ -559,21 +559,21 @@ describe('0025 人工权限预设与护栏', () => {
         })
         const queryOk = await gate.execute({
           caller: { kind: 'client', clientId, displayName: clientId },
-          capabilityId: 'alpha.query',
+          capabilityId: 'alpha_query',
           rawInput: { entityRef: 'workspace.shop:shp_a' },
         })
         expect(queryOk).toEqual({ ok: true, data: { rows: [{ gmv: 100 }] } })
 
         const healthOk = await gate.execute({
           caller: { kind: 'client', clientId, displayName: clientId },
-          capabilityId: 'alpha.health',
+          capabilityId: 'alpha_health',
           rawInput: { sessionId: 'ses_shop_a' },
         })
         expect(healthOk).toEqual({ ok: true, data: { healthy: true } })
 
         const otherEntityDenied = await gate.execute({
           caller: { kind: 'client', clientId, displayName: clientId },
-          capabilityId: 'alpha.query',
+          capabilityId: 'alpha_query',
           rawInput: { entityRef: 'workspace.shop:shp_bank' },
         })
         expect(otherEntityDenied.ok).toBe(false)
@@ -581,16 +581,16 @@ describe('0025 人工权限预设与护栏', () => {
 
         const writeNeedsConfirm = await gate.execute({
           caller: { kind: 'client', clientId, displayName: clientId },
-          capabilityId: 'alpha.import.file',
+          capabilityId: 'alpha_import_file',
           rawInput: { entityRef: 'workspace.shop:shp_a', path: '/tmp/a.csv' },
         })
         expect(writeNeedsConfirm.ok).toBe(false)
         if (!writeNeedsConfirm.ok) expect(writeNeedsConfirm.error.code).toBe('CONFIRMATION_REQUIRED')
 
-        // 绝不借 plugin:*:read 放行静态内置非预设只读能力（如伴生专用 platform.identityProbe / platform.downloadFile）
+        // 绝不借 plugin:*:read 放行静态内置非预设只读能力（如伴生专用 platform_identityProbe / platform_downloadFile）
         const staticReadDenied = await gate.execute({
           caller: { kind: 'client', clientId, displayName: clientId },
-          capabilityId: 'platform.identityProbe',
+          capabilityId: 'platform_identityProbe',
           rawInput: { sessionId: 'ses_shop_a', packageId: 'alpha', platformId: 'compass' },
         })
         expect(staticReadDenied.ok).toBe(false)
@@ -598,7 +598,7 @@ describe('0025 人工权限预设与护栏', () => {
 
         const staticDownloadDenied = await gate.execute({
           caller: { kind: 'client', clientId, displayName: clientId },
-          capabilityId: 'platform.downloadFile',
+          capabilityId: 'platform_downloadFile',
           rawInput: { sessionId: 'ses_shop_a', packageId: 'alpha', url: 'https://fxg.portal-alpha.com/a.csv' },
         })
         expect(staticDownloadDenied.ok).toBe(false)
@@ -617,14 +617,14 @@ describe('0025 人工权限预设与护栏', () => {
         })
         const queryOk = await gate.execute({
           caller: { kind: 'client', clientId, displayName: clientId },
-          capabilityId: 'alpha.query',
+          capabilityId: 'alpha_query',
           rawInput: { entityRef: 'workspace.shop:shp_a' },
         })
         expect(queryOk.ok).toBe(true)
 
         const excludedDenied = await gate.execute({
           caller: { kind: 'client', clientId, displayName: clientId },
-          capabilityId: 'alpha.query',
+          capabilityId: 'alpha_query',
           rawInput: { entityRef: 'workspace.shop:shp_bank' },
         })
         expect(excludedDenied.ok).toBe(false)
@@ -632,7 +632,7 @@ describe('0025 人工权限预设与护栏', () => {
 
         const mixedDenied = await gate.execute({
           caller: { kind: 'client', clientId, displayName: clientId },
-          capabilityId: 'alpha.query',
+          capabilityId: 'alpha_query',
           rawInput: { entityRef: 'workspace.shop:shp_mixed' },
         })
         expect(mixedDenied.ok).toBe(false)
@@ -640,7 +640,7 @@ describe('0025 人工权限预设与护栏', () => {
 
         const writeNeedsConfirm = await gate.execute({
           caller: { kind: 'client', clientId, displayName: clientId },
-          capabilityId: 'alpha.import.file',
+          capabilityId: 'alpha_import_file',
           rawInput: { entityRef: 'workspace.shop:shp_a', path: '/tmp/a.csv' },
         })
         expect(writeNeedsConfirm.ok).toBe(false)
@@ -659,7 +659,7 @@ describe('0025 人工权限预设与护栏', () => {
       expect(siteGrant.capabilities).not.toContain(PLUGIN_READ_CAPABILITY)
       const siteEntityDenied = await gate.execute({
         caller: { kind: 'client', clientId: 'harness:site_only', displayName: 'SiteOnly' },
-        capabilityId: 'alpha.query',
+        capabilityId: 'alpha_query',
         rawInput: { entityRef: 'workspace.shop:shp_a' },
       })
       expect(siteEntityDenied.ok).toBe(false)
@@ -667,7 +667,7 @@ describe('0025 人工权限预设与护栏', () => {
 
       const siteSessionPluginDenied = await gate.execute({
         caller: { kind: 'client', clientId: 'harness:site_only', displayName: 'SiteOnly' },
-        capabilityId: 'alpha.health',
+        capabilityId: 'alpha_health',
         rawInput: { sessionId: 'ses_shop_a' },
       })
       expect(siteSessionPluginDenied.ok).toBe(false)

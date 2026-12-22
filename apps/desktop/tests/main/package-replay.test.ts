@@ -194,7 +194,7 @@ describe('packages 插件启动重放与零内置边界（D6b / 0064）', () => 
     const landed = writePackage(root, 'alpha')
 
     const previous = createHost(root)
-    await expect(invoke(previous, 'pkg.start', 'alpha')).resolves.toEqual({ ok: true })
+    await expect(invoke(previous, 'pkg_start', 'alpha')).resolves.toEqual({ ok: true })
     const registryBefore = registrySource(root)
     const hash = computePackageDirectoryHash(landed)
 
@@ -275,10 +275,10 @@ describe('packages 插件启动重放与零内置边界（D6b / 0064）', () => 
     expect(host.settings.size).toBe(0)
   })
 
-  it('重放完成后再次 pkg.start 同包：复用 runtime 同键幂等，图快照与 registry 字节都不变', async () => {
+  it('重放完成后再次 pkg_start 同包：复用 runtime 同键幂等，图快照与 registry 字节都不变', async () => {
     const root = createTempDir()
     writePackage(root, 'alpha')
-    await expect(invoke(createHost(root), 'pkg.start', 'alpha')).resolves.toEqual({ ok: true })
+    await expect(invoke(createHost(root), 'pkg_start', 'alpha')).resolves.toEqual({ ok: true })
     const registryBefore = registrySource(root)
 
     const host = createHost(root, { started: ['alpha'] })
@@ -288,7 +288,7 @@ describe('packages 插件启动重放与零内置边界（D6b / 0064）', () => 
       computePackageDirectoryHash(join(root, 'packages', 'alpha@1.0.0')),
     )
 
-    await expect(invoke(host, 'pkg.start', 'alpha')).resolves.toEqual({ ok: true })
+    await expect(invoke(host, 'pkg_start', 'alpha')).resolves.toEqual({ ok: true })
     expect(readAppProjection(host).packageGraphs).toEqual(projectionBefore.packageGraphs)
     expect(readAppProjection(host).packageGraphs).toHaveLength(1)
     expect(host.settings.get(STARTED_PACKAGES_SETTING_KEY)).toEqual(['alpha'])
@@ -316,7 +316,7 @@ describe('packages 插件启动重放与零内置边界（D6b / 0064）', () => 
   it('重放不绕过 registry 钉版：副本被篡改后重放失败隔离（PACKAGE_HASH_MISMATCH），不挂载', async () => {
     const root = createTempDir()
     const landed = writePackage(root, 'alpha')
-    await expect(invoke(createHost(root), 'pkg.start', 'alpha')).resolves.toEqual({ ok: true })
+    await expect(invoke(createHost(root), 'pkg_start', 'alpha')).resolves.toEqual({ ok: true })
     writeFile(landed, 'injected.js', 'console.log("tampered")\n')
 
     const host = createHost(root, { started: ['alpha'] })
@@ -329,10 +329,10 @@ describe('packages 插件启动重放与零内置边界（D6b / 0064）', () => 
     expect(host.settings.get(STARTED_PACKAGES_SETTING_KEY)).toEqual(['alpha'])
   })
 
-  it('零内置底座：未安装平台包调用 pkg.start 明确返 NOT_FOUND', async () => {
+  it('零内置底座：未安装平台包调用 pkg_start 明确返 NOT_FOUND', async () => {
     const root = createTempDir()
     const host = createHost(root)
-    const error = await catchErrorFrom(invoke(host, 'pkg.start', 'alpha'))
+    const error = await catchErrorFrom(invoke(host, 'pkg_start', 'alpha'))
     expect(error).toBeInstanceOf(GinkoError)
     if (!(error instanceof GinkoError)) throw new Error('预期 GinkoError')
     expect(error.code).toBe('NOT_FOUND')

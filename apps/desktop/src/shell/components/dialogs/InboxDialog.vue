@@ -297,7 +297,7 @@ function toggleCard(card: ConfirmationSummary): void {
 
 async function focusCardTab(card: ConfirmationSummary): Promise<void> {
   if (card.tabId === undefined) return
-  await store.invoke('tab.activate', { tabId: card.tabId })
+  await store.invoke('tab_activate', { tabId: card.tabId })
 }
 
 let dragState: {

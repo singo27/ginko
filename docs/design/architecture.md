@@ -17,7 +17,7 @@
 | --- | --- | --- |
 | **1. 纯净浏览器地基** | 浏览器核与控制面驻 `main`，宿主零行业 UI 与外部原生数据引擎 | 零插件可主力日用；强杀伴生浏览/收回/撤权无损 |
 | **2. 100% 能力对等** | 壳层/插件视图/MCP 共用唯一 `ControlGate`；非 `human-only` 全暴露 | `capability-parity.test.ts` 零私有写 IPC；`check:host` 零模型依赖 |
-| **3. 协议化全栈插件** | 签名包声明白名单，独立插件自持 `ui/` 与 `companion/` 动态注册 `<pkg>.*` | 接入新平台插件时宿主与控制面零平台硬编码分支改动 |
+| **3. 协议化全栈插件** | 签名包声明白名单，独立插件自持 `ui/` 与 `companion/` 动态注册 `<pkg>_*` | 接入新平台插件时宿主与控制面零平台硬编码分支改动 |
 
 **三层契约与单向拓扑**：`01-browser` / `02-control` / `03-packages`（宿主组装见 [`host-composition.md`](host-composition.md)）。底座单向依赖：`{contracts,cordis}`（纯 TS，禁 `node:`/`electron`/`vue`）→ `browser-core` → `control-plane` → `apps/desktop`（`src/{shell,pages,mcp}/` 禁引 `electron`）；外部插件仅依赖 `@ginko/contracts` 纯类型与清单协议。`01-browser` 不识业务领域，仅经 `pkg.entityBindings` 锁 I21；伴生不碰分区与 DOM；前端零 DB 句柄。
 
@@ -28,7 +28,7 @@
 | 运行时与库 | Electron + TS + `node:sqlite`（`browser.db` WAL） | 单实例锁；生产禁 `--remote-debugging-port`；`main` 经 `Store` 独占写（`BEGIN IMMEDIATE`） |
 | 审计与页面 | 只追加 JSONL；逐标签 CDP + 隔离探针 + OSR | 审计文本永留、与诊断分离；未借 ① 永不挂 CDP；OSR 2/24fps 单槽丢旧帧 |
 | 壳层与插件 | Vue 3 + Pinia + Tailwind v4；Layer 1 `ginko-pkg://` | 壳层纯快照驱动；插件内存零 Cookie 分区 + 严 CSP + 窄桥 `window.ginkoPlugin` |
-| MCP 控制面 | 自研 JSON-RPC + Streamable HTTP | 回环 HTTP 主入口 + CLI/薄桥 + 动态 `<pkg>.*` 网关；Tasks 双模与轮询降级 |
+| MCP 控制面 | 自研 JSON-RPC + Streamable HTTP | 回环 HTTP 主入口 + CLI/薄桥 + 动态 `<pkg>_*` 网关；Tasks 双模与轮询降级 |
 | 测试与门禁 | Vitest + 静默 Electron 自测 + oxlint/oxfmt/depcruise | 入口 `pnpm run check`；CI 设 `ELECTRON_OVERRIDE_DIST_PATH` |
 
 ## 3. 多进程隔离拓扑
@@ -64,5 +64,5 @@ Electron main（Bedrock + 16 常驻 Cordis 插件 + ControlGate 动态网关）
 2. **借出收回**：harness → MCP → Grant/确认卡 → 租约 → 探针读或 CDP 写（写闸门）→ 审计；人按拦截层同 tick 吊租约摘层写 intent，结清挂起请求再 detach。
 3. **伴生采集**：伴生按调度 → 回环 MCP 调后台 OSR + 声明式只读三原语 → 校验并落入 `plugin-data/<id>/` → `reportState`。
 4. **受控写（M2+）**：结构化写 → Grant + `watch` → 写锁 + 身份预检 + 前值 → 提交回读 → 审计双态与补偿模板。
-5. **动态工具调用**：插件视图或外部 MCP 调 `<pkg>.*` → `ControlGate` 审批与两阶段审计 → 回环转发伴生进程执行并返回结果。
+5. **动态工具调用**：插件视图或外部 MCP 调 `<pkg>_*` → `ControlGate` 审批与两阶段审计 → 回环转发伴生进程执行并返回结果。
 6. **起草新包（M3）**：探索 → `pkg.draft` → 静态/夹具/只读试跑 → 风险摘要入收件箱 → 人批钉版，核心零改动。

@@ -13,7 +13,7 @@
 
 ## 1. 客户端与能力对等
 
-控制面驻 `main`，由静态目录（`capability-catalog.ts`）、可逆 `CapabilityRegistry`（`bind` 静态 + `register` 伴生 `<pkg>.*`，均返 disposer）、策略引擎、确认卡与只追加审计构成，零模型调用。
+控制面驻 `main`，由静态目录（`capability-catalog.ts`）、可逆 `CapabilityRegistry`（`bind` 静态 + `register` 伴生 `<pkg>_*`，均返 disposer）、策略引擎、确认卡与只追加审计构成，零模型调用。
 - **三类端**：`'human'`（壳层与 `ginko-pkg://` 视图，唯一可调 `human-only`）、`'harness:<id>'`（MCP 与伴生凭据）、`'scheduler:<planId>'`。
 - **唯一 `ControlGate`**：全部入口同路校 `inputSchema`、首检 `isBound(id)`（未绑 `STAGE_UNAVAILABLE`）、按 `pkg.entityBindings` 反查 `entityRef→sessionId`、人侧补窗口目标、白名单脱敏。`capability-parity.test.ts` 断言壳层 ⊆ 注册表且非 `human-only` ⊆ `tools/list`；`viewAction: true` 经闸门但不导出（I13）。
 
@@ -23,20 +23,20 @@
 - **`read`**：只读与申借/申权（自描述白名单恒放行，越界 `GRANT_DENIED`）。
 - **`act` / `act.lent`**：自有标签导航输入与三原语 / 借出 ① 导航输入（借出自动授，非借用方 `TAB_BUSY`/`NOT_LENT`）。
 - **`platform.write` / `data.write`**：外部平台写与闸门写 / 写插件业务数据（如插件动态导入工具）。
-- **`system`**：配置/书签/历史/草稿/计划（`safeDegrade` 如 `grant.revoke`/`tab.release` 免卡）。
-- **`human-only`**：授权审批、交夺控制、删身份、决定解析、端口/CLI 与插件商店启停（`ui.resolveDecision`/`grant.admin.*`/`mcp.setHttpPort`/`cli.*`/`pkg.{start,stop,store.*,install,upgrade,rollback,uninstall}`/`tab.lend` 等），MCP 工具面不存在（I16）。
+- **`system`**：配置/书签/历史/草稿/计划（`safeDegrade` 如 `grant_revoke`/`tab_release` 免卡）。
+- **`human-only`**：授权审批、交夺控制、删身份、决定解析、端口/CLI 与插件商店启停（`ui_resolveDecision`/`grant_admin_*`/`mcp_setHttpPort`/`cli.*`/`pkg.{start,stop,store.*,install,upgrade,rollback,uninstall}`/`tab_lend` 等），MCP 工具面不存在（I16）。
 
 ## 3. Grant 契约、三表红线与模板
 
 ### 3.1 Grant 语义与控制面三表（代码真源 `policy.ts` / `schema.ts`）
 
-- **范围**：`scope.sessions` 显式 ID（禁 `'*'`；跨身份/多会话联合目标须同时覆盖全部关联 `sessionId`）；`origins` 区分 `[]`（无站）与 `'all'`（仅人建，红标，限 `https` 或 `http://localhost`；`https://*.<domain>` 子域通配禁用于公共托管域/二级公共后缀/IP/`localhost`）；`allSessions`、`excludeSessions`、`allSessionEntities` 与动态只读通配 `plugin:*:read` 均仅限 `human-only` `grant.admin.create` 写入。
+- **范围**：`scope.sessions` 显式 ID（禁 `'*'`；跨身份/多会话联合目标须同时覆盖全部关联 `sessionId`）；`origins` 区分 `[]`（无站）与 `'all'`（仅人建，红标，限 `https` 或 `http://localhost`；`https://*.<domain>` 子域通配禁用于公共托管域/二级公共后缀/IP/`localhost`）；`allSessions`、`excludeSessions`、`allSessionEntities` 与动态只读通配 `plugin:*:read` 均仅限 `human-only` `grant_admin_create` 写入。
 - **全局书签与端点**：`scope.global` 缺省 `false`，读全局须显式 `true`，写全局必出标注「全局书签」卡且仅「仅这次」。写闸门唯一授权单位为 `endpoint:<pkg>.<endpointId>`（禁裸 `platform.write`）。多 Grant 独立求值，撤销即时生效，M1 不建写 Grant。
 - **三表红线**：`pairings`（`token_sha256 UNIQUE` 零明文）；`grants`（`presence CHECK`）；`confirmations`（冻结 `target_json`、`params_hash` HMAC、`frozen_params_json` `[REDACTED]`+HMAC、`params_redacted_json`/`six_elements_json` 纯 `[REDACTED]`；明文参数仅驻 `main` 内存，**重启 `pending`/`approved_once` 全置 `expired`**）。
 
 ### 3.2 默认模板与四层权限预设
 
-TTL 为 `GRANT_TEMPLATE_TTL_DAYS`（§9），范围默认全空：① **只读模板（`readonly`）**（15 项浏览只读，不含 `plugin:*:read`）；② **操作模板（`autobrowse`）**（① + 自有标签与 `page.act`/导航，**不含 `platform.write`/`page.evaluate`/`history.clear`/`settings.update`/全局书签写**）；③ **伴生 RPA 模板（M2）**（空作用域心跳 `COMPANION_HEARTBEAT_CAPABILITIES` + 强制显式 `sessions`/`origins` 禁 `'all'`/`entities` 的后台三原语 `COMPANION_COLLECT_CAPABILITIES`）；④ **投放（M2+ 预留）**（显式端点 + 资金 `watch` + 幅度频次上限）。人工管理面板（`grant.admin.create`）映射为 **四范围**（单页 `lentOrigin` / 单站点 `site` / 单身份 `session` / 折叠全浏览器 `all_sessions`+`excludeSessions`）× **二深度**（`readonly`/`operate`，`session`/`all_sessions` 自动附 `plugin:*:read`），永久锁死不抢未借 ①、文件上传转人工、写闸门与 `human-only` 不放开。
+TTL 为 `GRANT_TEMPLATE_TTL_DAYS`（§9），范围默认全空：① **只读模板（`readonly`）**（15 项浏览只读，不含 `plugin:*:read`）；② **操作模板（`autobrowse`）**（① + 自有标签与 `page_act`/导航，**不含 `platform.write`/`page_evaluate`/`history_clear`/`settings_update`/全局书签写**）；③ **伴生 RPA 模板（M2）**（空作用域心跳 `COMPANION_HEARTBEAT_CAPABILITIES` + 强制显式 `sessions`/`origins` 禁 `'all'`/`entities` 的后台三原语 `COMPANION_COLLECT_CAPABILITIES`）；④ **投放（M2+ 预留）**（显式端点 + 资金 `watch` + 幅度频次上限）。人工管理面板（`grant_admin_create`）映射为 **四范围**（单页 `lentOrigin` / 单站点 `site` / 单身份 `session` / 折叠全浏览器 `all_sessions`+`excludeSessions`）× **二深度**（`readonly`/`operate`，`session`/`all_sessions` 自动附 `plugin:*:read`），永久锁死不抢未借 ①、文件上传转人工、写闸门与 `human-only` 不放开。
 
 ## 4. 平台写双轨
 
@@ -63,13 +63,13 @@ TTL 为 `GRANT_TEMPLATE_TTL_DAYS`（§9），范围默认全空：① **只读�
 
 仅挂受控标签（②/③/借出 ①，未借 ① 永不挂 CDP I12）；`Fetch.enable` 失败拒交控制返 `STAGE_UNAVAILABLE`。
 - **票据与规范化**：`GateTicket` 绑精确 `requestId`、大写 `method`、规范化 `origin`（默认端口归一化）、去尾斜杠 `normalizedPath`（根保 `'/'`）及防拼接碰撞的 `bodyHash = sha256("<byteLen>:" + rawBody + "\n" + canonicalQuery)`（`query` 按 key 稳定排序并百分号编码），`continueRequest` 前单次 CAS 消费，TTL `min(GATE_SUSPEND_TIMEOUT_MS,页超时)`，任一上下文失效即 `failRequest('BlockedByClient')`。
-- **三态写保护**：`active`（`strictGate` 阻未声明非 GET/HEAD/OPTIONS）；`entity_bound_no_endpoints`（绑店无规则，锁 `page.evaluate`、放行网页并在 `session.status`/`page.act`/卡三处披露）；`unprotected`（`generic` 写观察审计）。收回先 `failRequest` 再 `detach`；`page.act` 命中闸门返 `held`+`interceptedWrites`。
+- **三态写保护**：`active`（`strictGate` 阻未声明非 GET/HEAD/OPTIONS）；`entity_bound_no_endpoints`（绑店无规则，锁 `page_evaluate`、放行网页并在 `session_status`/`page_act`/卡三处披露）；`unprotected`（`generic` 写观察审计）。收回先 `failRequest` 再 `detach`；`page_act` 命中闸门返 `held`+`interceptedWrites`。
 
 ## 7. 两阶段审计与哈希链
 
 `main` 只追加写 `<userData>/audit/audit-YYYY-MM.jsonl` 与 `audit/media/`，无删改 API，与诊断日志分离：
 - **两阶段**：非 `read` 先写 `audit.intent` 确认落盘（`ControlGate` 同 tick 异步 Group Commit `fdatasync`，收回/决定走 `fsyncSync`，败拒 `STAGE_UNAVAILABLE`），执行后写 `audit.result`（复用待决卡记 `deduplicated` 闭合；落盘败置 `result_unknown` 按 `(clientId,tabId)` 熔断非人重试告警；媒体先 `fsync` 临时文件原子 rename）。读未借 ① 写轻量行。
-- **哈希链与白名单**：安装级单调 `auditSeq` + `prevHash`/`hash`（`worker_threads` 流式 `verifyChainAsync`）；`audit.list` 支持 `beforeSeq` 分页、`callId` 折叠与 `traceId` 跳诊断。`auditFields` 必在 `inputSchema` 内，URL 仅留 origin，`value` 恒 `[REDACTED]`，通用/写/闸门字段零明文；`.jsonl` 永留，`media/` 按 §9 轮转标 `mediaPurged:true`。
+- **哈希链与白名单**：安装级单调 `auditSeq` + `prevHash`/`hash`（`worker_threads` 流式 `verifyChainAsync`）；`audit_list` 支持 `beforeSeq` 分页、`callId` 折叠与 `traceId` 跳诊断。`auditFields` 必在 `inputSchema` 内，URL 仅留 origin，`value` 恒 `[REDACTED]`，通用/写/闸门字段零明文；`.jsonl` 永留，`media/` 按 §9 轮转标 `mediaPurged:true`。
 
 ## 8. 敏感参数与截图脱敏
 

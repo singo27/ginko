@@ -508,7 +508,7 @@ const hideClientUserAgent = computed(() => store.snapshot?.app.preferences.hideC
 const showProxyForm = ref(false)
 
 async function toggleHideClientUserAgent(): Promise<void> {
-  await store.invoke('settings.update', {
+  await store.invoke('settings_update', {
     patch: { hideClientUserAgent: !hideClientUserAgent.value },
   })
 }
@@ -631,7 +631,7 @@ async function clearSiteData(): Promise<void> {
     return
   }
   resetClearConfirm()
-  const result = await store.invoke('app.clearSiteData', { origin })
+  const result = await store.invoke('app_clearSiteData', { origin })
   if (result !== null) {
     siteDataOrigin.value = ''
     store.pushNotice('info', `已清除 ${origin} 的站点数据`)

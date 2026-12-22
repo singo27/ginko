@@ -150,7 +150,7 @@ function setCloseBehavior(ctx: Context, behavior: CloseBehavior): void {
   runSystemEventFrame('tray.close-behavior', {}, () => {
     void ctx.core.controlGate.execute({
       caller: { kind: 'human', windowId, viewKind: 'chrome' },
-      capabilityId: 'settings.update',
+      capabilityId: 'settings_update',
       rawInput: { patch: { closeBehavior: behavior } },
     })
   })

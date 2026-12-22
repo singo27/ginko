@@ -129,7 +129,7 @@ describe('P0-01 / P0-02 / P0-03 / P2-02 / P2-04⑥ 安全与收回止血回归',
     })
     const g2 = grants.createFromRequest({
       clientId: created.pairing.clientId,
-      capabilities: ['tab.open'],
+      capabilities: ['tab_open'],
       sessions: [session.id],
       origins: ['https://example.com'],
       expiresAt: null,
@@ -235,7 +235,7 @@ describe('P0-01 / P0-02 / P0-03 / P2-02 / P2-04⑥ 安全与收回止血回归',
     await pendingTakeOver
     expect(disposeSpy).toHaveBeenCalledWith(visibleClientTab.tabId)
     // 直连路径必须写入两阶段持久审计
-    const lines = auditLog.readAll().filter((line) => line.capability === 'tab.takeOver')
+    const lines = auditLog.readAll().filter((line) => line.capability === 'tab_takeOver')
     expect(lines.map((line) => line.phase)).toEqual(['intent', 'result'])
 
     // 接管 ③ 后台标签（含镜像态与并发双击去重）：第一段立即退镜像且只开 1 个新标签，第二段先卸 CDP 再销毁 OSR 视图
@@ -453,7 +453,7 @@ describe('P0-01 / P0-02 / P0-03 / P2-02 / P2-04⑥ 安全与收回止血回归',
     expect(focusSpy).not.toHaveBeenCalled()
   })
 
-  it('0063：绑店无端点会话在 session.status / page.act 诚实披露 entity_bound_no_endpoints，且纯全局 grant.request 闭环', async () => {
+  it('0063：绑店无端点会话在 session_status / page_act 诚实披露 entity_bound_no_endpoints，且纯全局 grant_request 闭环', async () => {
     const { handle, store, session } = createHostHarness()
     const host = handle.sessionHost
     bindSessionCommands(handle.ctx)
@@ -461,7 +461,7 @@ describe('P0-01 / P0-02 / P0-03 / P2-02 / P2-04⑥ 安全与收回止血回归',
 
     // 1. 未绑定时为 unprotected
     const unboundStatus = await handle.ctx.core.registry.invoke(
-      'session.status',
+      'session_status',
       { sessionId: session.id },
       { clientId: 'human', windowId: '' },
     )
@@ -473,7 +473,7 @@ describe('P0-01 / P0-02 / P0-03 / P2-02 / P2-04⑥ 安全与收回止血回归',
     // 2. 写入实体绑定且无平台包写端点规则 → entity_bound_no_endpoints
     store.setSetting('data.bindings', [{ sessionId: session.id, entityRef: 'workspace.shop:shp_1' }], 100)
     const boundStatus = await handle.ctx.core.registry.invoke(
-      'session.status',
+      'session_status',
       { sessionId: session.id },
       { clientId: 'human', windowId: '' },
     )
@@ -482,7 +482,7 @@ describe('P0-01 / P0-02 / P0-03 / P2-02 / P2-04⑥ 安全与收回止血回归',
       data: { writeGate: { status: 'entity_bound_no_endpoints', ruleCount: 0 } },
     })
 
-    // 3. page.act 在绑店无端点会话返回 writeGateWarning: 'entity_bound_no_endpoints'
+    // 3. page_act 在绑店无端点会话返回 writeGateWarning: 'entity_bound_no_endpoints'
     const clientTab = host.tabs.openClientTab(session.id, 'harness:one', {
       url: 'https://fxg.portal-alpha.com/',
       render: 'background',
@@ -499,7 +499,7 @@ describe('P0-01 / P0-02 / P0-03 / P2-02 / P2-04⑥ 安全与收回止血回归',
       press: vi.fn().mockResolvedValue(undefined),
     } as never)
     const actRes = await handle.ctx.core.registry.invoke(
-      'page.act',
+      'page_act',
       { tabId: clientTab.tabId, kind: 'press', ref: 'Enter' },
       { clientId: 'harness:one', windowId: '' },
     )
@@ -508,25 +508,25 @@ describe('P0-01 / P0-02 / P0-03 / P2-02 / P2-04⑥ 安全与收回止血回归',
       data: { ok: true, interceptedWrites: [], writeGateWarning: 'entity_bound_no_endpoints' },
     })
 
-    // 4. requestGrant 支持纯全局 scope.global=true（sessions=[], origins=[]）并在 grant.list 回显
+    // 4. requestGrant 支持纯全局 scope.global=true（sessions=[], origins=[]）并在 grant_list 回显
     const created = handle.ctx.core.pairing.create({ displayName: 'Codex', harnessKind: 'codex' })
     const req = await requestGrant(handle.ctx, created.pairing.clientId, {
-      capabilities: ['bookmark.list'],
+      capabilities: ['bookmark_list'],
       scope: { sessions: [], origins: [], global: true },
       reason: '读取全局常用书签',
     })
     handle.ctx.core.confirmations.approve(req.confirmationId, 'forever')
     const listed = listClientGrants(handle.ctx, created.pairing.clientId)
     expect(listed.grants[0]).toMatchObject({
-      capabilities: ['bookmark.list'],
+      capabilities: ['bookmark_list'],
       sessions: [],
       origins: [],
       global: true,
     })
 
-    // 5. grant.request 申请含 page.act 的绑店无端点会话 → 结构化字段披露 entity_bound_no_endpoints，六要素中文提示不裸露内部枚举
+    // 5. grant_request 申请含 page_act 的绑店无端点会话 → 结构化字段披露 entity_bound_no_endpoints，六要素中文提示不裸露内部枚举
     const actGrantReq = await requestGrant(handle.ctx, created.pairing.clientId, {
-      capabilities: ['page.act'],
+      capabilities: ['page_act'],
       scope: { sessions: [session.id], origins: ['https://fxg.portal-alpha.com'] },
       reason: '执行受控交互',
     })
@@ -538,7 +538,7 @@ describe('P0-01 / P0-02 / P0-03 / P2-02 / P2-04⑥ 安全与收回止血回归',
       'entity_bound_no_endpoints',
     )
 
-    // 6. confirmation.status 跨客户端不泄露存在性（NOT_FOUND），且过期后惰性返回 expired + CONFIRMATION_EXPIRED
+    // 6. confirmation_status 跨客户端不泄露存在性（NOT_FOUND），且过期后惰性返回 expired + CONFIRMATION_EXPIRED
     expect(() => confirmationStatus(handle.ctx, 'other_client', actGrantReq.confirmationId)).toThrowError(GinkoError)
     try {
       confirmationStatus(handle.ctx, 'other_client', actGrantReq.confirmationId)
@@ -605,14 +605,14 @@ describe('P0-01 / P0-02 / P0-03 / P2-02 / P2-04⑥ 安全与收回止血回归',
     )
 
     const pending = takeOverTab(host, handle.ctx, 'win_1', bgTab.tabId)
-    // 结清期间客户端主动 tab.close 移除该后台标签
+    // 结清期间客户端主动 tab_close 移除该后台标签
     host.tabs.closeClientTab(bgTab.tabId, 'harness:one')
     resolveDrain(true)
     const res = await pending
     expect(res).toEqual({ ok: true, newTabId: 'tab_new_human_race' })
     expect(disposeSpy).toHaveBeenCalledWith(bgTab.tabId)
     expect(fakeRuntime.closeClientTabView).toHaveBeenCalledWith(bgTab.tabId)
-    const lines = auditLog.readAll().filter((line) => line.capability === 'tab.takeOver')
+    const lines = auditLog.readAll().filter((line) => line.capability === 'tab_takeOver')
     expect(lines.map((line) => line.phase)).toEqual(['intent', 'result'])
     expect(lines[1]?.resultState).toBe('succeeded')
 
@@ -634,7 +634,7 @@ describe('P0-01 / P0-02 / P0-03 / P2-02 / P2-04⑥ 安全与收回止血回归',
     await expect(takeOverTab(host, handle.ctx, 'win_1', bgTab2.tabId)).rejects.toThrow('openTab boom')
     const lines2 = auditLog
       .readAll()
-      .filter((line) => line.capability === 'tab.takeOver' && line.tabId === bgTab2.tabId)
+      .filter((line) => line.capability === 'tab_takeOver' && line.tabId === bgTab2.tabId)
     expect(lines2.map((line) => line.phase)).toEqual(['intent', 'result'])
     expect(lines2[1]?.resultState).toBe('failed')
   })
@@ -649,7 +649,7 @@ describe('P0-01 / P0-02 / P0-03 / P2-02 / P2-04⑥ 安全与收回止血回归',
     const client = pairing.create({ displayName: 'Alpha Companion', harnessKind: 'generic' })
     grants.createFromRequest({
       clientId: client.pairing.clientId,
-      capabilities: ['tab.close'],
+      capabilities: ['tab_close'],
       sessions: [session.id],
       origins: ['https://compass.portal-alpha.com', 'https://adcenter.portal-alpha.com'],
       expiresAt: null,
@@ -753,11 +753,11 @@ describe('P0-01 / P0-02 / P0-03 / P2-02 / P2-04⑥ 安全与收回止血回归',
       return { record, paintListeners, wcClose, osrDestroy }
     }
 
-    // 场景 1：人正在查看补采镜像页，伴生任务结束自动调用 tab.close 关闭该后台标签
+    // 场景 1：人正在查看补采镜像页，伴生任务结束自动调用 tab_close 关闭该后台标签
     const bg1 = mountRealRuntimeBgTab('https://compass.portal-alpha.com/shop')
     const startRes = await handle.core.controlGate.execute({
       caller: { kind: 'human', windowId: 'win_1', viewKind: 'chrome' },
-      capabilityId: 'tab.startMirror',
+      capabilityId: 'tab_startMirror',
       rawInput: { tabId: bg1.record.tabId },
     })
     expect(startRes).toEqual({ ok: true, data: { ok: true } })
@@ -767,7 +767,7 @@ describe('P0-01 / P0-02 / P0-03 / P2-02 / P2-04⑥ 安全与收回止血回归',
 
     const closeRes = await handle.core.controlGate.execute({
       caller: { kind: 'client', clientId: client.pairing.clientId, displayName: 'Alpha Companion' },
-      capabilityId: 'tab.close',
+      capabilityId: 'tab_close',
       rawInput: { tabId: bg1.record.tabId },
     })
     expect(closeRes).toEqual({ ok: true, data: { ok: true } })
@@ -780,11 +780,11 @@ describe('P0-01 / P0-02 / P0-03 / P2-02 / P2-04⑥ 安全与收回止血回归',
     expect(bg1.wcClose).toHaveBeenCalledTimes(1)
     expect(bg1.osrDestroy).toHaveBeenCalledTimes(1)
 
-    // 紧接着下一轮补采再开新后台标签，人点击地址栏 Agent 托管图标（ui.openSurface -> broadcast），绝不抛「标签不存在」
+    // 紧接着下一轮补采再开新后台标签，人点击地址栏 Agent 托管图标（ui_openSurface -> broadcast），绝不抛「标签不存在」
     const bg2 = mountRealRuntimeBgTab('https://adcenter.portal-alpha.com/uni-prom')
     const openPopoverRes = await handle.core.controlGate.execute({
       caller: { kind: 'human', windowId: 'win_1', viewKind: 'chrome' },
-      capabilityId: 'ui.openSurface',
+      capabilityId: 'ui_openSurface',
       rawInput: {
         surface: {
           band: 'float',
@@ -801,7 +801,7 @@ describe('P0-01 / P0-02 / P0-03 / P2-02 / P2-04⑥ 安全与收回止血回归',
     // 场景 2：镜像态下人直接点 × 关闭后台标签，且在 waitForPendingWrites 结清等待期并发发生注册表先行删除，仍干净清理 OSR 与 entries
     await handle.core.controlGate.execute({
       caller: { kind: 'human', windowId: 'win_1', viewKind: 'chrome' },
-      capabilityId: 'tab.startMirror',
+      capabilityId: 'tab_startMirror',
       rawInput: { tabId: bg2.record.tabId },
     })
     let markEnteredDrain!: () => void
@@ -820,7 +820,7 @@ describe('P0-01 / P0-02 / P0-03 / P2-02 / P2-04⑥ 安全与收回止血回归',
     )
     const pendingHumanClose = handle.core.controlGate.execute({
       caller: { kind: 'human', windowId: 'win_1', viewKind: 'overlay' },
-      capabilityId: 'tab.close',
+      capabilityId: 'tab_close',
       rawInput: { tabId: bg2.record.tabId },
     })
     await enteredDrain

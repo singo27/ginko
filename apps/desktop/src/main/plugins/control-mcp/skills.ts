@@ -1,5 +1,5 @@
 /**
- * 协议化 Skill 目录、动态握手路由与 `ginko.overview` / `pkg.skill` 实现（0032 / 决策 0067）。
+ * 协议化 Skill 目录、动态握手路由与 `ginko_overview` / `pkg_skill` 实现（0032 / 决策 0067）。
  */
 import type { Context } from '@ginko/cordis'
 import { GinkoError } from '@ginko/browser-core'
@@ -104,7 +104,7 @@ export class SkillCatalog {
   }
 }
 
-/** `ginko.overview`（恒放行只读）：汇总当前身份、授权概览、已启用插件与全部 L1 技能路由。 */
+/** `ginko_overview`（恒放行只读）：汇总当前身份、授权概览、已启用插件与全部 L1 技能路由。 */
 export function buildGinkoOverview(ctx: Context, clientId: string, catalog: SkillCatalog): GinkoOverviewOutput {
   const now = ctx.core.clock.now()
   const sessions = ctx.sessionHost.listSessions().map((item) => ({
@@ -153,12 +153,12 @@ export function buildGinkoOverview(ctx: Context, clientId: string, catalog: Skil
   }
   if (skills.length > 0) {
     nextSteps.push(
-      '执行具体任务前，先按 skills[].whenToUse 选定技能并调用 pkg.skill({ skillId }) 拉取完整操作剧本（SOP）。',
+      '执行具体任务前，先按 skills[].whenToUse 选定技能并调用 pkg_skill({ skillId }) 拉取完整操作剧本（SOP）。',
     )
   }
   if (enabledPackages.length > 0) {
     nextSteps.push(
-      `当前已启用插件：${enabledPackages.map((pkg) => `${pkg.name}(${pkg.id})`).join('、')}；命中插件领域问题时请优先使用对应技能与 <pkg>.* 工具。`,
+      `当前已启用插件：${enabledPackages.map((pkg) => `${pkg.name}(${pkg.id})`).join('、')}；命中插件领域问题时请优先使用对应技能与 <pkg>_* 工具。`,
     )
   }
 
@@ -174,7 +174,7 @@ export function buildGinkoOverview(ctx: Context, clientId: string, catalog: Skil
   }
 }
 
-/** `pkg.skill`（恒放行只读）：按 skillId 返回底座或已启用插件技能的完整 L2 剧本。 */
+/** `pkg_skill`（恒放行只读）：按 skillId 返回底座或已启用插件技能的完整 L2 剧本。 */
 export function getPkgSkill(catalog: SkillCatalog, skillId: string): PkgSkillOutput {
   const skill = catalog.getSkill(skillId)
   if (skill === null) {
@@ -187,12 +187,12 @@ export function getPkgSkill(catalog: SkillCatalog, skillId: string): PkgSkillOut
   return { skill }
 }
 
-/** `skill.sync.status`（human-only）：只读探测本机常见 Agent 技能目录状态。 */
+/** `skill_sync_status`（human-only）：只读探测本机常见 Agent 技能目录状态。 */
 export function getRouterSkillSyncStatus(): { targets: RouterSkillTargetStatus[] } {
   return { targets: inspectRouterSkillTargets() }
 }
 
-/** `skill.sync.apply`（human-only）：显式将极薄 Router Skill 写入用户确认的本机 Agent 目录并落审计。 */
+/** `skill_sync_apply`（human-only）：显式将极薄 Router Skill 写入用户确认的本机 Agent 目录并落审计。 */
 export function applyRouterSkillSync(
   ctx: Context,
   agentIds: readonly RouterSkillAgentId[],

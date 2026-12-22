@@ -34,40 +34,40 @@ describe('GrantService：模板与卡片授权', () => {
     expect(grant.scope.sessions).toEqual(['ses_aaaaaaaaaaaaaaaaaaaaaaaaaa'])
     const listed = grants.listForClient('harness:one')
     expect(listed).toHaveLength(1)
-    expect(listed[0]?.capabilities).toContain('page.snapshot')
-    expect(listed[0]?.capabilities).toContain('page.read')
+    expect(listed[0]?.capabilities).toContain('page_snapshot')
+    expect(listed[0]?.capabilities).toContain('page_read')
   })
 
   it('全自动浏览模板不含标签条结构动作（decisions/0035）', () => {
     const capabilities = GRANT_TEMPLATES.autobrowse.capabilities
     for (const id of [
-      'tab.togglePin',
-      'tab.toggleMute',
-      'tab.reorder',
-      'tab.closeOthers',
-      'tab.activateIndex',
-      'tab.cycle',
-      'tab.showMenu',
-      'tab.restoreRecentlyClosed',
+      'tab_togglePin',
+      'tab_toggleMute',
+      'tab_reorder',
+      'tab_closeOthers',
+      'tab_activateIndex',
+      'tab_cycle',
+      'tab_showMenu',
+      'tab_restoreRecentlyClosed',
     ]) {
       expect(capabilities, `autobrowse 不应授予 ${id}`).not.toContain(id)
     }
     // 自有标签的开 / 关 / 激活仍在模板内（由浏览器侧再校验归属）
-    expect(capabilities).toContain('tab.open')
-    expect(capabilities).toContain('tab.close')
-    expect(capabilities).toContain('tab.activate')
-    expect(capabilities).toContain('page.back')
-    expect(capabilities).toContain('page.forward')
-    expect(capabilities).toContain('page.reload')
-    expect(GRANT_TEMPLATES.readonly.capabilities).toContain('page.read')
-    expect(GRANT_TEMPLATES.readonly.capabilities).toContain('page.console')
-    expect(GRANT_TEMPLATES.readonly.capabilities).toContain('page.network')
-    expect(GRANT_TEMPLATES.autobrowse.capabilities).toContain('page.read')
-    expect(GRANT_TEMPLATES.autobrowse.capabilities).toContain('page.console')
-    expect(GRANT_TEMPLATES.autobrowse.capabilities).toContain('page.network')
-    expect(GRANT_TEMPLATES.readonly.capabilities).toContain('page.wait')
-    expect(GRANT_TEMPLATES.readonly.capabilities).toContain('page.findInPage')
-    expect(GRANT_TEMPLATES.readonly.capabilities).toContain('session.status')
+    expect(capabilities).toContain('tab_open')
+    expect(capabilities).toContain('tab_close')
+    expect(capabilities).toContain('tab_activate')
+    expect(capabilities).toContain('page_back')
+    expect(capabilities).toContain('page_forward')
+    expect(capabilities).toContain('page_reload')
+    expect(GRANT_TEMPLATES.readonly.capabilities).toContain('page_read')
+    expect(GRANT_TEMPLATES.readonly.capabilities).toContain('page_console')
+    expect(GRANT_TEMPLATES.readonly.capabilities).toContain('page_network')
+    expect(GRANT_TEMPLATES.autobrowse.capabilities).toContain('page_read')
+    expect(GRANT_TEMPLATES.autobrowse.capabilities).toContain('page_console')
+    expect(GRANT_TEMPLATES.autobrowse.capabilities).toContain('page_network')
+    expect(GRANT_TEMPLATES.readonly.capabilities).toContain('page_wait')
+    expect(GRANT_TEMPLATES.readonly.capabilities).toContain('page_findInPage')
+    expect(GRANT_TEMPLATES.readonly.capabilities).toContain('session_status')
   })
 
   it('允许空作用域（渐进授权），但会话去重', () => {
@@ -93,14 +93,14 @@ describe('GrantService：模板与卡片授权', () => {
     const { grants, clock } = setup()
     const day = grants.createFromCard({
       clientId: 'harness:one',
-      capability: 'tab.open',
+      capability: 'tab_open',
       tier: 'act',
       sessionId: 'ses_a',
       origin: 'https://fxg.portal-alpha.com',
       mode: 'day',
     })
     expect(day.expiresAt).toBe(endOfLocalDay(clock.now()))
-    expect(day.capabilities).toEqual(['tab.open'])
+    expect(day.capabilities).toEqual(['tab_open'])
     expect(day.scope).toEqual({
       sessions: ['ses_a'],
       origins: ['https://fxg.portal-alpha.com'],
@@ -108,7 +108,7 @@ describe('GrantService：模板与卡片授权', () => {
     })
     const forever = grants.createFromCard({
       clientId: 'harness:one',
-      capability: 'tab.open',
+      capability: 'tab_open',
       tier: 'act',
       sessionId: 'ses_a',
       mode: 'forever',
@@ -129,7 +129,7 @@ describe('GrantService：模板与卡片授权', () => {
 
     const fromCard = grants.createFromCard({
       clientId: 'harness:card',
-      capability: 'tab.open',
+      capability: 'tab_open',
       tier: 'act',
       sessionId: 'ses_a',
       entityRef: 'workspace.shop:shp_01',

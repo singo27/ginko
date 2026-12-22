@@ -1,13 +1,13 @@
 # Ginko 示例平台插件（`examples/hello-plugin`）
 
-本目录提供开源底座自带的零构建、零外部依赖全栈参考插件 `hello@1.0.0`，同时作为底座 `m1:check` / `self-test` 验证 `ginko-pkg://` 沙箱视图、伴生进程生命周期、动态 `<pkg>.*` MCP 工具网关与 `SIGKILL` 故障隔离的标准夹具。
+本目录提供开源底座自带的零构建、零外部依赖全栈参考插件 `hello@1.0.0`，同时作为底座 `m1:check` / `self-test` 验证 `ginko-pkg://` 沙箱视图、伴生进程生命周期、动态 `<pkg>_*` MCP 工具网关与 `SIGKILL` 故障隔离的标准夹具。
 
 ## 1. 目录结构
 
 - `hello@1.0.0/package.yaml`：平台包白名单清单（`id: hello`、`sdk: 1`、`components` 含 `platform`、`endpoints` 与 `ui`）
-- `hello@1.0.0/endpoints.yaml`：声明式只读 HTTP 端点清单（供 `platform.signedFetch` / `platform.identityProbe` 校验）
+- `hello@1.0.0/endpoints.yaml`：声明式只读 HTTP 端点清单（供 `platform_signedFetch` / `platform_identityProbe` 校验）
 - `hello@1.0.0/ui/`：受控 `ginko-pkg://hello/` 静态视图（严格 CSP，经 `window.ginkoPlugin` 窄桥调用 `getHostState` / `onHostState` / `invoke`）
-- `hello@1.0.0/companion/`：独立 Node 24 伴生子进程（连接 `GINKO_MCP_URL` 上报状态并注册动态工具 `hello.ping` / `hello.bindEntity`）
+- `hello@1.0.0/companion/`：独立 Node 24 伴生子进程（连接 `GINKO_MCP_URL` 上报状态并注册动态工具 `hello_ping` / `hello_bindEntity`）
 
 ## 2. 本地联调外部自定义插件
 

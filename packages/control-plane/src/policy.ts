@@ -19,7 +19,7 @@ export type PolicyTier = 'read' | 'act' | 'act.lent' | 'platform.write' | 'data.
 
 /**
  * 仅人工管理预设（`source === 'manual'`）可持有的动态插件只读能力通配符：
- * 放行 `tier === 'read'` 且非内置静态能力的动态 `<pkg>.*` 工具；
+ * 放行 `tier === 'read'` 且非内置静态能力的动态 `<pkg>_*` 工具；
  * 绝不放行任何内置能力或 `data.write`/`act`/`platform.write`/`system`/`human-only`。
  */
 export const PLUGIN_READ_CAPABILITY = 'plugin:*:read'
@@ -42,8 +42,12 @@ export function isWriteTierCapability(
     capabilityId.startsWith('endpoint:') ||
     capabilityId === 'platform.write' ||
     capabilityId.startsWith('platform.write.') ||
+    capabilityId === 'platform_write' ||
+    capabilityId.startsWith('platform_write_') ||
     capabilityId === 'data.write' ||
-    capabilityId.startsWith('data.write.')
+    capabilityId.startsWith('data.write.') ||
+    capabilityId === 'data_write' ||
+    capabilityId.startsWith('data_write_')
   ) {
     return true
   }
@@ -53,7 +57,7 @@ export function isWriteTierCapability(
 export type GrantScope = {
   /** 显式 sessionId 数组，严禁 '*' 通配符。 */
   sessions: string[]
-  /** 仅 human-only 管理接口可设：跨全部身份授权（0025 全浏览器范围，严禁经 grant.request/模板产生）。 */
+  /** 仅 human-only 管理接口可设：跨全部身份授权（0025 全浏览器范围，严禁经 grant_request/模板产生）。 */
   allSessions?: boolean
   /** 配合 `allSessions: true` 排除的隐私身份列表。 */
   excludeSessions?: string[]
@@ -94,9 +98,9 @@ export type ClientKind = 'human' | 'harness' | 'scheduler'
 
 export type PolicyTarget = {
   sessionId?: string
-  /** 跨身份操作（如跨身份 `bookmark.move`）的第二个目标身份：Grant 须同时覆盖两端。 */
+  /** 跨身份操作（如跨身份 `bookmark_move`）的第二个目标身份：Grant 须同时覆盖两端。 */
   secondarySessionId?: string
-  /** 多会话联合操作（如 `data.entity.update({ adAccounts })`）涉及的全部附加身份：Grant 须全部覆盖。 */
+  /** 多会话联合操作（如 `data_entity_update({ adAccounts })`）涉及的全部附加身份：Grant 须全部覆盖。 */
   additionalSessionIds?: readonly string[]
   /** 全局作用域目标（如全局书签：read 需有效 Grant，system 档写必走确认卡）。 */
   globalTarget?: boolean
@@ -113,7 +117,7 @@ export type PolicyRequest = {
   tier: PolicyTier
   /** 该能力是否必须有显式目标（注册表 `noTarget` 白名单的反面）。 */
   requiresTarget: boolean
-  /** 该能力是否为运行期动态注册的插件 `<pkg>.*` 能力（`ControlGate` 传入；缺省时按非静态目录推导）。 */
+  /** 该能力是否为运行期动态注册的插件 `<pkg>_*` 能力（`ControlGate` 传入；缺省时按非静态目录推导）。 */
   isDynamicCapability?: boolean
   target?: PolicyTarget
   now: number
@@ -137,7 +141,7 @@ export type PolicyDecision = {
 }
 
 /** 只减权限 / 只归还控制的调用：越界时免确认直通（control-plane §5.1）。 */
-export const SAFE_DEGRADE_CAPABILITIES: readonly string[] = ['grant.revoke', 'tab.release', 'plan.pause']
+export const SAFE_DEGRADE_CAPABILITIES: readonly string[] = ['grant_revoke', 'tab_release', 'plan_pause']
 
 /** 多租户公共托管域与常见二级公共后缀：禁止对这些根域直接授 `*.<domain>` 子域通配（0025 §1.3）。 */
 const PUBLIC_WILDCARD_BLOCKED_DOMAINS: ReadonlySet<string> = new Set([
@@ -294,8 +298,8 @@ function isDynamicPluginReadRequest(request: PolicyRequest): boolean {
   if (request.isDynamicCapability === false) return false
   if (STATIC_CAPABILITY_IDS.has(request.capability)) return false
   if (request.capability.startsWith('endpoint:') || request.capability.startsWith('plugin:')) return false
-  const dotIndex = request.capability.indexOf('.')
-  return dotIndex > 0 && dotIndex < request.capability.length - 1
+  const sepIndex = request.capability.indexOf('_')
+  return sepIndex > 0 && sepIndex < request.capability.length - 1
 }
 
 function grantCoversCapability(grant: Grant, request: PolicyRequest): boolean {
@@ -304,7 +308,7 @@ function grantCoversCapability(grant: Grant, request: PolicyRequest): boolean {
   if (grant.capabilities.some((granted) => granted.startsWith('endpoint:') && granted === request.capability)) {
     return true
   }
-  // 人工管理预设（单身份 / 全浏览器）对动态 `<pkg>.*` 只读工具放行：
+  // 人工管理预设（单身份 / 全浏览器）对动态 `<pkg>_*` 只读工具放行：
   // 仅限 source=manual、非纯单站点范围（须含 origins='all' 或显式/动态实体范围），且目标能力必须为 tier='read' 的动态插件工具。
   const allowsPluginRead =
     grant.source === 'manual' &&
@@ -405,7 +409,7 @@ export function evaluatePolicy(request: PolicyRequest, grants: readonly Grant[])
   if (SAFE_DEGRADE_CAPABILITIES.includes(request.capability)) {
     return { decision: 'allow', reason: 'safe_degrade' }
   }
-  // 5. read 越界：立即拒绝并指引 grant.request（不弹卡）
+  // 5. read 越界：立即拒绝并指引 grant_request（不弹卡）
   if (request.tier === 'read') {
     return { decision: 'deny', reason: 'no_grant_read' }
   }

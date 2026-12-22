@@ -280,7 +280,7 @@ const ENDPOINT_ENTRY = `- id: compass.get_shop_info
 const VALID_ENDPOINTS = ENDPOINT_ENTRY
 const WRAPPED_ENDPOINTS = `endpoints:\n${indentYaml(ENDPOINT_ENTRY)}`
 const WRAPPED_ENDPOINT_ONLY_MANIFEST = ENDPOINT_ONLY_MANIFEST
-const TOP_LEVEL_TOOLS = `- name: alpha.compass.getShopInfo
+const TOP_LEVEL_TOOLS = `- name: alpha_compass_getShopInfo
   uses: endpoint:compass.get_shop_info
   label: 店铺信息
 `
@@ -325,11 +325,11 @@ limits:
 `
 
 const FULL_TOOLS = `tools:
-  - name: alpha.compass.getShopInfo
+  - name: alpha_compass_getShopInfo
     uses: endpoint:compass.get_shop_info
-  - name: alpha.compass.collectFinanceAnalysis
+  - name: alpha_compass_collectFinanceAnalysis
     uses: script:compass-finance-analysis
-  - name: alpha.compass.identity
+  - name: alpha_compass_identity
     uses: identity:compass
   - name: alpha.adcenter.setBudget
     uses: action:adcenter.setBudget
@@ -418,7 +418,7 @@ describe('package content loading', () => {
 
     expect([...declarations.endpoints.keys()]).toEqual(['compass.get_shop_info'])
     expect(declarations.tools).toEqual([
-      { name: 'alpha.compass.getShopInfo', uses: 'endpoint:compass.get_shop_info', label: '店铺信息' },
+      { name: 'alpha_compass_getShopInfo', uses: 'endpoint:compass.get_shop_info', label: '店铺信息' },
     ])
   })
 
@@ -474,13 +474,13 @@ components:
     const dir = createPackage({
       manifest: GATED_MANIFEST,
       tools: `tools:
-  - name: alpha.compass.collectOrders
+  - name: alpha_compass_collectOrders
     uses: endpoint:compass.order_export
 `,
     })
     const loaded = await loadPackageDirectory(dir)
     expect(loaded.declarations?.tools).toEqual([
-      { name: 'alpha.compass.collectOrders', uses: 'endpoint:compass.order_export' },
+      { name: 'alpha_compass_collectOrders', uses: 'endpoint:compass.order_export' },
     ])
   })
 
@@ -558,11 +558,11 @@ components:
       manifest: ENDPOINT_ONLY_MANIFEST,
       endpoints: VALID_ENDPOINTS,
       tools: `tools:
-  - name: alpha.compass.collectMissing
+  - name: alpha_compass_collectMissing
     uses: script:missing-script
 `,
     })
-    await expectContentFailure(dir, 'alpha.compass.collectMissing', 'script:missing-script', '未声明的脚本')
+    await expectContentFailure(dir, 'alpha_compass_collectMissing', 'script:missing-script', '未声明的脚本')
   })
 
   it('tool uses 显式包前缀写法不再兼容（与 derivation 同口径）', async () => {
@@ -570,11 +570,11 @@ components:
       manifest: ENDPOINT_ONLY_MANIFEST,
       endpoints: VALID_ENDPOINTS,
       tools: `tools:
-  - name: alpha.compass.prefixed
+  - name: alpha_compass_prefixed
     uses: endpoint:alpha.compass.get_shop_info
 `,
     })
-    await expectContentFailure(dir, 'alpha.compass.prefixed', '未声明的端点')
+    await expectContentFailure(dir, 'alpha_compass_prefixed', '未声明的端点')
   })
 
   it('component provides 指向未声明的端点时拒绝（required 节点严格）', async () => {

@@ -141,8 +141,8 @@ describe('贯通顶栏常驻标签与视图切回（0046）', () => {
     await Promise.resolve()
 
     expect(store.ui.rightView).toBe('session')
-    expect(invokeSpy).toHaveBeenCalledWith('ui.setViewMode', { mode: { kind: 'browse' } })
-    expect(invokeSpy).toHaveBeenCalledWith('tab.activate', { tabId: 'tab-2' })
+    expect(invokeSpy).toHaveBeenCalledWith('ui_setViewMode', { mode: { kind: 'browse' } })
+    expect(invokeSpy).toHaveBeenCalledWith('tab_activate', { tabId: 'tab-2' })
   })
 
   it('处于平台独立页时点击顶栏「+ 新建标签」，自动切回 browse 视图并新建标签', async () => {
@@ -155,11 +155,11 @@ describe('贯通顶栏常驻标签与视图切回（0046）', () => {
     await Promise.resolve()
 
     expect(store.ui.rightView).toBe('session')
-    expect(invokeSpy).toHaveBeenCalledWith('ui.setViewMode', { mode: { kind: 'browse' } })
-    expect(invokeSpy).toHaveBeenCalledWith('tab.open', {})
+    expect(invokeSpy).toHaveBeenCalledWith('ui_setViewMode', { mode: { kind: 'browse' } })
+    expect(invokeSpy).toHaveBeenCalledWith('tab_open', {})
   })
 
-  it('已在浏览态时点击标签，只触发 tab.activate 而不重复发 ui.setViewMode', async () => {
+  it('已在浏览态时点击标签，只触发 tab_activate 而不重复发 ui_setViewMode', async () => {
     const store = useShellStore()
     store.applySnapshot(makeSnapshot({ viewMode: { kind: 'browse' } }))
     expect(store.ui.rightView).toBe('session')
@@ -168,7 +168,7 @@ describe('贯通顶栏常驻标签与视图切回（0046）', () => {
     activateTab('tab-2')
     await Promise.resolve()
 
-    expect(invokeSpy).not.toHaveBeenCalledWith('ui.setViewMode', expect.anything())
-    expect(invokeSpy).toHaveBeenCalledWith('tab.activate', { tabId: 'tab-2' })
+    expect(invokeSpy).not.toHaveBeenCalledWith('ui_setViewMode', expect.anything())
+    expect(invokeSpy).toHaveBeenCalledWith('tab_activate', { tabId: 'tab-2' })
   })
 })

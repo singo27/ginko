@@ -42,7 +42,7 @@ export const SNAPSHOT_DEBOUNCE_MS = 16
 export const WINDOW_PERSIST_DEBOUNCE_MS = 300
 /** 启动时最多恢复的窗口数（防止异常数据一次拉起过多窗口）。 */
 export const MAX_RESTORED_WINDOWS = 4
-/** 默认非敏感 UI 偏好（settings.update 的基线）。 */
+/** 默认非敏感 UI 偏好（settings_update 的基线）。 */
 export const DEFAULT_PREFERENCES: ShellPreferences = {
   bookmarkBarVisible: false,
   defaultBookmarkScope: 'global',
@@ -181,7 +181,7 @@ export function permissionLabel(permission: PermissionKind): string {
   return '使用设备权限'
 }
 
-/** 为人的标签补齐 `lend` / `lastReadBy`（`tab.list` 与窗口快照共用）。 */
+/** 为人的标签补齐 `lend` / `lastReadBy`（`tab_list` 与窗口快照共用）。 */
 export function enrichHumanTabSummary(
   tab: TabSummary,
   record: Pick<TabRecord, 'lend' | 'lastReadBy'>,

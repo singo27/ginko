@@ -111,7 +111,7 @@ async function createFullHarness(
       resolveWindowActiveTarget: () => null,
     },
   })
-  registry.bind('session.list', ((input: unknown, inv: { signal?: AbortSignal }) =>
+  registry.bind('session_list', ((input: unknown, inv: { signal?: AbortSignal }) =>
     options.onSessionList ? options.onSessionList(input, inv) : Promise.resolve({ sessions: [] })) as never)
   const socketPath = options.uds ? join(dir, 'mcp.sock') : ''
   const server = new McpServer({
@@ -140,7 +140,7 @@ async function createFullHarness(
 }
 
 describe('CP-C7：UDS 与 HTTP 配对吊销语义一致（未调 disconnectClient 亦立即阻断）', () => {
-  it('已握手 UDS 连接在 pairing.revoke 后，下一次 tools/list 或 tools/call 立即返 PAIRING_INVALID', async () => {
+  it('已握手 UDS 连接在 pairing_revoke 后，下一次 tools/list 或 tools/call 立即返 PAIRING_INVALID', async () => {
     const h = await createFullHarness({ uds: true })
     const socket = connect(h.socketPath)
     openSockets.push(socket)
@@ -184,7 +184,7 @@ describe('CP-C7：UDS 与 HTTP 配对吊销语义一致（未调 disconnectClien
 
     // 吊销前 tools/call 正常返回
     socket.write(
-      `${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'session.list', arguments: {} } })}\n`,
+      `${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'session_list', arguments: {} } })}\n`,
     )
     const before = await nextMsg()
     expect((before['result'] as { isError: boolean }).isError).toBe(false)
@@ -201,7 +201,7 @@ describe('CP-C7：UDS 与 HTTP 配对吊销语义一致（未调 disconnectClien
 describe('CP-C10：McpTaskStore 与 McpServer 终态吸收（terminal status 永不回退）', () => {
   it('McpTaskStore 终态 completed / failed / cancelled 拒绝所有后续状态覆写', () => {
     const store = new McpTaskStore()
-    const t1 = store.create({ capability: 'alpha.import.file', clientId: 'c1', connectionId: 'conn1', args: {} })
+    const t1 = store.create({ capability: 'alpha_import_file', clientId: 'c1', connectionId: 'conn1', args: {} })
     store.fail(t1, { code: -32000, message: 'swept' }, '已超时')
     expect(t1.status).toBe('failed')
 
@@ -216,7 +216,7 @@ describe('CP-C10：McpTaskStore 与 McpServer 终态吸收（terminal status 永
     store.cancel(t1)
     expect(t1.status).toBe('failed')
 
-    const t2 = store.create({ capability: 'alpha.import.file', clientId: 'c1', connectionId: 'conn1', args: {} })
+    const t2 = store.create({ capability: 'alpha_import_file', clientId: 'c1', connectionId: 'conn1', args: {} })
     store.complete(t2, { ok: true })
     store.fail(t2, { code: -32000, message: 'late fail' })
     expect(t2.status).toBe('completed')
@@ -236,7 +236,7 @@ describe('CP-C10：McpTaskStore 与 McpServer 终态吸收（terminal status 永
     }
     const registry = new CapabilityRegistry()
     registry.register({
-      id: 'alpha.import.file',
+      id: 'alpha_import_file',
       tier: 'data.write',
       targetKind: 'entity',
       taskSupport: 'optional',
@@ -304,7 +304,7 @@ describe('CP-C10：McpTaskStore 与 McpServer 终态吸收（terminal status 永
         jsonrpc: '2.0',
         id: 1,
         method: 'tools/call',
-        params: { name: 'alpha.import.file', arguments: { entityRef: 'workspace.shop:shp_1' }, _meta: TASKS_META },
+        params: { name: 'alpha_import_file', arguments: { entityRef: 'workspace.shop:shp_1' }, _meta: TASKS_META },
       })}\n`,
     )
     const created = await nextMsg()
@@ -341,7 +341,7 @@ describe('CP-C12（MCP 侧）：tools/call 非对象 arguments 被拒绝', () =>
           jsonrpc: '2.0',
           id: 1,
           method: 'tools/call',
-          params: { name: 'session.list', arguments: badArgs },
+          params: { name: 'session_list', arguments: badArgs },
         }),
       })
       expect(res.statusCode).toBe(200)
@@ -426,7 +426,7 @@ describe('CP-C14：McpHttpTransport 停机静默、断连中止、并发追踪�
         jsonrpc: '2.0',
         id: 'drop',
         method: 'tools/call',
-        params: { name: 'session.list', arguments: {} },
+        params: { name: 'session_list', arguments: {} },
       }),
     )
     await startedPromises[0]
@@ -452,7 +452,7 @@ describe('CP-C14：McpHttpTransport 停机静默、断连中止、并发追踪�
         jsonrpc: '2.0',
         id: 'c1',
         method: 'tools/call',
-        params: { name: 'session.list', arguments: {} },
+        params: { name: 'session_list', arguments: {} },
       }),
     })
     const p2 = sendRawHttp({
@@ -468,7 +468,7 @@ describe('CP-C14：McpHttpTransport 停机静默、断连中止、并发追踪�
         jsonrpc: '2.0',
         id: 'c2',
         method: 'tools/call',
-        params: { name: 'session.list', arguments: {} },
+        params: { name: 'session_list', arguments: {} },
       }),
     })
     await Promise.all([startedPromises[1], startedPromises[2]])

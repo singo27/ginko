@@ -73,7 +73,7 @@ function makeGrant(id: string, clientId: string, overrides: Partial<GrantRecord>
     id,
     clientId,
     scopeJson: '{"sessions":[],"origins":[],"entities":[]}',
-    capabilitiesJson: '["session.status","page.snapshot"]',
+    capabilitiesJson: '["session_status","page_snapshot"]',
     constraintsJson: '{}',
     presence: 'none',
     expiresAt: null,
@@ -93,7 +93,7 @@ function makeConfirmation(
     id,
     clientId,
     mode: 'tool_call',
-    capability: 'page.act',
+    capability: 'page_act',
     tier: 'act',
     targetJson:
       '{"sessionId":"ses_aaaaaaaaaaaaaaaaaaaaaaaaaa","tabId":"tab_aaaaaaaaaaaaaaaaaaaaaaaaaa","leaseGen":1,"identityEpoch":0,"lendGen":0}',
@@ -562,5 +562,34 @@ describe('SqliteBrowserStore：consuming 卡启动恢复', () => {
     expect(store.getConfirmation('conf_consuming')).toMatchObject({ status: 'expired', resolvedAt: NOW + 10 })
     expect(store.getConfirmation('conf_pending')?.status).toBe('pending')
     expect(store.expireConsumingConfirmations(NOW + 20)).toBe(0)
+  })
+
+  it('启动自动迁移旧版点分能力名（tab.open / page.screenshot）为下划线，同时保留 plugin:*:read 与档位名', () => {
+    const store = newStore()
+    store.insertPairing(makePairing('client-legacy'))
+    store.insertGrant(
+      makeGrant('grant_legacy', 'client-legacy', {
+        capabilitiesJson: JSON.stringify(['tab.open', 'tab_open', 'page.screenshot', 'plugin:*:read', 'endpoint:a.b']),
+      }),
+    )
+    store.insertConfirmation(
+      makeConfirmation('conf_legacy', 'client-legacy', {
+        capability: 'tab.open',
+      }),
+    )
+    store.insertConfirmation(
+      makeConfirmation('conf_gate', 'client-legacy', {
+        mode: 'gate_request',
+        capability: 'platform.write',
+      }),
+    )
+    store.close()
+
+    const reopened = newStore()
+    expect(reopened.getGrant('grant_legacy')?.capabilitiesJson).toBe(
+      JSON.stringify(['tab_open', 'page_screenshot', 'plugin:*:read', 'endpoint:a.b']),
+    )
+    expect(reopened.getConfirmation('conf_legacy')?.capability).toBe('tab_open')
+    expect(reopened.getConfirmation('conf_gate')?.capability).toBe('platform.write')
   })
 })

@@ -111,7 +111,7 @@ export class SessionHost extends Service implements SessionHostService {
       store: deps.store,
       clock: deps.clock,
       sessionDataDir: deps.sessionDataDir,
-      // I21：读取通用实体锁表 app_settings['pkg.entityBindings']（双读兼容旧 'data.bindings'），重启锁死 page.evaluate。
+      // I21：读取通用实体锁表 app_settings['pkg.entityBindings']（双读兼容旧 'data.bindings'），重启锁死 page_evaluate。
       hasEntityBinding: (sessionId) => hasEntityBindingOf(deps.store, sessionId),
       onEvent: (event) => {
         if (event.type === 'session.created') this.ctx.emit('ginko:session/created', event.session)
@@ -171,7 +171,7 @@ export class SessionHost extends Service implements SessionHostService {
           this.ctx.windowManager.focusedWindowId() ??
           this.ctx.windowManager.listWindowIds()[0] ??
           ''
-        this.ctx.core.runHuman('tab.open', { sessionId, url, activate: options?.activate !== false }, windowId)
+        this.ctx.core.runHuman('tab_open', { sessionId, url, activate: options?.activate !== false }, windowId)
       },
       invokeHumanCapability: (capabilityId, payload, windowId) => {
         this.ctx.core.runHuman(capabilityId, payload, windowId)

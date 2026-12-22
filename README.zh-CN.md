@@ -60,7 +60,7 @@
 - **人机同窗、秒级收回** — 可将当前标签页借出给 Agent，也可让它在后台离屏标签（OSR）运行并实时只读镜像预览。借出页覆盖透明拦截层，点击任意位置即同 tick 同步收回，绝不漏发在途写请求。
 - **渐进授权与白盒可审计控制面** — 壳层与 MCP 共用唯一 `ControlGate`（100% 能力对等）。默认 0 预授或按预设起步；越界操作自动弹出六要素单次 CAS 确认卡，写请求经 CDP `Fetch` 写端点闸门把关，快照与截图自动遮罩敏感输入框，所有非只读动作按两阶段写入只追加哈希链审计日志。
 - **零内置模型、纯净底座** — 宿主不嵌入对话侧栏、不引入任何大模型 SDK、不做云同步，完整复用你日常信赖的外部 Agent。
-- **Ed25519 签名全栈插件沙箱** — 无需修改浏览器内核即可扩展工作台与自动化采集。经签名校验的插件包在无持久化 Cookie 的 `ginko-pkg://<id>/` 内存分区中渲染界面，由独立伴生进程动态注册 `<pkg>.*` MCP 工具与 `skills/*.md` 技能剧本；插件或伴生崩溃绝不伤浏览与收回。
+- **Ed25519 签名全栈插件沙箱** — 无需修改浏览器内核即可扩展工作台与自动化采集。经签名校验的插件包在无持久化 Cookie 的 `ginko-pkg://<id>/` 内存分区中渲染界面，由独立伴生进程动态注册 `<pkg>_*` MCP 工具与 `skills/*.md` 技能剧本；插件或伴生崩溃绝不伤浏览与收回。
 
 | 相邻形态 | Ginko 核心差异 |
 | --- | --- |
@@ -70,7 +70,7 @@
 
 ## 接入你的 AI（MCP）
 
-Ginko 内置 **43 个外部可见 MCP 工具**（另含 5 个伴生专用只读原语，启用签名插件后热注册 `<pkg>.*` 动态工具，并原生支持 MCP `prompts/*`、`resources/*` 与 Tasks），默认提供本机回环 **Streamable HTTP**（`127.0.0.1:47821/mcp`）与零 Node 依赖 **stdio 兼容桥**（`ginko mcp`）。
+Ginko 内置 **43 个外部可见 MCP 工具**（另含 5 个伴生专用只读原语，启用签名插件后热注册 `<pkg>_*` 动态工具，并原生支持 MCP `prompts/*`、`resources/*` 与 Tasks），默认提供本机回环 **Streamable HTTP**（`127.0.0.1:47821/mcp`）与零 Node 依赖 **stdio 兼容桥**（`ginko mcp`）。
 
 ### 1. 30 秒完成配对（Streamable HTTP）
 
@@ -162,7 +162,7 @@ flowchart LR
 
 ## 插件开发
 
-外部全栈插件（隔离工作台 + 伴生子进程 + 动态 `<pkg>.*` MCP 工具 + `skills/*.md`）只需依赖 [`@ginko/contracts`](packages/contracts/README.md)，可从参考范本 [`examples/hello-plugin`](examples/README.md) 起步。
+外部全栈插件（隔离工作台 + 伴生子进程 + 动态 `<pkg>_*` MCP 工具 + `skills/*.md`）只需依赖 [`@ginko/contracts`](packages/contracts/README.md)，可从参考范本 [`examples/hello-plugin`](examples/README.md) 起步。
 
 开发期可通过环境变量将本地插件目录挂载至 `pnpm run dev` 的内置签名商店与热重载链路：
 

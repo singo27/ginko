@@ -35,7 +35,7 @@
 | `docs/design/02-control/mcp-protocol.md` | HTTP/薄桥/CLI、48 工具 §3.1、动态网关、Tasks、错误码 |
 | `docs/design/02-control/security.md` | 威胁模型、不承诺边界与安全不变量 S1–S8 |
 | `docs/design/03-packages/packages.md` | 插件与声明模型、商店验签、脚本运行时边界、白名单与组件图 |
-| `docs/design/03-packages/companion-rpa.md` | 伴生托管、只读三原语、会话锁与动态 `<pkg>.*` 网关 |
+| `docs/design/03-packages/companion-rpa.md` | 伴生托管、只读三原语、会话锁与动态 `<pkg>_*` 网关 |
 
 ## 2. 新增或修订
 

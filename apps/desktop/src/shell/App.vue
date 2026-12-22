@@ -100,7 +100,7 @@ useShellKeyboard((event) => {
   }
   if (meta && event.key.toLowerCase() === 'g') {
     event.preventDefault()
-    if (store.find.open) void store.invoke('find.next', { forward: !event.shiftKey })
+    if (store.find.open) void store.invoke('find_next', { forward: !event.shiftKey })
   }
   if (meta && event.key.toLowerCase() === 'k') {
     event.preventDefault()

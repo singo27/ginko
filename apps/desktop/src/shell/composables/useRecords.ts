@@ -79,7 +79,7 @@ export function useRecords() {
     const beforeSeq = append ? timelineNextBeforeSeq.value : undefined
     const tier = timelineFilterTier.value
     try {
-      const result = await store.invoke('audit.list', {
+      const result = await store.invoke('audit_list', {
         limit: TIMELINE_PAGE_SIZE,
         ...(beforeSeq !== undefined ? { beforeSeq } : {}),
         ...(tier !== 'all' ? { tier } : {}),
@@ -123,9 +123,9 @@ export function useRecords() {
     const seq = (bookmarkTreeRequestSeq += 1)
     const expectedSessionId = store.activeSession?.id ?? null
     const [globalResult, sessionResult] = await Promise.all([
-      store.invoke('bookmark.tree', { scope: 'global' }),
+      store.invoke('bookmark_tree', { scope: 'global' }),
       expectedSessionId !== null
-        ? store.invoke('bookmark.tree', { scope: 'session', sessionId: expectedSessionId })
+        ? store.invoke('bookmark_tree', { scope: 'session', sessionId: expectedSessionId })
         : Promise.resolve(null),
     ])
     if (seq !== bookmarkTreeRequestSeq || (store.activeSession?.id ?? null) !== expectedSessionId) return
@@ -162,9 +162,9 @@ export function useRecords() {
     const seq = (bookmarksRequestSeq += 1)
     const expectedSessionId = store.activeSession?.id ?? null
     const [globalResult, sessionResult] = await Promise.all([
-      store.invoke('bookmark.list', { scope: 'global' }),
+      store.invoke('bookmark_list', { scope: 'global' }),
       expectedSessionId !== null
-        ? store.invoke('bookmark.list', { scope: 'session', sessionId: expectedSessionId })
+        ? store.invoke('bookmark_list', { scope: 'session', sessionId: expectedSessionId })
         : Promise.resolve(null),
     ])
     if (seq !== bookmarksRequestSeq || (store.activeSession?.id ?? null) !== expectedSessionId) return
@@ -205,7 +205,7 @@ export function useRecords() {
     try {
       const append = options.append === true && historyEntries.value.length > 0
       const last = append ? historyEntries.value[historyEntries.value.length - 1] : undefined
-      const result = await store.invoke('history.search', {
+      const result = await store.invoke('history_search', {
         query: historyQuery.value,
         limit: HISTORY_PAGE_SIZE,
         ...(last !== undefined ? { beforeTs: last.visitedAt, beforeId: last.id } : {}),
@@ -245,7 +245,7 @@ export function useRecords() {
   }): Promise<boolean> {
     const sessionId = store.activeSession?.id ?? null
     if (input.scope === 'session' && sessionId === null) return false
-    const result = await store.invoke('bookmark.add', {
+    const result = await store.invoke('bookmark_add', {
       scope: input.scope,
       ...(input.scope === 'session' && sessionId !== null ? { sessionId } : {}),
       title: input.title,
@@ -276,29 +276,29 @@ export function useRecords() {
   }
 
   async function removeBookmark(bookmarkId: string): Promise<void> {
-    await store.invoke('bookmark.remove', { bookmarkId })
+    await store.invoke('bookmark_remove', { bookmarkId })
     await Promise.all([loadBookmarks(), loadBookmarkTree()])
   }
 
   async function removeHistoryEntry(entryId: number): Promise<void> {
-    const result = await store.invoke('history.remove', { entryId })
+    const result = await store.invoke('history_remove', { entryId })
     if (result !== null) await loadHistory()
   }
 
   async function clearCurrentHistory(): Promise<void> {
-    await store.invoke('history.clear', {})
+    await store.invoke('history_clear', {})
     await loadHistory()
   }
 
   function openHistoryEntry(url: string, options: { background?: boolean } = {}): void {
     // 后台打开时保留历史面板，方便连续开多个标签。
     if (options.background === true) {
-      void store.invoke('tab.open', { url, activate: false })
+      void store.invoke('tab_open', { url, activate: false })
       return
     }
     void store.closeActiveOverlay()
     void store.selectSessionView()
-    void store.invoke('nav.go', { input: url })
+    void store.invoke('nav_go', { input: url })
   }
 
   return {

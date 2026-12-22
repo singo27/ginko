@@ -16,13 +16,13 @@ import type { PackageRuntime } from './runtime'
 import { executeSignedFetch, runMainWorldFetchTransient, type SignedFetchCaller } from './signed-fetch'
 
 export const COMPANION_CAPABILITIES: readonly CommandName[] = [
-  'platform.identityProbe',
-  'platform.signedFetch',
-  'platform.downloadFile',
-  'rpa.companion.reportState',
-  'rpa.companion.syncBindings',
-  'rpa.companion.control',
-  'rpa.companion.status',
+  'platform_identityProbe',
+  'platform_signedFetch',
+  'platform_downloadFile',
+  'rpa_companion_reportState',
+  'rpa_companion_syncBindings',
+  'rpa_companion_control',
+  'rpa_companion_status',
 ]
 
 function callerFromClientId(clientId: string): SignedFetchCaller {
@@ -215,11 +215,11 @@ export function bindCompanionCapabilities(ctx: Context, runtime: PackageRuntime,
     runsRoot,
   }
 
-  ctx.capabilities.bind('platform.signedFetch', async (input, invocation) =>
+  ctx.capabilities.bind('platform_signedFetch', async (input, invocation) =>
     executeSignedFetch(signedFetchDeps, input, callerFromClientId(invocation.clientId)),
   )
 
-  ctx.capabilities.bind('platform.downloadFile', async (input, invocation) =>
+  ctx.capabilities.bind('platform_downloadFile', async (input, invocation) =>
     executeDownloadFile(
       {
         getRunningPackage: (packageId) => runtime.getRunning(packageId),
@@ -236,7 +236,7 @@ export function bindCompanionCapabilities(ctx: Context, runtime: PackageRuntime,
     ),
   )
 
-  ctx.capabilities.bind('platform.identityProbe', async (input, invocation) =>
+  ctx.capabilities.bind('platform_identityProbe', async (input, invocation) =>
     executeIdentityProbe(
       {
         getRunningPackage: (packageId) => runtime.getRunning(packageId),
@@ -260,19 +260,19 @@ export function bindCompanionCapabilities(ctx: Context, runtime: PackageRuntime,
     ),
   )
 
-  ctx.capabilities.bind('rpa.companion.reportState', async (input, invocation) => {
+  ctx.capabilities.bind('rpa_companion_reportState', async (input, invocation) => {
     const callerClientId = extractCompanionCallerClientId(invocation)
     return companionHost.reportState(callerClientId, input)
   })
 
-  ctx.capabilities.bind('rpa.companion.syncBindings', async (input, invocation) => {
+  ctx.capabilities.bind('rpa_companion_syncBindings', async (input, invocation) => {
     const callerClientId = extractCompanionCallerClientId(invocation)
     companionHost.verifyCompanionCaller(input.companionId, input.packageId, callerClientId)
     const synced = syncPackageEntityBindings(ctx, input.packageId, input.bindings)
     return { ok: true, synced: synced.length }
   })
 
-  ctx.capabilities.bind('rpa.companion.control', async (input) => {
+  ctx.capabilities.bind('rpa_companion_control', async (input) => {
     if (input.action === 'update_plan' || input.action === 'run_now' || input.action === 'resume') {
       const managed = companionHost.getManagedIdentity(input.companionId)
       ensureCompanionCollectGrantForBindings(ctx, runtime, managed?.clientId, managed?.packageId, undefined, true)
@@ -280,7 +280,7 @@ export function bindCompanionCapabilities(ctx: Context, runtime: PackageRuntime,
     return companionHost.sendControl(input)
   })
 
-  ctx.capabilities.bind('rpa.companion.status', async (input) => ({
+  ctx.capabilities.bind('rpa_companion_status', async (input) => ({
     companions: companionHost.snapshot(input.companionId),
   }))
 

@@ -134,7 +134,7 @@ export const CONFIRMATION_CREATE_RATE_WINDOW_MS = 60_000
 export const GATE_AUDIT_RING_SIZE = 256
 /** 应用未启动错过调度点后，计划启动补跑的最大天数。 */
 export const PLAN_CATCHUP_MAX_DAYS = 7
-/** `page.wait` `load: 'networkidle'` 要求在途请求归零后持续静默的毫秒数（决策 `0060` / `control-plane.md` §9）。 */
+/** `page_wait` `load: 'networkidle'` 要求在途请求归零后持续静默的毫秒数（决策 `0060` / `control-plane.md` §9）。 */
 export const NETWORK_IDLE_QUIET_MS = 500
 /** 网络静默追踪器的单请求陈旧清理上限毫秒数（防长挂请求死锁，决策 `0060` / `control-plane.md` §9）。 */
 export const NETWORK_IDLE_STALE_REQUEST_MS = 30_000

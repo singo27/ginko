@@ -24,7 +24,7 @@ function broadcastDownload(ctx: Context, sessionId: string): void {
 }
 
 export function bindDownloadCommands(ctx: Context, liveDownloads: Map<string, DownloadItem>): void {
-  ctx.capabilities.bind('download.list', async (input) => {
+  ctx.capabilities.bind('download_list', async (input) => {
     const sessionId = requireSessionId(input)
     ctx.sessionHost.sessions.get(sessionId)
     return {
@@ -41,20 +41,20 @@ export function bindDownloadCommands(ctx: Context, liveDownloads: Map<string, Do
       })),
     }
   })
-  ctx.capabilities.bind('download.open', async (input) => {
+  ctx.capabilities.bind('download_open', async (input) => {
     const record = ctx.core.store.getDownload(input.downloadId)
     if (!record) throw new GinkoError('NOT_FOUND', `下载记录不存在：${input.downloadId}`)
     const error = await shell.openPath(record.savePath)
     if (error !== '') throw new GinkoError('STAGE_UNAVAILABLE', `打开文件失败：${error}`)
     return { ok: true }
   })
-  ctx.capabilities.bind('download.showInFolder', async (input) => {
+  ctx.capabilities.bind('download_showInFolder', async (input) => {
     const record = ctx.core.store.getDownload(input.downloadId)
     if (!record) throw new GinkoError('NOT_FOUND', `下载记录不存在：${input.downloadId}`)
     shell.showItemInFolder(record.savePath)
     return { ok: true }
   })
-  ctx.capabilities.bind('download.clear', async (input) => {
+  ctx.capabilities.bind('download_clear', async (input) => {
     const sessionId = requireSessionId(input)
     ctx.sessionHost.sessions.get(sessionId)
     const deletedCount = ctx.core.store.clearDownloads(sessionId)
@@ -62,7 +62,7 @@ export function bindDownloadCommands(ctx: Context, liveDownloads: Map<string, Do
     broadcastDownload(ctx, sessionId)
     return { deletedCount }
   })
-  ctx.capabilities.bind('download.retry', async (input) => {
+  ctx.capabilities.bind('download_retry', async (input) => {
     const record = ctx.core.store.getDownload(input.downloadId)
     if (!record) throw new GinkoError('NOT_FOUND', `下载记录不存在：${input.downloadId}`)
     if (record.state === 'progressing' || record.state === 'completed') {
@@ -93,7 +93,7 @@ export function bindDownloadCommands(ctx: Context, liveDownloads: Map<string, Do
     ctx.core.onAudit({ type: 'download_retried', sessionId: record.sessionId, downloadId: input.downloadId })
     return { ok: true }
   })
-  ctx.capabilities.bind('download.cancel', async (input) => {
+  ctx.capabilities.bind('download_cancel', async (input) => {
     const record = ctx.core.store.getDownload(input.downloadId)
     if (!record) throw new GinkoError('NOT_FOUND', `下载记录不存在：${input.downloadId}`)
     const item = liveDownloads.get(input.downloadId)

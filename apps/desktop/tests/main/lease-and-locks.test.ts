@@ -1,7 +1,7 @@
 /**
  * Wave 2A 单测：
  * - `TabLeaseManager` 接入全部 6 个 `page.*` 受控能力、心跳续租、围栏失效与 60s 过期清扫；
- * - `SessionLockManager`（`identity` 锁）串行化并发 `session.update`、`session.status` 锁观测、
+ * - `SessionLockManager`（`identity` 锁）串行化并发 `session_update`、`session_status` 锁观测、
  *   固定加锁序校验与删除会话不死锁。
  */
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -210,17 +210,17 @@ describe('TabLeaseManager 接入、心跳续租与过期清扫', () => {
       loadURL: () => gate.promise,
     })
 
-    // 1. page.navigate 持租约期间，同标签并发的 page.back/forward/reload/act/evaluate 一律 TAB_BUSY
-    const navPending = h.call('page.navigate', { tabId: 'tab_1', url: 'https://example.com/a' }, 'harness:1')
+    // 1. page_navigate 持租约期间，同标签并发的 page_back/forward/reload/act/evaluate 一律 TAB_BUSY
+    const navPending = h.call('page_navigate', { tabId: 'tab_1', url: 'https://example.com/a' }, 'harness:1')
     expect(h.leases.isHeld('tab_1', 'harness:1')).toBe(true)
 
-    await expect(h.call('page.back', { tabId: 'tab_1' }, 'harness:1')).rejects.toMatchObject({ code: 'TAB_BUSY' })
-    await expect(h.call('page.forward', { tabId: 'tab_1' }, 'harness:1')).rejects.toMatchObject({ code: 'TAB_BUSY' })
-    await expect(h.call('page.reload', { tabId: 'tab_1' }, 'harness:1')).rejects.toMatchObject({ code: 'TAB_BUSY' })
+    await expect(h.call('page_back', { tabId: 'tab_1' }, 'harness:1')).rejects.toMatchObject({ code: 'TAB_BUSY' })
+    await expect(h.call('page_forward', { tabId: 'tab_1' }, 'harness:1')).rejects.toMatchObject({ code: 'TAB_BUSY' })
+    await expect(h.call('page_reload', { tabId: 'tab_1' }, 'harness:1')).rejects.toMatchObject({ code: 'TAB_BUSY' })
     await expect(
-      h.call('page.act', { tabId: 'tab_1', kind: 'press', ref: 'Enter' }, 'harness:1'),
+      h.call('page_act', { tabId: 'tab_1', kind: 'press', ref: 'Enter' }, 'harness:1'),
     ).rejects.toMatchObject({ code: 'TAB_BUSY' })
-    await expect(h.call('page.evaluate', { tabId: 'tab_1', expression: '1+1' }, 'harness:1')).rejects.toMatchObject({
+    await expect(h.call('page_evaluate', { tabId: 'tab_1', expression: '1+1' }, 'harness:1')).rejects.toMatchObject({
       code: 'TAB_BUSY',
     })
 
@@ -230,11 +230,11 @@ describe('TabLeaseManager 接入、心跳续租与过期清扫', () => {
 
     // 2. 释放后 5 个动作依次获取并释放租约
     const beforeCount = h.leaseEvents.filter((e) => e.type === 'lease.acquired').length
-    await h.call('page.back', { tabId: 'tab_1' }, 'harness:1')
-    await h.call('page.forward', { tabId: 'tab_1' }, 'harness:1')
-    await h.call('page.reload', { tabId: 'tab_1' }, 'harness:1')
-    await h.call('page.act', { tabId: 'tab_1', kind: 'press', ref: 'Enter' }, 'harness:1')
-    await h.call('page.evaluate', { tabId: 'tab_1', expression: '1+1' }, 'harness:1')
+    await h.call('page_back', { tabId: 'tab_1' }, 'harness:1')
+    await h.call('page_forward', { tabId: 'tab_1' }, 'harness:1')
+    await h.call('page_reload', { tabId: 'tab_1' }, 'harness:1')
+    await h.call('page_act', { tabId: 'tab_1', kind: 'press', ref: 'Enter' }, 'harness:1')
+    await h.call('page_evaluate', { tabId: 'tab_1', expression: '1+1' }, 'harness:1')
     const afterAcquired = h.leaseEvents.filter((e) => e.type === 'lease.acquired').length
     const afterReleased = h.leaseEvents.filter((e) => e.type === 'lease.released').length
     expect(afterAcquired - beforeCount).toBe(5)
@@ -243,8 +243,8 @@ describe('TabLeaseManager 接入、心跳续租与过期清扫', () => {
 
     // 3. human 调用不取租约
     const hHuman = createPageHarness({ owner: 'human', evaluateEnabled: true })
-    await hHuman.call('page.navigate', { tabId: 'tab_1', url: 'https://example.com/human' }, 'human')
-    await hHuman.call('page.reload', { tabId: 'tab_1' }, 'human')
+    await hHuman.call('page_navigate', { tabId: 'tab_1', url: 'https://example.com/human' }, 'human')
+    await hHuman.call('page_reload', { tabId: 'tab_1' }, 'human')
     expect(hHuman.leaseEvents).toHaveLength(0)
   })
 
@@ -257,7 +257,7 @@ describe('TabLeaseManager 接入、心跳续租与过期清扫', () => {
       loadURL: () => navGate.promise,
     })
 
-    const navPromise = h.call('page.navigate', { tabId: 'tab_1', url: 'https://example.com/slow' }, 'harness:1')
+    const navPromise = h.call('page_navigate', { tabId: 'tab_1', url: 'https://example.com/slow' }, 'harness:1')
     const initialExpires = h.leases.current('tab_1')?.expiresAt ?? 0
 
     // 推进 250ms（超过 2 次心跳），手动时钟同步推进：租约持续被 renew 仍有效
@@ -287,8 +287,32 @@ describe('TabLeaseManager 接入、心跳续租与过期清扫', () => {
       },
     })
     await expect(
-      hErr.call('page.navigate', { tabId: 'tab_1', url: 'https://example.com/err' }, 'harness:1'),
+      hErr.call('page_navigate', { tabId: 'tab_1', url: 'https://example.com/err' }, 'harness:1'),
     ).rejects.toMatchObject({ code: 'STAGE_UNAVAILABLE', message: '导航网络错误' })
+
+    // 同标签前端鉴权重定向触发 ERR_ABORTED (-3)：不误报 STAGE_UNAVAILABLE，正常返回落地 URL
+    const hRedirect = createPageHarness({
+      loadURL: async () => {
+        const abortErr = Object.assign(new Error("ERR_ABORTED (-3) loading 'https://example.com/login'"), {
+          errno: -3,
+        })
+        throw abortErr
+      },
+    })
+    await expect(
+      hRedirect.call('page_navigate', { tabId: 'tab_1', url: 'https://example.com/console' }, 'harness:1'),
+    ).resolves.toEqual({ url: 'https://example.com/start', title: '标题' })
+
+    // 若 ERR_ABORTED 同时伴随租约已被收回（如人点击遮罩收回），仍严格抛 LEASE_LOST
+    const hReclaimAbort = createPageHarness({
+      loadURL: async () => {
+        hReclaimAbort.leases.revoke('tab_1')
+        throw Object.assign(new Error('ERR_ABORTED (-3)'), { errno: -3 })
+      },
+    })
+    await expect(
+      hReclaimAbort.call('page_navigate', { tabId: 'tab_1', url: 'https://example.com/console' }, 'harness:1'),
+    ).rejects.toMatchObject({ code: 'LEASE_LOST' })
   })
 
   it('SessionHost 60s 周期定时器自动清扫过期租约并审计 lease.expired', async () => {
@@ -373,7 +397,7 @@ describe('SessionLockManager 身份锁接入与锁序约束', () => {
     return { bedrock, sessionA, sessionB }
   }
 
-  it('并发 session.update 同会话严格 FIFO 串行且 session.status 实时反映锁状态；跨会话互不阻塞', async () => {
+  it('并发 session_update 同会话严格 FIFO 串行且 session_status 实时反映锁状态；跨会话互不阻塞', async () => {
     const { bedrock, sessionA, sessionB } = createSessionLockHarness()
     const order: string[] = []
     const firstProxyGate = deferred()
@@ -399,12 +423,12 @@ describe('SessionLockManager 身份锁接入与锁序约束', () => {
 
     const update1 = bedrock.core.controlGate.execute({
       caller: { kind: 'human', windowId: 'win_1', viewKind: 'chrome' },
-      capabilityId: 'session.update',
+      capabilityId: 'session_update',
       rawInput: { sessionId: sessionA.id, patch: { name: 'A-1', proxy: { mode: 'direct' } } },
     })
     const update2 = bedrock.core.controlGate.execute({
       caller: { kind: 'human', windowId: 'win_1', viewKind: 'chrome' },
-      capabilityId: 'session.update',
+      capabilityId: 'session_update',
       rawInput: { sessionId: sessionA.id, patch: { name: 'A-2', proxy: { mode: 'system' } } },
     })
 
@@ -417,10 +441,10 @@ describe('SessionLockManager 身份锁接入与锁序约束', () => {
       })
     })
 
-    // session.status 返回实时锁统计
+    // session_status 返回实时锁统计
     const statusMid = await bedrock.core.controlGate.execute({
       caller: { kind: 'human', windowId: 'win_1', viewKind: 'chrome' },
-      capabilityId: 'session.status',
+      capabilityId: 'session_status',
       rawInput: { sessionId: sessionA.id },
     })
     expect(statusMid.ok).toBe(true)
@@ -435,7 +459,7 @@ describe('SessionLockManager 身份锁接入与锁序约束', () => {
     // 不同会话 B 并发更新不被 A 阻塞
     const updateB = await bedrock.core.controlGate.execute({
       caller: { kind: 'human', windowId: 'win_1', viewKind: 'chrome' },
-      capabilityId: 'session.update',
+      capabilityId: 'session_update',
       rawInput: { sessionId: sessionB.id, patch: { name: 'B-1', proxy: { mode: 'direct' } } },
     })
     expect(updateB.ok).toBe(true)

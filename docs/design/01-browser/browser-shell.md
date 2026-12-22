@@ -28,8 +28,8 @@ Z-Order 唯一权威在 `main` `planWindowViews`（`window-and-surface.md` §4.2
 ### 2.1 地址栏、查找与原生右键菜单
 
 - **地址栏**：`http(s)://` 直达，合法域名/`localhost`/IPv4 补协议，危险协议（`javascript:`/`file:`/`data:`/`blob:`/`chrome:`/`view-source:`）拦截红框，余走默认搜索引擎。左为导航键、可选常驻主页钮与协议/站点权限钮，右为 `☆/★` 与 7 项可常驻工具图标（全栏共 8 项 `AddressBarPinKey`；活跃态 Agent/待确认/下载强显）；网络/证书（禁绕 HSTS）/崩溃显内置重试页。
-- **页内查找（`Cmd/Ctrl+F`）**：Layer 4 右上 `find`（`310×40`，无 catcher），实时 `findInPage` 显 `当前/总匹配`，与收件箱同开下移 `8px`，`Esc`/`×` 调 `find.stop`。
-- **原生右键菜单**：选中文本（复制/同会话新标签搜索）；可编辑区；`http(s)` 链接（新标签/**在其他身份打开**/复制链接记来源 §3.2）；图片（新标签/复制图与地址/另存）；空白处（前后重载/收藏/**交给 Agent**）；仅未借 ① 提供**检查元素**（`devtools.inspect`，支持右/底停靠与独立窗）。
+- **页内查找（`Cmd/Ctrl+F`）**：Layer 4 右上 `find`（`310×40`，无 catcher），实时 `findInPage` 显 `当前/总匹配`，与收件箱同开下移 `8px`，`Esc`/`×` 调 `find_stop`。
+- **原生右键菜单**：选中文本（复制/同会话新标签搜索）；可编辑区；`http(s)` 链接（新标签/**在其他身份打开**/复制链接记来源 §3.2）；图片（新标签/复制图与地址/另存）；空白处（前后重载/收藏/**交给 Agent**）；仅未借 ① 提供**检查元素**（`devtools_inspect`，支持右/底停靠与独立窗）。
 
 ### 2.4 键盘快捷键
 
@@ -63,7 +63,7 @@ Z-Order 唯一权威在 `main` `planWindowViews`（`window-and-surface.md` §4.2
 
 ### 4.2 一站式接入与权限管理
 
-`⚙︎ 设置 → Agent 配对与授权` 集成：① 回环 HTTP 固定端口设置（默认 `47821`，`mcp.setHttpPort` 热重绑与冲突告警）；② 原地 4 步接入向导（生成一次性 `ginko_pat_*` 仅存 `sha256`、一键复制 AI 接入提示词、实时握手变绿侦测、可选快速授权，关后清零明文）；③ 凭据级四范围 × 二深度 Grant 面板（`grant.admin.*`）与 3s 二次点击删除；④ 轻量 `ginko` CLI 状态与 `~/.local/bin/ginko` 一键 PATH 安装（`cli.*`）。
+`⚙︎ 设置 → Agent 配对与授权` 集成：① 回环 HTTP 固定端口设置（默认 `47821`，`mcp_setHttpPort` 热重绑与冲突告警）；② 原地 4 步接入向导（生成一次性 `ginko_pat_*` 仅存 `sha256`、一键复制 AI 接入提示词、实时握手变绿侦测、可选快速授权，关后清零明文）；③ 凭据级四范围 × 二深度 Grant 面板（`grant_admin_*`）与 3s 二次点击删除；④ 轻量 `ginko` CLI 状态与 `~/.local/bin/ginko` 一键 PATH 安装（`cli.*`）。
 
 ## 5. 前端硬纪律、视觉护栏与改动路由
 

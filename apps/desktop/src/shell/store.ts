@@ -528,7 +528,7 @@ export const useShellStore = defineStore('shell', {
     pushNotice(kind: 'error' | 'info', message: string, dedupeKey?: string) {
       const severity: NoticeSeverity = kind === 'error' ? 'error' : 'info'
       void getBridge()
-        .invoke('notice.raise', {
+        .invoke('notice_raise', {
           severity,
           message,
           ...(dedupeKey !== undefined ? { dedupeKey } : {}),
@@ -540,13 +540,13 @@ export const useShellStore = defineStore('shell', {
     dismissNotice(noticeId: string) {
       this.notices = this.notices.filter((notice) => notice.noticeId !== noticeId)
       void getBridge()
-        .invoke('notice.dismiss', { noticeId })
+        .invoke('notice_dismiss', { noticeId })
         .catch(() => {})
     },
     setNoticeExpanded(noticeId: string, expanded: boolean) {
       // 主进程先行扩容后再下发展开态，避免壳层在旧视口高度内抢跑渲染导致顶部裁切。
       void getBridge()
-        .invoke('notice.setExpanded', { noticeId, expanded })
+        .invoke('notice_setExpanded', { noticeId, expanded })
         .catch(() => {})
     },
     applyNoticeEvent(event: NoticeEvent) {
@@ -588,17 +588,17 @@ export const useShellStore = defineStore('shell', {
         dataPanel: this.ui.dataPanel,
       }
       applyViewMode(this.ui, mode, this.snapshot?.app.startedPackageIds ?? [])
-      const result = await this.invoke('ui.setViewMode', { mode })
+      const result = await this.invoke('ui_setViewMode', { mode })
       // main 拒绝（未启动的包 / 未实现的沉浸模式 / 零启动看板）时回滚乐观投影，等下一次快照校正
       if (result === null) Object.assign(this.ui, previous)
     },
     /** 打开一个浮层（壳层只能开无决定浮层；安全决定由 main 发起）。 */
     async openSurface(request: SurfaceRequest): Promise<string | null> {
-      const result = await this.invoke('ui.openSurface', { surface: request })
+      const result = await this.invoke('ui_openSurface', { surface: request })
       return result?.surfaceId ?? null
     },
     async closeSurface(surfaceId: string): Promise<void> {
-      await this.invoke('ui.closeSurface', { surfaceId })
+      await this.invoke('ui_closeSurface', { surfaceId })
     },
     async closeActiveOverlay(): Promise<void> {
       const top = this.topSurface
@@ -610,7 +610,7 @@ export const useShellStore = defineStore('shell', {
       if (surface !== undefined) await this.closeSurface(surface.surfaceId)
     },
     async resolveDecision(decisionId: string, actionId: string, reason?: string): Promise<void> {
-      await this.invoke('ui.resolveDecision', {
+      await this.invoke('ui_resolveDecision', {
         decisionId,
         actionId,
         ...(reason !== undefined ? { reason } : {}),
@@ -623,39 +623,43 @@ export const useShellStore = defineStore('shell', {
       await this.setViewMode({ kind: 'workspace', packageId, panel: resolvedPanel })
     },
     async startPackage(packageId: PackageId): Promise<boolean> {
-      return (await this.invoke('pkg.start', { packageId })) !== null
+      return (await this.invoke('pkg_start', { packageId })) !== null
     },
     async stopPackage(packageId: PackageId): Promise<boolean> {
-      return (await this.invoke('pkg.stop', { packageId })) !== null
+      return (await this.invoke('pkg_stop', { packageId })) !== null
     },
     async refreshPackageStore(force = false) {
-      return this.invoke('pkg.store.refresh', { force })
+      if (!force) {
+        const result = await this.invokeResult('pkg_store_refresh', { force: false })
+        return result.ok ? result.data : null
+      }
+      return this.invoke('pkg_store_refresh', { force: true })
     },
     async previewPackageInstall(packageId: PackageId, version?: string) {
-      return this.invoke('pkg.store.preview', {
+      return this.invoke('pkg_store_preview', {
         packageId,
         ...(version === undefined ? {} : { version }),
       })
     },
     async installPackage(packageId: PackageId, version?: string, expectedDirSha256?: string) {
-      return this.invoke('pkg.install', {
+      return this.invoke('pkg_install', {
         packageId,
         ...(version === undefined ? {} : { version }),
         ...(expectedDirSha256 === undefined ? {} : { expectedDirSha256 }),
       })
     },
     async upgradePackage(packageId: PackageId, version?: string, expectedDirSha256?: string) {
-      return this.invoke('pkg.upgrade', {
+      return this.invoke('pkg_upgrade', {
         packageId,
         ...(version === undefined ? {} : { version }),
         ...(expectedDirSha256 === undefined ? {} : { expectedDirSha256 }),
       })
     },
     async rollbackPackage(packageId: PackageId, targetVersion: string) {
-      return this.invoke('pkg.rollback', { packageId, targetVersion })
+      return this.invoke('pkg_rollback', { packageId, targetVersion })
     },
     async uninstallPackage(packageId: PackageId): Promise<boolean> {
-      return (await this.invoke('pkg.uninstall', { packageId })) !== null
+      return (await this.invoke('pkg_uninstall', { packageId })) !== null
     },
     clearPendingPackageInstall(): void {
       this.ui.pendingPackageInstall = null
@@ -712,7 +716,7 @@ export const useShellStore = defineStore('shell', {
         flip()
         const rect = viewportMeasureFn?.()
         if (rect !== null && rect !== undefined) {
-          void this.invoke('layout.reportViewport', { rect, transition: 'hold' }).catch(() => {})
+          void this.invoke('layout_reportViewport', { rect, transition: 'hold' }).catch(() => {})
         }
         sidebarFallbackTimer = setTimeout(() => {
           sidebarFallbackTimer = null
@@ -734,7 +738,7 @@ export const useShellStore = defineStore('shell', {
       const seq = ++sidebarTransitionSeq
       let snapshotDataUrl: string | null = null
       try {
-        const captured = await this.invoke('layout.reportViewport', { rect, transition: 'capture' })
+        const captured = await this.invoke('layout_reportViewport', { rect, transition: 'capture' })
         snapshotDataUrl = captured?.snapshotDataUrl ?? null
       } catch {
         snapshotDataUrl = null
@@ -755,7 +759,7 @@ export const useShellStore = defineStore('shell', {
       }
       this.ui.sidebarBridging = true
       try {
-        await this.invoke('layout.reportViewport', { rect, transition: 'hold' })
+        await this.invoke('layout_reportViewport', { rect, transition: 'hold' })
       } catch {
         this.ui.sidebarBridging = false
         this.ui.viewportSnapshotUrl = null
@@ -780,7 +784,7 @@ export const useShellStore = defineStore('shell', {
       }
       this.ui.sidebarBridging = false
       const rect = viewportMeasureFn?.() ?? { x: 0, y: 0, width: 0, height: 0 }
-      await this.invoke('layout.reportViewport', { rect, transition: 'commit' }).catch(() => {})
+      await this.invoke('layout_reportViewport', { rect, transition: 'commit' }).catch(() => {})
       await waitNextPaintFrames(2)
       if (seq === sidebarTransitionSeq) {
         this.ui.viewportSnapshotUrl = null
@@ -797,16 +801,16 @@ export const useShellStore = defineStore('shell', {
       this.ui.viewportSnapshotUrl = null
       if (wasBridging) {
         const rect = viewportMeasureFn?.() ?? { x: 0, y: 0, width: 0, height: 0 }
-        void this.invoke('layout.reportViewport', { rect, transition: 'commit' }).catch(() => {})
+        void this.invoke('layout_reportViewport', { rect, transition: 'commit' }).catch(() => {})
       }
     },
     async setThemePreference(preference: ThemePreference): Promise<void> {
       this.ui.themePreference = preference
       this.ui.theme = resolveEffectiveTheme(preference, systemPrefersDark())
-      await this.invoke('ui.setThemePreference', { preference })
+      await this.invoke('ui_setThemePreference', { preference })
     },
     async setCloseBehavior(behavior: CloseBehavior): Promise<void> {
-      await this.invoke('settings.update', { patch: { closeBehavior: behavior } })
+      await this.invoke('settings_update', { patch: { closeBehavior: behavior } })
     },
     /** 系统深浅变化（权威是 main；这里只做同帧乐观更新，随后被快照校正）。 */
     applySystemTheme(prefersDark: boolean): void {
@@ -876,7 +880,7 @@ export const useShellStore = defineStore('shell', {
     async moveFloatingInbox(delta: PointDelta): Promise<void> {
       const surface = this.ui.surfaces.find((item) => item.content.key === 'inbox')
       if (surface === undefined) return
-      await this.invoke('ui.moveSurface', { surfaceId: surface.surfaceId, delta })
+      await this.invoke('ui_moveSurface', { surfaceId: surface.surfaceId, delta })
     },
     async openPanel(
       panel:
@@ -925,7 +929,7 @@ export const useShellStore = defineStore('shell', {
       await this.closeSurfaceByKey(panel === 'inbox' ? 'inbox' : `popover:${panel}`)
     },
     async reportPointerDown(region: 'chrome' | 'catcher'): Promise<void> {
-      await this.invoke('ui.pointerDown', { region })
+      await this.invoke('ui_pointerDown', { region })
     },
     async handleUiCommand(command: UiCommand): Promise<void> {
       switch (command.type) {
@@ -934,14 +938,14 @@ export const useShellStore = defineStore('shell', {
           break
         case 'open-find':
           await this.selectSessionView()
-          await this.invoke('find.start', {})
+          await this.invoke('find_start', {})
           break
         case 'find-next':
           // 查找条未打开时 Cmd/Ctrl+G 不应制造一条「查找未开启」错误提示。
-          if (this.find.open) await this.invoke('find.next', { forward: true })
+          if (this.find.open) await this.invoke('find_next', { forward: true })
           break
         case 'find-prev':
-          if (this.find.open) await this.invoke('find.next', { forward: false })
+          if (this.find.open) await this.invoke('find_next', { forward: false })
           break
         case 'open-downloads':
           await this.openPanel('downloads')
@@ -975,31 +979,31 @@ export const useShellStore = defineStore('shell', {
           await this.selectSettingsView('migration')
           break
         case 'focus-address-bar':
-          await this.selectSessionView()
+          if (this.ui.rightView !== 'session') await this.selectSessionView()
           this.ui.addressBarFocusedAt = Date.now()
           break
         case 'new-tab':
           await this.selectSessionView()
-          await this.invoke('tab.open', {})
+          await this.invoke('tab_open', {})
           break
         case 'close-tab': {
           const tabId = this.activeTab?.tabId
-          if (tabId !== undefined) await this.invoke('tab.close', { tabId })
+          if (tabId !== undefined) await this.invoke('tab_close', { tabId })
           break
         }
         case 'restore-tab':
           await this.selectSessionView()
-          await this.invoke('tab.restoreRecentlyClosed', {})
+          await this.invoke('tab_restoreRecentlyClosed', {})
           break
         case 'reload':
-          await this.invoke('nav.reload', {})
+          await this.invoke('nav_reload', {})
           break
         case 'zoom':
-          await this.invoke('nav.zoom', { action: command.action })
+          await this.invoke('nav_zoom', { action: command.action })
           break
         case 'toggle-mute': {
           const tabId = this.activeTab?.tabId
-          if (tabId !== undefined) await this.invoke('tab.toggleMute', { tabId })
+          if (tabId !== undefined) await this.invoke('tab_toggleMute', { tabId })
           break
         }
         case 'toggle-sidebar':
@@ -1007,13 +1011,13 @@ export const useShellStore = defineStore('shell', {
           break
         case 'toggle-bookmark-bar': {
           const current = this.snapshot?.app.preferences.bookmarkBarVisible ?? false
-          await this.invoke('settings.update', { patch: { bookmarkBarVisible: !current } })
+          await this.invoke('settings_update', { patch: { bookmarkBarVisible: !current } })
           break
         }
       }
     },
     async refreshSnapshot(): Promise<void> {
-      const result = await this.invoke('session.list', {})
+      const result = await this.invoke('session_list', {})
       void result
     },
   },

@@ -13,7 +13,7 @@
 
 ## 1. 全栈插件与领域解耦模型
 
-- **平台包 / 全栈插件**（最小参考见 `examples/hello-plugin/hello@1.0.0`）：通过 `package.yaml` 声明站点 `origins`、身份、只读端点与组件图，自带 `ui/`（挂载于 Layer 1 `ginko-pkg://<id>/`）与可选 `companion/`（独立子进程，动态注册 `<pkg>.*` 工具并管理 `<userData>/plugin-data/<id>/`）。
+- **平台包 / 全栈插件**（最小参考见 `examples/hello-plugin/hello@1.0.0`）：通过 `package.yaml` 声明站点 `origins`、身份、只读端点与组件图，自带 `ui/`（挂载于 Layer 1 `ginko-pkg://<id>/`）与可选 `companion/`（独立子进程，动态注册 `<pkg>_*` 工具并管理 `<userData>/plugin-data/<id>/`）。
 - **领域声明与平台解耦**：`sources/*.yaml` 中的业务实体标识遵循 `<domain>.<entity>` 规范，使多平台采集插件可向同一领域模型对齐，而浏览器底座保持零行业业务耦合。
 
 ## 2. Main World 与 `adapter.js`（草案）
@@ -28,11 +28,11 @@
 
 - **钉版（I24）**：`<userData>/packages/<id>@<semver>/` 与 manifest 全等；`registry.json` v2（兼容 v1，不入哈希，按 `packagesRoot` 锁串行原子写）存 `lastCatalogSeq`/`activeVersions`/整目录 `sha256`，每次启动重验（不符 `PACKAGE_HASH_MISMATCH`，symlink 拒 `UNSAFE_PATH`）。
 - **签名商店**：零内置底座，静态源（`catalog.json`+`.sig`、`.gpkg`+`.meta.json`）经内置 Ed25519 公钥环验签、核单调 `seq` 防降级、校 SemVer 2.0.0 `minAppVersion`（`comingSoon:true` 拒装）、验 `archiveSha256`+安全解压+`dirSha256`（与预览一致）原子落盘；网页商店零特权桥，仅经 `ginko://pkg/install` 交 `main` 验签并出权限 Diff（受控标签拦截）；延迟 15s + 每 6h 静默检更新（不热更），升级/回滚自动热切伴生并留近 2 版。
-- **安装 ≠ 启动与卸载**：商店与启停全 `human-only`；`pkg.start/stop` 写 `app_settings.packages.started` 经子 fiber 挂载，**停包不删库不解绑不关签**；活跃任务拒卸，卸载清包与动态工具但**永留 `plugin-data/<id>/`**。M3 草稿须过「静态闭合 → 夹具 → 只读试跑 → 风险摘要与 diff → 收件箱审批」钉版。
+- **安装 ≠ 启动与卸载**：商店与启停全 `human-only`；`pkg_start/stop` 写 `app_settings.packages.started` 经子 fiber 挂载，**停包不删库不解绑不关签**；活跃任务拒卸，卸载清包与动态工具但**永留 `plugin-data/<id>/`**。M3 草稿须过「静态闭合 → 夹具 → 只读试跑 → 风险摘要与 diff → 收件箱审批」钉版。
 
 ## 5. 工具档位推导与 WebMCP
 
-`tools.yaml` 禁自定档位，由 `uses` 强推：`endpoint(read)`/`identity`→`read`、`script`→`act`、`action`→`platform.write`（`packages/contracts/src/tool-derivation.ts`，仅从 active 节点派生；重名 `tool.name` 二次出现记入 `issues` 不覆写）。WebMCP 按「会话+Origin」挂 `webmcp.<sessionId>.<tool>`，单向收紧档位，返回 `untrusted:true` 并受写闸门监管。
+`tools.yaml` 禁自定档位，由 `uses` 强推：`endpoint(read)`/`identity`→`read`、`script`→`act`、`action`→`platform.write`（`packages/contracts/src/tool-derivation.ts`，仅从 active 节点派生；重名 `tool.name` 二次出现记入 `issues` 不覆写）。WebMCP 按「会话+Origin」挂 `webmcp_<sessionId>_<tool>`，单向收紧档位，返回 `untrusted:true` 并受写闸门监管。
 
 ## 6. 页外脚本运行时边界（草案，保留契约）
 

@@ -8,12 +8,12 @@ import { bindDownloadCommands } from './commands'
 import { handleWillDownload } from './provider'
 
 export const DOWNLOADS_CAPABILITIES: readonly CommandName[] = [
-  'download.list',
-  'download.open',
-  'download.showInFolder',
-  'download.clear',
-  'download.retry',
-  'download.cancel',
+  'download_list',
+  'download_open',
+  'download_showInFolder',
+  'download_clear',
+  'download_retry',
+  'download_cancel',
 ]
 
 export const downloadsPlugin: Plugin = {

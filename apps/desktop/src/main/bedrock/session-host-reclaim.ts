@@ -81,7 +81,7 @@ export async function reclaimTab(
   const task = (async (): Promise<{ ok: true }> => {
     const reclaimAuditId = ctx.core.auditLog.appendIntent({
       clientId: 'human',
-      capability: 'tab.reclaim',
+      capability: 'tab_reclaim',
       tier: 'system',
       tabId,
       sessionId: record.sessionId,
@@ -144,7 +144,7 @@ export async function reclaimTab(
         ctx.core.auditLog.appendResult({
           originAuditId: reclaimAuditId,
           clientId: 'human',
-          capability: 'tab.reclaim',
+          capability: 'tab_reclaim',
           tier: 'system',
           tabId,
           sessionId: record.sessionId,
@@ -195,7 +195,7 @@ export async function takeOverTab(
       getCurrentCause()?.auditId === undefined
         ? ctx.core.auditLog.appendIntent({
             clientId: 'human',
-            capability: 'tab.takeOver',
+            capability: 'tab_takeOver',
             tier: 'system',
             tabId,
             sessionId: record.sessionId,
@@ -270,7 +270,7 @@ export async function takeOverTab(
       }
       if (!result.convertedToHuman) {
         if (settled) host.tabGuard.disposeTab(tabId)
-        // 结清等待期间客户端可能并发调用 tab.close；已关闭则幂等跳过注册表删除，避免抛错中断视图清理。
+        // 结清等待期间客户端可能并发调用 tab_close；已关闭则幂等跳过注册表删除，避免抛错中断视图清理。
         if (host.tabs.has(tabId)) {
           host.tabs.closeClientTab(tabId, previousClientId)
         }
@@ -293,7 +293,7 @@ export async function takeOverTab(
           ctx.core.auditLog.appendResult({
             originAuditId: directAuditId,
             clientId: 'human',
-            capability: 'tab.takeOver',
+            capability: 'tab_takeOver',
             tier: 'system',
             tabId,
             sessionId: record.sessionId,

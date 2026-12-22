@@ -55,11 +55,11 @@ function setupHarness() {
   })
   const registry = new CapabilityRegistry().loadCatalog(M1_CAPABILITY_SPECS)
   for (const id of [
-    'bookmark.list',
-    'bookmark.tree',
-    'bookmark.add',
-    'bookmark.createFolder',
-    'bookmark.move',
+    'bookmark_list',
+    'bookmark_tree',
+    'bookmark_add',
+    'bookmark_createFolder',
+    'bookmark_move',
   ] as const) {
     registry.bind(id, async () => ({ ok: true }) as never)
   }
@@ -113,7 +113,7 @@ describe('ControlGate：双作用域书签与显式 scope.global（0061 / 0063�
 
     const deniedNoGrant = await gate.execute({
       caller,
-      capabilityId: 'bookmark.list',
+      capabilityId: 'bookmark_list',
       rawInput: { scope: 'global' },
     })
     expect(deniedNoGrant).toMatchObject({ ok: false, error: { code: 'GRANT_DENIED' } })
@@ -128,18 +128,18 @@ describe('ControlGate：双作用域书签与显式 scope.global（0061 / 0063�
     // 0063：仅持有单身份 sessions 的 Grant 不再隐式放行全局书签读取
     const deniedSessionOnly = await gate.execute({
       caller,
-      capabilityId: 'bookmark.list',
+      capabilityId: 'bookmark_list',
       rawInput: { scope: 'global' },
     })
     expect(deniedSessionOnly).toMatchObject({ ok: false, error: { code: 'GRANT_DENIED' } })
 
-    // 通过纯全局 grant.request（sessions=[], origins=[], global=true）申请并批准
+    // 通过纯全局 grant_request（sessions=[], origins=[], global=true）申请并批准
     const opened = openGrantRequestConfirmation({
       confirmations,
       audit,
       clientId: 'mcp_1',
       clientDisplayName: 'Codex',
-      capabilities: ['bookmark.list', 'bookmark.tree'],
+      capabilities: ['bookmark_list', 'bookmark_tree'],
       sessions: [],
       origins: [],
       global: true,
@@ -154,7 +154,7 @@ describe('ControlGate：双作用域书签与显式 scope.global（0061 / 0063�
 
     const allowed = await gate.execute({
       caller,
-      capabilityId: 'bookmark.list',
+      capabilityId: 'bookmark_list',
       rawInput: { scope: 'global' },
     })
     expect(allowed.ok).toBe(true)
@@ -163,7 +163,7 @@ describe('ControlGate：双作用域书签与显式 scope.global（0061 / 0063�
   it('绑店无端点会话出卡时在六要素中诚实披露 entity_bound_no_endpoints（0063）', async () => {
     const { store, sesId, audit, grants, confirmations } = setupHarness()
     const registry = new CapabilityRegistry().loadCatalog(M1_CAPABILITY_SPECS)
-    registry.bind('tab.open', async () => ({ tabId: 'tab_new' }) as never)
+    registry.bind('tab_open', async () => ({ tabId: 'tab_new' }) as never)
     const gate = new ControlGate({
       registry,
       grants,
@@ -181,7 +181,7 @@ describe('ControlGate：双作用域书签与显式 scope.global（0061 / 0063�
     })
     const res = await gate.execute({
       caller: { kind: 'client', clientId: 'mcp_bound', displayName: 'Codex' },
-      capabilityId: 'tab.open',
+      capabilityId: 'tab_open',
       rawInput: { sessionId: sesId, url: 'https://fxg.portal-alpha.com/' },
     })
     expect(res).toMatchObject({ ok: false, error: { code: 'CONFIRMATION_REQUIRED' } })
@@ -199,7 +199,7 @@ describe('ControlGate：双作用域书签与显式 scope.global（0061 / 0063�
 
     const missing = await gate.execute({
       caller,
-      capabilityId: 'bookmark.list',
+      capabilityId: 'bookmark_list',
       rawInput: {},
     })
     expect(missing).toMatchObject({ ok: false, error: { code: 'INVALID_INPUT' } })
@@ -211,14 +211,14 @@ describe('ControlGate：双作用域书签与显式 scope.global（0061 / 0063�
 
     const conflictList = await gate.execute({
       caller,
-      capabilityId: 'bookmark.list',
+      capabilityId: 'bookmark_list',
       rawInput: { scope: 'global', sessionId: sesId },
     })
     expect(conflictList).toMatchObject({ ok: false, error: { code: 'INVALID_INPUT' } })
 
     const conflictMove = await gate.execute({
       caller,
-      capabilityId: 'bookmark.move',
+      capabilityId: 'bookmark_move',
       rawInput: { bookmarkId: globalFolder.id, sessionId: sesId, parentId: '', root: 'toolbar' },
     })
     expect(conflictMove).toMatchObject({ ok: false, error: { code: 'INVALID_INPUT' } })
@@ -236,7 +236,7 @@ describe('ControlGate：双作用域书签与显式 scope.global（0061 / 0063�
 
     const addRes = await gate.execute({
       caller,
-      capabilityId: 'bookmark.add',
+      capabilityId: 'bookmark_add',
       rawInput: { scope: 'global', title: 'Ginko', url: 'https://ginko.example/' },
     })
     expect(addRes).toMatchObject({ ok: false, error: { code: 'CONFIRMATION_REQUIRED' } })
@@ -251,7 +251,7 @@ describe('ControlGate：双作用域书签与显式 scope.global（0061 / 0063�
 
     const moveRes = await gate.execute({
       caller,
-      capabilityId: 'bookmark.move',
+      capabilityId: 'bookmark_move',
       rawInput: {
         bookmarkId: sessionFolder.id,
         parentId: '',
@@ -267,7 +267,7 @@ describe('ControlGate：双作用域书签与显式 scope.global（0061 / 0063�
     expect(confirmations.toSummary(moveCard!, 'Codex').longTermAllowed).toBe(false)
   })
 
-  it('跨身份 bookmark.move 必须同时授权源与目标身份，且省略 targetScope 传 targetSessionId 报 INVALID_INPUT', async () => {
+  it('跨身份 bookmark_move 必须同时授权源与目标身份，且省略 targetScope 传 targetSessionId 报 INVALID_INPUT', async () => {
     const { store, gate, grants, sesId, sessionFolder, confirmations } = setupHarness()
     const sesB = newId('ses', 1_700_000_000_100)
     store.insertSession({
@@ -290,7 +290,7 @@ describe('ControlGate：双作用域书签与显式 scope.global（0061 / 0063�
     const caller = { kind: 'client' as const, clientId: 'mcp_cross', displayName: 'Codex' }
     grants.createFromRequest({
       clientId: 'mcp_cross',
-      capabilities: ['bookmark.move'],
+      capabilities: ['bookmark_move'],
       sessions: [sesId],
       origins: [],
       expiresAt: null,
@@ -299,7 +299,7 @@ describe('ControlGate：双作用域书签与显式 scope.global（0061 / 0063�
     // 省略 targetScope 但传入 targetSessionId -> INVALID_INPUT
     const missingScope = await gate.execute({
       caller,
-      capabilityId: 'bookmark.move',
+      capabilityId: 'bookmark_move',
       rawInput: {
         bookmarkId: sessionFolder.id,
         parentId: '',
@@ -312,7 +312,7 @@ describe('ControlGate：双作用域书签与显式 scope.global（0061 / 0063�
     // 仅持有源身份 Grant 时跨身份移动到 sesB -> 必出确认卡（不可免卡放行）
     const crossDenied = await gate.execute({
       caller,
-      capabilityId: 'bookmark.move',
+      capabilityId: 'bookmark_move',
       rawInput: {
         bookmarkId: sessionFolder.id,
         parentId: '',
@@ -331,14 +331,14 @@ describe('ControlGate：双作用域书签与显式 scope.global（0061 / 0063�
     // 同时持有源与目标身份 Grant 后放行
     grants.createFromRequest({
       clientId: 'mcp_cross',
-      capabilities: ['bookmark.move'],
+      capabilities: ['bookmark_move'],
       sessions: [sesId, sesB],
       origins: [],
       expiresAt: null,
     })
     const crossAllowed = await gate.execute({
       caller,
-      capabilityId: 'bookmark.move',
+      capabilityId: 'bookmark_move',
       rawInput: {
         bookmarkId: sessionFolder.id,
         parentId: '',

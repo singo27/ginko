@@ -1,5 +1,5 @@
 /**
- * 平台只读身份与健康探针（`platform.identityProbe`，`docs/design/03-packages/companion-rpa.md` §3）。
+ * 平台只读身份与健康探针（`platform_identityProbe`，`docs/design/03-packages/companion-rpa.md` §3）。
  *
  * 纪律（守 I20 / I26）：
  * - 仅返回健康态闭集（`valid | expired | challenge | unknown`）、CSRF Cookie 存在性（布尔，**绝不返明文**）与脱敏身份键；
@@ -92,7 +92,7 @@ export function applyIdentityProbeWriteback(
   ctx.windowManager.broadcastAll()
 }
 
-/** 按会话与调用方权限解析可用于 `platform.identityProbe` 的目标标签（守 I4 禁触未借出人类标签）。 */
+/** 按会话与调用方权限解析可用于 `platform_identityProbe` 的目标标签（守 I4 禁触未借出人类标签）。 */
 export function resolveProbeTabForSession(
   ctx: Context,
   origins: readonly string[],
@@ -124,8 +124,8 @@ export function resolveProbeTabForSession(
         throw new GinkoError(
           meta.owner === 'human' ? 'NOT_LENT' : 'TAB_BUSY',
           meta.owner === 'human'
-            ? '无法探测未借出的人类标签；请先 tab.open 自有后台标签'
-            : '目标标签属于其他客户端，禁止执行 platform.identityProbe',
+            ? '无法探测未借出的人类标签；请先 tab_open 自有后台标签'
+            : '目标标签属于其他客户端，禁止执行 platform_identityProbe',
         )
       }
     }

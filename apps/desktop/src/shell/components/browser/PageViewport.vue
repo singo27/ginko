@@ -80,7 +80,7 @@ function flushSplitResize(): void {
   if (dragPendingSize === null) return
   const next = dragPendingSize
   dragPendingSize = null
-  void store.invoke('devtools.toggle', { action: 'resize', sizePx: next })
+  void store.invoke('devtools_toggle', { action: 'resize', sizePx: next })
 }
 
 function startSplitDrag(event: PointerEvent): void {
@@ -141,7 +141,7 @@ function report(): void {
   if (store.ui.sidebarBridging) return
   const rect = measure()
   if (rect === null) return
-  void store.invoke('layout.reportViewport', { rect })
+  void store.invoke('layout_reportViewport', { rect })
 }
 
 function scheduleReport(): void {

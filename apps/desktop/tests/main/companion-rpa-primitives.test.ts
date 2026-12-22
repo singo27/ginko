@@ -130,7 +130,7 @@ function makeFakeChild(): CompanionChildHandle & { emitExit(code: number | null)
   return handle as unknown as CompanionChildHandle & { emitExit(code: number | null): void; killed: boolean }
 }
 
-describe('platform.signedFetch 安全负例与正例（0026 Phase 1）', () => {
+describe('platform_signedFetch 安全负例与正例（0026 Phase 1）', () => {
   const pkg = makeLoadedPackage()
   const ownTab: ResolvedSignedFetchTab = {
     tabId: 'tab_own',
@@ -385,7 +385,7 @@ describe('platform.signedFetch 安全负例与正例（0026 Phase 1）', () => {
   })
 })
 
-describe('platform.downloadFile 逐跳白名单、跨域无 Cookie 与流式上限（0026 Phase 1）', () => {
+describe('platform_downloadFile 逐跳白名单、跨域无 Cookie 与流式上限（0026 Phase 1）', () => {
   const pkg = makeLoadedPackage()
 
   it('拒绝非 https、userinfo、内网/回环 SSRF 与非白名单域名', () => {
@@ -497,7 +497,7 @@ describe('platform.downloadFile 逐跳白名单、跨域无 Cookie 与流式上�
   })
 })
 
-describe('platform.identityProbe fail-closed 探测与零明文 Cookie（0026 Phase 1）', () => {
+describe('platform_identityProbe fail-closed 探测与零明文 Cookie（0026 Phase 1）', () => {
   const pkg = makeLoadedPackage()
 
   it('正确分类登录页/风控页 URL；无标签 fail-closed unknown；正常端点提取身份信息', async () => {

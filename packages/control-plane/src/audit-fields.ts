@@ -86,7 +86,7 @@ const RULE_BY_FIELD: Readonly<Record<string, AuditFieldRule>> = Object.freeze({
   input: 'origin',
   // 自由文本：只留长度（用户可能粘贴凭据 / 页面正文）
   reason: 'length',
-  // 凭据类输入：恒输出占位（page.act.value / HTTP 认证账密等），绝不落明文
+  // 凭据类输入：恒输出占位（page_act.value / HTTP 认证账密等），绝不落明文
   value: 'redacted',
   username: 'redacted',
   password: 'redacted',

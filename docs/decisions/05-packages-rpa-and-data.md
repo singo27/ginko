@@ -33,7 +33,7 @@
 
 - **插件与领域解耦（`0025`）**：平台插件声明站点白名单、只读端点、视图与伴生入口；业务实体标识采用 `<domain>.<entity>` 规范，不把站点专属逻辑塞入浏览器底座。新包经起草、静态校验、只读试跑、风险摘要与人工审批（`human-only`）后钉版冻结。
 - **安装与启动分离（`0032`）**：分安装、启动、停止、卸载四态，**安装不等于启动**。首启默认零启动、侧栏只显已启动包；启停唯一在设置页且 `human-only`（MCP 不可见），状态存于 `packages.started`。停止可逆：回收注册并切回浏览态，**不删 `plugin-data/<id>/`、不解绑、不关标签**。
-- **声明式组件图（`0048`）**：节点声明依赖与激活三态——`required` 缺依赖整包失败、`optional` 跳过继续、`gated` 未过审批或依赖时跳过并记稳定 `reason`。`pkg.start` 验目录哈希（`I24`）后建 Cordis 子 fiber 拓扑挂载，`pkg.stop` 逆序 `dispose()` 零残留；主进程只留通用解释器与 Seam，严禁平台硬编码分支与外部 JS（`A5`）。
+- **声明式组件图（`0048`）**：节点声明依赖与激活三态——`required` 缺依赖整包失败、`optional` 跳过继续、`gated` 未过审批或依赖时跳过并记稳定 `reason`。`pkg_start` 验目录哈希（`I24`）后建 Cordis 子 fiber 拓扑挂载，`pkg_stop` 逆序 `dispose()` 零残留；主进程只留通用解释器与 Seam，严禁平台硬编码分支与外部 JS（`A5`）。
 
 **理由**：解耦防止核心膨胀；启停分离使外壳复杂度与安装包数量无关；组件图把部分可用变为可查询事实，让注册与回收严格对称。
 
@@ -54,9 +54,9 @@
 
 **结论与最终现行态**
 
-- **独立伴生与三原语（`0065`）**：插件后端作为独立无头 Node 子进程运行，**不自建浏览器或登录态**，复用底座多身份分区、代理池与 OSR 后台标签，由 `CompanionHost` 按需拉起、30s 心跳保活与崩溃退避隔离（`A3`）。底座仅提供三项声明式只读原语（`platform.identityProbe`、`platform.signedFetch`、`platform.downloadFile`），严格按已验签包声明白名单执行并守 `I21`。
-- **动态 MCP 网关与会话锁（衔接 `0066`）**：插件前端运行于 Layer 1 `ginko-pkg://<id>/` 隔离内存分区，伴生经 `reportState` 向 `ControlGate` 动态注册 `<packageId>.*` 工具，并经 `syncBindings` 同步 `pkg.entityBindings` 永久锁死关联会话 `page.evaluate`（`I21`）。最小参考实现见 `examples/hello-plugin/hello@1.0.0`。
+- **独立伴生与三原语（`0065`）**：插件后端作为独立无头 Node 子进程运行，**不自建浏览器或登录态**，复用底座多身份分区、代理池与 OSR 后台标签，由 `CompanionHost` 按需拉起、30s 心跳保活与崩溃退避隔离（`A3`）。底座仅提供三项声明式只读原语（`platform_identityProbe`、`platform_signedFetch`、`platform_downloadFile`），严格按已验签包声明白名单执行并守 `I21`。
+- **动态 MCP 网关与会话锁（衔接 `0066`）**：插件前端运行于 Layer 1 `ginko-pkg://<id>/` 隔离内存分区，伴生经 `reportState` 向 `ControlGate` 动态注册 `<packageId>_*` 工具，并经 `syncBindings` 同步 `pkg.entityBindings` 永久锁死关联会话 `page_evaluate`（`I21`）。最小参考实现见 `examples/hello-plugin/hello@1.0.0`。
 
 **理由**：独立伴生兼顾插件高频独立迭代、进程级崩溃隔离与浏览器登录态唯一性；三原语与动态网关在保障效率的同时守住唯一 `ControlGate` 与两阶段审计。
 
-**否决方案**：插件另起独立 Chromium 实例（登录态分裂且丧失原地接管）；采集调度塞回浏览器主进程（违背 `A3`）；对伴生放开 `page.evaluate`（击穿 `I21` 与 `I23`）。
+**否决方案**：插件另起独立 Chromium 实例（登录态分裂且丧失原地接管）；采集调度塞回浏览器主进程（违背 `A3`）；对伴生放开 `page_evaluate`（击穿 `I21` 与 `I23`）。

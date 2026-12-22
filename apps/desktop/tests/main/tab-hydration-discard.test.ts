@@ -4,8 +4,8 @@
  * - 冷启动 / 首次切身份 `activateSession` 仅对激活标签实例化 1 个 `WebContentsView`（1-of-N 惰性水合），
  *   其余标签建无视图元数据壳并预填缓存图标 / 固定 / 静音 / 站点缩放，零启动网络请求；
  * - 未水合 / 已回收标签执行 `toggleMute`、`applyUserAgentForSession` 零抛错，点击 / 导航 / `approveLend` 按需水合；
- * - `page.snapshot` / `page.read` 自动水合并等待 `did-stop-loading`（零 CDP，守 I12），
- *   `page.screenshot` 对未水合 / 已回收标签立即返 `SCREENSHOT_UNAVAILABLE`；
+ * - `page_snapshot` / `page_read` 自动水合并等待 `did-stop-loading`（零 CDP，守 I12），
+ *   `page_screenshot` 对未水合 / 已回收标签立即返 `SCREENSHOT_UNAVAILABLE`；
  * - `SessionRuntimeManager.sweepIdleHumanTabs`：`MAX_LIVE_IDLE_HUMAN_VIEWS` LRU 水位回收 + `IDLE_TAB_DISCARD_MS` 30min TTL，
  *   以及绑定窗口当前激活标签、借出 / 持租约、固定、发声 / 加载中、60s 冷却期与探针脏输入全量豁免。
  */
@@ -560,8 +560,8 @@ describe('冷启动 / 首切身份 1-of-N 惰性水合与按需唤醒', () => {
   })
 })
 
-describe('只读通道：page.snapshot / page.read 自动水合 vs page.screenshot SCREENSHOT_UNAVAILABLE', () => {
-  it('page.screenshot 遇未水合标签立即返 SCREENSHOT_UNAVAILABLE；page.snapshot / page.read 等待 did-stop-loading 且零 CDP', async () => {
+describe('只读通道：page_snapshot / page_read 自动水合 vs page_screenshot SCREENSHOT_UNAVAILABLE', () => {
+  it('page_screenshot 遇未水合标签立即返 SCREENSHOT_UNAVAILABLE；page_snapshot / page_read 等待 did-stop-loading 且零 CDP', async () => {
     const env = createRuntimeEnv()
     activeManagers.push(env.manager)
     const runtime = env.manager.ensure(env.sessionId)
@@ -643,14 +643,14 @@ describe('只读通道：page.snapshot / page.read 自动水合 vs page.screensh
       handlers.get(id)!(input as never, { clientId: 'harness:reader', windowId: env.boundWindow.windowId })
 
     // 1) 未水合标签截图立即返 SCREENSHOT_UNAVAILABLE，不触发水合
-    await expect(call('page.screenshot', { tabId: unhydratedSnapTab.tabId })).rejects.toMatchObject({
+    await expect(call('page_screenshot', { tabId: unhydratedSnapTab.tabId })).rejects.toMatchObject({
       code: 'SCREENSHOT_UNAVAILABLE',
     })
     expect(unhydratedSnapTab.view).toBeNull()
     expect(electronMocks.createdViews).toHaveLength(0)
 
-    // 2) page.snapshot 自动水合并等待 did-stop-loading 后再调探针，全程零 CDP（守 I12）
-    const snapPromise = call('page.snapshot', { tabId: unhydratedSnapTab.tabId })
+    // 2) page_snapshot 自动水合并等待 did-stop-loading 后再调探针，全程零 CDP（守 I12）
+    const snapPromise = call('page_snapshot', { tabId: unhydratedSnapTab.tabId })
     expect(unhydratedSnapTab.view).not.toBeNull()
     expect(probe.snapshot).not.toHaveBeenCalled()
     const snapWc = unhydratedSnapTab.view?.webContents as unknown as MockWebContents
@@ -661,8 +661,8 @@ describe('只读通道：page.snapshot / page.read 自动水合 vs page.screensh
     expect(ensureCdp).not.toHaveBeenCalled()
     expect(snapOut).toMatchObject({ untrusted: true, origin: 'https://read.example.com' })
 
-    // 3) page.read 同样自动水合并等待 did-stop-loading，零 CDP
-    const readPromise = call('page.read', { tabId: unhydratedReadTab.tabId })
+    // 3) page_read 同样自动水合并等待 did-stop-loading，零 CDP
+    const readPromise = call('page_read', { tabId: unhydratedReadTab.tabId })
     expect(unhydratedReadTab.view).not.toBeNull()
     expect(probe.read).not.toHaveBeenCalled()
     const readWc = unhydratedReadTab.view?.webContents as unknown as MockWebContents

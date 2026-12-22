@@ -43,7 +43,7 @@ export const startPagePlugin: Plugin = {
           await runSystemEventFrame('start-page.search-engine', { sessionId }, () =>
             ctx.core.controlGate.execute({
               caller: { kind: 'human', windowId, viewKind: 'chrome' },
-              capabilityId: 'settings.update',
+              capabilityId: 'settings_update',
               rawInput: { patch: { searchEngineTemplate: template } },
             }),
           )

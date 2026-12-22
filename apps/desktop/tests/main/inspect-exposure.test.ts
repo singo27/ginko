@@ -1,5 +1,5 @@
 /**
- * 0014 F：session.inspectExposure 默认不外发、探测走 mock、审计无账密、无标签不抛。
+ * 0014 F：session_inspectExposure 默认不外发、探测走 mock、审计无账密、无标签不抛。
  */
 import { describe, expect, it, vi } from 'vitest'
 import {

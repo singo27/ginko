@@ -161,7 +161,7 @@ function openBarBookmark(node: BookmarkNodeView, event: MouseEvent): void {
   if (url === '') return
   // Cmd/Ctrl+点击 = 后台新标签，与网页链接的行为一致。
   if (event.metaKey || event.ctrlKey) {
-    void store.invoke('tab.open', { url, activate: false })
+    void store.invoke('tab_open', { url, activate: false })
     return
   }
   openBookmark(url)
@@ -176,7 +176,7 @@ function measure(): void {
 function openFolderMenu(node: BookmarkNodeView, event: MouseEvent): void {
   const target = event.currentTarget as HTMLElement | null
   const rect = target?.getBoundingClientRect()
-  void store.invoke('bookmark.openFolderMenu', {
+  void store.invoke('bookmark_openFolderMenu', {
     bookmarkId: node.bookmarkId,
     x: rect !== undefined ? Math.round(rect.left) : Math.round(event.clientX),
     y: rect !== undefined ? Math.round(rect.bottom + 2) : Math.round(event.clientY),

@@ -113,7 +113,7 @@ export async function bootBedrock(options: BootBedrockOptions): Promise<BootBedr
         )
         return
       }
-      if (info.from < 2 && info.to >= 2) bookmarksTreeUpgraded = true
+      if (info.from > 0 && info.from < 2 && info.to >= 2) bookmarksTreeUpgraded = true
       logger.write(
         logRecord({
           level: 'info',
@@ -144,7 +144,13 @@ export async function bootBedrock(options: BootBedrockOptions): Promise<BootBedr
     factory: options.sessionFactory,
     isPermissionAllowed: (args) => permissionPort.check(args),
     requestPermission: (args) => permissionPort.request(args),
-    shouldHideClientUserAgent: () => readHideClientUserAgent(store.getSetting('preferences')),
+    shouldHideClientUserAgent: () => {
+      try {
+        return readHideClientUserAgent(store.getSetting('preferences'))
+      } catch {
+        return false
+      }
+    },
     onAudit,
     onWarning,
   })

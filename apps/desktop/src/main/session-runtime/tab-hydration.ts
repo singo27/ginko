@@ -6,7 +6,7 @@
  *   共享同一形态：`owner === 'human' && render === 'visible' && entry.view === null`
  *   （`TabRegistry.mount === 'detached_idle'`），完整保留 `url`、`title`、`faviconUrl`、
  *   `pinned`、`muted`、`zoomFactor`，零 `WebContentsView` 实例、零启动期网络请求；
- * - 激活、上窗、历史前进后退、重载、借出批准或受控只读（`page.snapshot` / `page.read`）时按需水合。
+ * - 激活、上窗、历史前进后退、重载、借出批准或受控只读（`page_snapshot` / `page_read`）时按需水合。
  */
 import { tryNormalizeOrigin } from '@ginko/browser-core'
 import { sanitizeRestoredTabUrl } from './internal-url'
@@ -149,7 +149,7 @@ export function ensureEntryHydrated(host: TabHydrationHost, entry: TabViewEntry)
 }
 
 /**
- * 为只读探针（`page.snapshot` / `page.read`）按需水合并等待 `did-stop-loading`（有界 5,000ms 超时，零 CDP）。
+ * 为只读探针（`page_snapshot` / `page_read`）按需水合并等待 `did-stop-loading`（有界 5,000ms 超时，零 CDP）。
  * 已水合标签直接立即返回，不改变在途页面读取行为。
  */
 export async function ensureTabHydratedReady(

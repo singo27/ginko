@@ -17,13 +17,13 @@ describe('protocolized skills contract (0032 / 0067)', () => {
       'whenToUse: When user asks for a quick diagnostic check',
       'avoidWhen: General web browsing',
       'tools:',
-      '  - ginko.overview',
-      '  - sample.ping',
+      '  - ginko_overview',
+      '  - sample_ping',
       'samplePrompts: ["Run sample check", "Verify sample ping"]',
       '---',
       '',
       '# Quick Check',
-      '1. Call `ginko.overview`.',
+      '1. Call `ginko_overview`.',
     ].join('\n')
 
     const parsed = parseSkillMarkdown(raw, 'sample')
@@ -34,7 +34,7 @@ describe('protocolized skills contract (0032 / 0067)', () => {
       name: 'Quick Check',
       whenToUse: 'When user asks for a quick diagnostic check',
       avoidWhen: 'General web browsing',
-      tools: ['ginko.overview', 'sample.ping'],
+      tools: ['ginko_overview', 'sample_ping'],
       samplePrompts: ['Run sample check', 'Verify sample ping'],
     })
     expect(parsed.body).toContain('# Quick Check')
@@ -46,7 +46,7 @@ describe('protocolized skills contract (0032 / 0067)', () => {
       'id: sample/escape-check',
       'name: "Quote \\"A\\" & Slash \\\\"',
       'whenToUse: "Line1\\nLiteral \\\\n and \\"quoted\\" path C:\\\\new"',
-      'tools: [sample.ping]',
+      'tools: [sample_ping]',
       'samplePrompts: ["Check \\\\n and \\"quote\\"\\\\"]',
       '---',
       '',
@@ -110,11 +110,11 @@ describe('protocolized skills contract (0032 / 0067)', () => {
     expect(markdown).toContain('name: ginko')
     expect(markdown).toContain('description:')
     expect(markdown).toContain(GINKO_ROUTER_SKILL_MARKER)
-    expect(markdown).toContain('ginko.overview')
-    expect(markdown).toContain('pkg.skill')
+    expect(markdown).toContain('ginko_overview')
+    expect(markdown).toContain('pkg_skill')
     expect(markdown).toContain('ginko://skills')
     expect(ROUTER_SKILL_AGENT_IDS).toEqual(['claude-code', 'codex', 'cursor', 'antigravity', 'agents-shared'])
-    expect(markdown).not.toMatch(/data\.(query|import)/)
+    expect(markdown).not.toMatch(/data[._](query|import)/)
     expect(markdown.length).toBeLessThan(2_000)
   })
 })

@@ -1097,7 +1097,7 @@ async function createFolder(): Promise<void> {
   const target = createTarget.value
   busy.value = true
   try {
-    await store.invoke('bookmark.createFolder', {
+    await store.invoke('bookmark_createFolder', {
       scope: target.scope,
       root: target.root,
       parentId: target.folderId,
@@ -1119,7 +1119,7 @@ async function createBookmark(): Promise<void> {
   const target = createTarget.value
   busy.value = true
   try {
-    const result = await store.invoke('bookmark.add', {
+    const result = await store.invoke('bookmark_add', {
       scope: target.scope,
       root: target.root,
       parentId: target.folderId,
@@ -1166,7 +1166,7 @@ async function saveEdit(node: BookmarkNodeView): Promise<void> {
     if (rawUrl === '') return
     payload.url = /^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`
   }
-  const result = await store.invoke('bookmark.update', payload)
+  const result = await store.invoke('bookmark_update', payload)
   if (result === null) {
     message.value = '保存失败：请检查网址是否为有效的 http(s) 地址'
     return
@@ -1183,7 +1183,7 @@ async function moveToOtherScope(node: BookmarkNodeView): Promise<void> {
   closeMenus()
   if (activeSession.value === null) return
   const targetScope: BookmarkScope = node.scope === 'global' ? 'session' : 'global'
-  await store.invoke('bookmark.move', {
+  await store.invoke('bookmark_move', {
     bookmarkId: node.bookmarkId,
     parentId: '',
     root: node.root,
@@ -1210,14 +1210,14 @@ async function remove(node: BookmarkNodeView): Promise<void> {
   confirmRemoveTimer = null
   confirmRemoveId.value = null
   rowMenuId.value = null
-  await store.invoke('bookmark.remove', { bookmarkId: node.bookmarkId })
+  await store.invoke('bookmark_remove', { bookmarkId: node.bookmarkId })
 }
 
 async function runImportHtml(): Promise<void> {
   closeMenus()
   busy.value = true
   try {
-    const result = await store.invoke('migrate.chromeBookmarks', { mode: 'html', scope: activeScope.value })
+    const result = await store.invoke('migrate_chromeBookmarks', { mode: 'html', scope: activeScope.value })
     message.value =
       result === null
         ? '导入失败（详见提示）'
@@ -1232,7 +1232,7 @@ async function runExportHtml(): Promise<void> {
   closeMenus()
   busy.value = true
   try {
-    const result = await store.invoke('bookmark.exportHtml', { scope: activeScope.value })
+    const result = await store.invoke('bookmark_exportHtml', { scope: activeScope.value })
     message.value = result === null ? '导出失败（详见提示）' : result.ok ? `已导出：${result.path ?? ''}` : '已取消导出'
   } finally {
     busy.value = false
@@ -1260,7 +1260,7 @@ async function onRowDrop(target: BookmarkNodeView, siblingIndex: number): Promis
   onDragEnd()
   if (id === null || id === target.bookmarkId) return
   if (target.kind === 'folder') {
-    await store.invoke('bookmark.move', {
+    await store.invoke('bookmark_move', {
       bookmarkId: id,
       parentId: target.bookmarkId,
       root: target.root,
@@ -1269,7 +1269,7 @@ async function onRowDrop(target: BookmarkNodeView, siblingIndex: number): Promis
     })
     return
   }
-  await store.invoke('bookmark.move', {
+  await store.invoke('bookmark_move', {
     bookmarkId: id,
     parentId: target.parentId,
     root: target.root,
@@ -1283,7 +1283,7 @@ async function dropToRoot(scope: BookmarkScope, root: 'toolbar' | 'other'): Prom
   const id = dragId.value
   onDragEnd()
   if (id === null) return
-  await store.invoke('bookmark.move', {
+  await store.invoke('bookmark_move', {
     bookmarkId: id,
     parentId: '',
     root,

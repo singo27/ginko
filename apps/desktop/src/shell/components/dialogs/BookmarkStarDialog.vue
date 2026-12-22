@@ -223,7 +223,7 @@ const folderOptions = computed(() => {
 async function chooseScope(next: BookmarkScope): Promise<void> {
   scope.value = next
   folderChoice.value = 'toolbar:'
-  await store.invoke('settings.update', { patch: { defaultBookmarkScope: next } })
+  await store.invoke('settings_update', { patch: { defaultBookmarkScope: next } })
 }
 
 async function removeExisting(bookmarkId: string): Promise<void> {

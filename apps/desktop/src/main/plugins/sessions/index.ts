@@ -6,17 +6,17 @@ import type { CommandName } from '@ginko/contracts'
 import { bindSessionCommands } from './session-commands'
 
 export const SESSIONS_CAPABILITIES: readonly CommandName[] = [
-  'session.list',
-  'session.status',
-  'session.setAllowEvaluate',
-  'session.create',
-  'session.update',
-  'session.delete',
-  'session.switch',
-  'session.togglePin',
-  'session.reorder',
-  'session.showMenu',
-  'session.inspectExposure',
+  'session_list',
+  'session_status',
+  'session_setAllowEvaluate',
+  'session_create',
+  'session_update',
+  'session_delete',
+  'session_switch',
+  'session_togglePin',
+  'session_reorder',
+  'session_showMenu',
+  'session_inspectExposure',
 ]
 
 export const sessionsPlugin: Plugin = {

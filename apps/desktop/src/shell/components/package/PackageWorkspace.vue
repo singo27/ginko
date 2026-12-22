@@ -1,7 +1,7 @@
 <!--
   平台包独立工作台视口承载占位：
   - 占满整张 `main-card`（零冗余宿主 52px 页头）；
-  - 职责与 `PageViewport.vue` 同构：仅测量视口矩形同步上报 `layout.reportViewport`，
+  - 职责与 `PageViewport.vue` 同构：仅测量视口矩形同步上报 `layout_reportViewport`，
     真正的插件 UI 由原生 `PluginWebContentsView`（Layer 1，`ginko-pkg://<id>/`）同心圆角盖在本占位之上；
   - 侧栏展开/收起过渡期间临时承载 1:1 左上贴合的插件视口快照桥接。
 -->
@@ -49,7 +49,7 @@ function report(): void {
   if (!active || store.ui.sidebarBridging) return
   const rect = measure()
   if (rect === null) return
-  void store.invoke('layout.reportViewport', { rect })
+  void store.invoke('layout_reportViewport', { rect })
 }
 
 function scheduleReport(): void {

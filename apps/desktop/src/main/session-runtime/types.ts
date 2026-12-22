@@ -115,7 +115,7 @@ export type SessionTabRuntimeDeps = {
   resolveSessionUserAgent?: (sessionId: string) => string | undefined
   /** 空闲人的可见标签视图池变动回调（切标签 / 水合后按水位触发异步回收）。 */
   onIdlePoolChanged?: () => void
-  /** 页面控制台消息回调（零 CDP 观测，供 `page.console` 有界环形缓冲）。 */
+  /** 页面控制台消息回调（零 CDP 观测，供 `page_console` 有界环形缓冲）。 */
   onConsoleMessage?: (info: {
     tabId: string
     webContentsId: number

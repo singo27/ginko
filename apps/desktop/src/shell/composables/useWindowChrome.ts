@@ -84,7 +84,7 @@ export function useWindowChrome(rootEl: Ref<HTMLElement | null>) {
     const seq = ++reportSeq
     lastReportedChrome = key
     try {
-      const result = await store.invoke('layout.updateWindowControls', payload)
+      const result = await store.invoke('layout_updateWindowControls', payload)
       if (result === null && seq === reportSeq) lastReportedChrome = null
     } catch {
       // 窗口按钮配色属装饰层，失败不阻塞壳层；回滚去重缓存以允许后续重试

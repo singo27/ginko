@@ -1,5 +1,5 @@
 /**
- * 隔离世界正文与大纲阅读通道单测（`page.read` / 规格 0016 §2.3 step 1、§4.2）：
+ * 隔离世界正文与大纲阅读通道单测（`page_read` / 规格 0016 §2.3 step 1、§4.2）：
  * - `mode: 'text'` 与 `mode: 'outline'`；
  * - 优先选取可见 `main` / 唯一 `article`，跳过 `nav`/`footer`/`script`/`style`/`display:none`/`inert`/`aria-hidden`；
  * - 开放 Shadow DOM 正文与标题提取；
@@ -20,7 +20,7 @@ function buildEngine(doc: FakeDocument, win: FakeWindow, docGen = 'gread001') {
   })
 }
 
-describe('ProbeEngine: page.read 正文与标题大纲通道', () => {
+describe('ProbeEngine: page_read 正文与标题大纲通道', () => {
   it('优先读取可见 main，跳过 nav/footer/script/style/不可见容器，同时输出 text 与 outline', () => {
     const { document, window } = createFakeDom({
       title: '产品文档',

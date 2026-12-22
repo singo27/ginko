@@ -9,7 +9,7 @@
 
 - **三层与铁律**：不可卸载 Bedrock（B1–B5，§2）→ 单一 `hostFiber` → 8 `required` + 8 `optional` + 1 自测插件（零横向 import，A1–A6，§1、§3）。
 - **Seam 与事件**：6+1 可逆 Seam（§4）；`ginko:*` 词表真源见 §5.2（`check:host` 校验）。
-- **归属与扩展**：160 静态能力分档归属见 §6（`check:caps` 校验），伴生动态注册 `<pkg>.*`；启停故障 §7 · API 面 §8 · 插件挂载 §9。
+- **归属与扩展**：160 静态能力分档归属见 §6（`check:caps` 校验），伴生动态注册 `<pkg>_*`；启停故障 §7 · API 面 §8 · 插件挂载 §9。
 
 ## 1. 三层结构与铁律（A1–A6）
 
@@ -27,7 +27,7 @@
 
 Definition / Provider / Consumer 三角色分离，注册均经 `ProviderStack` 有序可逆栈绑定调用方 fiber（支持任意乱序 `dispose()` 零泄漏、零复活已卸提供者）；未绑返 `STAGE_UNAVAILABLE`，反查缺返 `NOT_FOUND`（禁猜焦点，I2）。
 - **Bedrock 服务**：`core`、`sessionHost`、`windowManager`。
-- **6+1 Seam**：`capabilities`（`bind` 静态 / `register` 动态 `<pkg>.*`）、`entityResolvers`（书签/下载/实体绑定）、`projection`、`proxyResolver`（`EffectiveProxy = { config, source:'session'|'software'|'system', label? }`）、`permissionBroker`（**缺省全拒**）、`downloadBroker`（无 Provider `cancel()`）、`writeGateSource`。
+- **6+1 Seam**：`capabilities`（`bind` 静态 / `register` 动态 `<pkg>_*`）、`entityResolvers`（书签/下载/实体绑定）、`projection`、`proxyResolver`（`EffectiveProxy = { config, source:'session'|'software'|'system', label? }`）、`permissionBroker`（**缺省全拒**）、`downloadBroker`（无 Provider `cancel()`）、`writeGateSource`。
 - **插件提供**：`startPage`（退 `about:blank`）、`mcpServer`、`testHarness`。
 
 ## 5. 内部事件平面（`ginko:*`）
@@ -48,7 +48,7 @@ Definition / Provider / Consumer 三角色分离，注册均经 `ProviderStack` 
 
 ### 6.2 分档计数（160 静态能力 + 动态伴生工具）
 
-**160** = **8 `required`（114）**：`window-ui`(24) + `sessions`(11) + `tabs-navigation`(38) + `tab-lending`(12) + `write-gate`(0) + `permissions`(2) + `control-mcp`(23) + `proxy-pool`(4) + **8 `optional`（46）**：`preferences`(6) + `start-page`(0) + `bookmarks`(9) + `history`(3) + `downloads`(6) + `chrome-import`(3) + `packages`(15) + `diagnostics`(4)。启包后伴生另动态注册 `<packageId>.*`。
+**160** = **8 `required`（114）**：`window-ui`(24) + `sessions`(11) + `tabs-navigation`(38) + `tab-lending`(12) + `write-gate`(0) + `permissions`(2) + `control-mcp`(23) + `proxy-pool`(4) + **8 `optional`（46）**：`preferences`(6) + `start-page`(0) + `bookmarks`(9) + `history`(3) + `downloads`(6) + `chrome-import`(3) + `packages`(15) + `diagnostics`(4)。启包后伴生另动态注册 `<packageId>_*`。
 
 ## 7. 启动顺序与故障矩阵
 
@@ -69,4 +69,4 @@ Definition / Provider / Consumer 三角色分离，注册均经 `ProviderStack` 
 
 ## 9. 平台插件与伴生扩展挂载
 
-`packages`（`required: false`）挂 `hostFiber`，统一承接签名商店、组件图子 fiber、`CompanionHost`、`pkg.entityBindings` 锁与 `<pkg>.*` 动态网关；`WindowHost` 于 Layer 1 挂 `ginko-pkg://<id>/` 隔离视图。宿主零外部业务引擎与行业 UI 依赖，外部 JS 永不进 `main`（A5）。
+`packages`（`required: false`）挂 `hostFiber`，统一承接签名商店、组件图子 fiber、`CompanionHost`、`pkg.entityBindings` 锁与 `<pkg>_*` 动态网关；`WindowHost` 于 Layer 1 挂 `ginko-pkg://<id>/` 隔离视图。宿主零外部业务引擎与行业 UI 依赖，外部 JS 永不进 `main`（A5）。

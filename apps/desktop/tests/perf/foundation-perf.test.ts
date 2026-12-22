@@ -173,7 +173,7 @@ describe('Cut 1 · SQLite 预编译语句缓存、写穿透缓存与 AuditLog �
     for (let i = 0; i < 400; i += 1) {
       writerLog.appendEvent({
         clientId: 'mcp:agent',
-        capability: 'page.snapshot',
+        capability: 'page_snapshot',
         tier: 'read',
         sessionId: 'ses_1',
         paramsRedacted: { url: `https://example.com/catalog/page/${i}`, pad: 'x'.repeat(180) },
@@ -225,7 +225,7 @@ describe('Cut 1 · SQLite 预编译语句缓存、写穿透缓存与 AuditLog �
     const memAudit = new AuditLog({ dir: '/virtual/audit', clock, writer: spyWriter })
     const i1 = memAudit.appendIntent({
       clientId: 'human',
-      capability: 'session.create',
+      capability: 'session_create',
       tier: 'system',
     })
     memAudit.appendResult({ originAuditId: i1.auditId, resultState: 'ok' })

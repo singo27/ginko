@@ -90,7 +90,7 @@ async function createMcpHarness(preferredPort: number) {
   const clock = new ManualClock(1_700_000_000_000)
   const registry = new CapabilityRegistry()
   registry.loadCatalog(M1_CAPABILITY_SPECS)
-  registry.bind('session.list', () => ({ sessions: [] }))
+  registry.bind('session_list', () => ({ sessions: [] }))
   const pairing = new PairingService({ store, clock })
   const grants = new GrantService({ store, clock })
   const auditLog = new AuditLog({ dir: join(dir, 'audit'), clock })
@@ -177,7 +177,7 @@ describe('0025 MCP 握手 instructions 与端口管理', () => {
     expect(onNewPort.statusCode).toBe(200)
   })
 
-  it('全浏览器 Grant 在 tools/list 与 grant.list 中可见；grant.admin.* CRUD 与 mcp.setHttpPort 护栏完整生效', async () => {
+  it('全浏览器 Grant 在 tools/list 与 grant_list 中可见；grant_admin_* CRUD 与 mcp_setHttpPort 护栏完整生效', async () => {
     const { server, token, clientId, dir, store, clock, pairing, grants } = await createMcpHarness(0)
     const port = server.httpPort!
     const validSessions = new Set(['ses_shop', 'ses_bank'])
@@ -210,7 +210,7 @@ describe('0025 MCP 握手 instructions 与端口管理', () => {
       },
     } as unknown as Context
 
-    // grant.admin.create 拒绝不存在的排除身份与不存在的凭据
+    // grant_admin_create 拒绝不存在的排除身份与不存在的凭据
     await expect(
       createAdminGrant(ctx, {
         clientId: 'harness:missing',
@@ -241,19 +241,19 @@ describe('0025 MCP 握手 instructions 与端口管理', () => {
     expect(created.grant.excludeSessions).toEqual(['ses_bank'])
     expect(listAdminGrants(ctx, clientId).grants).toHaveLength(1)
 
-    // MCP 客户端调用 grant.list 与 tools/list 都能看到全浏览器授权（不误报 no sessions authorized）
+    // MCP 客户端调用 grant_list 与 tools/list 都能看到全浏览器授权（不误报 no sessions authorized）
     const clientView = listClientGrants(ctx, clientId)
     expect(clientView.grants[0]?.allSessions).toBe(true)
     expect(clientView.grants[0]?.excludeSessions).toEqual(['ses_bank'])
 
     const toolsResp = await postRpc(port, token, { jsonrpc: '2.0', id: 10, method: 'tools/list', params: {} })
     const tools = (toolsResp.json['result'] as { tools: Array<{ name: string; description: string }> }).tools
-    expect(tools.some((t) => t.name === 'grant.admin.create')).toBe(false)
+    expect(tools.some((t) => t.name === 'grant_admin_create')).toBe(false)
     // 0032 / 决策 0067：外部 Agent tools/list 不再重复拼接授权后缀，且隐藏伴生专用内部工具
-    expect(tools.some((t) => t.name === 'rpa.companion.reportState')).toBe(false)
-    expect(tools.some((t) => t.name === 'platform.signedFetch')).toBe(false)
-    expect(tools.some((t) => t.name === 'ginko.overview')).toBe(true)
-    expect(tools.some((t) => t.name === 'pkg.skill')).toBe(true)
+    expect(tools.some((t) => t.name === 'rpa_companion_reportState')).toBe(false)
+    expect(tools.some((t) => t.name === 'platform_signedFetch')).toBe(false)
+    expect(tools.some((t) => t.name === 'ginko_overview')).toBe(true)
+    expect(tools.some((t) => t.name === 'pkg_skill')).toBe(true)
     expect(tools[0]?.description).not.toContain('no sessions authorized')
     expect(tools[0]?.description).not.toContain('other scopes require inbox confirmation')
 
@@ -261,7 +261,7 @@ describe('0025 MCP 握手 instructions 与端口管理', () => {
     await revokeAdminGrant(ctx, created.grant.grantId)
     expect(listAdminGrants(ctx, clientId).grants).toHaveLength(0)
 
-    // mcp.setHttpPort 热重绑同步 app_settings 与 mcp-runtime.json；环境变量覆写时拒绝
+    // mcp_setHttpPort 热重绑同步 app_settings 与 mcp-runtime.json；环境变量覆写时拒绝
     const probe = createHttpServer()
     await new Promise<void>((resolve) => probe.listen(0, '127.0.0.1', () => resolve()))
     const freePort = (probe.address() as AddressInfo).port

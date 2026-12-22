@@ -1,6 +1,6 @@
 /**
  * Wave 2B 回归单测：
- * 1. `tab.lend` 人主动交出（校验 human/①/未吊销配对、冻结 lentOrigin、挂 shield、失败回滚、ttlMs 自动收回）；
+ * 1. `tab_lend` 人主动交出（校验 human/①/未吊销配对、冻结 lentOrigin、挂 shield、失败回滚、ttlMs 自动收回）；
  * 2. 客户端断连对 ②（标已断开+轻通知+重连恢复）与 ③（空闲即释 / 有活跃租约等待释放或重连取消）；
  * 3. 非输入态 600ms 内连按两次 `Esc` 紧急收回借出页。
  */
@@ -47,7 +47,7 @@ function setupStoreAndRegistry(clock: ManualClock) {
   return { store, leases, tabs, sessionId: 'ses_aaaaaaaaaaaaaaaaaaaaaaaaaa' }
 }
 
-describe('tab.lend 人主动交出', () => {
+describe('tab_lend 人主动交出', () => {
   it('校验 human 调用方、目标人类未借出 ① 标签与有效未吊销配对，直接进入 active 并冻结 lentOrigin', async () => {
     const clock = new ManualClock(10_000)
     const { tabs, leases, sessionId } = setupStoreAndRegistry(clock)
@@ -127,7 +127,7 @@ describe('tab.lend 人主动交出', () => {
     expect(updated.lend?.lentOrigin).toBe('https://shop.example.com')
     expect(updated.lend?.lendGen).toBeGreaterThanOrEqual(2)
     expect(calls).toEqual(['hydrate', 'activate', 'ensureCdp', 'controlled', 'shield', 'broadcast'])
-    expect(audits.some((ev) => ev.type === 'tab.lend' && ev.clientId === 'harness:ok')).toBe(true)
+    expect(audits.some((ev) => ev.type === 'tab_lend' && ev.clientId === 'harness:ok')).toBe(true)
 
     // 已借出不可重复交出
     await expect(
@@ -193,7 +193,7 @@ describe('tab.lend 人主动交出', () => {
     }
   })
 
-  it('CDP/闸门挂载失败时回滚 tab.lend，绝不留下未受控的借出标签', async () => {
+  it('CDP/闸门挂载失败时回滚 tab_lend，绝不留下未受控的借出标签', async () => {
     const clock = new ManualClock(10_000)
     const { tabs, leases, sessionId } = setupStoreAndRegistry(clock)
     const tab = tabs.openHumanTab(sessionId, { url: 'https://example.com/' })

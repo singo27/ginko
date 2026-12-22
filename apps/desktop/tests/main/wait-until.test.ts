@@ -153,7 +153,7 @@ describe('ControlledTabGuard.waitUntil（0060 / 0018 §2.3）', () => {
     })
     guards.push(guard)
 
-    // 模拟 ensurePartitionOf 提前挂载监听，在 page.wait 前即记录到在途 fetch
+    // 模拟 ensurePartitionOf 提前挂载监听，在 page_wait 前即记录到在途 fetch
     guard.trackSession(tab.session)
     tab.emitStart(77, 'xhr')
 

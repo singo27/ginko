@@ -1,6 +1,6 @@
 <!--
   HTTP Basic / Digest / Proxy 认证弹层（Layer 4 modal）：
-  - 仅由 main 响应 Electron `login` 事件发起，壳层只读投影、经 `ui.submitHttpAuth` 回填；
+  - 仅由 main 响应 Electron `login` 事件发起，壳层只读投影、经 `ui_submitHttpAuth` 回填；
   - 明确展示真实目标来源并隔离远端 `realm` 文案（W9 防欺骗），明文 HTTP 给出安全提示；
   - 提交或取消后立刻清空本地密码变量；IME 组合期间 Enter 不误提交。
 -->
@@ -154,7 +154,7 @@ async function onSubmit(): Promise<void> {
   const currentPass = passwordInput.value?.value ?? password.value
   password.value = ''
   try {
-    await store.invoke('ui.submitHttpAuth', {
+    await store.invoke('ui_submitHttpAuth', {
       challengeId,
       action: 'submit',
       username: currentUser,
@@ -172,7 +172,7 @@ async function onCancel(): Promise<void> {
   password.value = ''
   try {
     if (challengeId !== '') {
-      await store.invoke('ui.submitHttpAuth', { challengeId, action: 'cancel' })
+      await store.invoke('ui_submitHttpAuth', { challengeId, action: 'cancel' })
     } else {
       await store.closeSurface(props.surface.surfaceId)
     }

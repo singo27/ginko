@@ -66,7 +66,7 @@ describe('AuditLog：两阶段写入与哈希链', () => {
     const log = new AuditLog({ dir: makeDir(), clock })
     const intent = log.appendIntent({
       clientId: 'human',
-      capability: 'session.create',
+      capability: 'session_create',
       tier: 'system',
       paramsRedacted: { name: 'A 店' },
       authBasis: 'human',
@@ -91,7 +91,7 @@ describe('AuditLog：两阶段写入与哈希链', () => {
     const log = new AuditLog({ dir: makeDir(), clock })
     const intent = log.appendIntent({
       clientId: 'human',
-      capability: 'bookmark.add',
+      capability: 'bookmark_add',
       tier: 'system',
       sessionId: 'ses_1',
       authBasis: 'human',
@@ -118,10 +118,10 @@ describe('AuditLog：两阶段写入与哈希链', () => {
     const dir = makeDir()
     const clock = new ManualClock(1_700_000_000_000)
     const first = new AuditLog({ dir, clock })
-    const intent = first.appendIntent({ clientId: 'human', capability: 'tab.open', tier: 'act' })
+    const intent = first.appendIntent({ clientId: 'human', capability: 'tab_open', tier: 'act' })
     first.appendResult({ originAuditId: intent.auditId })
     const second = new AuditLog({ dir, clock })
-    const next = second.appendIntent({ clientId: 'human', capability: 'tab.close', tier: 'act' })
+    const next = second.appendIntent({ clientId: 'human', capability: 'tab_close', tier: 'act' })
     expect(next.auditSeq).toBe(3)
     expect(next.prevHash).toBe(first.state.headHash)
     expect(second.verifyChain().ok).toBe(true)
@@ -192,7 +192,7 @@ describe('AuditLog：两阶段写入与哈希链', () => {
     for (let i = 0; i < 4; i += 1) {
       writer.appendIntent({
         clientId: 'c1',
-        capability: 'tab.open',
+        capability: 'tab_open',
         tier: i % 2 === 0 ? 'act' : 'system',
         sessionId: 'ses_1',
         tabId: null,
@@ -204,7 +204,7 @@ describe('AuditLog：两阶段写入与哈希链', () => {
     for (let i = 0; i < 4; i += 1) {
       writer.appendIntent({
         clientId: 'c1',
-        capability: 'bookmark.add',
+        capability: 'bookmark_add',
         tier: i % 2 === 0 ? 'act' : 'system',
         sessionId: 'ses_1',
         tabId: null,
@@ -249,7 +249,7 @@ describe('AuditLog：两阶段写入与哈希链', () => {
       Array.from({ length: 20 }, (_, idx) =>
         log.appendIntentAsync({
           clientId: 'harness:test',
-          capability: 'page.act',
+          capability: 'page_act',
           tier: 'act',
           paramsRedacted: { idx },
         }),
@@ -293,7 +293,7 @@ describe('AuditLog：两阶段写入与哈希链', () => {
     // 同 tick 10 条并发 intent 只触发 1 次 appendLinesDurably(batchSize=10)
     const okBatch = await Promise.all(
       Array.from({ length: 10 }, (_, idx) =>
-        log.appendIntentAsync({ clientId: 'c1', capability: 'tab.open', tier: 'act', paramsRedacted: { idx } }),
+        log.appendIntentAsync({ clientId: 'c1', capability: 'tab_open', tier: 'act', paramsRedacted: { idx } }),
       ),
     )
     expect(okBatch).toHaveLength(10)
@@ -303,8 +303,8 @@ describe('AuditLog：两阶段写入与哈希链', () => {
     // 注入 fdatasync 故障：同批次全部 intent 必须拒绝，绝不入内存或触发 onAppend（I19）
     failSync = true
     const failed = await Promise.allSettled([
-      log.appendIntentAsync({ clientId: 'c1', capability: 'tab.open', tier: 'act' }),
-      log.appendIntentAsync({ clientId: 'c1', capability: 'tab.close', tier: 'act' }),
+      log.appendIntentAsync({ clientId: 'c1', capability: 'tab_open', tier: 'act' }),
+      log.appendIntentAsync({ clientId: 'c1', capability: 'tab_close', tier: 'act' }),
     ])
     expect(failed.every((res) => res.status === 'rejected')).toBe(true)
     for (const res of failed) {
@@ -347,13 +347,13 @@ describe('AuditLog：两阶段写入与哈希链', () => {
     // 同 tick 提交两条跨 UTC 月份的异步 intent
     const pNov = log.appendIntentAsync({
       clientId: 'c1',
-      capability: 'tab.open',
+      capability: 'tab_open',
       tier: 'act',
     })
     clock.advance(2_000)
     const pDec = log.appendIntentAsync({
       clientId: 'c1',
-      capability: 'tab.close',
+      capability: 'tab_close',
       tier: 'act',
     })
 
@@ -364,7 +364,7 @@ describe('AuditLog：两阶段写入与哈希链', () => {
     // 在第 1 组 fdatasync 尚未完成期间插入同步 appendEvent
     const interleaved = log.appendEvent({
       clientId: 'human',
-      capability: 'tab.reclaim',
+      capability: 'tab_reclaim',
       tier: 'system',
     })
     expect(interleaved.auditSeq).toBe(2)
@@ -412,11 +412,11 @@ describe('AuditLog：两阶段写入与哈希链', () => {
     log.onAppend((line) => observed.push(line.auditSeq))
 
     // 场景 1：异步 intent 写入页缓存后进入 fdatasync 挂起，期间并发写入同步事件，随后 fdatasync 失败
-    const pIntent = log.appendIntentAsync({ clientId: 'c1', capability: 'page.act', tier: 'act' })
+    const pIntent = log.appendIntentAsync({ clientId: 'c1', capability: 'page_act', tier: 'act' })
     await new Promise((r) => setTimeout(r, 5))
     expect(failNextSync).not.toBeNull()
 
-    const syncEv = log.appendEvent({ clientId: 'human', capability: 'tab.reclaim', tier: 'system' })
+    const syncEv = log.appendEvent({ clientId: 'human', capability: 'tab_reclaim', tier: 'system' })
     expect(syncEv.auditSeq).toBe(2)
     // 挂起窗口内不提前逆序派发 onAppend
     expect(observed).toEqual([])
@@ -430,19 +430,19 @@ describe('AuditLog：两阶段写入与哈希链', () => {
 
     // 场景 2：close() 同步拒绝仍在微任务队列中的 intent，且不会再次写入底层 writer
     const callsBeforeClose = appendCalls
-    const queuedBeforeClose = log.appendIntentAsync({ clientId: 'c1', capability: 'tab.open', tier: 'act' })
+    const queuedBeforeClose = log.appendIntentAsync({ clientId: 'c1', capability: 'tab_open', tier: 'act' })
     log.close()
     await expect(queuedBeforeClose).rejects.toMatchObject({
       code: 'STAGE_UNAVAILABLE',
       details: { reason: 'audit_closed' },
     })
-    await expect(log.appendIntentAsync({ clientId: 'c1', capability: 'tab.close', tier: 'act' })).rejects.toMatchObject(
+    await expect(log.appendIntentAsync({ clientId: 'c1', capability: 'tab_close', tier: 'act' })).rejects.toMatchObject(
       {
         code: 'STAGE_UNAVAILABLE',
         details: { reason: 'audit_closed' },
       },
     )
-    expect(() => log.appendEvent({ clientId: 'human', capability: 'tab.reclaim', tier: 'system' })).toThrow(GinkoError)
+    expect(() => log.appendEvent({ clientId: 'human', capability: 'tab_reclaim', tier: 'system' })).toThrow(GinkoError)
     await new Promise((r) => setTimeout(r, 5))
     expect(appendCalls).toBe(callsBeforeClose)
   })

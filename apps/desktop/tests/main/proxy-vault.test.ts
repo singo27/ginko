@@ -118,7 +118,7 @@ describe('proxy vault', () => {
     const audits: unknown[] = []
     const { ctx, handlers } = fakeCtx(store, audits)
     bindProxyProfileCommands(ctx as never)
-    const result = (await handlers.get('proxy.profile.create')?.({
+    const result = (await handlers.get('proxy_profile_create')?.({
       name: '机场',
       protocol: 'http',
       host: '127.0.0.1',
@@ -162,7 +162,7 @@ describe('proxy vault', () => {
       return original(id, patch, now)
     }
     await expect(
-      handlers.get('proxy.profile.create')?.({
+      handlers.get('proxy_profile_create')?.({
         name: '机场',
         protocol: 'http',
         host: '127.0.0.1',
@@ -192,7 +192,7 @@ describe('proxy vault', () => {
     const audits: unknown[] = []
     const { ctx, handlers } = fakeCtx(store, audits)
     bindProxyProfileCommands(ctx as never)
-    const created = (await handlers.get('proxy.profile.create')?.({
+    const created = (await handlers.get('proxy_profile_create')?.({
       name: 'SOCKS 带密',
       protocol: 'socks5',
       host: '10.0.0.1',
@@ -204,7 +204,7 @@ describe('proxy vault', () => {
     expect(rules).toMatch(/^socks5:\/\/127\.0\.0\.1:\d+$/)
     expect(rules).not.toContain(CANARY)
     expect(JSON.stringify(audits)).not.toContain(CANARY)
-    await handlers.get('proxy.profile.delete')?.({ profileId: created.profile.id } as never)
+    await handlers.get('proxy_profile_delete')?.({ profileId: created.profile.id } as never)
     expect(getLoopbackProxyRules(created.profile.id)).toBeUndefined()
   })
 

@@ -1,5 +1,5 @@
 /**
- * `session.inspectExposure`（0014 F）：只读暴露面，禁止 CDP / 为自检导航公网。
+ * `session_inspectExposure`（0014 F）：只读暴露面，禁止 CDP / 为自检导航公网。
  * `probeExit` 默认关；探测走该身份 Session 网络栈，审计不含账密。
  */
 import { resolveSessionUserAgent, type Session } from '@ginko/browser-core'
@@ -203,8 +203,8 @@ async function probeExitIp(
 
 export async function inspectSessionExposure(
   deps: InspectExposureDeps,
-  input: CommandInput<'session.inspectExposure'>,
-): Promise<CommandOutput<'session.inspectExposure'>> {
+  input: CommandInput<'session_inspectExposure'>,
+): Promise<CommandOutput<'session_inspectExposure'>> {
   const session = deps.sessions.get(input.sessionId)
   const unavailable: string[] = []
   const electronSession = deps.getElectronSession(input.sessionId)

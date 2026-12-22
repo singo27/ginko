@@ -41,62 +41,62 @@ describe('CapabilityRegistry 可逆绑定', () => {
     expect(registry.list()).toHaveLength(160)
     expect(registry.listUnboundIds()).toHaveLength(160)
     expect(registry.listExposedCapabilities()).toHaveLength(48)
-    expect(registry.listExposedCapabilities().map((capability) => capability.id)).not.toContain('tab.lend')
-    expect(registry.listExposedCapabilities().map((capability) => capability.id)).toContain('page.read')
-    expect(registry.listExposedCapabilities().map((capability) => capability.id)).toContain('page.console')
-    expect(registry.listExposedCapabilities().map((capability) => capability.id)).toContain('page.network')
-    expect(registry.listExposedCapabilities().map((capability) => capability.id)).not.toContain('devtools.toggle')
+    expect(registry.listExposedCapabilities().map((capability) => capability.id)).not.toContain('tab_lend')
+    expect(registry.listExposedCapabilities().map((capability) => capability.id)).toContain('page_read')
+    expect(registry.listExposedCapabilities().map((capability) => capability.id)).toContain('page_console')
+    expect(registry.listExposedCapabilities().map((capability) => capability.id)).toContain('page_network')
+    expect(registry.listExposedCapabilities().map((capability) => capability.id)).not.toContain('devtools_toggle')
     expect(registry.listExposedCapabilities().map((capability) => capability.id)).not.toContain(
-      'session.inspectExposure',
+      'session_inspectExposure',
     )
-    expect(registry.has('page.act')).toBe(true)
-    expect(registry.has('page.read')).toBe(true)
-    expect(registry.isBound('page.act')).toBe(false)
+    expect(registry.has('page_act')).toBe(true)
+    expect(registry.has('page_read')).toBe(true)
+    expect(registry.isBound('page_act')).toBe(false)
     expect(registry.isBound('not.a.capability')).toBe(false)
   })
 
   it('bind 绑定 handler，disposer 只解绑自己的注册，invoke 未绑定返 STAGE_UNAVAILABLE', async () => {
     const registry = new CapabilityRegistry().loadCatalog(M1_CAPABILITY_SPECS)
-    const first = registry.bind('session.list', (() => ({ sessions: [{ id: 'first' }] })) as never)
-    expect(registry.isBound('session.list')).toBe(true)
+    const first = registry.bind('session_list', (() => ({ sessions: [{ id: 'first' }] })) as never)
+    expect(registry.isBound('session_list')).toBe(true)
     expect(registry.listUnboundIds()).toHaveLength(159)
-    expect(registry.listUnboundIds((id) => id === 'session.list')).toEqual([])
+    expect(registry.listUnboundIds((id) => id === 'session_list')).toEqual([])
 
     let thrown: unknown
     try {
-      registry.bind('session.list', () => ({ sessions: [] }))
+      registry.bind('session_list', () => ({ sessions: [] }))
     } catch (error) {
       thrown = error
     }
     expect(thrown).toBeInstanceOf(GinkoError)
     expect((thrown as GinkoError).code).toBe('INVALID_INPUT')
 
-    const bound = await registry.invoke('session.list', {}, ctx)
+    const bound = await registry.invoke('session_list', {}, ctx)
     expect(bound.ok).toBe(true)
     if (bound.ok) expect(bound.data).toEqual({ sessions: [{ id: 'first' }] })
 
     first()
-    expect(registry.isBound('session.list')).toBe(false)
-    const unbound = await registry.invoke('session.list', {}, ctx)
+    expect(registry.isBound('session_list')).toBe(false)
+    const unbound = await registry.invoke('session_list', {}, ctx)
     expect(unbound.ok).toBe(false)
     if (!unbound.ok) {
       expect(unbound.error.code).toBe('STAGE_UNAVAILABLE')
-      expect(unbound.error.message).toContain('session.list')
+      expect(unbound.error.message).toContain('session_list')
     }
     const missing = await registry.invoke('not.a.capability', {}, ctx)
     expect(missing.ok).toBe(false)
     if (!missing.ok) expect(missing.error.code).toBe('NOT_FOUND')
 
-    const second = registry.bind('session.list', (() => ({ sessions: [{ id: 'second' }] })) as never)
+    const second = registry.bind('session_list', (() => ({ sessions: [{ id: 'second' }] })) as never)
     first()
     first()
-    expect(registry.isBound('session.list')).toBe(true)
-    const rebound = await registry.invoke('session.list', {}, ctx)
+    expect(registry.isBound('session_list')).toBe(true)
+    const rebound = await registry.invoke('session_list', {}, ctx)
     expect(rebound.ok).toBe(true)
     if (rebound.ok) expect(rebound.data).toEqual({ sessions: [{ id: 'second' }] })
     second()
     second()
-    expect(registry.isBound('session.list')).toBe(false)
+    expect(registry.isBound('session_list')).toBe(false)
 
     try {
       registry.bind('not.a.capability' as never, () => ({ ok: true }) as never)
@@ -111,24 +111,24 @@ describe('CapabilityRegistry 可逆绑定', () => {
   it('register 动态添加并随 disposer 一并撤销', async () => {
     const registry = new CapabilityRegistry()
     const dispose = registry.register({
-      id: 'session.list',
+      id: 'session_list',
       tier: 'read',
       description: '动态会话列表',
       handler: (() => ({ sessions: [{ id: 'dyn' }] })) as never,
     })
-    expect(registry.has('session.list')).toBe(true)
-    expect(registry.isBound('session.list')).toBe(true)
+    expect(registry.has('session_list')).toBe(true)
+    expect(registry.isBound('session_list')).toBe(true)
     expect(registry.listUnboundIds()).toEqual([])
     expect(registry.list()).toEqual([
-      expect.objectContaining({ id: 'session.list', description: '动态会话列表', humanOnly: false }),
+      expect.objectContaining({ id: 'session_list', description: '动态会话列表', humanOnly: false }),
     ])
-    const invoked = await registry.invoke('session.list', {}, ctx)
+    const invoked = await registry.invoke('session_list', {}, ctx)
     expect(invoked.ok).toBe(true)
 
     let thrown: unknown
     try {
       registry.register({
-        id: 'session.list',
+        id: 'session_list',
         tier: 'read',
         description: '重复',
         handler: () => ({ sessions: [] }),
@@ -140,15 +140,15 @@ describe('CapabilityRegistry 可逆绑定', () => {
     expect((thrown as GinkoError).code).toBe('INVALID_INPUT')
 
     dispose()
-    expect(registry.has('session.list')).toBe(false)
-    expect(registry.isBound('session.list')).toBe(false)
-    const gone = await registry.invoke('session.list', {}, ctx)
+    expect(registry.has('session_list')).toBe(false)
+    expect(registry.isBound('session_list')).toBe(false)
+    const gone = await registry.invoke('session_list', {}, ctx)
     expect(gone.ok).toBe(false)
     if (!gone.ok) expect(gone.error.code).toBe('NOT_FOUND')
     dispose()
-    expect(registry.has('session.list')).toBe(false)
+    expect(registry.has('session_list')).toBe(false)
 
-    // 动态插件工具（不在静态 CommandName 闭集内的 `<packageId>.*`）同样支持注册、透传 taskSupport 并可逆卸载
+    // 动态插件工具（不在静态 CommandName 闭集内的 `<packageId>_*`）同样支持注册、透传 taskSupport 并可逆卸载
     const disposePluginTool = registry.register({
       id: 'alpha-workspace.import.file',
       tier: 'data.write',
@@ -219,24 +219,24 @@ describe('ControlGate 未绑定前置短路', () => {
 
     const act = await gate.execute({
       caller: { kind: 'client', clientId: CLIENT, displayName: 'Harness' },
-      capabilityId: 'page.act',
+      capabilityId: 'page_act',
       rawInput: { tabId: TAB_OWNED, kind: 'click', ref: 'n1' },
     })
     expect(act.ok).toBe(false)
     if (!act.ok) {
       expect(act.error.code).toBe('STAGE_UNAVAILABLE')
-      expect(act.error.message).toContain('page.act')
+      expect(act.error.message).toContain('page_act')
     }
 
     const created = await gate.execute({
       caller: { kind: 'client', clientId: CLIENT, displayName: 'Harness' },
-      capabilityId: 'session.create',
+      capabilityId: 'session_create',
       rawInput: { name: '机建身份' },
     })
     expect(created.ok).toBe(false)
     if (!created.ok) {
       expect(created.error.code).toBe('STAGE_UNAVAILABLE')
-      expect(created.error.message).toContain('session.create')
+      expect(created.error.message).toContain('session_create')
     }
 
     expect(confirmations.listPending()).toEqual([])

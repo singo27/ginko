@@ -80,7 +80,7 @@ export function useNavigation() {
     }
     // 跨身份粘贴时 main 会直接生成决定浮层（返回 confirm-paste），壳层无需再弹窗；
     // 正常导航提交后释放地址栏输入框焦点，避免地址栏残留聚焦高亮并与网页输入框争抢焦点。
-    const res = await store.invoke('nav.go', { input })
+    const res = await store.invoke('nav_go', { input })
     if (res !== null && res.kind !== 'confirm-paste') {
       addressInput.value?.blur()
     }
@@ -93,66 +93,66 @@ export function useNavigation() {
 
   function openBookmark(url: string, options: { background?: boolean } = {}): void {
     if (options.background === true) {
-      void store.invoke('tab.open', { url, activate: false })
+      void store.invoke('tab_open', { url, activate: false })
       return
     }
-    void store.invoke('nav.go', { input: url })
+    void store.invoke('nav_go', { input: url })
   }
 
   async function toggleBookmarkBar(): Promise<void> {
-    await store.invoke('settings.update', {
+    await store.invoke('settings_update', {
       patch: { bookmarkBarVisible: !preferences.value.bookmarkBarVisible },
     })
   }
 
   async function setAddressBarPin(key: AddressBarPinKey, pinned: boolean): Promise<void> {
-    await store.invoke('settings.update', {
+    await store.invoke('settings_update', {
       patch: { addressBarPins: { [key]: pinned } },
     })
   }
 
   async function resetAddressBarPins(): Promise<void> {
-    await store.invoke('settings.update', {
+    await store.invoke('settings_update', {
       patch: { addressBarPins: { ...DEFAULT_ADDRESS_BAR_PINS } },
     })
   }
 
   async function onSearchEngineChange(event: Event): Promise<void> {
     const template = (event.target as HTMLSelectElement).value
-    await store.invoke('settings.update', { patch: { searchEngineTemplate: template } })
+    await store.invoke('settings_update', { patch: { searchEngineTemplate: template } })
   }
 
   /** 主页按钮：main 按偏好决定去已设置的主页地址还是内置起始页。 */
   async function goHome(): Promise<void> {
-    await store.invoke('nav.home', {})
+    await store.invoke('nav_home', {})
   }
 
   /** 保存壳层毛玻璃透明度档位（macOS 生效）。 */
   async function setShellTransparency(level: ShellTransparency): Promise<void> {
-    await store.invoke('settings.update', { patch: { shellTransparency: level } })
+    await store.invoke('settings_update', { patch: { shellTransparency: level } })
   }
 
   /** 保存主页地址（空串 = 回到内置起始页）。 */
   async function saveHomeUrl(homeUrl: string): Promise<void> {
-    await store.invoke('settings.update', { patch: { homeUrl } })
+    await store.invoke('settings_update', { patch: { homeUrl } })
   }
 
   // ── 页内查找（Layer 4 非模态悬浮胶囊，0056） ───────────────────────────
   function openFind(): void {
-    void store.selectSessionView().then(() => store.invoke('find.start', {}))
+    void store.selectSessionView().then(() => store.invoke('find_start', {}))
   }
 
   async function onFindInput(): Promise<void> {
-    await store.invoke('find.update', { query: findQuery.value })
+    await store.invoke('find_update', { query: findQuery.value })
   }
 
   async function onFindEnter(backward: boolean): Promise<void> {
-    await store.invoke('find.next', { forward: !backward })
+    await store.invoke('find_next', { forward: !backward })
   }
 
   async function stopFind(): Promise<void> {
-    // 焦点由 main 交还网页（`find.stop` 处理），壳层不再抢回地址栏。
-    await store.invoke('find.stop', {})
+    // 焦点由 main 交还网页（`find_stop` 处理），壳层不再抢回地址栏。
+    await store.invoke('find_stop', {})
   }
 
   return {

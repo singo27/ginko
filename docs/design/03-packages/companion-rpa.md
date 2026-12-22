@@ -1,6 +1,6 @@
 # 伴生进程协议、动态工具网关与托管契约
 
-> **定位**：平台无关的「底座 ↔ 插件伴生进程」协议——职责切分、`CompanionHost` 托管、声明式只读三原语、采集调度防护、会话锁同步与动态 `<pkg>.*` 网关。
+> **定位**：平台无关的「底座 ↔ 插件伴生进程」协议——职责切分、`CompanionHost` 托管、声明式只读三原语、采集调度防护、会话锁同步与动态 `<pkg>_*` 网关。
 > **不管**：包验签与组件图（`packages.md`）；控制面策略与审计（`../02-control/control-plane.md`）。
 
 状态：现行（`CompanionHost` 生命周期托管、声明式只读三原语、实体绑定会话锁与动态 MCP 网关已落地）。
@@ -9,7 +9,7 @@
 
 - **职责切分**：底座持分区、验签三原语、`ControlGate` 网关与 `pkg.entityBindings` 锁；伴生进程独立承载插件采集编排与本地数据存储（§1）。
 - **托管与三原语**：`CompanionHost` 随启包拉起、最小环境变量与退避重启不伤浏览（§2）；三原语强校签名包声明（§3）。
-- **调度护栏与桥接**：身份预检、限流与失败暂停（§4）；经 `reportState` 动态注册 `<pkg>.*`、经 `syncBindings` 同步会话锁（§5）。
+- **调度护栏与桥接**：身份预检、限流与失败暂停（§4）；经 `reportState` 动态注册 `<pkg>_*`、经 `syncBindings` 同步会话锁（§5）。
 
 ## 1. 拓扑与职责边界
 
@@ -17,15 +17,15 @@
 
 | 职责面 | 归属 | 红线 |
 | --- | --- | --- |
-| 分区/代理、OSR、验签、三原语、`ControlGate`、`pkg.entityBindings` | 底座（`apps/desktop`） | 禁耦合插件内部数据库；禁平台硬编码轮询；绑实体永久锁 `page.evaluate`（I21） |
-| 定时调度、水位补漏、限流、文件完整性校验、动态 `<pkg>.*` 处理 | 伴生（`companion/`） | 禁直读分区 Cookie；禁死循环重试（I25）；禁绕过 `ControlGate` 对外暴露无鉴权口 |
+| 分区/代理、OSR、验签、三原语、`ControlGate`、`pkg.entityBindings` | 底座（`apps/desktop`） | 禁耦合插件内部数据库；禁平台硬编码轮询；绑实体永久锁 `page_evaluate`（I21） |
+| 定时调度、水位补漏、限流、文件完整性校验、动态 `<pkg>_*` 处理 | 伴生（`companion/`） | 禁直读分区 Cookie；禁死循环重试（I25）；禁绕过 `ControlGate` 对外暴露无鉴权口 |
 | 插件工作台视图渲染（`ginko-pkg://<id>/`） | 插件前端（`ui/`） | 零 Node/持久化 Cookie；仅经 `window.ginkoPlugin` 白名单调 `ControlGate` |
 
 ## 2. 按需托管生命周期（`CompanionHost`）
 
 驻留 `packages`（`required: false`）插件内，守 A3/A5：
 1. **按需发现**：仅扫描已启动包伴生产物（`companion/companion.json`），未安装或未启动**零拉起**。
-2. **最小环境与凭据**：以 `ELECTRON_RUN_AS_NODE=1` 拉起内嵌运行时（零外部 Node 依赖），仅传白名单环境变量（`GINKO_MCP_URL` / `GINKO_COMPANION_TOKEN_FILE` / `GINKO_COMPANION_CONTROL_SECRET` / `GINKO_PLUGIN_DATA_DIR` / `GINKO_PACKAGE_REGISTRY_URL` 等，**禁整包继承敏感宿主环境**）；令牌经 `0600` 文件注入，仅授 `rpa.companion.{reportState,syncBindings}` 与已绑会话只读采集 Grant（禁 `allSessions`/写端点/`page.evaluate`/`human-only`）。
+2. **最小环境与凭据**：以 `ELECTRON_RUN_AS_NODE=1` 拉起内嵌运行时（零外部 Node 依赖），仅传白名单环境变量（`GINKO_MCP_URL` / `GINKO_COMPANION_TOKEN_FILE` / `GINKO_COMPANION_CONTROL_SECRET` / `GINKO_PLUGIN_DATA_DIR` / `GINKO_PACKAGE_REGISTRY_URL` 等，**禁整包继承敏感宿主环境**）；令牌经 `0600` 文件注入，仅授 `rpa.companion.{reportState,syncBindings}` 与已绑会话只读采集 Grant（禁 `allSessions`/写端点/`page_evaluate`/`human-only`）。
 3. **心跳、退避与回收**：30s 心跳；异常退出按 `[1s, 3s, 9s]` 退避重启，连续 3 次失败转 `degraded` 并卸载动态工具，绝不波及浏览；升级/回滚自动热重启伴生，停包或应用退出发 `SIGTERM`（超时 `SIGKILL`）回收并吊销令牌，零孤儿进程。
 
 ## 3. 声明式只读三原语（I11 / I21 / I23 / I26 / I27）
@@ -34,16 +34,16 @@
 
 | 原语（档位） | 入参 | 宿主校验与执行 | 返回 |
 | --- | --- | --- | --- |
-| `platform.identityProbe`（`read`） | `{sessionId,packageId,platformId,tabId?,endpointId?}` | 查后台 URL、CSRF Cookie **存在性**（禁明文）与只读身份端点；真探测回写 `SessionRegistry`，不明一律 `unknown`（I26） | `{health,csrfPresent,identity?,checkedAt}` |
-| `platform.signedFetch`（`act`） | `{tabId,packageId,endpointId,params?,body?}` | 验自有/借出页 → `effect==='read'` → 验参注非 `httpOnly` `csrf.source` → 瞬时 attach `Runtime.callFunctionOn` 后 detach → 校 `finalUrl` 与 `maxBytes` | `{status,contentType,data?,artifactPath?,sha256?,bytes,untrusted:true}` |
-| `platform.downloadFile`（`act`） | `{sessionId,packageId,url,expectedSourceId?,suggestedFilename?}` | 仅 `https:`（拒 userinfo 与私网/IPv6 SSRF）→ `allowedHosts` → 同源 `include`/跨域 `omit` ≤5 跳逐跳重验 → 流式落 `runs/` 算 `sha256` 超限即删 | `{artifactPath,sha256,bytes,mime}` |
+| `platform_identityProbe`（`read`） | `{sessionId,packageId,platformId,tabId?,endpointId?}` | 查后台 URL、CSRF Cookie **存在性**（禁明文）与只读身份端点；真探测回写 `SessionRegistry`，不明一律 `unknown`（I26） | `{health,csrfPresent,identity?,checkedAt}` |
+| `platform_signedFetch`（`act`） | `{tabId,packageId,endpointId,params?,body?}` | 验自有/借出页 → `effect==='read'` → 验参注非 `httpOnly` `csrf.source` → 瞬时 attach `Runtime.callFunctionOn` 后 detach → 校 `finalUrl` 与 `maxBytes` | `{status,contentType,data?,artifactPath?,sha256?,bytes,untrusted:true}` |
+| `platform_downloadFile`（`act`） | `{sessionId,packageId,url,expectedSourceId?,suggestedFilename?}` | 仅 `https:`（拒 userinfo 与私网/IPv6 SSRF）→ `allowedHosts` → 同源 `include`/跨域 `omit` ≤5 跳逐跳重验 → 流式落 `runs/` 算 `sha256` 超限即删 | `{artifactPath,sha256,bytes,mime}` |
 
 ## 4. 伴生调度与防错护栏
 
-伴生执行采集任务时遵循统一护栏：每轮采集前先调 `platform.identityProbe` 核验当前会话真实账号身份，若与绑定实体失配或返回 `unknown` 则立即中止（`wrong_shop` / `login_required`，零下载零写入）；同 `sessionId` 串行复用后台 OSR 标签并施加令牌桶限流；遇到六类失败（`login_required` / `challenge` / `wrong_shop` / `timeout` / `drift` / `script_error`，I25）一次即暂停计划并上报 `pauseReason` 与关联 `pauseSessionId`，待人工在对应身份页完成验证后恢复。
+伴生执行采集任务时遵循统一护栏：每轮采集前先调 `platform_identityProbe` 核验当前会话真实账号身份，若与绑定实体失配或返回 `unknown` 则立即中止（`wrong_shop` / `login_required`，零下载零写入）；同 `sessionId` 串行复用后台 OSR 标签并施加令牌桶限流；遇到六类失败（`login_required` / `challenge` / `wrong_shop` / `timeout` / `drift` / `script_error`，I25）一次即暂停计划并上报 `pauseReason` 与关联 `pauseSessionId`，待人工在对应身份页完成验证后恢复。
 
 ## 5. 双向状态桥、会话锁与动态 MCP 网关
 
-1. **状态与动态工具（`rpa.companion.reportState`）**：上报计划摘要、心跳、`controlEndpoint` 与 `tools[]`；`CompanionToolRegistrar` 校 `${packageId}.` 前缀、禁 `human-only` 与覆写静态能力后注入 `CapabilityRegistry`（支持 `taskSupport:'optional'`），调用经 `ControlGate` 审批审计后带 `x-ginko-control-secret`（伴生 `timingSafeEqual` 验密、拒 `Origin`）回环转发，停包即时卸载。
-2. **会话锁（`rpa.companion.syncBindings`）**：先关闭新绑定 `sessionId` 的 `policy.evaluate` 并写审计（I21），写入 `app_settings['pkg.entityBindings']`、刷新 `entityRef→sessionId` 反查与最小采集 Grant，并广播 `ginko:packages/bindings-changed`。
-3. **下行控制（`human-only`）**：工作台经 `window.ginkoPlugin.invoke` 按 `pauseSessionId ?? sessionId` 切会话打开后台页处理登录或风控；计划操作（`run_now | pause | resume | update_plan`）经 `rpa.companion.control` 转发伴生。
+1. **状态与动态工具（`rpa_companion_reportState`）**：上报计划摘要、心跳、`controlEndpoint` 与 `tools[]`；`CompanionToolRegistrar` 校 `${packageId}.` 前缀、禁 `human-only` 与覆写静态能力后注入 `CapabilityRegistry`（支持 `taskSupport:'optional'`），调用经 `ControlGate` 审批审计后带 `x-ginko-control-secret`（伴生 `timingSafeEqual` 验密、拒 `Origin`）回环转发，停包即时卸载。
+2. **会话锁（`rpa_companion_syncBindings`）**：先关闭新绑定 `sessionId` 的 `policy.evaluate` 并写审计（I21），写入 `app_settings['pkg.entityBindings']`、刷新 `entityRef→sessionId` 反查与最小采集 Grant，并广播 `ginko:packages/bindings-changed`。
+3. **下行控制（`human-only`）**：工作台经 `window.ginkoPlugin.invoke` 按 `pauseSessionId ?? sessionId` 切会话打开后台页处理登录或风控；计划操作（`run_now | pause | resume | update_plan`）经 `rpa_companion_control` 转发伴生。

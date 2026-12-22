@@ -33,7 +33,7 @@ const STATUS_FILE = 'docs/state/status.md'
 const MIN_CAPABILITY_BLOCKS = 90
 /** 能力目录精确条数（`docs/design/host-composition.md` §6.2 的 160 分解）；删改能力必须同步改这里。 */
 const EXPECTED_CAPABILITIES = 160
-const TOOL_NAME_PATTERN = /^[a-z][A-Za-z0-9]*(\.[A-Za-z0-9]+)+$/
+const TOOL_NAME_PATTERN = /^[a-z][A-Za-z0-9]*(_[A-Za-z0-9]+)+$/
 const MOUNT_FILE = 'apps/desktop/src/main/plugins/mount.ts'
 const PLUGINS_DIR = 'apps/desktop/src/main/plugins'
 const KNOWN_TIERS = new Set(['read', 'system', 'act', 'act.lent', 'platform.write', 'data.write'])
@@ -210,11 +210,11 @@ function parseToolSchemas(source) {
     return []
   }
   const keys = []
-  for (const match of extracted.body.matchAll(/^ {2}(?:'([^']+)'|"([^"]+)"):/gm)) {
-    keys.push(match[1] ?? match[2])
+  for (const match of extracted.body.matchAll(/^ {2}(?:'([^']+)'|"([^"]+)"|([A-Za-z0-9_]+)):/gm)) {
+    keys.push(match[1] ?? match[2] ?? match[3])
   }
   if (keys.length === 0) {
-    addParseProblem(SCHEMAS_FILE, extracted.line, "TOOL_INPUT_SCHEMAS 顶层键解析为空（期望形如 `  'a.b': ...`）")
+    addParseProblem(SCHEMAS_FILE, extracted.line, "TOOL_INPUT_SCHEMAS 顶层键解析为空（期望形如 `  'a_b': ...`）")
   }
   const seen = new Set()
   for (const key of keys) {
@@ -224,7 +224,7 @@ function parseToolSchemas(source) {
   return keys
 }
 
-/** §3.1 表首列工具名 + 末列档位；一行多工具用 ` / ` 分隔（如 bookmark.add / bookmark.remove）。 */
+/** §3.1 表首列工具名 + 末列档位；一行多工具用 ` / ` 分隔（如 bookmark_add / bookmark_remove）。 */
 function parseProtocolTools(source) {
   const lines = source.split('\n')
   const startIndex = lines.findIndex((line) => /^###\s+3\.1(?:\s|$)/.test(line))
@@ -442,7 +442,7 @@ if (mismatches.length > 0) {
   process.exit(1)
 }
 
-// §3.1 表 32 行、33 个工具名（bookmark.add / bookmark.remove 同行）；输出沿用「行」= 工具名条目数。
+// §3.1 表 32 行、33 个工具名（bookmark_add / bookmark_remove 同行）；输出沿用「行」= 工具名条目数。
 console.log(
   `check-capabilities: ok（目录 ${blocks.length} / 暴露 ${exposed.length} / §3.1 ${protocolTools.length} 行一致）`,
 )

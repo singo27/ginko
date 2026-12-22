@@ -55,7 +55,7 @@ describe('侧栏底栏与去品牌顶栏（0055 / 0056）', () => {
     expect(workspace).toContain('data-testid="package-standalone-page"')
     expect(workspace).toContain('shell-page-viewport')
     expect(workspace).toContain('shell-viewport-bridge-img')
-    expect(workspace).toContain('layout.reportViewport')
+    expect(workspace).toContain('layout_reportViewport')
     expect(workspace).not.toContain('<DataWorkspace')
     expect(workspace).not.toContain('<header')
   })

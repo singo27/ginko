@@ -43,7 +43,7 @@ export type DoubleEscReclaimContext = {
   windowMs?: number
 }
 
-/** 600ms 内非输入态连按两次 `Escape` 触发 `tab.reclaim`；任意其他键重置窗口。 */
+/** 600ms 内非输入态连按两次 `Escape` 触发 `tab_reclaim`；任意其他键重置窗口。 */
 export function createDoubleEscReclaimTracker(
   context: DoubleEscReclaimContext,
 ): (event: DoubleEscReclaimEvent) => boolean {
@@ -108,7 +108,7 @@ export function useShellKeyboard(handler: (event: KeyboardEvent) => void): void 
       return tab.tabId
     },
     onReclaim: (tabId) => {
-      void store.invoke('tab.reclaim', { tabId })
+      void store.invoke('tab_reclaim', { tabId })
     },
   })
 

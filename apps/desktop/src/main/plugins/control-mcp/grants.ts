@@ -37,7 +37,7 @@ function toAdminGrantView(grant: Grant): AdminGrantView {
   }
 }
 
-export function listClientGrants(ctx: Context, clientId: string): CommandOutput<'grant.list'> {
+export function listClientGrants(ctx: Context, clientId: string): CommandOutput<'grant_list'> {
   return {
     grants: ctx.core.grants.listForClient(clientId).map((grant) => ({
       grantId: grant.id,
@@ -56,7 +56,7 @@ export function listClientGrants(ctx: Context, clientId: string): CommandOutput<
   }
 }
 
-export function listExposedGrantCapabilities(ctx: Context, clientId?: string): CommandOutput<'grant.capabilities'> {
+export function listExposedGrantCapabilities(ctx: Context, clientId?: string): CommandOutput<'grant_capabilities'> {
   const isExternalClient =
     clientId !== undefined && clientId !== 'human' && !isCompanionPairing(ctx.core.pairing.get(clientId))
   return {
@@ -75,13 +75,13 @@ export function listExposedGrantCapabilities(ctx: Context, clientId?: string): C
 export async function requestGrant(
   ctx: Context,
   clientId: string,
-  input: CommandInput<'grant.request'>,
+  input: CommandInput<'grant_request'>,
 ): Promise<{ confirmationId: string }> {
   if (input.capabilities.length === 0) {
     throw new GinkoError('INVALID_INPUT', 'capabilities 不能为空')
   }
   if (input.capabilities.includes(PLUGIN_READ_CAPABILITY)) {
-    throw new GinkoError('INVALID_INPUT', `grant.request 禁止申请 ${PLUGIN_READ_CAPABILITY}`)
+    throw new GinkoError('INVALID_INPUT', `grant_request 禁止申请 ${PLUGIN_READ_CAPABILITY}`)
   }
   const globalScope = input.scope.global === true
   const entities = input.scope.entities ?? []
@@ -165,7 +165,7 @@ export async function revokeGrant(ctx: Context, clientId: string, grantId: strin
   return { ok: true }
 }
 
-export function listAdminGrants(ctx: Context, clientId?: string): CommandOutput<'grant.admin.list'> {
+export function listAdminGrants(ctx: Context, clientId?: string): CommandOutput<'grant_admin_list'> {
   return {
     grants: ctx.core.grants.listActive(clientId).map(toAdminGrantView),
   }
@@ -173,8 +173,8 @@ export function listAdminGrants(ctx: Context, clientId?: string): CommandOutput<
 
 export async function createAdminGrant(
   ctx: Context,
-  input: CommandInput<'grant.admin.create'>,
-): Promise<CommandOutput<'grant.admin.create'>> {
+  input: CommandInput<'grant_admin_create'>,
+): Promise<CommandOutput<'grant_admin_create'>> {
   const pairing = ctx.core.pairing.get(input.clientId)
   if (pairing === null || pairing.revokedAt !== null) {
     throw new GinkoError('NOT_FOUND', `有效凭据不存在或已吊销：${input.clientId}`)

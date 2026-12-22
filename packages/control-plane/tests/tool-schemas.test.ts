@@ -4,7 +4,7 @@
  * 覆盖：
  * - `loadCatalog(M1_CAPABILITY_SPECS)` 真实目录派生 `tools/list`：不含 human-only / viewAction；
  * - 每个工具的 description / inputSchema 形状合法，且 required 均在 properties 内声明；
- * - 关键工具（page.snapshot / session.create / page.navigate / find.stop 等）的 Schema 与
+ * - 关键工具（page_snapshot / session_create / page_navigate / find_stop 等）的 Schema 与
  *   `src/shared/protocol.ts` `CommandMap` 入参一致；
  * - 非 `read` 工具由生成器统一附加可选 `confirmationId`，静态表内不重复该字段；
  * - `TOOL_INPUT_SCHEMAS` 与工具面双向一致、不含 `confirmationId`；
@@ -72,71 +72,71 @@ function fakeCapability(overrides: Pick<CapabilityInfo, 'id'> & Partial<Omit<Cap
 
 /** `CommandMap` 中 `Record<string, never>` 入参的能力（空对象 Schema）。 */
 const EMPTY_INPUT_CAPABILITIES = [
-  'session.list',
-  'proxy.profile.list',
-  'settings.get',
-  'grant.list',
-  'grant.capabilities',
-  'ginko.overview',
+  'session_list',
+  'proxy_profile_list',
+  'settings_get',
+  'grant_list',
+  'grant_capabilities',
+  'ginko_overview',
 ]
 
 /** 纯净底座静态交付 MCP 工具集（48 条，含 5 条 companionOnly，零内置 `data.*`）。 */
 const M1_PROTOCOL_TOOLS = [
-  'session.list',
-  'session.status',
-  'session.create',
-  'session.update',
-  'proxy.profile.list',
-  'tab.list',
-  'tab.open',
-  'tab.close',
-  'tab.activate',
-  'tab.requestLend',
-  'tab.release',
-  'page.navigate',
-  'page.back',
-  'page.forward',
-  'page.reload',
-  'page.snapshot',
-  'page.read',
-  'page.console',
-  'page.network',
-  'page.screenshot',
-  'page.act',
-  'page.findInPage',
-  'page.wait',
-  'page.evaluate',
-  'bookmark.list',
-  'bookmark.tree',
-  'bookmark.createFolder',
-  'bookmark.update',
-  'bookmark.move',
-  'bookmark.add',
-  'bookmark.remove',
-  'history.search',
-  'history.clear',
-  'download.list',
-  'settings.get',
-  'settings.update',
-  'grant.list',
-  'grant.capabilities',
-  'ginko.overview',
-  'pkg.skill',
-  'grant.request',
-  'grant.revoke',
-  'confirmation.status',
-  'platform.identityProbe',
-  'platform.signedFetch',
-  'platform.downloadFile',
-  'rpa.companion.reportState',
-  'rpa.companion.syncBindings',
+  'session_list',
+  'session_status',
+  'session_create',
+  'session_update',
+  'proxy_profile_list',
+  'tab_list',
+  'tab_open',
+  'tab_close',
+  'tab_activate',
+  'tab_requestLend',
+  'tab_release',
+  'page_navigate',
+  'page_back',
+  'page_forward',
+  'page_reload',
+  'page_snapshot',
+  'page_read',
+  'page_console',
+  'page_network',
+  'page_screenshot',
+  'page_act',
+  'page_findInPage',
+  'page_wait',
+  'page_evaluate',
+  'bookmark_list',
+  'bookmark_tree',
+  'bookmark_createFolder',
+  'bookmark_update',
+  'bookmark_move',
+  'bookmark_add',
+  'bookmark_remove',
+  'history_search',
+  'history_clear',
+  'download_list',
+  'settings_get',
+  'settings_update',
+  'grant_list',
+  'grant_capabilities',
+  'ginko_overview',
+  'pkg_skill',
+  'grant_request',
+  'grant_revoke',
+  'confirmation_status',
+  'platform_identityProbe',
+  'platform_signedFetch',
+  'platform_downloadFile',
+  'rpa_companion_reportState',
+  'rpa_companion_syncBindings',
 ] as const
 
 /** 允许的属性类型集合（JSON Schema 子集）。 */
 const PROPERTY_TYPES = new Set(['string', 'number', 'integer', 'boolean', 'array', 'object'])
 
 describe('MCP 工具清单（tools/list 派生）', () => {
-  it('只暴露非 human-only、非 viewAction 能力，session.delete 不在列表', () => {
+  it('只暴露非 human-only、非 viewAction 能力，session_delete 不在列表', () => {
     // 工具清单必须与注册表过滤结果逐项一致（顺序保持注册顺序）
     expect(tools.map((tool) => tool.name)).toEqual(exposedCapabilities.map((capability) => capability.id))
     expect(tools.length).toBeGreaterThan(0)
@@ -144,80 +144,80 @@ describe('MCP 工具清单（tools/list 派生）', () => {
     const names = new Set(tools.map((tool) => tool.name))
     const neverExposed = [
       // human-only（I16）
-      'session.delete',
-      'session.togglePin',
-      'session.reorder',
-      'session.showMenu',
-      'session.inspectExposure',
-      'proxy.profile.create',
-      'proxy.profile.update',
-      'proxy.profile.delete',
-      'pairing.list',
-      'pairing.create',
-      'pairing.revoke',
-      'pairing.delete',
-      'confirmation.list',
-      'confirmation.approve',
-      'confirmation.reject',
-      // 人的地址栏动作（home 目标由 main 从偏好解析，客户端只许 page.navigate）
-      'nav.home',
-      'nav.back',
-      'nav.forward',
-      'nav.reload',
-      'nav.stop',
-      'find.start',
-      'find.update',
-      'find.next',
-      'find.stop',
-      'migrate.chromeBookmarks',
-      'migrate.chromeHistory',
-      'migrate.chromePasswords',
-      'password.list',
-      'password.save',
-      'password.update',
-      'password.remove',
-      'password.reveal',
-      'password.resolvePrompt',
-      'password.applyAutofill',
-      'download.open',
-      'download.showInFolder',
-      'history.list',
-      'app.setDefaultBrowser',
-      'app.clearSiteData',
-      'devtools.toggle',
-      'devtools.inspect',
+      'session_delete',
+      'session_togglePin',
+      'session_reorder',
+      'session_showMenu',
+      'session_inspectExposure',
+      'proxy_profile_create',
+      'proxy_profile_update',
+      'proxy_profile_delete',
+      'pairing_list',
+      'pairing_create',
+      'pairing_revoke',
+      'pairing_delete',
+      'confirmation_list',
+      'confirmation_approve',
+      'confirmation_reject',
+      // 人的地址栏动作（home 目标由 main 从偏好解析，客户端只许 page_navigate）
+      'nav_home',
+      'nav_back',
+      'nav_forward',
+      'nav_reload',
+      'nav_stop',
+      'find_start',
+      'find_update',
+      'find_next',
+      'find_stop',
+      'migrate_chromeBookmarks',
+      'migrate_chromeHistory',
+      'migrate_chromePasswords',
+      'password_list',
+      'password_save',
+      'password_update',
+      'password_remove',
+      'password_reveal',
+      'password_resolvePrompt',
+      'password_applyAutofill',
+      'download_open',
+      'download_showInFolder',
+      'history_list',
+      'app_setDefaultBrowser',
+      'app_clearSiteData',
+      'devtools_toggle',
+      'devtools_inspect',
       // 标签条结构 / 窗口级切换（decisions/0035：人的壳层动作，客户端只许开 / 关 / 激活自有标签）
-      'tab.togglePin',
-      'tab.toggleMute',
-      'tab.reorder',
-      'tab.closeOthers',
-      'tab.activateIndex',
-      'tab.cycle',
-      'tab.showMenu',
-      'tab.restoreRecentlyClosed',
+      'tab_togglePin',
+      'tab_toggleMute',
+      'tab_reorder',
+      'tab_closeOthers',
+      'tab_activateIndex',
+      'tab_cycle',
+      'tab_showMenu',
+      'tab_restoreRecentlyClosed',
       // viewAction（I13：纯视图 / 窗口管理不注册为业务能力、不导出工具）
-      'layout.reportViewport',
-      'nav.go',
-      'ui.setViewMode',
-      'ui.setContent',
-      'ui.openSurface',
-      'ui.reportSurfaceMetrics',
-      'ui.moveSurface',
-      'ui.pointerDown',
-      'ui.closeSurface',
-      'ui.setThemePreference',
-      'notice.raise',
-      'notice.dismiss',
-      'notice.setExpanded',
-      'session.switch',
-      'nav.zoom',
-      'app.newWindow',
-      'app.closeWindow',
+      'layout_reportViewport',
+      'nav_go',
+      'ui_setViewMode',
+      'ui_setContent',
+      'ui_openSurface',
+      'ui_reportSurfaceMetrics',
+      'ui_moveSurface',
+      'ui_pointerDown',
+      'ui_closeSurface',
+      'ui_setThemePreference',
+      'notice_raise',
+      'notice_dismiss',
+      'notice_setExpanded',
+      'session_switch',
+      'nav_zoom',
+      'app_newWindow',
+      'app_closeWindow',
     ]
     for (const id of neverExposed) {
       expect(names.has(id), `${id} 不应出现在 tools/list`).toBe(false)
     }
-    expect(names.has('session.delete'), 'session.delete 是 human-only，必须物理不存在').toBe(false)
+    expect(names.has('session_delete'), 'session_delete 是 human-only，必须物理不存在').toBe(false)
   })
 
   it('tools/list 与 mcp-protocol.md §3.1 M1 工具表 100% 一致', () => {
@@ -258,28 +258,28 @@ describe('MCP 工具清单（tools/list 派生）', () => {
   })
 
   it('关键工具 schema 的 required 与 properties 与 CommandMap 入参一致', () => {
-    // page.snapshot：读既有标签快照，tabId 必填（I2），mode 可选
-    const pageSnapshot = schemaOf('page.snapshot')
+    // page_snapshot：读既有标签快照，tabId 必填（I2），mode 可选
+    const pageSnapshot = schemaOf('page_snapshot')
     expect(pageSnapshot.required).toContain('tabId')
     expect(pageSnapshot.properties['tabId']?.type).toBe('string')
-    expect(leafOf('page.snapshot', 'mode').enum).toEqual(['interactive', 'full'])
+    expect(leafOf('page_snapshot', 'mode').enum).toEqual(['interactive', 'full'])
     expect(pageSnapshot.required).not.toContain('mode')
 
-    // page.read：读既有标签正文或标题大纲，tabId 必填（I2），mode / maxChars 可选
-    const pageRead = schemaOf('page.read')
+    // page_read：读既有标签正文或标题大纲，tabId 必填（I2），mode / maxChars 可选
+    const pageRead = schemaOf('page_read')
     expect(pageRead.required).toEqual(['tabId'])
     expect(pageRead.additionalProperties).toBe(false)
-    expect(leafOf('page.read', 'mode').enum).toEqual(['text', 'outline'])
-    expect(leafOf('page.read', 'maxChars').type).toBe('integer')
-    expect(leafOf('page.read', 'maxChars').minimum).toBe(1)
+    expect(leafOf('page_read', 'mode').enum).toEqual(['text', 'outline'])
+    expect(leafOf('page_read', 'maxChars').type).toBe('integer')
+    expect(leafOf('page_read', 'maxChars').minimum).toBe(1)
 
-    // page.act：7 原语（含 hover）与可选 clickCount（1 | 2）
-    const pageAct = schemaOf('page.act')
+    // page_act：7 原语（含 hover）与可选 clickCount（1 | 2）
+    const pageAct = schemaOf('page_act')
     expect(pageAct.required.sort()).toEqual(['kind', 'ref', 'tabId'])
     expect(pageAct.additionalProperties).toBe(false)
-    expect(leafOf('page.act', 'kind').enum).toEqual(['click', 'hover', 'fill', 'type', 'press', 'scroll', 'select'])
-    expect(leafOf('page.act', 'clickCount').type).toBe('integer')
-    expect(leafOf('page.act', 'clickCount').enum).toEqual([1, 2])
+    expect(leafOf('page_act', 'kind').enum).toEqual(['click', 'hover', 'fill', 'type', 'press', 'scroll', 'select'])
+    expect(leafOf('page_act', 'clickCount').type).toBe('integer')
+    expect(leafOf('page_act', 'clickCount').enum).toEqual([1, 2])
 
     // 运行期 schema 校验：合法入参放行，非法枚举/超界/未知字段拒绝
     expect(() => validateAgainstJsonSchema(pageSnapshot, { tabId: 'tab_1', mode: 'interactive' })).not.toThrow()
@@ -295,38 +295,38 @@ describe('MCP 工具清单（tools/list 派生）', () => {
       validateAgainstJsonSchema(pageAct, { tabId: 'tab_1', kind: 'click', ref: 'g1:e1', clickCount: 3 }),
     ).toThrow(GinkoError)
 
-    // session.create：名称必填，色 / 代理 / UA 可选；color 为 10 个命名 token（session-model §2.1）
-    const sessionCreate = schemaOf('session.create')
+    // session_create：名称必填，色 / 代理 / UA 可选；color 为 10 个命名 token（session-model §2.1）
+    const sessionCreate = schemaOf('session_create')
     expect(sessionCreate.required).toContain('name')
     expect(sessionCreate.required).not.toContain('color')
     expect(Object.keys(sessionCreate.properties).sort()).toEqual(
       ['accountHint', 'color', 'name', 'proxy', 'userAgent'].sort(),
     )
-    const colorProp = leafOf('session.create', 'color')
+    const colorProp = leafOf('session_create', 'color')
     expect(colorProp.enum).toEqual([...IDENTITY_COLOR_TOKENS])
     for (const token of IDENTITY_COLOR_TOKENS) {
       expect(colorProp.description).toContain(token)
     }
     expect(colorProp.description).not.toContain('#E8590C')
 
-    // page.navigate：显式标签 + URL；不得出现 pasteMode（I8 只能经决定通道放行）
-    const pageNavigate = schemaOf('page.navigate')
+    // page_navigate：显式标签 + URL；不得出现 pasteMode（I8 只能经决定通道放行）
+    const pageNavigate = schemaOf('page_navigate')
     expect(pageNavigate.required.sort()).toEqual(['tabId', 'url'].sort())
     expect(
       (pageNavigate.properties as Record<string, unknown>).pasteMode,
       'pasteMode 不得出现在工具 schema',
     ).toBeUndefined()
-    // 地址栏动作 nav.go 属于人：MCP 工具面物理不存在
+    // 地址栏动作 nav_go 属于人：MCP 工具面物理不存在
     const toolNames = new Set(tools.map((tool) => tool.name))
-    expect(toolNames.has('nav.go'), 'nav.go 不应出现在 tools/list').toBe(false)
-    expect(toolNames.has('page.navigate'), 'page.navigate 应出现在 tools/list').toBe(true)
+    expect(toolNames.has('nav_go'), 'nav_go 不应出现在 tools/list').toBe(false)
+    expect(toolNames.has('page_navigate'), 'page_navigate 应出现在 tools/list').toBe(true)
 
-    expect(toolNames.has('find.stop'), 'find.stop 不应出现在 tools/list').toBe(false)
-    expect(toolNames.has('history.search'), 'history.search 应出现在 tools/list').toBe(true)
-    expect(toolNames.has('history.list'), 'history.list 不应出现在 tools/list').toBe(false)
+    expect(toolNames.has('find_stop'), 'find_stop 不应出现在 tools/list').toBe(false)
+    expect(toolNames.has('history_search'), 'history_search 应出现在 tools/list').toBe(true)
+    expect(toolNames.has('history_list'), 'history_list 不应出现在 tools/list').toBe(false)
 
-    // session.update：sessionId + patch 必填；patch 是一层嵌套对象
-    const sessionUpdate = schemaOf('session.update')
+    // session_update：sessionId + patch 必填；patch 是一层嵌套对象
+    const sessionUpdate = schemaOf('session_update')
     expect(sessionUpdate.required).toEqual(['sessionId', 'patch'])
     const updatePatch = sessionUpdate.properties['patch']
     expect(updatePatch?.type).toBe('object')
@@ -337,29 +337,29 @@ describe('MCP 工具清单（tools/list 派生）', () => {
       expect(updatePatch.required).toEqual([])
     }
 
-    // settings.update：patch 必填
-    const settingsUpdate = schemaOf('settings.update')
+    // settings_update：patch 必填
+    const settingsUpdate = schemaOf('settings_update')
     expect(settingsUpdate.required).toEqual(['patch'])
 
-    // tab.open：枚举入参；sessionId 必填
-    expect(leafOf('tab.open', 'render').enum).toEqual(['visible', 'background'])
-    expect(schemaOf('tab.open').required).toContain('sessionId')
-    expect(schemaOf('bookmark.list').required).toEqual([])
-    expect(leafOf('bookmark.list', 'scope').enum).toEqual(['session', 'global'])
+    // tab_open：枚举入参；sessionId 必填
+    expect(leafOf('tab_open', 'render').enum).toEqual(['visible', 'background'])
+    expect(schemaOf('tab_open').required).toContain('sessionId')
+    expect(schemaOf('bookmark_list').required).toEqual([])
+    expect(leafOf('bookmark_list', 'scope').enum).toEqual(['session', 'global'])
     // I2 / 0061：书签树与文件夹支持 scope='global' 省略 sessionId，否则由 ControlGate 强制显式传 sessionId
-    expect(schemaOf('bookmark.tree').required).toEqual([])
-    expect(schemaOf('bookmark.createFolder').required.sort()).toEqual(['root', 'title'].sort())
-    expect(schemaOf('bookmark.update').required).toEqual(['bookmarkId'])
-    expect(schemaOf('bookmark.move').required.sort()).toEqual(['bookmarkId', 'parentId', 'root'].sort())
-    expect(schemaOf('bookmark.add').required.sort()).toEqual(['title', 'url'].sort())
-    expect(schemaOf('bookmark.remove').required).toEqual(['bookmarkId'])
-    expect(schemaOf('history.search').required).toEqual(['sessionId'])
-    expect(schemaOf('history.clear').required).toEqual(['sessionId'])
-    expect(schemaOf('download.list').required).toEqual(['sessionId'])
-    expect(schemaOf('session.status').required).toEqual(['sessionId'])
-    expect(schemaOf('page.back').required).toEqual(['tabId'])
-    expect(schemaOf('page.findInPage').required.sort()).toEqual(['query', 'tabId'].sort())
-    const pageWait = schemaOf('page.wait')
+    expect(schemaOf('bookmark_tree').required).toEqual([])
+    expect(schemaOf('bookmark_createFolder').required.sort()).toEqual(['root', 'title'].sort())
+    expect(schemaOf('bookmark_update').required).toEqual(['bookmarkId'])
+    expect(schemaOf('bookmark_move').required.sort()).toEqual(['bookmarkId', 'parentId', 'root'].sort())
+    expect(schemaOf('bookmark_add').required.sort()).toEqual(['title', 'url'].sort())
+    expect(schemaOf('bookmark_remove').required).toEqual(['bookmarkId'])
+    expect(schemaOf('history_search').required).toEqual(['sessionId'])
+    expect(schemaOf('history_clear').required).toEqual(['sessionId'])
+    expect(schemaOf('download_list').required).toEqual(['sessionId'])
+    expect(schemaOf('session_status').required).toEqual(['sessionId'])
+    expect(schemaOf('page_back').required).toEqual(['tabId'])
+    expect(schemaOf('page_findInPage').required.sort()).toEqual(['query', 'tabId'].sort())
+    const pageWait = schemaOf('page_wait')
     expect(pageWait.required.sort()).toEqual(['tabId', 'until'].sort())
     const pageWaitUntil = pageWait.properties['until']
     expect(pageWaitUntil?.type).toBe('object')
@@ -387,13 +387,13 @@ describe('MCP 工具清单（tools/list 派生）', () => {
     expect(() => validateAgainstJsonSchema(pageWait, { tabId: 'tab_1', until: { unknownField: 'x' } })).toThrow(
       GinkoError,
     )
-    expect(schemaOf('page.evaluate').required.sort()).toEqual(['expression', 'tabId'].sort())
-    expect(schemaOf('grant.request').required.sort()).toEqual(['capabilities', 'reason', 'scope'].sort())
-    expect(schemaOf('confirmation.status').required).toEqual(['confirmationId'])
+    expect(schemaOf('page_evaluate').required.sort()).toEqual(['expression', 'tabId'].sort())
+    expect(schemaOf('grant_request').required.sort()).toEqual(['capabilities', 'reason', 'scope'].sort())
+    expect(schemaOf('confirmation_status').required).toEqual(['confirmationId'])
   })
 
-  it('伴生绑定同步与动态 <packageId>.* 工具 schema 派生（buildToolList 优先使用 capability.inputSchema）', () => {
-    const syncSchema = schemaOf('rpa.companion.syncBindings')
+  it('伴生绑定同步与动态 <packageId>_* 工具 schema 派生（buildToolList 优先使用 capability.inputSchema）', () => {
+    const syncSchema = schemaOf('rpa_companion_syncBindings')
     expect(syncSchema.required.sort()).toEqual(['bindings', 'companionId', 'packageId'])
     expect(() =>
       validateAgainstJsonSchema(syncSchema, {
@@ -449,7 +449,7 @@ describe('MCP 工具清单（tools/list 派生）', () => {
     )
     for (const tool of tools) {
       const hasConfirmationId = Object.hasOwn(tool.inputSchema.properties, 'confirmationId')
-      if (tool.name === 'confirmation.status') {
+      if (tool.name === 'confirmation_status') {
         // 业务入参就是 confirmationId，不是非 read 工具的重调令牌
         expect(hasConfirmationId).toBe(true)
         expect(tool.inputSchema.required).toContain('confirmationId')
@@ -461,23 +461,23 @@ describe('MCP 工具清单（tools/list 派生）', () => {
         expect(tool.inputSchema.required, 'confirmationId 必须是可选字段').not.toContain('confirmationId')
       }
       // 静态表只放业务入参：confirmationId 由生成器统一附加，不逐工具重复
-      if (tool.name !== 'confirmation.status') {
+      if (tool.name !== 'confirmation_status') {
         expect(
           Object.hasOwn(schemaOf(tool.name).properties, 'confirmationId'),
           `${tool.name} 的 TOOL_INPUT_SCHEMAS 不应内联 confirmationId`,
         ).toBe(false)
       }
     }
-    // 抽样：read 的 page.snapshot 不带、system 的 session.create 带
+    // 抽样：read 的 page_snapshot 不带、system 的 session_create 带
     expect(
       Object.hasOwn(
-        tools.find((tool) => tool.name === 'page.snapshot')?.inputSchema.properties ?? {},
+        tools.find((tool) => tool.name === 'page_snapshot')?.inputSchema.properties ?? {},
         'confirmationId',
       ),
     ).toBe(false)
     expect(
       Object.hasOwn(
-        tools.find((tool) => tool.name === 'session.create')?.inputSchema.properties ?? {},
+        tools.find((tool) => tool.name === 'session_create')?.inputSchema.properties ?? {},
         'confirmationId',
       ),
     ).toBe(true)
@@ -497,42 +497,42 @@ describe('MCP 工具清单（tools/list 派生）', () => {
     for (const capability of capabilities) {
       expect(ALL_CAPABILITY_SCHEMAS[capability.id], capability.id).toBeDefined()
     }
-    expect(Object.hasOwn(ALL_CAPABILITY_SCHEMAS, 'session.delete')).toBe(true)
-    expect(Object.hasOwn(ALL_CAPABILITY_SCHEMAS, 'nav.go')).toBe(true)
-    expect(Object.hasOwn(ALL_CAPABILITY_SCHEMAS, 'ui.pointerDown')).toBe(true)
-    expect(Object.hasOwn(TOOL_INPUT_SCHEMAS, 'session.delete')).toBe(false)
+    expect(Object.hasOwn(ALL_CAPABILITY_SCHEMAS, 'session_delete')).toBe(true)
+    expect(Object.hasOwn(ALL_CAPABILITY_SCHEMAS, 'nav_go')).toBe(true)
+    expect(Object.hasOwn(ALL_CAPABILITY_SCHEMAS, 'ui_pointerDown')).toBe(true)
+    expect(Object.hasOwn(TOOL_INPUT_SCHEMAS, 'session_delete')).toBe(false)
   })
 
-  it('session.inspectExposure 保持 human-only：含可选 probeExit，不进 MCP 工具面', () => {
-    expect(Object.hasOwn(TOOL_INPUT_SCHEMAS, 'session.inspectExposure')).toBe(false)
-    expect(toolNames).not.toContain('session.inspectExposure')
-    const schema = HUMAN_AND_VIEW_SCHEMAS['session.inspectExposure']
+  it('session_inspectExposure 保持 human-only：含可选 probeExit，不进 MCP 工具面', () => {
+    expect(Object.hasOwn(TOOL_INPUT_SCHEMAS, 'session_inspectExposure')).toBe(false)
+    expect(toolNames).not.toContain('session_inspectExposure')
+    const schema = HUMAN_AND_VIEW_SCHEMAS['session_inspectExposure']
     expect(schema).toBeDefined()
     expect(schema?.properties.probeExit?.type).toBe('boolean')
     expect(schema?.required).toEqual(['sessionId'])
     expect(schema?.required).not.toContain('probeExit')
   })
 
-  it('proxy.profile.list 与 MCP TOOL_INPUT_SCHEMAS 无 credential / password 字段', () => {
-    expect(Object.hasOwn(TOOL_INPUT_SCHEMAS, 'proxy.profile.list')).toBe(true)
-    expect(Object.hasOwn(TOOL_INPUT_SCHEMAS['proxy.profile.list']!.properties, 'credential')).toBe(false)
-    expect(Object.hasOwn(TOOL_INPUT_SCHEMAS, 'proxy.profile.create')).toBe(false)
-    expect(Object.hasOwn(TOOL_INPUT_SCHEMAS, 'proxy.profile.update')).toBe(false)
+  it('proxy_profile_list 与 MCP TOOL_INPUT_SCHEMAS 无 credential / password 字段', () => {
+    expect(Object.hasOwn(TOOL_INPUT_SCHEMAS, 'proxy_profile_list')).toBe(true)
+    expect(Object.hasOwn(TOOL_INPUT_SCHEMAS['proxy_profile_list']!.properties, 'credential')).toBe(false)
+    expect(Object.hasOwn(TOOL_INPUT_SCHEMAS, 'proxy_profile_create')).toBe(false)
+    expect(Object.hasOwn(TOOL_INPUT_SCHEMAS, 'proxy_profile_update')).toBe(false)
     expect(JSON.stringify(TOOL_INPUT_SCHEMAS)).not.toContain('"credential"')
     expect(JSON.stringify(TOOL_INPUT_SCHEMAS)).not.toContain('"password"')
-    expect(Object.hasOwn(ALL_CAPABILITY_SCHEMAS['proxy.profile.create']!.properties, 'credential')).toBe(true)
-    expect(Object.hasOwn(ALL_CAPABILITY_SCHEMAS['proxy.profile.update']!.properties, 'credential')).toBe(true)
+    expect(Object.hasOwn(ALL_CAPABILITY_SCHEMAS['proxy_profile_create']!.properties, 'credential')).toBe(true)
+    expect(Object.hasOwn(ALL_CAPABILITY_SCHEMAS['proxy_profile_update']!.properties, 'credential')).toBe(true)
   })
 
   it('TOOL_INPUT_SCHEMAS 与工具面双向一致且不含 confirmationId', () => {
     // 不漏：所有工具都有 schema；不多：schema 表里没有 human-only / viewAction 残留
     expect(Object.keys(TOOL_INPUT_SCHEMAS).sort()).toEqual(toolNames)
-    expect(Object.hasOwn(TOOL_INPUT_SCHEMAS, 'session.delete')).toBe(false)
+    expect(Object.hasOwn(TOOL_INPUT_SCHEMAS, 'session_delete')).toBe(false)
 
     // confirmationId 由控制面统一附加（control-plane §3.1），不在本表内联；
-    // 例外：confirmation.status 的业务入参就是 confirmationId。
+    // 例外：confirmation_status 的业务入参就是 confirmationId。
     for (const [id, schema] of Object.entries(TOOL_INPUT_SCHEMAS)) {
-      if (id === 'confirmation.status') {
+      if (id === 'confirmation_status') {
         expect(Object.hasOwn(schema.properties, 'confirmationId')).toBe(true)
         continue
       }
@@ -550,21 +550,21 @@ describe('MCP 工具清单（tools/list 派生）', () => {
     const byId = new Map(capabilities.map((capability) => [capability.id, capability]))
     // noTarget 白名单：自描述 / 全局管理 / 新建 / 伴生进程自上报，不需要既有浏览器目标
     for (const id of [
-      'session.list',
-      'session.create',
-      'proxy.profile.list',
-      'settings.get',
-      'settings.update',
-      'grant.list',
-      'grant.capabilities',
-      'ginko.overview',
-      'pkg.skill',
-      'grant.request',
-      'grant.revoke',
-      'confirmation.status',
-      'app.setDefaultBrowser',
-      'rpa.companion.reportState',
-      'rpa.companion.syncBindings',
+      'session_list',
+      'session_create',
+      'proxy_profile_list',
+      'settings_get',
+      'settings_update',
+      'grant_list',
+      'grant_capabilities',
+      'ginko_overview',
+      'pkg_skill',
+      'grant_request',
+      'grant_revoke',
+      'confirmation_status',
+      'app_setDefaultBrowser',
+      'rpa_companion_reportState',
+      'rpa_companion_syncBindings',
     ] as const) {
       const capability = byId.get(id)
       expect(capability, id).toBeDefined()
@@ -573,18 +573,18 @@ describe('MCP 工具清单（tools/list 派生）', () => {
     }
     // 作用于既有会话 / 标签的能力必须显式目标（I2）
     for (const id of [
-      'tab.list',
-      'page.snapshot',
-      'page.read',
-      'page.navigate',
-      'bookmark.list',
-      'history.search',
-      'download.list',
-      'session.status',
-      'page.evaluate',
-      'platform.identityProbe',
-      'platform.signedFetch',
-      'platform.downloadFile',
+      'tab_list',
+      'page_snapshot',
+      'page_read',
+      'page_navigate',
+      'bookmark_list',
+      'history_search',
+      'download_list',
+      'session_status',
+      'page_evaluate',
+      'platform_identityProbe',
+      'platform_signedFetch',
+      'platform_downloadFile',
     ] as const) {
       const capability = byId.get(id)
       expect(capability, id).toBeDefined()
@@ -623,7 +623,7 @@ describe('MCP 工具清单（tools/list 派生）', () => {
     try {
       buildToolList([
         fakeCapability({
-          id: 'session.list',
+          id: 'session_list',
           targetKind: 'tab',
         }),
       ])

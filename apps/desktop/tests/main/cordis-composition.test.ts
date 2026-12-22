@@ -311,7 +311,7 @@ describe('cordis composition', () => {
         apply() {},
       },
       required: true,
-      ownedCapabilities: ['bookmark.list'],
+      ownedCapabilities: ['bookmark_list'],
     }
 
     const { handle } = createHarness()
@@ -322,7 +322,7 @@ describe('cordis composition', () => {
 
     expect(mounted.failedRequired.map((item) => item.id).sort()).toEqual(['faulty-required', 'ghost-required'])
     expect(mounted.failedRequired.find((item) => item.id === 'faulty-required')?.reason).toMatch(/exploded/)
-    expect(mounted.failedRequired.find((item) => item.id === 'ghost-required')?.reason).toMatch(/bookmark\.list/)
+    expect(mounted.failedRequired.find((item) => item.id === 'ghost-required')?.reason).toMatch(/bookmark_list/)
   })
 
   it('required: false 隔离降级，7 个 Tier A 能力仍 100% 绑定', async () => {
@@ -356,7 +356,7 @@ describe('cordis composition', () => {
 
     const listed = await handle.core.controlGate.execute({
       caller: HUMAN,
-      capabilityId: 'session.list',
+      capabilityId: 'session_list',
       rawInput: {},
     })
     expect(listed.ok).toBe(true)
@@ -371,7 +371,7 @@ describe('cordis composition', () => {
     const created = unwrap<{ sessionId: string }>(
       await gate.execute({
         caller: HUMAN,
-        capabilityId: 'session.create',
+        capabilityId: 'session_create',
         rawInput: { name: '店铺A' },
       }),
     )
@@ -382,14 +382,14 @@ describe('cordis composition', () => {
     const added = unwrap<{ bookmark: { bookmarkId: string } }>(
       await gate.execute({
         caller: HUMAN,
-        capabilityId: 'bookmark.add',
+        capabilityId: 'bookmark_add',
         rawInput: { sessionId, title: 'Shop', url: 'https://shop.example.com/' },
       }),
     )
     const listed = unwrap<{ bookmarks: Array<{ bookmarkId: string }> }>(
       await gate.execute({
         caller: HUMAN,
-        capabilityId: 'bookmark.list',
+        capabilityId: 'bookmark_list',
         rawInput: { sessionId },
       }),
     )
@@ -422,14 +422,14 @@ describe('cordis composition', () => {
     expectStageUnavailable(
       await gate.execute({
         caller: HARNESS,
-        capabilityId: 'bookmark.list',
+        capabilityId: 'bookmark_list',
         rawInput: { sessionId },
       }),
     )
     expectStageUnavailable(
       await gate.execute({
         caller: HARNESS,
-        capabilityId: 'bookmark.add',
+        capabilityId: 'bookmark_add',
         rawInput: { sessionId, title: 'X', url: 'https://shop.example.com/x' },
       }),
     )
@@ -449,7 +449,7 @@ describe('cordis composition', () => {
     ctx.emit('ginko:tab/did-navigate', sessionId, 'tab_1', 'https://leaked.example.com/', 'Leaked', true)
     expect(handle.core.store.searchHistory({ sessionId })).toHaveLength(historyBeforeLeak)
 
-    const stillListed = await gate.execute({ caller: HUMAN, capabilityId: 'session.list', rawInput: {} })
+    const stillListed = await gate.execute({ caller: HUMAN, capabilityId: 'session_list', rawInput: {} })
     expect(stillListed.ok).toBe(true)
     expect(handle.sessionHost.handleShieldInput('win_missing', 'pointerdown')).toEqual({ action: 'proceed' })
     await expect(handle.sessionHost.reclaimTab('win_missing', 'tab_missing', 'shortcut')).rejects.toBeInstanceOf(
@@ -457,14 +457,14 @@ describe('cordis composition', () => {
     )
 
     const grantCaps = unwrap<{ capabilities: unknown[] }>(
-      await gate.execute({ caller: HARNESS, capabilityId: 'grant.capabilities', rawInput: {} }),
+      await gate.execute({ caller: HARNESS, capabilityId: 'grant_capabilities', rawInput: {} }),
     )
     expect(grantCaps.capabilities.length).toBeGreaterThan(0)
 
     const pairing = unwrap<{ clientId: string }>(
       await gate.execute({
         caller: HUMAN,
-        capabilityId: 'pairing.create',
+        capabilityId: 'pairing_create',
         rawInput: { displayName: 'Test Harness', harnessKind: 'cursor' },
       }),
     )
@@ -476,7 +476,7 @@ describe('cordis composition', () => {
     })
     const revoked = await gate.execute({
       caller: { kind: 'client', clientId: pairing.clientId, displayName: 'Test Harness' },
-      capabilityId: 'grant.revoke',
+      capabilityId: 'grant_revoke',
       rawInput: { grantId: grant.id },
     })
     expect(revoked.ok).toBe(true)
@@ -486,7 +486,7 @@ describe('cordis composition', () => {
     const listedAgain = unwrap<{ bookmarks: unknown[] }>(
       await gate.execute({
         caller: HUMAN,
-        capabilityId: 'bookmark.list',
+        capabilityId: 'bookmark_list',
         rawInput: { sessionId },
       }),
     )
@@ -555,7 +555,7 @@ describe('cordis composition', () => {
   })
 
   it.runIf(process.platform !== 'win32')(
-    'control-mcp：MCP 轮询 confirmation.status 成功，且在线停机时 onClientDisconnected 不抛未捕获异常',
+    'control-mcp：MCP 轮询 confirmation_status 成功，且在线停机时 onClientDisconnected 不抛未捕获异常',
     async () => {
       const socketDir = mkdtempSync(join(tmpdir(), 'ginko-mcp-shut-'))
       tempDirs.push(socketDir)
@@ -614,26 +614,26 @@ describe('cordis composition', () => {
         const card = handle.core.confirmations.create({
           clientId: paired.pairing.clientId,
           clientDisplayName: 'TestHarness',
-          capability: 'tab.open',
+          capability: 'tab_open',
           tier: 'act',
           description: '打开标签页',
           args: { sessionId: session.id, url: 'https://example.com/' },
           target: { sessionId: session.id },
           originAuditId: 'aud_mcp_poll',
         })
-        const pollPending = await callTool(1, 'confirmation.status', { confirmationId: card.record.id })
+        const pollPending = await callTool(1, 'confirmation_status', { confirmationId: card.record.id })
         expect(pollPending.isError).toBe(false)
         expect(pollPending.body).toMatchObject({ ok: true, data: { status: 'pending' } })
 
         handle.core.confirmations.approve(card.record.id, 'once')
-        const pollApproved = await callTool(2, 'confirmation.status', { confirmationId: card.record.id })
+        const pollApproved = await callTool(2, 'confirmation_status', { confirmationId: card.record.id })
         expect(pollApproved.isError).toBe(false)
         expect(pollApproved.body).toMatchObject({ ok: true, data: { status: 'approved_once' } })
 
         const grantCard = handle.core.confirmations.create({
           clientId: paired.pairing.clientId,
           clientDisplayName: 'TestHarness',
-          capability: 'tab.open',
+          capability: 'tab_open',
           tier: 'act',
           description: '持久授权',
           args: { sessionId: session.id, url: 'https://example.org/' },
@@ -641,7 +641,7 @@ describe('cordis composition', () => {
           originAuditId: 'aud_mcp_poll_grant',
         })
         handle.core.confirmations.approve(grantCard.record.id, 'forever')
-        const pollGrant = await callTool(3, 'confirmation.status', { confirmationId: grantCard.record.id })
+        const pollGrant = await callTool(3, 'confirmation_status', { confirmationId: grantCard.record.id })
         expect(pollGrant.isError).toBe(false)
         expect(pollGrant.body).toMatchObject({ ok: true, data: { status: 'approved_grant' } })
 

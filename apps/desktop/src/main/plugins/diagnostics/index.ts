@@ -10,10 +10,10 @@ import type { CommandName } from '@ginko/contracts'
 import { logRecord } from '../../diagnostics'
 
 export const DIAGNOSTICS_CAPABILITIES: readonly CommandName[] = [
-  'shell.reportError',
-  'diagnostic.query',
-  'diagnostic.export',
-  'audit.list',
+  'shell_reportError',
+  'diagnostic_query',
+  'diagnostic_export',
+  'audit_list',
 ]
 
 function downloadsDirectory(ctx: Context): string {
@@ -24,7 +24,7 @@ export const diagnosticsPlugin: Plugin = {
   name: 'diagnostics',
   inject: ['core', 'capabilities', 'windowManager'],
   apply(ctx: Context) {
-    ctx.capabilities.bind('shell.reportError', (input, inv) => {
+    ctx.capabilities.bind('shell_reportError', (input, inv) => {
       ctx.core.logger?.write(
         logRecord(
           {
@@ -39,11 +39,11 @@ export const diagnosticsPlugin: Plugin = {
       )
       return { ok: true }
     })
-    ctx.capabilities.bind('diagnostic.query', async (input) => {
+    ctx.capabilities.bind('diagnostic_query', async (input) => {
       if (ctx.core.diagnostics === undefined) return { records: [], hasMore: false, total: 0 }
       return ctx.core.diagnostics.queryAsync(input)
     })
-    ctx.capabilities.bind('diagnostic.export', async (_input, inv) => {
+    ctx.capabilities.bind('diagnostic_export', async (_input, inv) => {
       const service = ctx.core.diagnostics
       if (service === undefined) throw new GinkoError('STAGE_UNAVAILABLE', '诊断日志服务未就绪')
       const window = ctx.windowManager.windowHandleFor(inv.windowId)
@@ -62,7 +62,7 @@ export const diagnosticsPlugin: Plugin = {
       )
       return { ok: true, path: target.filePath }
     })
-    ctx.capabilities.bind('audit.list', async (input) => {
+    ctx.capabilities.bind('audit_list', async (input) => {
       const page = ctx.core.auditLog.readPage(input.limit, {
         ...(input.beforeSeq !== undefined ? { beforeSeq: input.beforeSeq } : {}),
         ...(input.tier !== undefined ? { tier: input.tier } : {}),

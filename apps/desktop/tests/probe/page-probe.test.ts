@@ -838,7 +838,7 @@ describe('ProbeEngine: resolve 可动作性（Shadow DOM 穿透与 checkbox/radi
 })
 
 describe('Probe 安全红线（S1 / I20 / S5 / I22 / DOM Clobbering）', () => {
-  it('page.snapshot 严禁经 node.name 或 node.href 泄漏敏感明文，且 collectLiveSensitiveRects 覆盖 span/div 敏感容器', () => {
+  it('page_snapshot 严禁经 node.name 或 node.href 泄漏敏感明文，且 collectLiveSensitiveRects 覆盖 span/div 敏感容器', () => {
     const { document, window } = createFakeDom()
 
     const cardEditable = document.el('div', {
