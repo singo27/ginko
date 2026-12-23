@@ -3,18 +3,18 @@
 > **定位**：全仓唯一活进度面板——阶段、实测数字、里程碑、技术缺口、演进后置（P）与待测假设（V）。
 > **不管**：契约（`docs/design/`）、决策（`docs/decisions/`）、逐提交流水（见 `git log`）。
 
-最后更新：2026-12-22
+最后更新：2026-12-23
 
 ## 1. 当前状态与可复现数字
 
-**M1（多身份浏览与控制面封板）、M2 纯净开源浏览器底座（Ed25519 签名商店与 CRL、`ginko-pkg://` 隔离容器、伴生 V8 内存护栏与动态网关）及 M3 本机草稿起草/只读试跑（`pkg_draft` / `pkg_trial`）已闭环**，当前发布 `v0.3.0` 开源基线。
+**M1（多身份浏览与控制面封板）、M2 纯净开源浏览器底座（Ed25519 签名商店与 CRL、`ginko-pkg://` 隔离容器、伴生 V8 内存护栏与动态网关）及 M3 本机草稿起草/只读试跑（`pkg_draft` / `pkg_trial`）已闭环**，当前发布 `v0.4.0` 开源基线。
 
 | 维度 | 现行事实 |
 | --- | --- |
 | **能力与工具** | 内置静态 MCP 精确暴露 **50** 工具（外部可见 45 + 伴生专用 5；注册表 **163** 能力，`human-only`/`viewAction` 不可见，`check:caps` 校验）；启用外部插件伴生可按 `${packageId}_*` 动态注册工具 |
 | **宿主与工程** | 纯净浏览器底座单向 monorepo（`apps/{desktop,store-web}` + `packages/{contracts,cordis,browser-core,control-plane}`）；16 常驻插件（8 `required` + 8 `optional`）+ 1 自测插件；Electron Fuses 二进制加固与多架构打包就位；唯一入口 `pnpm run check` |
 | **自测与基准** | `pnpm m1:report --full` → `apps/desktop/test-results/`；无头 `xvfb-run` 三阶段自测（含 `examples/hello-plugin` 动态工具、I21 锁、跨重启决定恢复与 `SIGKILL` 故障恢复）全绿；基线 `readyMs≈167ms`、`lagP99≈11.5ms`、`build≈2.9s` |
-| **SDK 与示例** | `@ginko/contracts` `v0.3.0` 提供零运行时依赖的 ESM+d.ts 协议与清单校验产物；`examples/hello-plugin/hello@1.0.0` 提供零依赖全栈参考实现 |
+| **SDK 与示例** | `@ginko/contracts` `v0.4.0` 提供零运行时依赖的 ESM+d.ts 协议与清单校验产物；`examples/hello-plugin/hello@1.0.0` 提供零依赖全栈参考实现 |
 
 ## 2. 里程碑路线
 

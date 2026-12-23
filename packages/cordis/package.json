@@ -1,7 +1,7 @@
 {
   "name": "@ginko/cordis",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.4.0",
   "license": "MIT",
   "description": "内聚组合运行时（MIT vendored cordisjs/cordis 4.x）：可逆 effect、声明式 inject、服务隔离与类型化事件总线。零 node / electron / vue 依赖。",
   "type": "module",

@@ -2,13 +2,13 @@
  * 产品版本：最近的 git tag（`git describe --tags --abbrev=0`，去掉前导 `v`）。
  *
  * 三个打包脚本与未打包的 main 共用这一份。没有 git / 没有标签时回退调用方给的
- * `fallback`（默认 `0.3.0`，即 `apps/desktop/package.json` 的占位版本）。
+ * `fallback`（默认 `0.4.0`，即 `apps/desktop/package.json` 的占位版本）。
  * 已打包应用不走这里：安装包里没有 `.git`，版本在打包时写进 staging 的 package.json，
  * 运行时读 `app.getVersion()`。
  */
 import { execFileSync } from 'node:child_process'
 
-export const APP_VERSION_FALLBACK = '0.3.0'
+export const APP_VERSION_FALLBACK = '0.4.0'
 const SEMVER_PATTERN = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/
 
 function normalizeSemver(raw) {
