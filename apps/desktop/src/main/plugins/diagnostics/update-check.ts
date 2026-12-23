@@ -14,7 +14,7 @@ import {
   type AppUpdateCheckOutput,
 } from '@ginko/contracts'
 
-export const DEFAULT_APP_UPDATE_ENDPOINT = 'https://api.github.com/repos/ginko-browser/ginko/releases/latest'
+export const DEFAULT_APP_UPDATE_ENDPOINT = 'https://ginko.tapi.fun/releases/latest.json'
 const UPDATE_CHECK_TIMEOUT_MS = 10_000
 const MAX_RELEASE_NOTES_CHARS = 4_000
 
@@ -23,7 +23,7 @@ export type UpdateTrustRoots = Readonly<Record<string, string>>
 export const OFFICIAL_RELEASE_TRUST_ROOTS: UpdateTrustRoots = Object.freeze({
   'ginko-official-2026': [
     '-----BEGIN PUBLIC KEY-----',
-    'MCowBQYDK2VwAyEAtYGKUn5+ZZa/wq4u3d4Deu29lx8q1dHfrPr/+nSrHtw=',
+    'MCowBQYDK2VwAyEAQAK7YFiJle62mNqnVslf5bMQBGjstke91mlKNYb0EtE=',
     '-----END PUBLIC KEY-----',
   ].join('\n'),
 })

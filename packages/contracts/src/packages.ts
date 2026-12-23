@@ -42,10 +42,10 @@ export const PACKAGE_ID_PATTERN = /^[a-z][a-z0-9-]*$/
 export const PACKAGE_SEMVER_PATTERN = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/
 
 /** 默认官方静态托管源根地址（可通过环境变量 `GINKO_PACKAGE_REGISTRY_URL` 覆盖）。 */
-export const DEFAULT_PACKAGE_REGISTRY_URL = 'https://packages.ginko.app/v1'
+export const DEFAULT_PACKAGE_REGISTRY_URL = 'https://ginko.tapi.fun/store/v1'
 
 /** 默认官方网页版商店地址（可通过环境变量 `GINKO_PACKAGE_STORE_WEB_URL` 覆盖）。 */
-export const DEFAULT_PACKAGE_STORE_WEB_URL = 'https://store.ginko.app'
+export const DEFAULT_PACKAGE_STORE_WEB_URL = 'https://ginko.tapi.fun/store'
 
 /** 校验是否为合法包 id。 */
 export function isValidPackageId(id: string): boolean {

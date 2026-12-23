@@ -21,7 +21,7 @@ export const DEV_TRUST_ROOTS_FILE_ENV = 'GINKO_DEV_TRUST_ROOTS_FILE'
 export const OFFICIAL_PACKAGE_TRUST_ROOTS: PackageTrustRoots = Object.freeze({
   'ginko-official-2026': [
     '-----BEGIN PUBLIC KEY-----',
-    'MCowBQYDK2VwAyEAtYGKUn5+ZZa/wq4u3d4Deu29lx8q1dHfrPr/+nSrHtw=',
+    'MCowBQYDK2VwAyEAQAK7YFiJle62mNqnVslf5bMQBGjstke91mlKNYb0EtE=',
     '-----END PUBLIC KEY-----',
   ].join('\n'),
 })

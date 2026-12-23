@@ -12,6 +12,12 @@
  *      确定性打包为 `.gpkg`，生成签名 `.meta.json`、`catalog.json` 与 `catalog.json.sig`。
  *   3. verify-registry --dir <static-out-dir> --pub <public.pem>
  *      离线校验整个静态商店产物的 Ed25519 签名与双哈希完整性。
+ *   4. sign-release --version <semver> --release-url <https-url> --out <latest.json> --key <private.pem>
+ *                   [--key-id ginko-official-2026] [--published-at <iso>] [--notes <text>|--notes-file <path>]
+ *                   [--assets-json <path>]
+ *      生成并签名供桌面端 `app_checkUpdate` 校验的静态客户端更新清单 `latest.json`。
+ *   5. verify-release --file <latest.json> --pub <public.pem>
+ *      离线校验客户端更新清单 `latest.json` 的 Ed25519 签名。
  */
 import { execFileSync } from 'node:child_process'
 import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, sign, verify } from 'node:crypto'
@@ -246,6 +252,16 @@ function canonicalReleaseMetaPayload(meta) {
     schemaVersion: meta.schemaVersion,
     sdk: meta.sdk,
     version: meta.version,
+  }
+  return Buffer.from(JSON.stringify(ordered), 'utf8')
+}
+
+function canonicalAppReleaseUpdatePayload(manifest) {
+  const ordered = {
+    latestVersion: manifest.latestVersion,
+    ...(manifest.notes !== undefined ? { notes: manifest.notes } : {}),
+    ...(manifest.publishedAt !== undefined ? { publishedAt: manifest.publishedAt } : {}),
+    releaseUrl: manifest.releaseUrl,
   }
   return Buffer.from(JSON.stringify(ordered), 'utf8')
 }
@@ -501,11 +517,106 @@ function runVerifyRegistry(flags) {
   )
 }
 
+function runSignRelease(flags) {
+  const rawVersion = (flags.version ?? '').trim().replace(/^v/i, '')
+  if (!SEMVER_PATTERN.test(rawVersion)) {
+    throw new Error(`--version 必须是合法 semver（收到：${flags.version ?? 'empty'}）`)
+  }
+  const rawUrl = (flags['release-url'] ?? '').trim()
+  let parsedUrl
+  try {
+    parsedUrl = new URL(rawUrl)
+  } catch {
+    throw new Error(`--release-url 非法：${rawUrl}`)
+  }
+  const isLoopback = parsedUrl.hostname === '127.0.0.1' || parsedUrl.hostname === 'localhost'
+  if (parsedUrl.protocol !== 'https:' && !(parsedUrl.protocol === 'http:' && isLoopback)) {
+    throw new Error(`--release-url 必须使用 https://（或本机回环 http://）：${rawUrl}`)
+  }
+  const releaseUrl = parsedUrl.toString()
+  const keyPath = flags.key ? resolve(flags.key) : undefined
+  const keyPem = keyPath !== undefined ? readFileSync(keyPath, 'utf8') : process.env['GINKO_PKG_SIGNING_KEY']
+  if (!keyPem) {
+    throw new Error('缺少签名私钥：请传入 --key <private.pem> 或设置环境变量 GINKO_PKG_SIGNING_KEY')
+  }
+  const keyId = (flags['key-id'] ?? 'ginko-official-2026').trim()
+  const publishedAt = (flags['published-at'] ?? new Date().toISOString()).trim()
+  const rawNotes = flags['notes-file']
+    ? readFileSync(resolve(flags['notes-file']), 'utf8')
+    : typeof flags.notes === 'string'
+      ? flags.notes
+      : ''
+  const notes = rawNotes.trim() !== '' ? rawNotes.trim().slice(0, 4_000) : undefined
+  const assets = flags['assets-json'] ? JSON.parse(readFileSync(resolve(flags['assets-json']), 'utf8')) : undefined
+  if (assets !== undefined && !Array.isArray(assets)) {
+    throw new Error('--assets-json 内容必须是 JSON 数组')
+  }
+
+  const payload = {
+    latestVersion: rawVersion,
+    releaseUrl,
+    ...(publishedAt !== '' ? { publishedAt } : {}),
+    ...(notes !== undefined ? { notes } : {}),
+  }
+  const privateKey = createPrivateKey(keyPem)
+  const signature = sign(null, canonicalAppReleaseUpdatePayload(payload), privateKey).toString('base64')
+  const manifest = {
+    ...payload,
+    ...(assets !== undefined ? { assets } : {}),
+    signature: {
+      algorithm: 'ed25519',
+      keyId,
+      signature,
+    },
+  }
+  const outFile = resolve(flags.out ?? join(ROOT, 'dist-registry/releases/latest.json'))
+  mkdirSync(dirname(outFile), { recursive: true })
+  writeFileSync(outFile, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8')
+  console.log(`pkg-tool sign-release: 已签名 v${rawVersion} 更新清单（keyId=${keyId}）→ ${outFile}`)
+}
+
+function runVerifyRelease(flags) {
+  const file = resolve(flags.file ?? join(ROOT, 'dist-registry/releases/latest.json'))
+  const pubPem = readFileSync(resolve(flags.pub), 'utf8')
+  const pubKey = createPublicKey(pubPem)
+  const body = JSON.parse(readFileSync(file, 'utf8'))
+  const latestVersion = String(body.latestVersion ?? '')
+    .trim()
+    .replace(/^v/i, '')
+  if (!SEMVER_PATTERN.test(latestVersion)) throw new Error(`latest.json 版本号非法：${body.latestVersion}`)
+  const releaseUrl = new URL(String(body.releaseUrl ?? '').trim()).toString()
+  const publishedAt =
+    typeof body.publishedAt === 'string' && body.publishedAt.trim() !== '' ? body.publishedAt.trim() : undefined
+  const notes =
+    typeof body.notes === 'string' && body.notes.trim() !== '' ? body.notes.trim().slice(0, 4_000) : undefined
+  const sig = body.signature
+  if (!sig || sig.algorithm !== 'ed25519' || typeof sig.signature !== 'string') {
+    throw new Error('latest.json 缺少合法 ed25519 signature 字段')
+  }
+  const ok = verify(
+    null,
+    canonicalAppReleaseUpdatePayload({
+      latestVersion,
+      releaseUrl,
+      ...(publishedAt !== undefined ? { publishedAt } : {}),
+      ...(notes !== undefined ? { notes } : {}),
+    }),
+    pubKey,
+    Buffer.from(sig.signature, 'base64'),
+  )
+  if (!ok) throw new Error('latest.json Ed25519 签名校验失败')
+  console.log(`pkg-tool verify-release: ok（latestVersion=${latestVersion}, keyId=${sig.keyId}）`)
+}
+
 const { command, flags } = parseArgs(process.argv.slice(2))
 if (command === 'keygen') runKeygen(flags)
 else if (command === 'build-registry') runBuildRegistry(flags)
 else if (command === 'verify-registry') runVerifyRegistry(flags)
+else if (command === 'sign-release') runSignRelease(flags)
+else if (command === 'verify-release') runVerifyRelease(flags)
 else {
-  console.error('用法：node scripts/pkg-tool.mjs <keygen|build-registry|verify-registry> ...')
+  console.error(
+    '用法：node scripts/pkg-tool.mjs <keygen|build-registry|verify-registry|sign-release|verify-release> ...',
+  )
   process.exit(1)
 }
