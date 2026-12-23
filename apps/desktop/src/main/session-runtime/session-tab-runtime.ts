@@ -208,6 +208,14 @@ export class SessionTabRuntime {
     this.registerOrder(sessionId, entry.tabId)
     this.wirePageEvents(entry, session.name)
     const requestedUrl = url === '' || url === 'about:blank' ? null : url
+    if (
+      requestedUrl !== null &&
+      this.deps.isStartPageUrl?.(requestedUrl) !== true &&
+      this.deps.isInternalPageUrl?.(requestedUrl) !== true
+    ) {
+      // 在异步 did-navigate / did-fail-load 返回前先写入外部目标地址，防止恢复期立刻 persistOpenTabs + SIGKILL 把活动标签洗成 about:blank。
+      entry.url = requestedUrl
+    }
     if (options.activate !== false) {
       this.activateTab(entry.tabId)
       // 纯新建空白标签：焦点交给地址栏（Cmd+T 后直接打字就能搜索 / 输网址）。
