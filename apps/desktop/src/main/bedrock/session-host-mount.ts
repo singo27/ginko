@@ -14,7 +14,7 @@ import {
 import type { Session as ElectronSession } from 'electron'
 import { runSystemEventFrame } from '../event/cause'
 import { logRecord } from '../diagnostics'
-import { applyProxySinkhole, PROXY_SINKHOLE, toElectronProxy } from './tab-summary'
+import { applyProxySinkhole, PROXY_SINKHOLE, readSpellcheckPreference, toElectronProxy } from './tab-summary'
 import type { SessionCreateInputLite, SessionHostService } from './types'
 
 export type ProxySession = {
@@ -219,6 +219,13 @@ export async function ensurePartitionOf(
       ),
     )
     const electronSession = mounted.electronSession as unknown as ElectronSession
+    const projection = typeof ctx.get === 'function' ? ctx.get('projection') : ctx.projection
+    const spellcheckEnabled = readSpellcheckPreference(
+      projection?.getPreferences?.() ?? ctx.core?.store?.getSetting?.('preferences'),
+    )
+    ;(
+      electronSession as ElectronSession & { setSpellCheckerEnabled?: (value: boolean) => void }
+    ).setSpellCheckerEnabled?.(spellcheckEnabled)
     host.electronSessions.set(session.id, electronSession)
     wireWillDownloadOf(host, ctx, session.id, electronSession as unknown as ProxySession)
     host.tabGuard?.trackSession(electronSession)

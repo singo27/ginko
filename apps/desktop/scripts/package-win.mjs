@@ -1,39 +1,32 @@
 #!/usr/bin/env node
 /**
- * Windows 安装包（本机手动执行；不进 CI，见 README「质量门禁」）。
+ * Windows 安装包（支持 `--arch x64|arm64`、Electron Fuses V1 安全固化与可选 Authenticode 代码签名）。
  *
- * 目标：NSIS x64 安装器 + portable 单文件，二者都走与 Linux / macOS 同一套纯净底座 staging 口径
+ * 目标：NSIS 安装器 + portable 单文件，二者都走与 Linux / macOS 同一套纯净底座 staging 口径
  * （决策 0064 / 0066）：`dist/` + 干净 package.json（零第三方原生依赖、零内置平台包），
- * 详见 `scripts/package-staging.mjs` 文件头。
- *
- * ## 平台限制（本脚本会显式拒绝，绝不静默产出坏包）
- *
- * - **推荐**：在 Windows x64 真机上执行 `pnpm install && pnpm run dist:win`，直接取用本机 Electron
- *   发行版（`electronDist`）。
- * - **Linux / macOS 交叉打包**：electron-builder 生成 Windows 可执行文件需要 **wine**
- *   （rcedit 改图标 / 版本资源，NSIS 也依赖它），首次运行还会联网下载 NSIS / winCodeSign /
- *   Electron win32 发行版。缺 wine 时脚本直接报错退出。
+ * 并在 Authenticode 签名与 NSIS 封装前经 `electron-fuses.mjs`（`afterPack`）锁死安全 Fuses。
  *
  * 用法：
- *   node scripts/package-win.mjs                # 先构建再打包，版本取最近 git tag
- *   node scripts/package-win.mjs --skip-build   # 复用现有 dist/
- *   node scripts/package-win.mjs --version 0.2.0-alpha.1
- * 产物：apps/desktop/release/Ginko-<version>-x64-setup.exe（NSIS）
- *       apps/desktop/release/Ginko-<version>-x64-portable.exe（portable）
+ *   node scripts/package-win.mjs                  # 先构建再打包（默认 x64），版本取最近 git tag
+ *   node scripts/package-win.mjs --arch arm64     # 指定目标架构（x64 | arm64）
+ *   node scripts/package-win.mjs --skip-build     # 复用现有 dist/
+ *   node scripts/package-win.mjs --version 0.3.0
+ * 产物：apps/desktop/release/Ginko-<version>-<arch>-setup.exe（NSIS）
+ *       apps/desktop/release/Ginko-<version>-<arch>-portable.exe（portable）
  *
- * 打包后校验：经 `verifyPackagedDesktopRuntime` 确认 `win-unpacked/resources` 下 `app.asar` 与
- * `ginko-mcp.cjs` 完整、零第三方原生模块残留且可选资产齐全。
+ * 代码签名：当配置了 `WIN_CSC_LINK` 或 `CSC_LINK`（及可选密码 `WIN_CSC_KEY_PASSWORD` / `CSC_KEY_PASSWORD`）时，
+ * 自动启用 SHA-256 Authenticode 签名；未配置时干净回退至无签名打包。
  */
 import { spawnSync } from 'node:child_process'
 import {
   chmodSync,
+  copyFileSync,
   cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
-  copyFileSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -42,11 +35,15 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { verifyPackagedElectronFuses } from './electron-fuses.mjs'
 import {
   ensureElectronDist,
   findUnpackedResourcesDir,
   officialPackagesExtraResources,
   resolveElectronBuilderCli,
+  resolveTargetArch,
+  resolveWindowsSigningConfig,
+  shouldUseLocalElectronDist,
   stageLegalFiles,
   trayIconExtraResource,
   verifyExtraResourcesCopied,
@@ -59,8 +56,6 @@ const distDir = join(desktopRoot, 'dist')
 const outDir = join(desktopRoot, 'release')
 const pkg = JSON.parse(readFileSync(join(desktopRoot, 'package.json'), 'utf8'))
 const electronVersion = String(pkg.devDependencies?.electron ?? '').replace(/^[~^]/, '')
-/** Windows 包固定 x64（NSIS 目标架构；不随构建机 arch 漂移）。 */
-const packageTarget = { platform: 'win32', arch: 'x64', label: 'win32-x64' }
 
 const argv = process.argv.slice(2)
 const flag = (name) => argv.includes(`--${name}`)
@@ -85,6 +80,18 @@ function commandAvailable(command) {
   return probe.error === undefined || probe.error.code !== 'ENOENT'
 }
 
+let arch
+try {
+  arch = resolveTargetArch({
+    explicit: value('arch'),
+    defaultArch: process.platform === 'win32' && process.arch === 'arm64' ? 'arm64' : 'x64',
+  })
+} catch (error) {
+  fail(error instanceof Error ? error.message : String(error))
+}
+const packageTarget = { platform: 'win32', arch, label: `win32-${arch}` }
+const winSigning = resolveWindowsSigningConfig(process.env)
+
 if (electronVersion === '') fail('apps/desktop/package.json 缺少 devDependencies.electron')
 let builderCli
 try {
@@ -101,7 +108,7 @@ const crossBuild = process.platform !== 'win32'
 if (crossBuild && !commandAvailable('wine') && !commandAvailable('wine64')) {
   fail(
     '在非 Windows 环境打 Windows 安装包需要 wine（electron-builder 用 rcedit / NSIS 处理 exe 资源），本机未找到 wine。\n' +
-      '  - 推荐：在 Windows x64 真机上执行 pnpm install && pnpm run dist:win；\n' +
+      '  - 推荐：在 Windows 真机上执行 pnpm install && pnpm run dist:win；\n' +
       '  - 或者：在 Linux 安装 wine 后重试（首次还会联网下载 NSIS / winCodeSign / Electron win32 发行版）。\n' +
       '  未产出任何安装包。',
   )
@@ -133,10 +140,13 @@ for (const required of [
 const version = resolveAppVersion({
   cwd: desktopRoot,
   explicit: value('version'),
-  fallback: String(pkg.version ?? '0.0.1'),
+  fallback: String(pkg.version ?? '0.3.0'),
 })
 const stage = mkdtempSync(join(tmpdir(), 'ginko-win-'))
-console.log(`[win] version=${version} electron=${electronVersion} target=${packageTarget.label} stage=${stage}`)
+console.log(
+  `[win] version=${version} electron=${electronVersion} target=${packageTarget.label} ` +
+    `authenticode=${winSigning.enabled ? winSigning.source : 'off'} stage=${stage}`,
+)
 
 try {
   const distStage = join(stage, 'dist')
@@ -188,11 +198,10 @@ try {
   }
 
   /**
-   * `electronDist` 只能在本机就是「Windows x64」时复用：那才是 win32-x64 的 Electron；
-   * 交叉打包必须让 electron-builder 自己下载 win32 发行版，否则会把 Linux/mac 二进制
-   * 当 Windows app 打进 NSIS（装出来直接起不来）。
+   * `electronDist` 只能在本机 OS 与架构均等于目标（`win32` + `arch`）时复用；
+   * 交叉或跨架构打包必须让 electron-builder 自己下载对应发行版。
    */
-  const useLocalElectronDist = process.platform === 'win32' && process.arch === 'x64'
+  const useLocalElectronDist = shouldUseLocalElectronDist({ targetPlatform: 'win32', targetArch: arch })
   let localElectronDist
   if (useLocalElectronDist) {
     try {
@@ -217,6 +226,7 @@ try {
     ],
     electronVersion,
     ...(localElectronDist ? { electronDist: localElectronDist } : {}),
+    afterPack: join(desktopRoot, 'scripts', 'electron-fuses.mjs'),
     directories: { output: 'release', buildResources: join(stage, 'build') },
     files: ['dist/**/*', 'package.json', 'LICENSE', 'THIRD_PARTY_NOTICES.txt'],
     asar: true,
@@ -227,11 +237,13 @@ try {
     buildDependenciesFromSource: false,
     win: {
       target: [
-        { target: 'nsis', arch: ['x64'] },
-        { target: 'portable', arch: ['x64'] },
+        { target: 'nsis', arch: [arch] },
+        { target: 'portable', arch: [arch] },
       ],
       icon: join(stage, 'build', 'icon.ico'),
       artifactName: 'Ginko-${version}-${arch}.${ext}',
+      signExecutable: winSigning.signExecutable,
+      ...(winSigning.signtoolOptions ? { signtoolOptions: winSigning.signtoolOptions } : {}),
     },
     nsis: {
       oneClick: false,
@@ -249,13 +261,11 @@ try {
 
   const result = spawnSync(
     process.execPath,
-    // 目标（nsis / portable / x64）由上面的 builderConfig.win.target 声明，CLI 只选平台，
-    // 避免两处列表漂移。
-    [builderCli, '--win', '--publish', 'never', '--config', join(stage, 'electron-builder.json')],
+    [builderCli, '--win', `--${arch}`, '--publish', 'never', '--config', join(stage, 'electron-builder.json')],
     {
       cwd: stage,
       stdio: 'inherit',
-      env: process.env,
+      env: winSigning.builderEnv,
     },
   )
   if (result.status !== 0) {
@@ -273,8 +283,15 @@ try {
       log: (message) => console.log(`[win] ${message}`),
     })
     verifyExtraResourcesCopied({ resourcesDir: unpackedResources, extraResources })
+    verifyPackagedElectronFuses({
+      targetPath: dirname(unpackedResources),
+      platform: 'win32',
+      executableName: 'ginko',
+      productName: 'Ginko',
+      log: (message) => console.log(`[win] ${message}`),
+    })
   } catch (error) {
-    fail(`底座 / 资源产物校验失败：${error instanceof Error ? error.message : String(error)}`)
+    fail(`底座 / 资源 / Fuses 产物校验失败：${error instanceof Error ? error.message : String(error)}`)
   }
 
   const installers = readdirSync(join(stage, 'release')).filter((name) => name.endsWith('.exe'))
@@ -298,7 +315,9 @@ try {
         artifacts: copied,
         version,
         electronVersion,
+        arch,
         target: packageTarget.label,
+        authenticode: winSigning.enabled,
         crossBuild,
       },
       null,

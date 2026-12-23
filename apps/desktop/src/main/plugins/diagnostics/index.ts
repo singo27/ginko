@@ -1,5 +1,5 @@
 /**
- * Tier B `diagnostics`：渲染错误上报、诊断查询/导出、审计时间线（4 条能力）。
+ * Tier B `diagnostics`：渲染错误上报、诊断查询/导出、审计时间线与按需客户端更新检查（5 条能力）。
  */
 import { app, dialog, type BrowserWindow } from 'electron'
 import { writeFileSync } from 'node:fs'
@@ -8,11 +8,15 @@ import type { Context, Plugin } from '@ginko/cordis'
 import { GinkoError } from '@ginko/browser-core'
 import type { CommandName } from '@ginko/contracts'
 import { logRecord } from '../../diagnostics'
+import { checkHostAppUpdate, type DiagnosticsUpdateConfig } from './update-check'
+
+export type { DiagnosticsUpdateConfig } from './update-check'
 
 export const DIAGNOSTICS_CAPABILITIES: readonly CommandName[] = [
   'shell_reportError',
   'diagnostic_query',
   'diagnostic_export',
+  'app_checkUpdate',
   'audit_list',
 ]
 
@@ -20,10 +24,10 @@ function downloadsDirectory(ctx: Context): string {
   return typeof app?.getPath === 'function' ? app.getPath('downloads') : join(ctx.core.paths.userDataDir, 'downloads')
 }
 
-export const diagnosticsPlugin: Plugin = {
+export const diagnosticsPlugin: Plugin.Object<DiagnosticsUpdateConfig | undefined> = {
   name: 'diagnostics',
   inject: ['core', 'capabilities', 'windowManager'],
-  apply(ctx: Context) {
+  apply(ctx: Context, config) {
     ctx.capabilities.bind('shell_reportError', (input, inv) => {
       ctx.core.logger?.write(
         logRecord(
@@ -62,6 +66,7 @@ export const diagnosticsPlugin: Plugin = {
       )
       return { ok: true, path: target.filePath }
     })
+    ctx.capabilities.bind('app_checkUpdate', async (input) => checkHostAppUpdate(ctx.core.appVersion, input, config))
     ctx.capabilities.bind('audit_list', async (input) => {
       const page = ctx.core.auditLog.readPage(input.limit, {
         ...(input.beforeSeq !== undefined ? { beforeSeq: input.beforeSeq } : {}),

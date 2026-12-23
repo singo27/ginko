@@ -19,6 +19,7 @@ import type {
   PlatformPackageDisplayPortal,
   PlatformPackageDisplayScript,
 } from './platform-package'
+import type { SkillSummary } from './skills'
 
 /** 平台包 id（小写字母开头，允许小写字母、数字与连字符）。 */
 export type PlatformPackageId = string
@@ -103,6 +104,14 @@ export type StorePackageEntry = {
   versions: readonly StoreVersionEntry[]
 }
 
+/** 随商店目录一并 Ed25519 签名的吊销条目（CRL：省略 `version` 表示吊销该包全部版本）。 */
+export type StoreRevokedEntry = {
+  id: PlatformPackageId
+  version?: string
+  reason: string
+  revokedAt: string
+}
+
 /** 官方静态源 `catalog.json` 载荷。 */
 export type StoreCatalog = {
   schemaVersion: 1
@@ -110,6 +119,23 @@ export type StoreCatalog = {
   seq: number
   publishedAt: string
   packages: readonly StorePackageEntry[]
+  /** 可选：随目录一并 Ed25519 签名的吊销列表（CRL）。 */
+  revoked?: readonly StoreRevokedEntry[]
+}
+
+/** 查询指定 `packageId`（及可选具体 `version`）是否命中签名目录吊销列表（CRL）。 */
+export function findRevokedCatalogEntry(
+  catalog: Pick<StoreCatalog, 'revoked'> | undefined,
+  packageId: string,
+  version?: string,
+): StoreRevokedEntry | undefined {
+  if (catalog?.revoked === undefined) return undefined
+  for (const entry of catalog.revoked) {
+    if (entry.id !== packageId) continue
+    if (entry.version === undefined) return entry
+    if (version !== undefined && entry.version === version) return entry
+  }
+  return undefined
 }
 
 /** 已安装平台包快照投影（由 main 读取 `<userData>/packages/` + `registry.json` v2 投影）。 */
@@ -222,4 +248,100 @@ export function normalizeStartedPackageIds(value: unknown, allowedIds?: Readonly
     started.add(item)
   }
   return [...started].sort()
+}
+
+/** 客户端版本更新按需检查入参（零后台遥测，仅显式调用时请求）。 */
+export type AppUpdateCheckInput = {
+  /** 可选：覆盖更新清单或 GitHub Releases 检查端点（仅允许 https:// 或本机回环 http://127.0.0.1 / localhost）。 */
+  endpointUrl?: string
+}
+
+/** 客户端版本更新按需检查结果。 */
+export type AppUpdateCheckOutput = {
+  currentVersion: string
+  latestVersion: string
+  updateAvailable: boolean
+  releaseUrl: string
+  notes?: string
+}
+
+/** M3 本地草稿随包 `0032` P2 技能模板入参。 */
+export type PackageDraftSkillInput = {
+  slug?: string
+  name?: string
+  whenToUse?: string
+  avoidWhen?: string
+  tools?: readonly string[]
+  samplePrompts?: readonly string[]
+  body?: string
+}
+
+/** `pkg_draft`：在 `<userData>/drafts/<packageId>/` 起草或更新本地插件草稿入参。 */
+export type PackageDraftInput = {
+  packageId: PlatformPackageId
+  version?: string
+  name?: string
+  shortBadge?: string
+  accent?: PackageAccent
+  category?: PackageCategory
+  description?: string
+  origins?: readonly string[]
+  permissions?: readonly ScriptPermission[]
+  downloadHosts?: readonly string[]
+  manifest?: Record<string, unknown>
+  endpoints?: readonly Record<string, unknown>[]
+  schemas?: Readonly<Record<string, Record<string, unknown>>>
+  skill?: PackageDraftSkillInput
+  overwrite?: boolean
+}
+
+/** `pkg_draft` 返回结果。 */
+export type PackageDraftOutput = {
+  ok: true
+  packageId: PlatformPackageId
+  version: string
+  draftDir: string
+  files: string[]
+  skillId: string
+  hash: string
+}
+
+/** `pkg_trial`：对 `<userData>/drafts/<packageId>/` 执行只读校验与权限 Diff 试跑入参。 */
+export type PackageTrialInput = {
+  packageId: PlatformPackageId
+  /** 可选：按只读 `endpointId` 传入样本响应载荷，执行离线 `response.schema` 校验试跑。 */
+  dryRunSamples?: Readonly<Record<string, unknown>>
+}
+
+export type PackageTrialIssueStage = 'tree' | 'manifest' | 'endpoints' | 'content' | 'skills' | 'dry-run'
+
+export type PackageTrialIssue = {
+  stage: PackageTrialIssueStage
+  message: string
+  path?: string
+}
+
+export type PackageTrialDryRunResult = {
+  endpointId: string
+  schemaPath?: string
+  ok: boolean
+  error?: string
+}
+
+/** `pkg_trial` 返回结果（绝不将未签名草稿写入 `<userData>/packages/`，守 I24）。 */
+export type PackageTrialOutput = {
+  ok: true
+  valid: boolean
+  packageId: PlatformPackageId
+  version?: string
+  draftDir: string
+  hash?: string
+  installedToProduction: false
+  issues: PackageTrialIssue[]
+  skills: SkillSummary[]
+  endpointCount: number
+  readEndpointIds: string[]
+  writeEndpointIds: string[]
+  dryRunResults: PackageTrialDryRunResult[]
+  diff?: PackagePermissionDiff
 }

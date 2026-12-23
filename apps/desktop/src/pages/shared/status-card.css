@@ -73,6 +73,34 @@ body.status-page {
   color: var(--muted);
 }
 
+.status-guidance {
+  margin: 14px 0 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--well);
+}
+
+.status-guidance-title {
+  margin: 0 0 6px;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.status-guidance-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--secondary);
+}
+
+.status-guidance-list li + li {
+  margin-top: 3px;
+}
+
 .status-actions {
   display: flex;
   flex-wrap: wrap;

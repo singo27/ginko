@@ -20,6 +20,7 @@ export {
   originOf,
   permissionLabel,
   readHomeUrl,
+  readSpellcheckPreference,
   readUiScale,
   safeOrigin,
   applyProxySinkhole,

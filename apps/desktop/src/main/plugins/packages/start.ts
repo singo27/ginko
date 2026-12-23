@@ -9,6 +9,7 @@ import { join } from 'node:path'
 import type { Context } from '@ginko/cordis'
 import { GinkoError } from '@ginko/browser-core'
 import { compareSemver, type GraphIssue } from '@ginko/contracts'
+import { assertPackageNotRevoked, readCachedCatalogForCrl } from './crl'
 import { loadPackageDirectory, parsePackageDirectoryName, PackageLoadError, type LoadedPackage } from './loader'
 import {
   activeVersionFor,
@@ -84,6 +85,8 @@ export async function startPackageFromDisk(
   if (target === undefined) return undefined
 
   const { loaded, registry } = target
+  const cachedCatalog = await readCachedCatalogForCrl(packagesRoot(ctx))
+  assertPackageNotRevoked(cachedCatalog, loaded.manifest.id, loaded.manifest.version)
   const started = await runtime.start(loaded, readyExternalKeys())
   if (!started.ok) throw toPackageGraphError(id, started.issues)
 

@@ -19,6 +19,7 @@ import type {
   EffectiveTheme,
   FindStateView,
   FocusOwner,
+  InstalledPackageView,
   InvokeResult,
   MirrorFrame,
   NoticeEvent,
@@ -341,6 +342,9 @@ export const useShellStore = defineStore('shell', {
     overlaySessions: [] as SessionSummary[],
     overlayActiveSessionId: null as string | null,
     overlayActiveTab: null as TabSummary | null,
+    overlayTabs: [] as TabSummary[],
+    overlayStartedPackageIds: [] as string[],
+    overlayInstalledPackages: [] as InstalledPackageView[],
     overlayPlatform: 'macos' as 'macos' | 'windows' | 'linux',
     overlayMcpSocketPath: '',
     overlayMcpBridgePath: '',
@@ -362,7 +366,7 @@ export const useShellStore = defineStore('shell', {
       return sessions.find((session) => session.id === id) ?? null
     },
     tabs(state) {
-      return state.snapshot?.window.tabs ?? []
+      return state.snapshot?.window.tabs ?? state.overlayTabs
     },
     activeTab(state) {
       if (state.snapshot === null) return state.overlayActiveTab
@@ -400,13 +404,13 @@ export const useShellStore = defineStore('shell', {
       return state.snapshot?.app.platform ?? 'macos'
     },
     installedPackages(state) {
-      return state.snapshot?.app.installedPackages ?? []
+      return state.snapshot?.app.installedPackages ?? state.overlayInstalledPackages
     },
     packageStore(state) {
       return state.snapshot?.app.packageStore ?? null
     },
     startedPackageIds(state) {
-      return state.snapshot?.app.startedPackageIds ?? []
+      return state.snapshot?.app.startedPackageIds ?? state.overlayStartedPackageIds
     },
     /** 运行中的平台包图（配置态看 `startedPackageIds`，运行态看这里；两者差集即 degraded）。 */
     packageGraphs(state) {
@@ -464,6 +468,13 @@ export const useShellStore = defineStore('shell', {
           (item) => String(item['id'] ?? ''),
         ) as unknown as SessionSummary[]
         this.overlayActiveSessionId = projection.activeSessionId
+        this.overlayTabs = shareKeyedList(
+          this.overlayTabs as unknown as Array<Record<string, unknown>>,
+          (projection.tabs ?? []) as unknown as Array<Record<string, unknown>>,
+          (item) => String(item['tabId'] ?? ''),
+        ) as unknown as TabSummary[]
+        this.overlayStartedPackageIds = [...(projection.startedPackageIds ?? [])]
+        this.overlayInstalledPackages = [...(projection.installedPackages ?? [])]
         this.overlayActiveTab =
           projection.activeTab !== null
             ? this.overlayActiveTab !== null &&
@@ -822,6 +833,20 @@ export const useShellStore = defineStore('shell', {
     },
     async closeIdentitySwitcher(): Promise<void> {
       await this.closeSurfaceByKey('identity-switcher')
+    },
+    async openCommandPalette(): Promise<void> {
+      await this.openIdentitySwitcher()
+    },
+    async closeCommandPalette(): Promise<void> {
+      await this.closeIdentitySwitcher()
+    },
+    async toggleCommandPalette(): Promise<void> {
+      const existing = this.ui.surfaces.find((surface) => surface.content.key === 'identity-switcher')
+      if (existing !== undefined) {
+        await this.closeSurface(existing.surfaceId)
+        return
+      }
+      await this.openIdentitySwitcher()
     },
     async openIdentityEditor(mode: 'create' | 'edit', sessionId?: string): Promise<void> {
       await this.openSurface({

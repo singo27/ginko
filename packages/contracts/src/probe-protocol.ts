@@ -31,6 +31,8 @@ export const MAX_PROBE_FRAMES = 16
 export const MAX_PROBE_FRAME_DEPTH = 4
 /** 单子帧最佳努力超时毫秒数（避免慢第三方子帧拖垮整页；决策 `0059` / `control-plane.md` §9）。 */
 export const SUBFRAME_PROBE_TIMEOUT_MS = 1_500
+/** 单标签 / 单帧增量快照环形缓存最大保留快照数（跨文档导航或标签销毁即清空）。 */
+export const SNAPSHOT_RING_CACHE_SIZE = 4
 
 export const PROBE_REQUEST_CHANNEL = 'ginko:probe:request'
 export const PROBE_RESPONSE_CHANNEL = 'ginko:probe:response'
@@ -88,20 +90,28 @@ export type PasswordPageCommand =
       enabled: boolean
     }
 
+export type ProbeSnapshotOptions = {
+  maxNodes?: number
+  maxChars?: number
+  mode?: 'interactive' | 'full'
+  /** 可选子树根引用（主帧 `<docGen>:e<N>` 或子帧 `f<id>:<docGen>:e<N>`；无效或过期时返回 `NOT_FOUND` / `STALE_REF`）。 */
+  rootRef?: string
+  /** 可选子树最大遍历深度（正整数，>= 1）；触顶未展开的直接子元素数记入 `truncatedChildren`。 */
+  maxDepth?: number
+  /** 可选增量快照基准 ID；同文档代次命中环存时返回紧凑 `diff`（省略未变化节点体），未命中时回退全量并附 `diffFallbackReason`。 */
+  sinceSnapshotId?: string
+  /** 增量快照守卫（见 `docs/design/02-control/mcp-protocol.md` §3.3）：仅当 `sinceDocGen` 与 `sinceEpoch` 匹配当前帧缓存时返回 `unchanged` / 按需返回 `diff`。 */
+  sinceDocGen?: string
+  sinceEpoch?: number
+  /** 是否在脏 DOM 变更时额外计算并附带 `diff` 字段（默认 `false`，避免全量重扫时经 IPC 重复传输变更节点）。 */
+  includeDiff?: boolean
+}
+
 export type ProbeRequest =
   | {
       requestId: string
       kind: 'snapshot'
-      options?: {
-        maxNodes?: number
-        maxChars?: number
-        mode?: 'interactive' | 'full'
-        /** 增量快照守卫（见 `docs/design/02-control/mcp-protocol.md` §3.3）：仅当 `sinceDocGen` 与 `sinceEpoch` 匹配当前帧缓存时返回 `unchanged` / 按需返回 `diff`。 */
-        sinceDocGen?: string
-        sinceEpoch?: number
-        /** 是否在脏 DOM 变更时额外计算并附带 `diff` 字段（默认 `false`，避免全量重扫时经 IPC 重复传输变更节点）。 */
-        includeDiff?: boolean
-      }
+      options?: ProbeSnapshotOptions
     }
   | { requestId: string; kind: 'ping' }
   /**
@@ -178,6 +188,8 @@ export type ProbeSnapshotNode = {
   nth?: number
   /** 所属子帧标识（主帧省略，子帧为 `f<frameTreeNodeId>`；决策 `0059`）。 */
   frameId?: string
+  /** 当 `maxDepth` 限制遍历深度时，该节点下被截断未展开的直接子元素数量（仅 > 0 时填充）。 */
+  truncatedChildren?: number
 }
 
 /** 多帧聚合结果中的单帧摘要（主帧 + 活子帧 / 跳过子帧；决策 `0059`）。 */
@@ -190,13 +202,19 @@ export type ProbeFrameInfo = {
   skippedReason?: 'timeout' | 'detached' | 'hidden' | 'limit'
 }
 
+export type ProbeSnapshotDiffFallbackReason = 'base_not_found' | 'navigated'
+
 export type ProbeSnapshotDiff = {
+  baseSnapshotId: string
   added: ProbeSnapshotNode[]
-  updated: ProbeSnapshotNode[]
   removed: string[]
+  changed: ProbeSnapshotNode[]
+  unchangedCount: number
 }
 
 export type ProbeSnapshot = {
+  /** 单调快照标识（格式 `<docGen>:s<seq>`），供后续 `sinceSnapshotId` 增量对比引用。 */
+  snapshotId?: string
   docGen: string
   url: string
   origin: string
@@ -206,12 +224,16 @@ export type ProbeSnapshot = {
   frames?: ProbeFrameInfo[]
   truncated: boolean
   omitted: { nodes: number; chars: number }
+  /** 当 `maxDepth` 限制遍历深度时，全树触顶未展开的直接子元素总数（仅 > 0 时填充）。 */
+  truncatedChildren?: number
   /** 单调快照代次（见 `docs/design/02-control/mcp-protocol.md` §3.3）：DOM 变更产生新快照时递增，供增量缓存校验。 */
   snapshotEpoch?: number
   /** 为 `true` 时表示相对 `sinceDocGen + sinceEpoch` 未变化，`nodes` 省略以节省 IPC 序列化开销。 */
   unchanged?: boolean
-  /** 当携带匹配 `sinceDocGen + sinceEpoch` 且 DOM 发生局部变更时附带的增量节点差异。 */
+  /** 当携带匹配 `sinceSnapshotId`（或内部 `sinceDocGen + sinceEpoch`）时附带的紧凑增量差异。 */
   diff?: ProbeSnapshotDiff
+  /** 当携带 `sinceSnapshotId` 但未命中环存（已淘汰或已跨文档导航）时的全量降级原因。 */
+  diffFallbackReason?: ProbeSnapshotDiffFallbackReason
 }
 
 export type ProbeSensitiveRects = {
@@ -314,13 +336,80 @@ export type ProbeResult =
   | ProbeDiscardCheckResult
   | { docGen: string }
 
+export type ProbeErrorCode = 'INVALID_INPUT' | 'NOT_FOUND' | 'STALE_REF' | 'STAGE_UNAVAILABLE'
+
 export type ProbeResponse =
   | {
       requestId: string
       ok: true
       result: ProbeResult
     }
-  | { requestId: string; ok: false; error: string }
+  | { requestId: string; ok: false; error: string; errorCode?: ProbeErrorCode }
+
+const SNAPSHOT_ID_RE = /^([^:\s]+):s([1-9]\d*)$/
+
+/**
+ * 从标准 `snapshotId`（`<docGen>:s<seq>`）提取所属文档代次 `docGen`；格式不符返回 `null`。
+ */
+export function parseSnapshotIdDocGen(snapshotId: string): string | null {
+  const match = SNAPSHOT_ID_RE.exec(snapshotId.trim())
+  return match?.[1] ?? null
+}
+
+/** 比较两个脱敏快照节点在全部可见结构/状态属性上是否恒等。 */
+export function sameSnapshotNode(a: ProbeSnapshotNode, b: ProbeSnapshotNode): boolean {
+  return (
+    a.ref === b.ref &&
+    a.tag === b.tag &&
+    a.role === b.role &&
+    a.name === b.name &&
+    a.value === b.value &&
+    a.sensitivity === b.sensitivity &&
+    a.href === b.href &&
+    a.disabled === b.disabled &&
+    a.checked === b.checked &&
+    a.nth === b.nth &&
+    a.frameId === b.frameId &&
+    a.truncatedChildren === b.truncatedChildren
+  )
+}
+
+/**
+ * 计算当前完整脱敏节点集相对基准快照 `prevByRef` 的紧凑增量差异。
+ * 基准与新快照均已完成 `S1/I20` 敏感输入 `[REDACTED]` 脱敏，绝不透出敏感明文。
+ */
+export function computeIncrementalSnapshotDiff(
+  baseSnapshotId: string,
+  prevByRef: ReadonlyMap<string, ProbeSnapshotNode>,
+  nextNodes: readonly ProbeSnapshotNode[],
+): ProbeSnapshotDiff {
+  const added: ProbeSnapshotNode[] = []
+  const changed: ProbeSnapshotNode[] = []
+  let unchangedCount = 0
+  const seen = new Set<string>()
+  for (const node of nextNodes) {
+    seen.add(node.ref)
+    const prev = prevByRef.get(node.ref)
+    if (prev === undefined) {
+      added.push(node)
+    } else if (!sameSnapshotNode(prev, node)) {
+      changed.push(node)
+    } else {
+      unchangedCount += 1
+    }
+  }
+  const removed: string[] = []
+  for (const ref of prevByRef.keys()) {
+    if (!seen.has(ref)) removed.push(ref)
+  }
+  return {
+    baseSnapshotId,
+    added,
+    removed,
+    changed,
+    unchangedCount,
+  }
+}
 
 const FRAME_REF_RE = /^f([1-9]\d*):(.+)$/
 
@@ -420,5 +509,6 @@ export function estimateSnapshotNodeChars(node: ProbeSnapshotNode): number {
   if (node.checked !== undefined) chars += 11 + (node.checked ? 4 : 5)
   if (node.nth !== undefined) chars += 7 + String(node.nth).length
   if (node.frameId !== undefined) chars += 13 + jsonEscapedStringBodyLength(node.frameId)
+  if (node.truncatedChildren !== undefined) chars += 21 + String(node.truncatedChildren).length
   return chars
 }

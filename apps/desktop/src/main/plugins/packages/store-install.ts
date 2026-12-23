@@ -16,6 +16,7 @@ import {
   type StoreCatalog,
 } from '@ginko/contracts'
 import { unpackGpkgSafely } from './archive'
+import { assertPackageNotRevoked } from './crl'
 import { loadPackageDirectory } from './loader'
 import {
   activeVersionFor,
@@ -34,6 +35,7 @@ import {
   fetchWithTimeout,
   mapStoreError,
   pruneOldVersions,
+  readCatalogCache,
   resolveStoreTarget,
   type StoreFetchFn,
 } from './store-helpers'
@@ -55,7 +57,9 @@ export async function previewStoreInstall(
   packageId: string,
   version: string | undefined,
 ): Promise<PackageInstallPreview> {
+  assertPackageNotRevoked(catalog, packageId)
   const { entry, target } = resolveStoreTarget(catalog, packageId, version, env.ctx.core.appVersion)
+  assertPackageNotRevoked(catalog, entry.id, target.version)
   if (entry.display.comingSoon === true) {
     throw new GinkoError('PACKAGE_INVALID', `平台包「${entry.display.name}」暂未开放安装，敬请期待`, {
       packageCode: 'PACKAGE_COMING_SOON',
@@ -65,6 +69,8 @@ export async function previewStoreInstall(
   assertMetaMatchesTarget(meta, entry.id, target)
 
   const root = packagesRoot(env.ctx)
+  const cachedCatalog = (await readCatalogCache(root))?.catalog
+  assertPackageNotRevoked(cachedCatalog, entry.id, target.version)
   const registry = await readPackageRegistry(root)
   const currentVersion = activeVersionFor(registry, entry.id)
   let prevManifest: PlatformPackageManifest | undefined
@@ -120,7 +126,9 @@ export async function installOrUpgradeFromStore(
   version: string | undefined,
   options: { expectedDirSha256?: string; mode: 'install' | 'upgrade'; isCurrentlyStarted: boolean },
 ): Promise<{ installed: InstalledPackageView; upgradedFrom?: string }> {
+  assertPackageNotRevoked(catalog, packageId)
   const { entry, target } = resolveStoreTarget(catalog, packageId, version, env.ctx.core.appVersion)
+  assertPackageNotRevoked(catalog, entry.id, target.version)
   if (entry.display.comingSoon === true) {
     throw new GinkoError('PACKAGE_INVALID', `平台包「${entry.display.name}」暂未开放安装，敬请期待`, {
       packageCode: 'PACKAGE_COMING_SOON',
@@ -227,6 +235,8 @@ export async function rollbackInstalledPackage(
   options: { isCurrentlyStarted: boolean },
 ): Promise<{ installed: InstalledPackageView; previousVersion?: string }> {
   const root = packagesRoot(env.ctx)
+  const cachedCatalog = (await readCatalogCache(root))?.catalog
+  assertPackageNotRevoked(cachedCatalog, packageId, targetVersion)
   const registry = await readPackageRegistry(root)
   const previousVersion = activeVersionFor(registry, packageId)
   const packageKey = `${packageId}@${targetVersion}`

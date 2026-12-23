@@ -9,6 +9,7 @@ import { readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
   compareSemver,
+  findRevokedCatalogEntry,
   isAppVersionCompatible,
   packageAccentBadgeClass,
   type InstalledPackageView,
@@ -88,7 +89,11 @@ export async function scanInstalledPackages(
     let latestCompatibleVersion: string | undefined
     if (storeEntry !== undefined && storeEntry.display.comingSoon !== true) {
       const compatible = storeEntry.versions
-        .filter((v) => isAppVersionCompatible(options.appVersion ?? '0.1.0', v.minAppVersion))
+        .filter(
+          (v) =>
+            isAppVersionCompatible(options.appVersion ?? '0.1.0', v.minAppVersion) &&
+            findRevokedCatalogEntry(options.catalog, id, v.version) === undefined,
+        )
         .sort((a, b) => compareSemver(b.version, a.version))
       latestCompatibleVersion = compatible[0]?.version
     }

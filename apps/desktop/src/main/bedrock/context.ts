@@ -226,6 +226,7 @@ export function createBedrockContext(deps: CreateBedrockContextDeps): BedrockHan
     events,
     onAudit,
   })
+  windowManager.decisions.attachStore(deps.store)
 
   let quitting = false
   const controlGate = new ControlGate({

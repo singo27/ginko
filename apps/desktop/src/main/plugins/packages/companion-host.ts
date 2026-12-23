@@ -148,8 +148,6 @@ export class CompanionHost {
       if (!this.disposed) this.options.onChanged?.()
     }
     try {
-      const mcpUrl = this.options.getMcpHttpUrl?.() ?? null
-      const registryUrl = this.options.getPackageRegistryUrl?.() ?? null
       await this.revokeClient(entry)
       if (this.disposed || entry.stopping) return await abortStartup()
       const pairing = await this.options.issuePairingToken?.(entry.discovered.manifest)
@@ -159,26 +157,28 @@ export class CompanionHost {
       const pluginDataDir = join(this.options.userDataDir, 'plugin-data', entry.packageId)
       await Promise.all([mkdir(tokenDir, { recursive: true }), mkdir(pluginDataDir, { recursive: true })])
       if (this.disposed || entry.stopping) return await abortStartup(pairing?.clientId)
-      const tokenFilePath = join(tokenDir, `${entry.companionId}.token`)
       entry.controlSecret = controlSecret
       if (pairing !== null && pairing !== undefined) {
+        const tokenFilePath = join(tokenDir, `${entry.companionId}.token`)
         entry.clientId = pairing.clientId
         entry.tokenFilePath = tokenFilePath
         await writeFile(tokenFilePath, pairing.token, { encoding: 'utf8', mode: 0o600 })
         if (this.disposed || entry.stopping) return await abortStartup(pairing.clientId, tokenFilePath)
       }
-      const legacyBindingsJson = this.options.getLegacyBindingsJson?.(entry.packageId) ?? null
-      const env = disc.buildCompanionChildEnv(process.env, {
-        ELECTRON_RUN_AS_NODE: '1',
-        GINKO_COMPANION_ID: entry.companionId,
-        GINKO_PACKAGE_ID: entry.packageId,
-        GINKO_USER_DATA_DIR: this.options.userDataDir,
-        GINKO_PLUGIN_DATA_DIR: pluginDataDir,
-        GINKO_COMPANION_CONTROL_SECRET: controlSecret,
-        ...(mcpUrl !== null ? { GINKO_MCP_URL: mcpUrl } : {}),
-        ...(registryUrl !== null ? { GINKO_PACKAGE_REGISTRY_URL: registryUrl } : {}),
-        ...(entry.tokenFilePath !== undefined ? { GINKO_COMPANION_TOKEN_FILE: entry.tokenFilePath } : {}),
-        ...(legacyBindingsJson !== null ? { GINKO_LEGACY_BINDINGS_JSON: legacyBindingsJson } : {}),
+      const env = disc.buildCompanionSpawnEnv({
+        baseEnv: process.env,
+        buildChildEnv: disc.buildCompanionChildEnv,
+        companionId: entry.companionId,
+        packageId: entry.packageId,
+        userDataDir: this.options.userDataDir,
+        pluginDataDir,
+        controlSecret,
+        mcpUrl: this.options.getMcpHttpUrl?.() ?? null,
+        registryUrl: this.options.getPackageRegistryUrl?.() ?? null,
+        ...(entry.tokenFilePath !== undefined ? { tokenFilePath: entry.tokenFilePath } : {}),
+        legacyBindingsJson: this.options.getLegacyBindingsJson?.(entry.packageId) ?? null,
+        manifest: entry.discovered.manifest,
+        ...(this.options.maxOldSpaceSizeMb !== undefined ? { hostOverrideMb: this.options.maxOldSpaceSizeMb } : {}),
       })
       const child = this.spawnFn(this.options.nodeExecutable ?? process.execPath, [entry.discovered.entryPath], {
         cwd: entry.discovered.rootDir,
@@ -264,7 +264,7 @@ export class CompanionHost {
       try {
         entry.child.kill('SIGTERM')
       } catch {
-        /* 已退出 */
+        /* ignore */
       }
       delete entry.child
     }
@@ -295,10 +295,10 @@ export class CompanionHost {
       throw new GinkoError('GRANT_DENIED', `伴生进程 ${companionId} 不属于平台包 ${packageId}`)
     if (existing.stopping || existing.processState === 'stopped')
       throw new GinkoError('GRANT_DENIED', `伴生进程 ${companionId} 已停止，禁止上行上报`)
-    if (existing.clientId !== undefined) {
-      if (callerClientId !== existing.clientId)
-        throw new GinkoError('GRANT_DENIED', `伴生调用 clientId 与已托管实例不匹配：${companionId}`)
-    } else if (callerClientId !== undefined) {
+    if (existing.clientId !== undefined && callerClientId !== existing.clientId) {
+      throw new GinkoError('GRANT_DENIED', `伴生调用 clientId 与已托管实例不匹配：${companionId}`)
+    }
+    if (existing.clientId === undefined && callerClientId !== undefined) {
       throw new GinkoError('GRANT_DENIED', `伴生实例 ${companionId} 未绑定客户端凭据，拒绝上行上报`)
     }
   }

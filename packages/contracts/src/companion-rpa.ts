@@ -11,6 +11,24 @@ export const COMPANION_HEARTBEAT_STALE_MS = 90_000
 /** 受控平台流式下载（`platform_downloadFile`）默认最大字节上限（512 MiB）。 */
 export const PLATFORM_DOWNLOAD_MAX_BYTES = 512 * 1024 * 1024
 
+/** 伴生子进程 V8 老生代堆上限默认值与安全夹取区间（MiB），防止失控导入导致宿主 OOM。 */
+export const DEFAULT_COMPANION_MAX_OLD_SPACE_MB = 1024
+export const MIN_COMPANION_MAX_OLD_SPACE_MB = 256
+export const MAX_COMPANION_MAX_OLD_SPACE_MB = 4096
+
+/** 将伴生堆内存上限夹取至 `[256, 4096]` MiB 安全边界内。 */
+export function clampCompanionMaxOldSpaceMb(
+  value: unknown,
+  fallback: number = DEFAULT_COMPANION_MAX_OLD_SPACE_MB,
+): number {
+  const safeFallback = Math.min(
+    MAX_COMPANION_MAX_OLD_SPACE_MB,
+    Math.max(MIN_COMPANION_MAX_OLD_SPACE_MB, Math.round(fallback)),
+  )
+  if (typeof value !== 'number' || !Number.isFinite(value)) return safeFallback
+  return Math.min(MAX_COMPANION_MAX_OLD_SPACE_MB, Math.max(MIN_COMPANION_MAX_OLD_SPACE_MB, Math.round(value)))
+}
+
 /** 伴生 RPA 采集计划状态闭集。 */
 export type CompanionPlanStatus = 'active' | 'running' | 'paused'
 
@@ -48,6 +66,8 @@ export type CompanionManifest = {
   version: string
   entry: string
   displayName?: string
+  /** 可选：伴生子进程 V8 `--max-old-space-size` 堆上限（MiB，宿主强制夹取至 256..4096，默认 1024）。 */
+  maxOldSpaceSizeMb?: number
 }
 
 export type CompanionDynamicToolSpec = {

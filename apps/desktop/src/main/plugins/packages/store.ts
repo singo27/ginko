@@ -47,12 +47,14 @@ export type PackageStoreConfig = {
   fetchImpl?: StoreFetchFn
   autoCheck?: boolean
   companionHost?: StoreActionEnv['companionHost']
+  onCatalogRefreshed?: (catalog: StoreCatalog) => Promise<void>
 }
 
 export class PackageStoreService {
   private readonly ctx: Context
   private readonly runtime: PackageRuntime
   private readonly companionHost: StoreActionEnv['companionHost']
+  private readonly onCatalogRefreshed?: (catalog: StoreCatalog) => Promise<void>
   private readonly registryUrl: string
   private readonly webStoreUrl: string
   private readonly trustRoots: PackageTrustRoots
@@ -66,6 +68,7 @@ export class PackageStoreService {
     this.ctx = ctx
     this.runtime = runtime
     this.companionHost = config.companionHost
+    if (config.onCatalogRefreshed !== undefined) this.onCatalogRefreshed = config.onCatalogRefreshed
     this.registryUrl = trimTrailingSlash(
       config.registryUrl ?? process.env['GINKO_PACKAGE_REGISTRY_URL'] ?? DEFAULT_PACKAGE_REGISTRY_URL,
     )
@@ -121,6 +124,7 @@ export class PackageStoreService {
       const nowIso = new Date(this.ctx.core.clock.now()).toISOString()
 
       if (catalogResp.status === 304 && previousCatalog !== undefined) {
+        await this.onCatalogRefreshed?.(previousCatalog)
         const installed = await scanInstalledPackages(packagesRoot(this.ctx), {
           catalog: previousCatalog,
           appVersion: this.ctx.core.appVersion,
@@ -176,6 +180,7 @@ export class PackageStoreService {
       const etag = catalogResp.headers.get('etag') ?? undefined
       this.cachedEtag = etag
       await writeCatalogCache(root, { ...(etag === undefined ? {} : { etag }), checkedAt: nowIso, catalog })
+      await this.onCatalogRefreshed?.(catalog)
 
       const installed = await scanInstalledPackages(root, {
         catalog,

@@ -65,6 +65,7 @@ function fakeCapability(overrides: Pick<CapabilityInfo, 'id'> & Partial<Omit<Cap
     humanOnly: false,
     viewAction: false,
     companionOnly: false,
+    requiresWatch: false,
     targetKind: 'none',
     ...overrides,
   }
@@ -122,6 +123,8 @@ const M1_PROTOCOL_TOOLS = [
   'grant_capabilities',
   'ginko_overview',
   'pkg_skill',
+  'pkg_draft',
+  'pkg_trial',
   'grant_request',
   'grant_revoke',
   'confirmation_status',

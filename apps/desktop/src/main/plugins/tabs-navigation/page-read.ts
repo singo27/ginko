@@ -83,10 +83,19 @@ export function bindPageRead(ctx: Context): void {
     if (found === null) throw new GinkoError('NOT_FOUND', `标签不存在：${input.tabId}`)
     host.noteAgentAction(input.tabId, '读取页面结构')
     await found.runtime.ensureTabHydratedReady?.(input.tabId)
-    const snapshot = await host.tabGuard.probe.snapshot(
-      found.runtime.webContentsFor(input.tabId),
-      input.mode !== undefined ? { mode: input.mode } : undefined,
-    )
+    const snapshotOptions =
+      input.mode !== undefined ||
+      input.sinceSnapshotId !== undefined ||
+      input.rootRef !== undefined ||
+      input.maxDepth !== undefined
+        ? {
+            ...(input.mode !== undefined ? { mode: input.mode } : {}),
+            ...(input.sinceSnapshotId !== undefined ? { sinceSnapshotId: input.sinceSnapshotId } : {}),
+            ...(input.rootRef !== undefined ? { rootRef: input.rootRef } : {}),
+            ...(input.maxDepth !== undefined ? { maxDepth: input.maxDepth } : {}),
+          }
+        : undefined
+    const snapshot = await host.tabGuard.probe.snapshot(found.runtime.webContentsFor(input.tabId), snapshotOptions)
     markReadIfPeeking(ctx, input.tabId, invocation.clientId, found.windowId, 'page_snapshot_read', {
       origin: snapshot.origin,
       sessionId: found.sessionId,
@@ -97,10 +106,14 @@ export function bindPageRead(ctx: Context): void {
       url: snapshot.url,
       docGen: snapshot.docGen,
       title: snapshot.title,
+      ...(snapshot.snapshotId !== undefined ? { snapshotId: snapshot.snapshotId } : {}),
       nodes: snapshot.nodes,
       ...(snapshot.frames !== undefined ? { frames: snapshot.frames } : {}),
       truncated: snapshot.truncated,
+      ...(snapshot.truncatedChildren !== undefined ? { truncatedChildren: snapshot.truncatedChildren } : {}),
       omitted: snapshot.omitted,
+      ...(snapshot.diff !== undefined ? { diff: snapshot.diff } : {}),
+      ...(snapshot.diffFallbackReason !== undefined ? { diffFallbackReason: snapshot.diffFallbackReason } : {}),
     }
   })
 

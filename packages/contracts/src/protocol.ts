@@ -12,7 +12,17 @@
 /** 应用显示名（对外 UI；内部名「四杏」不进界面文案）。 */
 import type { DecisionView } from './decision'
 import type { DiagnosticQueryInput, DiagnosticQueryResult } from './diagnostics'
-import type { InstalledPackageView, PackageInstallPreview, PackageStoreState } from './packages'
+import type {
+  AppUpdateCheckInput,
+  AppUpdateCheckOutput,
+  InstalledPackageView,
+  PackageDraftInput,
+  PackageDraftOutput,
+  PackageInstallPreview,
+  PackageStoreState,
+  PackageTrialInput,
+  PackageTrialOutput,
+} from './packages'
 import type {
   CompanionControlRequest,
   CompanionControlResult,
@@ -159,6 +169,8 @@ export type ShellPreferences = {
   closeBehavior: CloseBehavior
   /** 隐藏默认 User-Agent 中的 Ginko 客户端标识（缺省 false；开启后仅保留标准 Chromium UA）。 */
   hideClientUserAgent?: boolean
+  /** 网页输入拼写检查开关（缺省 false）。 */
+  spellcheck?: boolean
 }
 
 /** 设置页分栏闭集（viewMode 的一部分，main 持有）。 */
@@ -955,6 +967,8 @@ export type CommandMap = {
   diagnostic_query: { input: DiagnosticQueryInput; output: DiagnosticQueryResult }
   /** 导出脱敏诊断包（human-only；系统保存对话框）。 */
   diagnostic_export: { input: Record<string, never>; output: { ok: boolean; path?: string } }
+  /** 按需检查客户端更新（human-only 只读；零后台遥测）。 */
+  app_checkUpdate: { input: AppUpdateCheckInput; output: AppUpdateCheckOutput }
   /** 收件箱：待批准的借用申请列表（human-only 读取）。 */
   lend_listRequests: {
     input: Record<string, never>
@@ -1103,19 +1117,36 @@ export type CommandMap = {
       truncated: boolean
     }
   }
-  /** 读取标签页面快照（隔离世界探针；敏感元素值已脱敏，支持同源与跨源子帧聚合）。 */
+  /** 读取标签页面快照（隔离世界探针；敏感元素值已脱敏，支持同源与跨源子帧聚合、子树裁剪与增量 Diff）。 */
   page_snapshot: {
-    input: { tabId: string; sessionId?: string; mode?: 'interactive' | 'full' }
+    input: {
+      tabId: string
+      sessionId?: string
+      mode?: 'interactive' | 'full'
+      sinceSnapshotId?: string
+      rootRef?: string
+      maxDepth?: number
+    }
     output: {
       untrusted: true
       origin: string
       url: string
       docGen: string
       title: string
+      snapshotId?: string
       nodes: ProbeSnapshotNode[]
       frames?: ProbeFrameInfo[]
       truncated: boolean
+      truncatedChildren?: number
       omitted: { nodes: number; chars: number }
+      diff?: {
+        baseSnapshotId: string
+        added: ProbeSnapshotNode[]
+        removed: string[]
+        changed: ProbeSnapshotNode[]
+        unchangedCount: number
+      }
+      diffFallbackReason?: 'base_not_found' | 'navigated'
     }
   }
   /** 读取标签可见正文或标题大纲（隔离世界探针；敏感元素原地脱敏，支持多帧聚合，不挂 CDP）。 */
@@ -1276,6 +1307,9 @@ export type CommandMap = {
     output: { ok: true; installed: InstalledPackageView; previousVersion?: string }
   }
   pkg_uninstall: { input: { packageId: string }; output: { ok: true } }
+  // M3 本地插件草稿起草与只读试跑（零安装至生产包目录，守 I24）
+  pkg_draft: { input: PackageDraftInput; output: PackageDraftOutput }
+  pkg_trial: { input: PackageTrialInput; output: PackageTrialOutput }
   settings_get: {
     input: Record<string, never>
     output: {
@@ -1288,6 +1322,7 @@ export type CommandMap = {
       homeUrl: string
       closeBehavior: CloseBehavior
       hideClientUserAgent: boolean
+      spellcheck?: boolean
       maxVisibleTabsPerSession: number
       maxBackgroundTabsGlobal: number
       softwareProxy: SoftwareProxyInput
@@ -1304,6 +1339,7 @@ export type CommandMap = {
         shellTransparency?: ShellTransparency
         closeBehavior?: CloseBehavior
         hideClientUserAgent?: boolean
+        spellcheck?: boolean
         softwareProxy?: SoftwareProxyInput
       }
     }

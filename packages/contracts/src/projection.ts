@@ -6,6 +6,7 @@
 import type { DecisionView } from './decision'
 import type { ViewKind } from './events'
 import type { ViewportRect } from './geometry'
+import type { InstalledPackageView } from './packages'
 import type {
   AgentTabSummary,
   BookmarkScope,
@@ -50,6 +51,12 @@ export type OverlayProjection = {
   sessions: SessionSummary[]
   /** 当前激活标签（权限面板取 origin；下载明细仍按需 `download_list` 拉取）。 */
   activeTab: TabSummary | null
+  /** 当前会话打开的人类标签列表（供 Layer 4 全局快速跳转 / 命令面板检索激活）。 */
+  tabs?: TabSummary[]
+  /** 已启动平台包 id 列表（供 Layer 4 命令面板跳转已启动插件工作台）。 */
+  startedPackageIds?: string[]
+  /** 已安装平台包展示元数据（供 Layer 4 命令面板与身份切换器显示插件名）。 */
+  installedPackages?: readonly InstalledPackageView[]
   /** 配对向导在浮层里也要显示真实路径 / 平台，不能退回占位符。 */
   platform: 'macos' | 'windows' | 'linux'
   mcpSocketPath: string

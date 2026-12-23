@@ -57,6 +57,8 @@ export type FrozenCall = {
   traceId?: string
   /** 生卡时的写端点闸门保护态（0063；结构化透出到 ConfirmationSummary，不落 SQLite DDL）。 */
   writeGateStatus?: WriteGateDisclosure
+  /** S12：该确认卡对应的动作在消费执行时是否要求人工在场观看（WATCH_REQUIRED）。 */
+  watchRequired?: boolean
 }
 
 /**
@@ -100,6 +102,8 @@ export type CreateConfirmationInput = {
   precheck?: { summary: string; details?: Record<string, unknown> }
   /** 目标会话当前写端点闸门保护态（0063）：在六要素「档位与副作用」栏诚实披露。 */
   writeGateStatus?: WriteGateDisclosure
+  /** S12：该写动作是否要求人工在场观看（WATCH_REQUIRED）。 */
+  watchRequired?: boolean
 }
 
 export type ApproveMode = 'once' | 'day' | 'forever'
@@ -236,6 +240,8 @@ export function buildSixElements(input: {
   precheck?: { summary: string }
   /** 目标会话当前写端点闸门保护态（0063）。 */
   writeGateStatus?: WriteGateDisclosure
+  /** S12：执行前是否要求人工在场观看目标会话/标签（WATCH_REQUIRED）。 */
+  watchRequired?: boolean
 }): ConfirmationSixElements {
   const scopeLabel = targetLabel(input.target)
   const precheckSummary = input.precheck?.summary.trim() ?? ''
@@ -248,13 +254,17 @@ export function buildSixElements(input: {
       : disclosedWriteGate === 'unprotected'
         ? '｜此站点无写端点闸门保护'
         : ''
+  const watchNote =
+    input.watchRequired === true
+      ? '｜在场要求（S12）：执行前需人工在场观看目标会话/标签或开启镜像（WATCH_REQUIRED）'
+      : ''
   return {
     whatToDo: input.capabilityDescription,
     targetScope:
       precheckSummary === ''
         ? scopeLabel
         : `${scopeLabel}｜预检：${precheckSummary.slice(0, PRECHECK_SUMMARY_MAX_CHARS)}`,
-    tierAndSideEffect: `档位 ${input.tier}：${tierSideEffect(input.tier)}${writeGateNote}`,
+    tierAndSideEffect: `档位 ${input.tier}：${tierSideEffect(input.tier)}${writeGateNote}${watchNote}`,
     undoOrCompensate:
       input.tier === 'platform.write'
         ? '不可物理撤销；审批通过后记录补偿动作（M2 起提供一键补偿）'
@@ -374,6 +384,7 @@ export class ConfirmationService {
       ...(input.reason !== undefined ? { reason: input.reason } : {}),
       ...(input.precheck !== undefined ? { precheck: input.precheck } : {}),
       ...(input.writeGateStatus !== undefined ? { writeGateStatus: input.writeGateStatus } : {}),
+      ...(input.watchRequired === true ? { watchRequired: true } : {}),
     })
     const paramsHash = paramsHashOf(input.capability, input.args, input.target, this.hmacKey)
     const targetJson = JSON.stringify(gate !== null ? { ...input.target, requestId: gate.requestId } : input.target)
@@ -421,6 +432,7 @@ export class ConfirmationService {
       originAuditId: input.originAuditId,
       ...(input.traceId !== undefined ? { traceId: input.traceId } : {}),
       ...(disclosedWriteGate !== undefined ? { writeGateStatus: disclosedWriteGate } : {}),
+      ...(input.watchRequired === true ? { watchRequired: true } : {}),
     }
     const paramsRedactedJson = JSON.stringify(projectedForCard)
     const frozenParamsJson = JSON.stringify(projectFrozenParams(input.args, projectedForCard, this.hmacKey))

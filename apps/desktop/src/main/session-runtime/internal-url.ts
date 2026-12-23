@@ -1,9 +1,11 @@
 /**
- * 内置本地页 URL（`127.0.0.1:<随机端口>/{start,error,proxy-blocked,crash}`）持久化归一与跨重启自愈。
+ * 内置本地页 URL（`127.0.0.1:<随机端口>/{start,error,proxy-blocked,crash}` 与离线降级 `data:text/html`）
+ * 持久化归一与跨重启自愈。
  *
  * 为什么必须独立归一：
- * - `startStartPageServer` 每次进程启动监听新的随机端口，临时端口 URL 绝不能落盘到
- *   `session_tabs_state`、`recently_closed` 或 `sessions.last_active_tab_url`；
+ * - `startStartPageServer` 每次进程启动监听新的随机端口，临时端口 URL 与降级 `data:text/html` 错误页
+ *   绝不能落盘到 `session_tabs_state`、`recently_closed` 或 `sessions.last_active_tab_url`；
+ * - 发生主帧加载失败时，持久化记录必须保留原始可重试的 `http(s)` 目标网址；
  * - 若历史 `browser.db` 已遗留旧随机端口的 `/start?session=ses_...` 或错误/崩溃页，
  *   读端须按 Ginko 独有参数签名识别并洗回可恢复外链或 `about:blank`，同时绝不误伤用户自己的本地开发服务。
  */
@@ -15,18 +17,32 @@ export function isAnyInternalUrl(deps: InternalUrlPredicateDeps | undefined, url
   return deps?.isStartPageUrl?.(url) === true || deps?.isInternalPageUrl?.(url) === true
 }
 
+export function isEphemeralDataOrNonHttpUrl(url: string): boolean {
+  const trimmed = url.trim()
+  if (trimmed === '' || trimmed === 'about:blank') return false
+  return !/^https?:\/\//i.test(trimmed)
+}
+
+export function isRecoverableExternalHttpUrl(
+  rawUrl: string | null | undefined,
+  deps?: InternalUrlPredicateDeps,
+): rawUrl is string {
+  if (typeof rawUrl !== 'string' || rawUrl.trim() === '') return false
+  const trimmed = rawUrl.trim()
+  try {
+    const target = new URL(trimmed)
+    if ((target.protocol !== 'http:' && target.protocol !== 'https:') || target.host === '') return false
+    if (isAnyInternalUrl(deps, trimmed)) return false
+    if (matchStaleInternalPageUrl(trimmed, deps).matched) return false
+    return true
+  } catch {
+    return false
+  }
+}
+
 function parseRecoverableQueryTarget(parsed: URL, deps?: InternalUrlPredicateDeps): string | null {
   const rawTarget = parsed.searchParams.get('url')
-  if (rawTarget === null || rawTarget === '') return null
-  try {
-    const target = new URL(rawTarget)
-    if ((target.protocol !== 'http:' && target.protocol !== 'https:') || target.host === '') return null
-    if (isAnyInternalUrl(deps, rawTarget)) return null
-    if (matchStaleInternalPageUrl(rawTarget, deps).matched) return null
-    return rawTarget
-  } catch {
-    return null
-  }
+  return isRecoverableExternalHttpUrl(rawTarget, deps) ? rawTarget.trim() : null
 }
 
 /**
@@ -65,29 +81,51 @@ export function matchStaleInternalPageUrl(
 }
 
 /** 从当前进程托管的内置错误/崩溃/阻断页 URL 提取可恢复的原始外部目标地址；起始页返回 `null`。 */
-export function recoverableUrlForInternalPage(deps: InternalUrlPredicateDeps, url: string): string | null {
+export function recoverableUrlForInternalPage(
+  deps: InternalUrlPredicateDeps,
+  url: string,
+  fallbackRetryUrl?: string | null,
+): string | null {
   if (deps.isStartPageUrl?.(url) === true) return null
+  if (isEphemeralDataOrNonHttpUrl(url)) {
+    return isRecoverableExternalHttpUrl(fallbackRetryUrl, deps) ? fallbackRetryUrl.trim() : null
+  }
   if (deps.isInternalPageUrl?.(url) !== true) return null
   try {
-    return parseRecoverableQueryTarget(new URL(url), deps)
+    return (
+      parseRecoverableQueryTarget(new URL(url), deps) ??
+      (isRecoverableExternalHttpUrl(fallbackRetryUrl, deps) ? fallbackRetryUrl.trim() : null)
+    )
   } catch {
-    return null
+    return isRecoverableExternalHttpUrl(fallbackRetryUrl, deps) ? fallbackRetryUrl.trim() : null
   }
 }
 
-/** 写端归一：任何当前或历史残留的本地临时端口内置页均不得以原始 URL 落库。 */
-export function persistedUrlForTab(deps: InternalUrlPredicateDeps | undefined, url: string): string {
+/** 写端归一：任何本地临时端口内置页或 `data:text/html` 降级错误页均不得落库，保留可恢复外链或回落 `about:blank`。 */
+export function persistedUrlForTab(
+  deps: InternalUrlPredicateDeps | undefined,
+  url: string,
+  fallbackRetryUrl?: string | null,
+): string {
   const trimmed = url.trim()
   if (trimmed === '' || trimmed === 'about:blank') return 'about:blank'
+  if (isEphemeralDataOrNonHttpUrl(trimmed)) {
+    return isRecoverableExternalHttpUrl(fallbackRetryUrl, deps) ? fallbackRetryUrl.trim() : 'about:blank'
+  }
   if (deps !== undefined && isAnyInternalUrl(deps, trimmed)) {
-    return recoverableUrlForInternalPage(deps, trimmed) ?? 'about:blank'
+    return recoverableUrlForInternalPage(deps, trimmed, fallbackRetryUrl) ?? 'about:blank'
   }
   const stale = matchStaleInternalPageUrl(trimmed, deps)
-  if (stale.matched) return stale.recovered ?? 'about:blank'
+  if (stale.matched) {
+    return (
+      stale.recovered ??
+      (isRecoverableExternalHttpUrl(fallbackRetryUrl, deps) ? fallbackRetryUrl.trim() : 'about:blank')
+    )
+  }
   return trimmed
 }
 
-/** 读端自愈：恢复历史标签或 `last_active_tab_url` 时清洗任意旧随机端口内置页。 */
+/** 读端自愈：恢复历史标签或 `last_active_tab_url` 时清洗任意旧随机端口内置页与非 http(s) 残留。 */
 export function sanitizeRestoredTabUrl(url: string, deps?: InternalUrlPredicateDeps): string {
   return persistedUrlForTab(deps, url)
 }

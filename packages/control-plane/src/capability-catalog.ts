@@ -438,6 +438,13 @@ export const M1_CAPABILITY_SPECS = [
     description: '导出脱敏诊断包（最近日志 + 元信息，zip；不含书签 / 历史 / 页面内容）',
   },
   {
+    id: 'app_checkUpdate',
+    tier: 'read',
+    humanOnly: true,
+    targetKind: 'none',
+    description: '按需检测客户端新版本（对比签名发行清单或 GitHub Releases，零后台遥测）',
+  },
+  {
     id: 'needsHuman_list',
     tier: 'read',
     humanOnly: true,
@@ -955,6 +962,22 @@ export const M1_CAPABILITY_SPECS = [
     targetKind: 'none',
     auditFields: ['packageId'],
     description: '卸载平台包并清理磁盘副本（永久保留插件独立数据目录，0064）',
+  },
+  {
+    id: 'pkg_draft',
+    tier: 'system',
+    targetKind: 'none',
+    auditFields: ['packageId', 'version'],
+    description:
+      '在 <userData>/drafts/<packageId>/ 起草或更新本地插件草稿（package.yaml、endpoints.yaml 与 0032 技能模板，fail-closed 校验）',
+  },
+  {
+    id: 'pkg_trial',
+    tier: 'read',
+    targetKind: 'none',
+    auditFields: ['packageId'],
+    description:
+      '对 <userData>/drafts/<packageId>/ 执行只读静态闭合、技能 Frontmatter、样本 Schema 试跑与机械权限 Diff 报告（零安装，守 I24）',
   },
   {
     id: 'settings_get',

@@ -7,7 +7,9 @@
  *   构建为零裸外部依赖的自包含产物，底座 staging 零 `node_modules`（零第三方原生绑定）；
  * - 随 `app.asar` 一并打入根目录 `LICENSE`（MPL-2.0）与 `THIRD_PARTY_NOTICES.txt`（内联 MIT 依赖归属）；
  * - `dist/mcp/{ginko-mcp,ginko-cli}.cjs` 经 `asarUnpack: ['dist/mcp/**']` 解包成真实文件供外部 harness 调用；
- * - 托盘图标经 `extraResources` 打入 `<resources>/`。
+ * - 托盘图标经 `extraResources` 打入 `<resources>/`；
+ * - 统一管理 `--arch x64|arm64` 架构解析、跨架构本机 `electronDist` 守卫，以及 macOS Developer ID / 公证
+ *   与 Windows Authenticode 条件签名配置（未配置凭证时干净回退至无证书 / ad-hoc 流程）。
  */
 import { spawnSync } from 'node:child_process'
 import { copyFileSync, existsSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs'
@@ -29,7 +31,7 @@ Bundled runtime artifacts incorporate the following MIT-licensed works:
    License: MIT (https://github.com/standard-schema/standard-schema)
 
 3. Vue.js & Pinia
-   Copyright (c) 2013-present Yuxi (Evan) You and Vue/Pinia contributors
+   Copyright (c) 2013-present Yuxi (Evan You) and Vue/Pinia contributors
    License: MIT (https://github.com/vuejs/core, https://github.com/vuejs/pinia)
 
 4. js-yaml
@@ -40,6 +42,242 @@ Bundled runtime artifacts incorporate the following MIT-licensed works:
    Copyright (c) Electron contributors & The Chromium Authors
    License: MIT / BSD-3-Clause
 `
+
+export const SUPPORTED_PACKAGE_ARCHES = Object.freeze(['x64', 'arm64'])
+
+/**
+ * macOS Hardened Runtime（`codesign --options runtime`）最小必需 V8 JIT 权限声明：
+ * 不授予 `allow-dyld-environment-variables` 或 `disable-library-validation`，与 Electron Fuses 纵深联动。
+ */
+export const MAC_HARDENED_RUNTIME_ENTITLEMENTS_PLIST = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>com.apple.security.cs.allow-jit</key>
+  <true/>
+  <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+  <true/>
+</dict>
+</plist>
+`
+
+/**
+ * 解析并校验 `--arch` 参数（仅允许 `x64` 或 `arm64`）。
+ *
+ * @param {{ explicit?: string; hostArch?: string; defaultArch?: 'x64' | 'arm64' }} [options]
+ * @returns {'x64' | 'arm64'}
+ */
+export function resolveTargetArch({ explicit, hostArch = process.arch, defaultArch } = {}) {
+  if (explicit !== undefined) {
+    const normalized = String(explicit).trim().toLowerCase()
+    if (normalized === 'x64' || normalized === 'arm64') {
+      return normalized
+    }
+    throw new Error(`不支持的 --arch 参数："${explicit}"（仅支持 ${SUPPORTED_PACKAGE_ARCHES.join(' / ')}）`)
+  }
+  if (defaultArch === 'x64' || defaultArch === 'arm64') {
+    return defaultArch
+  }
+  return hostArch === 'arm64' ? 'arm64' : 'x64'
+}
+
+/**
+ * 仅当构建机 OS 与架构均与目标完全一致时，才可安全复用 `node_modules/electron/dist`；
+ * 跨架构（如在 arm64 macOS Runner 打 `x64` dmg）或跨平台打包必须交由 `electron-builder` 下载目标架构发行版。
+ *
+ * @param {{
+ *   targetPlatform: NodeJS.Platform
+ *   targetArch: 'x64' | 'arm64'
+ *   hostPlatform?: NodeJS.Platform
+ *   hostArch?: string
+ * }} options
+ * @returns {boolean}
+ */
+export function shouldUseLocalElectronDist({
+  targetPlatform,
+  targetArch,
+  hostPlatform = process.platform,
+  hostArch = process.arch,
+}) {
+  return hostPlatform === targetPlatform && hostArch === targetArch
+}
+
+/**
+ * 解析 macOS 代码签名与公证策略：
+ * - 当 `APPLE_DEVELOPER_ID_APPLICATION` 与完整公证凭据（`APPLE_ID` + `APPLE_APP_SPECIFIC_PASSWORD` + `APPLE_TEAM_ID`，
+ *   或 `APPLE_API_KEY` / `APPLE_API_KEY_PATH` + `APPLE_API_KEY_ID` + `APPLE_API_ISSUER`）齐全时，启用 Developer ID
+ *   Hardened Runtime 签名 + `notarytool` 公证 + `stapler` 装订；
+ * - 若显式设置 `APPLE_DEVELOPER_ID_APPLICATION` + `APPLE_SKIP_NOTARIZATION=1`，允许仅做 Developer ID 签名；
+ * - 若公证环境变量只配了一半，显式报错防 CI 秘钥漏配被静默吞掉；
+ * - 完全未配置 `APPLE_DEVELOPER_ID_APPLICATION` 时，干净回退至 `codesign --force --deep --sign -` ad-hoc 深度封签。
+ *
+ * @param {NodeJS.ProcessEnv} [env]
+ */
+export function resolveMacSigningConfig(env = process.env) {
+  const developerId = (env.APPLE_DEVELOPER_ID_APPLICATION ?? '').trim()
+  if (developerId === '') {
+    return {
+      mode: /** @type {'adhoc'} */ ('adhoc'),
+      identity: '-',
+      hardenedRuntime: false,
+      notarize: null,
+    }
+  }
+
+  const apiKey = (env.APPLE_API_KEY ?? env.APPLE_API_KEY_PATH ?? '').trim()
+  const apiKeyId = (env.APPLE_API_KEY_ID ?? '').trim()
+  const apiIssuer = (env.APPLE_API_ISSUER ?? '').trim()
+  const appleId = (env.APPLE_ID ?? '').trim()
+  const applePassword = (env.APPLE_APP_SPECIFIC_PASSWORD ?? '').trim()
+  const teamId = (env.APPLE_TEAM_ID ?? '').trim()
+  const skipNotarization = (env.APPLE_SKIP_NOTARIZATION ?? '').trim() === '1'
+
+  if (apiKey !== '' && apiKeyId !== '' && apiIssuer !== '') {
+    return {
+      mode: /** @type {'developer-id'} */ ('developer-id'),
+      identity: developerId,
+      hardenedRuntime: true,
+      notarize: {
+        authMode: /** @type {'api-key'} */ ('api-key'),
+        apiKey,
+        keyId: apiKeyId,
+        issuer: apiIssuer,
+      },
+    }
+  }
+
+  if (appleId !== '' && applePassword !== '' && teamId !== '') {
+    return {
+      mode: /** @type {'developer-id'} */ ('developer-id'),
+      identity: developerId,
+      hardenedRuntime: true,
+      notarize: {
+        authMode: /** @type {'apple-id'} */ ('apple-id'),
+        appleId,
+        password: applePassword,
+        teamId,
+      },
+    }
+  }
+
+  if (skipNotarization) {
+    return {
+      mode: /** @type {'developer-id'} */ ('developer-id'),
+      identity: developerId,
+      hardenedRuntime: true,
+      notarize: null,
+    }
+  }
+
+  throw new Error(
+    '已设置 APPLE_DEVELOPER_ID_APPLICATION，但缺少完整的 Apple 公证凭据：请同时配置 ' +
+      '(APPLE_ID + APPLE_APP_SPECIFIC_PASSWORD + APPLE_TEAM_ID) 或 ' +
+      '(APPLE_API_KEY + APPLE_API_KEY_ID + APPLE_API_ISSUER)，或显式设置 APPLE_SKIP_NOTARIZATION=1',
+  )
+}
+
+/**
+ * 组装 `xcrun notarytool submit --wait` 参数数组。
+ *
+ * @param {string} artifactPath
+ * @param {{
+ *   authMode: 'api-key'
+ *   keyPath: string
+ *   keyId: string
+ *   issuer: string
+ * } | {
+ *   authMode: 'apple-id'
+ *   appleId: string
+ *   password: string
+ *   teamId: string
+ * }} notarize
+ * @returns {string[]}
+ */
+export function buildNotarytoolSubmitArgs(artifactPath, notarize) {
+  if (notarize.authMode === 'api-key') {
+    return [
+      'notarytool',
+      'submit',
+      artifactPath,
+      '--key',
+      notarize.keyPath,
+      '--key-id',
+      notarize.keyId,
+      '--issuer',
+      notarize.issuer,
+      '--wait',
+    ]
+  }
+  return [
+    'notarytool',
+    'submit',
+    artifactPath,
+    '--apple-id',
+    notarize.appleId,
+    '--password',
+    notarize.password,
+    '--team-id',
+    notarize.teamId,
+    '--wait',
+  ]
+}
+
+/**
+ * 解析 Windows Authenticode 可选代码签名配置：
+ * - 当 `WIN_CSC_LINK` 或 `CSC_LINK` 非空时，开启 SHA-256 Authenticode 签名并透传密码；
+ * - 未配置或为空串（如 GitHub Actions 未配 Secret 时的 `""`）时，剥离空白 `CSC_*` / `WIN_CSC_*`
+ *   环境变量并关闭 `signExecutable` 与证书自动探测，干净回退至无签名打包。
+ *
+ * @param {NodeJS.ProcessEnv} [env]
+ */
+export function resolveWindowsSigningConfig(env = process.env) {
+  const winCscLink = (env.WIN_CSC_LINK ?? '').trim()
+  const cscLink = (env.CSC_LINK ?? '').trim()
+  const effectiveLink = winCscLink || cscLink
+  const cleanEnv = { ...env }
+  delete cleanEnv.CSC_LINK
+  delete cleanEnv.WIN_CSC_LINK
+  delete cleanEnv.CSC_KEY_PASSWORD
+  delete cleanEnv.WIN_CSC_KEY_PASSWORD
+
+  if (effectiveLink === '') {
+    return {
+      enabled: false,
+      source: null,
+      signExecutable: false,
+      signtoolOptions: null,
+      builderEnv: {
+        ...cleanEnv,
+        CSC_IDENTITY_AUTO_DISCOVERY: 'false',
+      },
+    }
+  }
+
+  const source =
+    winCscLink !== '' ? /** @type {'WIN_CSC_LINK'} */ ('WIN_CSC_LINK') : /** @type {'CSC_LINK'} */ ('CSC_LINK')
+  const password =
+    source === 'WIN_CSC_LINK'
+      ? (env.WIN_CSC_KEY_PASSWORD ?? env.CSC_KEY_PASSWORD ?? '')
+      : (env.CSC_KEY_PASSWORD ?? env.WIN_CSC_KEY_PASSWORD ?? '')
+
+  /** @type {NodeJS.ProcessEnv} */
+  const builderEnv = {
+    ...cleanEnv,
+    CSC_LINK: effectiveLink,
+    WIN_CSC_LINK: effectiveLink,
+    ...(password !== '' ? { CSC_KEY_PASSWORD: password, WIN_CSC_KEY_PASSWORD: password } : {}),
+  }
+
+  return {
+    enabled: true,
+    source,
+    signExecutable: true,
+    signtoolOptions: {
+      signingHashAlgorithms: /** @type {Array<'sha256'>} */ (['sha256']),
+    },
+    builderEnv,
+  }
+}
 
 /**
  * 解析 electron-builder 的 Node CLI 入口，避免 Windows 下直接 spawn `.bin/electron-builder` 失败。

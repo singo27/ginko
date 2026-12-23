@@ -1,6 +1,7 @@
 /** 托管插件商店契约、深度链接解析、权限 Diff 与启动状态归一化纯函数单测（`decisions/0064`）。 */
 import { describe, expect, it } from 'vitest'
 import {
+  findRevokedCatalogEntry,
   isValidPackageId,
   normalizeStartedPackageIds,
   packageAccentBadgeClass,
@@ -188,5 +189,20 @@ describe('manifest display / compatibility 校验与权限 Diff', () => {
     expect(expandDiff.addedOrigins).toEqual(['https://compass.portal-alpha.com'])
     expect(expandDiff.addedPermissions).toEqual(['download'])
     expect(expandDiff.addedWriteActions).toEqual(['setBudget'])
+  })
+
+  it('findRevokedCatalogEntry 精准匹配整包吊销与特定版本吊销', () => {
+    const catalog = {
+      revoked: [
+        { id: 'gamma', reason: 'malicious redirect', revokedAt: '2026-12-20T00:00:00.000Z' },
+        { id: 'alpha', version: '1.0.0', reason: 'broken schema', revokedAt: '2026-12-21T00:00:00.000Z' },
+      ],
+    }
+    expect(findRevokedCatalogEntry(catalog, 'gamma')?.reason).toBe('malicious redirect')
+    expect(findRevokedCatalogEntry(catalog, 'gamma', '2.0.0')?.reason).toBe('malicious redirect')
+    expect(findRevokedCatalogEntry(catalog, 'alpha', '1.0.0')?.reason).toBe('broken schema')
+    expect(findRevokedCatalogEntry(catalog, 'alpha', '1.1.0')).toBeUndefined()
+    expect(findRevokedCatalogEntry(catalog, 'alpha')).toBeUndefined()
+    expect(findRevokedCatalogEntry(undefined, 'gamma')).toBeUndefined()
   })
 })

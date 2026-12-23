@@ -16,6 +16,7 @@ import { newId } from '../ids'
 import { BOOKMARK_MAX_NESTING, FAVICON_MAX_ORIGINS_PER_SESSION, MAX_BOOKMARK_TITLE_CHARS } from '../limits'
 import { MIGRATIONS } from './schema'
 import { flattenBookmarkNodes } from './bookmark-tree'
+import type { DecisionKind, DecisionState } from '@ginko/contracts'
 import type {
   AppSettingRecord,
   BookmarkMoveTarget,
@@ -26,6 +27,7 @@ import type {
   BookmarkTarget,
   BrowserStore,
   ConfirmationRecord,
+  DecisionListFilter,
   DownloadRecord,
   GrantRecord,
   HistoryEntryRecord,
@@ -33,6 +35,7 @@ import type {
   MaintenanceStateRecord,
   NewBookmarkNode,
   PairingRecord,
+  PersistedDecisionRecord,
   ProxyProfile,
   ProxyProfileCreateInput,
   ProxyProfilePatch,
@@ -122,6 +125,51 @@ type Snapshot = {
   pairings: Map<string, PairingRecord>
   grants: Map<string, GrantRecord>
   confirmations: Map<string, ConfirmationRecord>
+  decisions: Map<string, PersistedDecisionRecord>
+}
+
+const VALID_DECISION_KINDS: ReadonlySet<DecisionKind> = new Set(['ui', 'security', 'grant', 'gate'])
+const VALID_DECISION_STATES: ReadonlySet<DecisionState> = new Set([
+  'pending',
+  'resolved',
+  'cancelled',
+  'expired',
+  'superseded',
+])
+
+function normalizePersistedDecision(record: PersistedDecisionRecord): PersistedDecisionRecord {
+  if (record.decisionId.trim() === '') {
+    throw new GinkoError('INVALID_INPUT', 'decisionId 不能为空')
+  }
+  if (!VALID_DECISION_KINDS.has(record.kind)) {
+    throw new GinkoError('INVALID_INPUT', `未知决定类型：${String(record.kind)}`)
+  }
+  if (!VALID_DECISION_STATES.has(record.state)) {
+    throw new GinkoError('INVALID_INPUT', `未知决定状态：${String(record.state)}`)
+  }
+  const normalized: PersistedDecisionRecord = {
+    decisionId: record.decisionId,
+    kind: record.kind,
+    scope: clone(record.scope),
+    state: record.state,
+    title: record.title,
+    actions: clone(record.actions),
+    cancelable: Boolean(record.cancelable),
+    presentation: record.presentation === null ? null : clone(record.presentation),
+    audit: clone(record.audit),
+    cause: clone(record.cause),
+    createdAt: record.createdAt,
+    expiresAt: record.expiresAt,
+    ...(record.message !== undefined ? { message: record.message } : {}),
+    ...(record.detail !== undefined ? { detail: record.detail } : {}),
+    ...(record.defaultActionId !== undefined ? { defaultActionId: record.defaultActionId } : {}),
+    ...(record.reasonRequired !== undefined ? { reasonRequired: Boolean(record.reasonRequired) } : {}),
+    ...(record.resolvedAt !== undefined ? { resolvedAt: record.resolvedAt } : {}),
+    ...(record.resolution !== undefined ? { resolution: clone(record.resolution) } : {}),
+    ...(record.hasContinuation === true ? { hasContinuation: true } : {}),
+    ...(record.auditMeta !== undefined ? { auditMeta: clone(record.auditMeta) } : {}),
+  }
+  return normalized
 }
 
 function clone<T>(value: T): T {
@@ -181,6 +229,7 @@ export class MemoryBrowserStore implements BrowserStore {
   private pairings = new Map<string, PairingRecord>()
   private grants = new Map<string, GrantRecord>()
   private confirmations = new Map<string, ConfirmationRecord>()
+  private decisions = new Map<string, PersistedDecisionRecord>()
   private readonly domainVersions: Record<StoreDomain, number> = {
     settings: 0,
     sessions: 0,
@@ -222,6 +271,7 @@ export class MemoryBrowserStore implements BrowserStore {
       pairings: this.pairings,
       grants: this.grants,
       confirmations: this.confirmations,
+      decisions: this.decisions,
     })
   }
 
@@ -244,6 +294,7 @@ export class MemoryBrowserStore implements BrowserStore {
     this.pairings = snapshot.pairings
     this.grants = snapshot.grants
     this.confirmations = snapshot.confirmations
+    this.decisions = snapshot.decisions
   }
 
   transaction<T>(fn: () => T): T {
@@ -1267,6 +1318,86 @@ export class MemoryBrowserStore implements BrowserStore {
       }
     }
     return affected
+  }
+
+  // ── 控制面 / 窗口：决定持久化（schema v11）──────────────────────────────
+
+  insertDecision(record: PersistedDecisionRecord): void {
+    if (this.decisions.has(record.decisionId)) {
+      throw new GinkoError('INVALID_INPUT', `决定已存在：${record.decisionId}`)
+    }
+    const normalized = normalizePersistedDecision(record)
+    this.decisions.set(normalized.decisionId, normalized)
+  }
+
+  upsertDecision(record: PersistedDecisionRecord): void {
+    const normalized = normalizePersistedDecision(record)
+    this.decisions.set(normalized.decisionId, normalized)
+  }
+
+  updateDecision(record: PersistedDecisionRecord): void {
+    if (!this.decisions.has(record.decisionId)) {
+      throw new GinkoError('NOT_FOUND', `决定不存在：${record.decisionId}`)
+    }
+    const normalized = normalizePersistedDecision(record)
+    this.decisions.set(normalized.decisionId, normalized)
+  }
+
+  transitionDecisionState(record: PersistedDecisionRecord, expectedState: DecisionState): boolean {
+    const current = this.decisions.get(record.decisionId)
+    if (current === undefined || current.state !== expectedState) return false
+    const normalized = normalizePersistedDecision(record)
+    this.decisions.set(normalized.decisionId, normalized)
+    return true
+  }
+
+  getDecision(decisionId: string): PersistedDecisionRecord | null {
+    const record = this.decisions.get(decisionId)
+    return record === undefined ? null : clone(record)
+  }
+
+  listPendingDecisions(): PersistedDecisionRecord[] {
+    return [...this.decisions.values()]
+      .filter((record) => record.state === 'pending')
+      .sort((a, b) => a.createdAt - b.createdAt || compareText(a.decisionId, b.decisionId))
+      .map((record) => clone(record))
+  }
+
+  listDecisions(filter?: DecisionListFilter): PersistedDecisionRecord[] {
+    const requestedLimit = filter?.limit ?? 200
+    const integerLimit = Number.isFinite(requestedLimit) ? Math.trunc(requestedLimit) : 200
+    const limit = Math.min(Math.max(integerLimit, 1), 1_000)
+    return [...this.decisions.values()]
+      .filter((record) => filter?.state === undefined || record.state === filter.state)
+      .filter((record) => filter?.sessionId === undefined || record.scope.sessionId === filter.sessionId)
+      .filter(
+        (record) =>
+          filter?.windowId === undefined ||
+          record.scope.windowId === filter.windowId ||
+          record.presentation?.windowId === filter.windowId,
+      )
+      .sort((a, b) => b.createdAt - a.createdAt || compareText(a.decisionId, b.decisionId))
+      .slice(0, limit)
+      .map((record) => clone(record))
+  }
+
+  pruneTerminalDecisions(maxTerminalRecords: number): number {
+    const cap = Number.isFinite(maxTerminalRecords) ? Math.max(0, Math.trunc(maxTerminalRecords)) : 0
+    const terminals = [...this.decisions.values()]
+      .filter((record) => record.state !== 'pending')
+      .sort(
+        (a, b) =>
+          (a.resolvedAt ?? a.createdAt) - (b.resolvedAt ?? b.createdAt) ||
+          a.createdAt - b.createdAt ||
+          compareText(a.decisionId, b.decisionId),
+      )
+    const overflow = terminals.length - cap
+    if (overflow <= 0) return 0
+    for (let index = 0; index < overflow; index += 1) {
+      const victim = terminals[index]
+      if (victim !== undefined) this.decisions.delete(victim.decisionId)
+    }
+    return overflow
   }
 
   // ── 已保存站点凭据（schema v10）──────────────────────────────────────────

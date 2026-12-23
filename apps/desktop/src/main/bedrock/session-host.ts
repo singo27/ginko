@@ -11,7 +11,6 @@ import {
   TabLeaseManager,
   TabRegistry,
   limitsFromEnv,
-  tryNormalizeOrigin,
   type BrowserStore,
   type Clock,
   type PermissionKind,
@@ -33,12 +32,7 @@ import type {
   SessionWriteGateInfo,
   ShieldInputResult,
 } from './types'
-import {
-  createSessionInternalOf,
-  ensurePartitionOf,
-  reapplyProxiesOf,
-  requireElectronSessionOf,
-} from './session-host-mount'
+import { createSessionInternalOf, ensurePartitionOf } from './session-host-mount'
 import {
   findTabOf,
   getWriteGateStatusOf,
@@ -61,6 +55,7 @@ import {
   reclaimTab as reclaimTabOp,
   takeOverTab as takeOverTabOp,
 } from './session-host-reclaim'
+import { buildSessionRuntimeHostDeps, registerSessionHostLifecycle } from './session-host-runtime-deps'
 
 export type SessionHostDeps = {
   store: BrowserStore
@@ -135,129 +130,8 @@ export class SessionHost extends Service implements SessionHostService {
       onFileChooser: (tabId) => this.sessionRuntime.findTab(tabId)?.runtime.markNeedsHuman(tabId, 'file_chooser'),
       onGatedRequest: (tabId, details) => this.ctx.writeGateSource.handleGatedRequest(tabId, details),
     })
-    this.sessionRuntime = new SessionRuntimeManager({
-      store: deps.store,
-      clock: deps.clock,
-      sessions: this.sessions,
-      tabs: this.tabs,
-      clipboard: this.clipboard,
-      getElectronSession: (sessionId) => requireElectronSessionOf(this, sessionId),
-      webRtcProxyMode: (sessionId) => {
-        try {
-          return this.ctx.proxyResolver.resolve(this.sessions.get(sessionId)).config.mode
-        } catch {
-          return 'system'
-        }
-      },
-      ...(this.keepalive !== undefined ? { keepalive: this.keepalive } : {}),
-      ...(deps.probePreloadPath !== undefined ? { probePreloadPath: deps.probePreloadPath } : {}),
-      startPageUrl: (sessionId) => this.ctx.get('startPage')?.urlForSession(sessionId) ?? null,
-      isStartPageUrl: (url) => this.ctx.get('startPage')?.isStartPageUrl(url) ?? false,
-      isInternalPageUrl: (url) => this.ctx.get('startPage')?.isInternalPageUrl(url) ?? false,
-      isSessionProxyBlocked: (sessionId) => this.proxyBlocked.has(sessionId),
-      errorPageUrl: (info) => this.ctx.get('startPage')?.errorPageUrl(info) ?? null,
-      proxyBlockedPageUrl: (info) => this.ctx.get('startPage')?.proxyBlockedPageUrl(info) ?? null,
-      crashPageUrl: (info) => this.ctx.get('startPage')?.crashPageUrl(info) ?? null,
-      onChanged: (sessionId) => {
-        this.ctx.emit('ginko:tab/changed', sessionId)
-        this.ctx.windowManager.broadcastSession(sessionId)
-      },
-      openInOtherIdentity: (url, fromSessionId) => {
-        this.ctx.emit('ginko:tab/open-in-other-identity', url, fromSessionId)
-      },
-      openUrlInNewTab: (sessionId, url, options) => {
-        const windowId =
-          this.ctx.windowManager.windowIdShowingSession(sessionId) ??
-          this.ctx.windowManager.focusedWindowId() ??
-          this.ctx.windowManager.listWindowIds()[0] ??
-          ''
-        this.ctx.core.runHuman('tab_open', { sessionId, url, activate: options?.activate !== false }, windowId)
-      },
-      invokeHumanCapability: (capabilityId, payload, windowId) => {
-        this.ctx.core.runHuman(capabilityId, payload, windowId)
-      },
-      onInternalLink: (sessionId, action) => this.ctx.emit('ginko:tab/internal-link', sessionId, action),
-      focusAddressBar: (sessionId) => {
-        const windowId =
-          this.ctx.windowManager.windowIdShowingSession(sessionId) ?? this.ctx.windowManager.focusedWindowId()
-        if (windowId !== null) this.ctx.windowManager.sendUiCommand(windowId, { type: 'focus-address-bar' })
-      },
-      onNavigation: () => {},
-      onDidNavigate: (sessionId, info) => {
-        this.ctx.emit('ginko:tab/did-navigate', sessionId, info.tabId, info.url, info.title, info.isTopLevel)
-      },
-      onTitleUpdated: (sessionId, info) => {
-        this.ctx.emit('ginko:tab/title-updated', sessionId, info.tabId, info.url, info.title)
-      },
-      onSiteFaviconUpdated: (sessionId, origin) => {
-        if (deps.store.listBookmarkUrls(sessionId).some((url) => tryNormalizeOrigin(url) === origin)) {
-          this.ctx.emit('ginko:bookmarks/changed', sessionId)
-        }
-      },
-      onTabActivated: (sessionId, tabId) => {
-        const windowId = this.ctx.windowManager.windowIdShowingSession(sessionId)
-        if (windowId !== null) {
-          this.ctx.emit('ginko:tab/activated', windowId, tabId)
-          this.handleActiveTabChanged(windowId, tabId)
-        }
-      },
-      onMirrorFrame: (sessionId, tabId, image) => {
-        this.noteMirrorFrame()
-        this.ctx.emit('ginko:tab/mirror-frame', sessionId, tabId, image)
-      },
-      onControlledTabReady: (tabId) => {
-        try {
-          void this.tabGuard.probe.setControlled(this.sessionRuntime.webContentsFor(tabId), true).catch(() => {})
-        } catch {
-          // 标签可能已关闭
-        }
-      },
-      onConsoleMessage: (info) => this.tabGuard.recordConsoleMessage(info),
-      onTabOriginChanged: (wcId, origin) => this.tabGuard.handleTabOriginChanged(wcId, origin),
-      onTabWebContentsDisposed: (wcId) => this.tabGuard.clearTab(wcId),
-      isTabDevToolsOpen: (tabId) =>
-        [...this.ctx.windowManager.windows.values()].some((w) => w.devTools?.openTabId === tabId),
-      isTabDiscardSafe: (wc) =>
-        (
-          this.tabGuard.probe as { checkDiscardSafe?: (w: Electron.WebContents) => Promise<boolean> }
-        ).checkDiscardSafe?.(wc) ?? Promise.resolve(true),
-      isTabBlockedFromDiscard: (tabId) => {
-        if (this.leases.current(tabId) !== null) return true
-        try {
-          return this.tabs.get(tabId).lend !== undefined
-        } catch {
-          return true
-        }
-      },
-      resolveSessionUserAgent: (sid) => {
-        try {
-          return this.sessions.get(sid).userAgent
-        } catch {
-          return undefined
-        }
-      },
-      onAudit: (event) => this.onAuditFn(event),
-    })
-    const proxyDispose = this.ctx.proxyResolver.onDidChange(() => {
-      void reapplyProxiesOf(this, this.ctx)
-    })
-    const sweep = setInterval(() => {
-      for (const lease of this.leases.sweepExpired()) {
-        this.onAuditFn({ type: 'lease.expired', tabId: lease.tabId, holder: lease.holder })
-      }
-      const expired = this.tabs.expireSuspended()
-      if (expired.length === 0) return
-      for (const tab of expired) this.onAuditFn({ type: 'lend.expired', tabId: tab.tabId })
-      this.ctx.windowManager.broadcastAll()
-    }, 60_000)
-    sweep.unref?.()
-    this.ctx.effect(
-      () => () => {
-        proxyDispose()
-        clearInterval(sweep)
-      },
-      'sessionHost.cleanup',
-    )
+    this.sessionRuntime = new SessionRuntimeManager(buildSessionRuntimeHostDeps(this, this.ctx, deps))
+    registerSessionHostLifecycle(this, this.ctx)
   }
 
   noteAgentAction(tabId: string, action: string): void {

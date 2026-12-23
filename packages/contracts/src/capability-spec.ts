@@ -78,6 +78,8 @@ export type CapabilitySpec = {
   viewAction?: boolean
   /** 仅插件伴生进程凭据可见/可调的内部管道能力（0032 / 决策 0067）。 */
   companionOnly?: boolean
+  /** S12：高敏平台写动作是否要求人类在场观看（目标会话/标签处于可见激活态或开启后台镜像）。 */
+  requiresWatch?: boolean
   targetKind: CapabilityTargetKind
   tabAccess?: TabAccess
   inputSchema?: JsonSchema

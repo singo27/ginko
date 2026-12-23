@@ -33,6 +33,8 @@ const requireFromDesktop = createRequire(join(ROOT, 'apps/desktop/package.json')
 const { load: loadYaml } = requireFromDesktop('js-yaml')
 
 const DIR_PATTERN = /^([a-z][a-z0-9-]*)@(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/
+const PKG_ID_PATTERN = /^[a-z][a-z0-9-]*$/
+const SEMVER_PATTERN = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/
 const TAR_BLOCK = 512
 /** 与 `@ginko/contracts` 及 `apps/desktop/src/main/plugins/packages/archive.ts` 严格单源对齐。 */
 const MAX_ARCHIVE_BYTES = MAX_PACKAGE_ARCHIVE_BYTES
@@ -279,6 +281,35 @@ function runKeygen(flags) {
   console.log(`pkg-tool keygen: 已生成 ${join(outDir, 'public.pem')} 与 ${join(outDir, 'private.pem')}`)
 }
 
+function parseRevokedList(rawList) {
+  if (!Array.isArray(rawList)) throw new Error('revoked 列表必须是 JSON 数组')
+  const seen = new Set()
+  return rawList.map((item, idx) => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      throw new Error(`revoked[${idx}] 必须是对象`)
+    }
+    const id = typeof item.id === 'string' ? item.id.trim() : ''
+    if (!PKG_ID_PATTERN.test(id)) throw new Error(`revoked[${idx}].id 非法：${String(item.id)}`)
+    const version = item.version === undefined ? undefined : String(item.version).trim()
+    if (version !== undefined && !SEMVER_PATTERN.test(version)) {
+      throw new Error(`revoked[${idx}].version 非法：${version}`)
+    }
+    const reason = typeof item.reason === 'string' ? item.reason.trim() : ''
+    if (reason === '') throw new Error(`revoked[${idx}].reason 必须是非空字符串`)
+    const revokedAt = typeof item.revokedAt === 'string' ? item.revokedAt.trim() : ''
+    if (revokedAt === '') throw new Error(`revoked[${idx}].revokedAt 必须是非空字符串`)
+    const key = `${id}@${version ?? '*'}`
+    if (seen.has(key)) throw new Error(`revoked 含重复吊销项：${key}`)
+    seen.add(key)
+    return {
+      id,
+      ...(version === undefined ? {} : { version }),
+      reason,
+      revokedAt,
+    }
+  })
+}
+
 function runBuildRegistry(flags) {
   const defaultSrc = join(ROOT, 'examples/hello-plugin')
   const srcRoot = resolve(flags.src ?? defaultSrc)
@@ -410,7 +441,21 @@ function runBuildRegistry(flags) {
     })
   }
 
-  const catalog = { schemaVersion: 1, seq, publishedAt, packages }
+  const revokedPath = flags.revoked
+    ? resolve(flags.revoked)
+    : existsSync(join(srcRoot, 'revoked.json'))
+      ? join(srcRoot, 'revoked.json')
+      : undefined
+  const revoked =
+    revokedPath !== undefined ? parseRevokedList(JSON.parse(readFileSync(revokedPath, 'utf8'))) : undefined
+
+  const catalog = {
+    schemaVersion: 1,
+    seq,
+    publishedAt,
+    packages,
+    ...(revoked !== undefined ? { revoked } : {}),
+  }
   const catalogBytes = Buffer.from(`${JSON.stringify(catalog, null, 2)}\n`, 'utf8')
   const catalogSig = sign(null, catalogBytes, privateKey).toString('base64')
   writeFileSync(join(outRoot, 'catalog.json'), catalogBytes)
@@ -433,6 +478,9 @@ function runVerifyRegistry(flags) {
     throw new Error('catalog.json Ed25519 签名校验失败')
   }
   const catalog = JSON.parse(catalogBytes.toString('utf8'))
+  if (catalog.revoked !== undefined) {
+    parseRevokedList(catalog.revoked)
+  }
   let verifiedVersions = 0
   for (const pkg of catalog.packages) {
     for (const ver of pkg.versions) {
@@ -448,7 +496,9 @@ function runVerifyRegistry(flags) {
       verifiedVersions += 1
     }
   }
-  console.log(`pkg-tool verify-registry: ok（seq=${catalog.seq}，已验签 ${verifiedVersions} 个版本）`)
+  console.log(
+    `pkg-tool verify-registry: ok（seq=${catalog.seq}，已验签 ${verifiedVersions} 个版本，revoked=${catalog.revoked?.length ?? 0}）`,
+  )
 }
 
 const { command, flags } = parseArgs(process.argv.slice(2))

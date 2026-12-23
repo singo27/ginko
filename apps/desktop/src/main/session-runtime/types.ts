@@ -113,6 +113,8 @@ export type SessionTabRuntimeDeps = {
   webRtcProxyMode?: (sessionId: string) => string
   /** 读取该身份可选的自定义 UA 覆盖，供新建或水合 webContents 应用。 */
   resolveSessionUserAgent?: (sessionId: string) => string | undefined
+  /** 读取全局网页输入拼写检查偏好（缺省 false）。 */
+  isSpellcheckEnabled?: () => boolean
   /** 空闲人的可见标签视图池变动回调（切标签 / 水合后按水位触发异步回收）。 */
   onIdlePoolChanged?: () => void
   /** 页面控制台消息回调（零 CDP 观测，供 `page_console` 有界环形缓冲）。 */

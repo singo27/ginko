@@ -16,7 +16,7 @@ import type {
   TabAccess,
   ViewKind,
 } from '@ginko/contracts'
-import { isCapabilityAllowedForViewKind } from '@ginko/contracts'
+import { isCapabilityAllowedForViewKind, normalizeCapabilityId } from '@ginko/contracts'
 import { runCapabilityFrame, setCauseAuditId } from './cause'
 import type { AuditLog, AuditTier } from './audit-log'
 import { projectAuditParams } from './audit-fields'
@@ -33,6 +33,12 @@ import {
   type PolicyTier,
 } from './policy'
 import { ALL_CAPABILITY_SCHEMAS, toolRequiresTarget } from './tool-schemas'
+import {
+  assertWriteWatchSatisfied,
+  EntityWriteLockRegistry,
+  WATCH_REQUIRED_REASON,
+  type EntityWriteLockHandle,
+} from './write-gate'
 
 export type ControlCaller =
   | { kind: 'human'; windowId: string; viewKind: ViewKind }
@@ -93,6 +99,10 @@ export type ControlGateLookups = {
   lookupConfirmationTraceId?: (confirmationId: string) => string | null
   /** 决定内核的根 traceId。 */
   lookupDecisionTraceId?: (decisionId: string) => string | null
+  /** S12：判定目标会话/标签当前是否处于人工可见激活态或后台镜像观看态（watch-mode）。 */
+  isTargetWatched?: (target: { sessionId?: string; tabId?: string; entityRef?: string }) => boolean
+  /** S12：反查会话绑定的全部业务实体引用，供未显式携带 entityRef 的会话级平台写动作共享实体互斥写锁。 */
+  lookupBoundEntitiesForSession?: (sessionId: string) => readonly string[]
 }
 
 /**
@@ -119,6 +129,8 @@ export type ControlGateOptions = {
   onAlert?: (info: { clientId: string; tabId: string | null; capability: string; reason: string }) => void
   /** 预检超时覆盖（测试注入；缺省 `PRECHECK_TIMEOUT_MS`）。 */
   precheckTimeoutMs?: number
+  /** S12：会话与业务实体级互斥在途写锁注册表（缺省自动创建，可与 CDP 写端点闸门共享同一实例）。 */
+  writeLocks?: EntityWriteLockRegistry
 }
 
 type NormalizedArgs = Record<string, unknown>
@@ -245,6 +257,7 @@ export class ControlGate {
   private readonly onConfirmationsChanged?: () => void
   private readonly onAlert?: ControlGateOptions['onAlert']
   private readonly precheckTimeoutMs: number
+  readonly writeLocks: EntityWriteLockRegistry
   /** I17：result 落盘失败后的 (clientId, tabId) 熔断集合，人工核对前阻断非只读重试。 */
   private readonly resultUnknownBlocked = new Set<string>()
 
@@ -261,6 +274,7 @@ export class ControlGate {
     if (options.onConfirmationsChanged !== undefined) this.onConfirmationsChanged = options.onConfirmationsChanged
     if (options.onAlert !== undefined) this.onAlert = options.onAlert
     this.precheckTimeoutMs = options.precheckTimeoutMs ?? PRECHECK_TIMEOUT_MS
+    this.writeLocks = options.writeLocks ?? new EntityWriteLockRegistry()
     const lookupTier = (capabilityId: string): PolicyTier | undefined =>
       this.registry?.tierOf?.(capabilityId) as PolicyTier | undefined
     this.grants?.setCapabilityTierLookup?.(lookupTier)
@@ -295,7 +309,10 @@ export class ControlGate {
   }
 
   private async run(input: ControlGateExecuteInput): Promise<InvokeResult<unknown>> {
-    const definition = this.registry.list().find((capability) => capability.id === input.capabilityId)
+    const resolvedCapId = this.registry.has(input.capabilityId)
+      ? input.capabilityId
+      : normalizeCapabilityId(input.capabilityId)
+    const definition = this.registry.list().find((capability) => capability.id === resolvedCapId)
     if (definition === undefined) {
       throw new GinkoError('NOT_FOUND', `未知能力：${input.capabilityId}`)
     }
@@ -458,43 +475,66 @@ export class ControlGate {
 
       // 已批准「仅这次」重调：继承 traceId，执行冻结参数
       if (confirmationId !== undefined) {
-        const frozen = this.confirmations.beginConsume({
-          confirmationId,
-          clientId,
-          capability: definition.id,
-          args: filled,
-          target: confirmationTarget,
-        })
-        const windowId = this.windowIdFor(input.caller, resolved)
-        let result: InvokeResult<unknown>
-        try {
-          result = await this.invokeHandler(definition.id, frozen.args, clientId, windowId, input.signal)
-        } catch (error) {
-          // 执行抛错也必须收口 consuming，否则该卡永久不可批准 / 拒绝（只能等重启恢复）。
-          this.confirmations.finishConsume(confirmationId)
-          throw error
+        const existingCard = this.confirmations.get(confirmationId)
+        if (
+          existingCard !== null &&
+          existingCard.clientId === clientId &&
+          existingCard.status === 'approved_once' &&
+          existingCard.expiresAt > this.clock.now() &&
+          input.caller.kind !== 'human' &&
+          definition.requiresWatch === true
+        ) {
+          this.assertWatchSatisfied(resolved)
         }
-        this.confirmations.finishConsume(confirmationId)
-        const deferredDecisionId = result.ok ? deferredDecisionIdOf(result.data) : null
-        await this.writeResult(frozen.originAuditId, result, {
-          clientId,
-          capability: definition.id,
-          tier: definition.tier,
-          sessionId: auditSessionId,
-          tabId: auditTabId,
-          cause,
-          decisionId: deferredDecisionId,
-        })
-        if (deferredDecisionId !== null) {
-          this.onDeferredDecision?.(deferredDecisionId, {
-            intentAuditId: frozen.originAuditId,
+        const writeLock =
+          existingCard !== null &&
+          existingCard.clientId === clientId &&
+          existingCard.status === 'approved_once' &&
+          existingCard.expiresAt > this.clock.now() &&
+          definition.tier === 'platform.write'
+            ? this.acquirePlatformWriteLock(resolved, definition.id, clientId)
+            : null
+        try {
+          const frozen = this.confirmations.beginConsume({
+            confirmationId,
+            clientId,
+            capability: definition.id,
+            args: filled,
+            target: confirmationTarget,
+          })
+          const windowId = this.windowIdFor(input.caller, resolved)
+          let result: InvokeResult<unknown>
+          try {
+            result = await this.invokeHandler(definition.id, frozen.args, clientId, windowId, input.signal)
+          } catch (error) {
+            // 执行抛错也必须收口 consuming，否则该卡永久不可批准 / 拒绝（只能等重启恢复）。
+            this.confirmations.finishConsume(confirmationId)
+            throw error
+          }
+          this.confirmations.finishConsume(confirmationId)
+          const deferredDecisionId = result.ok ? deferredDecisionIdOf(result.data) : null
+          await this.writeResult(frozen.originAuditId, result, {
+            clientId,
             capability: definition.id,
             tier: definition.tier,
+            sessionId: auditSessionId,
+            tabId: auditTabId,
+            cause,
+            decisionId: deferredDecisionId,
           })
+          if (deferredDecisionId !== null) {
+            this.onDeferredDecision?.(deferredDecisionId, {
+              intentAuditId: frozen.originAuditId,
+              capability: definition.id,
+              tier: definition.tier,
+            })
+          }
+          this.emitExecuted(input.caller, definition.id, windowId)
+          this.onConfirmationsChanged?.()
+          return result
+        } finally {
+          writeLock?.release()
         }
-        this.emitExecuted(input.caller, definition.id, windowId)
-        this.onConfirmationsChanged?.()
-        return result
       }
 
       // 5. 策略求值（借出特例优先）
@@ -546,6 +586,8 @@ export class ControlGate {
 
       // 6+7. 确认卡 / 两阶段审计
       if (decision.decision === 'confirmation') {
+        const watchRequired = input.caller.kind !== 'human' && definition.requiresWatch === true
+        const watchUnsatisfied = watchRequired && !this.isTargetCurrentlyWatched(resolved)
         // 先去重：同键已有 pending 卡时直接复用，不重复写 intent（防孤儿审计行）。
         const duplicate = this.confirmations.findPendingDuplicate({
           clientId,
@@ -569,6 +611,7 @@ export class ControlGate {
                 confirmationId: duplicate.id,
                 cardStatus: duplicate.status,
                 inboxHint: 'Ginko 全局收件箱',
+                ...(watchUnsatisfied ? { reason: WATCH_REQUIRED_REASON, watchRequired: true } : {}),
               },
             },
           }
@@ -612,6 +655,7 @@ export class ControlGate {
             traceId: cause.traceId,
             ...(precheck !== null ? { precheck } : {}),
             ...(writeGateStatus !== undefined ? { writeGateStatus } : {}),
+            ...(watchRequired ? { watchRequired: true } : {}),
           })
         } catch (error) {
           // 建卡失败（CAPACITY / 限速 / SQLite 故障）必须闭合 intent，不留孤儿审计行。
@@ -657,7 +701,9 @@ export class ControlGate {
           ok: false,
           error: {
             code: 'CONFIRMATION_REQUIRED',
-            message: '已在全局收件箱生成确认卡，等待用户批准',
+            message: watchUnsatisfied
+              ? '该写操作要求人工在场观看（WATCH_REQUIRED），已在收件箱生成确认卡，请切回目标标签并批准'
+              : '已在全局收件箱生成确认卡，等待用户批准',
             retryable: false,
             nextAction:
               'do not retry unchanged; ask the user to approve in the inbox, poll confirmation_status, then retry once with confirmationId and identical frozen params',
@@ -665,51 +711,66 @@ export class ControlGate {
               confirmationId: created.record.id,
               inboxHint: 'Ginko 全局收件箱',
               ...(precheck !== null ? { precheck: precheckPayload(precheck) } : {}),
+              ...(watchUnsatisfied ? { reason: WATCH_REQUIRED_REASON, watchRequired: true } : {}),
             },
           },
         }
       }
 
-      let intentAuditId: string | null = null
-      if (auditTier !== 'read') {
-        const intent = await this.audit.appendIntentAsync({
-          clientId,
-          capability: definition.id,
-          tier: auditTier,
-          sessionId: auditSessionId ?? null,
-          tabId: auditTabId ?? null,
-          paramsRedacted,
-          authBasis,
-          traceId: cause.traceId,
-          callId: cause.callId,
-        })
-        intentAuditId = intent.auditId
-        setCauseAuditId(intent.auditId)
+      const matchedGrant =
+        decision.grantId !== undefined
+          ? this.grants.listForClient(clientId).find((grant) => grant.id === decision.grantId)
+          : undefined
+      if (input.caller.kind !== 'human' && (definition.requiresWatch === true || matchedGrant?.presence === 'watch')) {
+        this.assertWatchSatisfied(resolved)
       }
+      const writeLock =
+        definition.tier === 'platform.write' ? this.acquirePlatformWriteLock(resolved, definition.id, clientId) : null
 
-      const windowId = this.windowIdFor(input.caller, resolved)
-      const result = await this.invokeHandler(definition.id, filled, clientId, windowId, input.signal)
-      const deferredDecisionId = result.ok ? deferredDecisionIdOf(result.data) : null
-      if (intentAuditId !== null) {
-        await this.writeResult(intentAuditId, result, {
-          clientId,
-          capability: definition.id,
-          tier: auditTier,
-          sessionId: auditSessionId,
-          tabId: auditTabId,
-          cause,
-          decisionId: deferredDecisionId,
-        })
-        if (deferredDecisionId !== null) {
-          this.onDeferredDecision?.(deferredDecisionId, {
-            intentAuditId,
+      try {
+        let intentAuditId: string | null = null
+        if (auditTier !== 'read') {
+          const intent = await this.audit.appendIntentAsync({
+            clientId,
             capability: definition.id,
             tier: auditTier,
+            sessionId: auditSessionId ?? null,
+            tabId: auditTabId ?? null,
+            paramsRedacted,
+            authBasis,
+            traceId: cause.traceId,
+            callId: cause.callId,
           })
+          intentAuditId = intent.auditId
+          setCauseAuditId(intent.auditId)
         }
+
+        const windowId = this.windowIdFor(input.caller, resolved)
+        const result = await this.invokeHandler(definition.id, filled, clientId, windowId, input.signal)
+        const deferredDecisionId = result.ok ? deferredDecisionIdOf(result.data) : null
+        if (intentAuditId !== null) {
+          await this.writeResult(intentAuditId, result, {
+            clientId,
+            capability: definition.id,
+            tier: auditTier,
+            sessionId: auditSessionId,
+            tabId: auditTabId,
+            cause,
+            decisionId: deferredDecisionId,
+          })
+          if (deferredDecisionId !== null) {
+            this.onDeferredDecision?.(deferredDecisionId, {
+              intentAuditId,
+              capability: definition.id,
+              tier: auditTier,
+            })
+          }
+        }
+        this.emitExecuted(input.caller, definition.id, windowId)
+        return result
+      } finally {
+        writeLock?.release()
       }
-      this.emitExecuted(input.caller, definition.id, windowId)
-      return result
     })
   }
 
@@ -1110,6 +1171,56 @@ export class ControlGate {
         { sessionId: sessionId ?? null },
       )
     }
+  }
+
+  private isTargetCurrentlyWatched(resolved: { sessionId?: string; tabId?: string; entityRef?: string }): boolean {
+    if (this.lookups.isTargetWatched === undefined) return false
+    return this.lookups.isTargetWatched({
+      ...(resolved.sessionId !== undefined ? { sessionId: resolved.sessionId } : {}),
+      ...(resolved.tabId !== undefined ? { tabId: resolved.tabId } : {}),
+      ...(resolved.entityRef !== undefined ? { entityRef: resolved.entityRef } : {}),
+    })
+  }
+
+  private assertWatchSatisfied(resolved: { sessionId?: string; tabId?: string; entityRef?: string }): void {
+    assertWriteWatchSatisfied(this.isTargetCurrentlyWatched(resolved), {
+      ...(resolved.sessionId !== undefined ? { sessionId: resolved.sessionId } : {}),
+      ...(resolved.tabId !== undefined ? { tabId: resolved.tabId } : {}),
+      ...(resolved.entityRef !== undefined ? { entityRef: resolved.entityRef } : {}),
+    })
+  }
+
+  private acquirePlatformWriteLock(
+    resolved: {
+      sessionId?: string
+      additionalSessionIds?: readonly string[]
+      entityRef?: string
+    },
+    capabilityId: string,
+    holderId: string,
+  ): EntityWriteLockHandle {
+    const extraEntityRefs: string[] = []
+    if (resolved.sessionId !== undefined && this.lookups.lookupBoundEntitiesForSession !== undefined) {
+      for (const ref of this.lookups.lookupBoundEntitiesForSession(resolved.sessionId)) {
+        extraEntityRefs.push(ref)
+      }
+    }
+    for (const sid of resolved.additionalSessionIds ?? []) {
+      if (this.lookups.lookupBoundEntitiesForSession !== undefined) {
+        for (const ref of this.lookups.lookupBoundEntitiesForSession(sid)) {
+          extraEntityRefs.push(ref)
+        }
+      }
+    }
+    return this.writeLocks.acquireOrThrow(
+      {
+        ...(resolved.entityRef !== undefined ? { entityRef: resolved.entityRef } : {}),
+        ...(extraEntityRefs.length > 0 ? { extraEntityRefs } : {}),
+        ...(resolved.sessionId !== undefined ? { sessionId: resolved.sessionId } : {}),
+        ...(resolved.additionalSessionIds !== undefined ? { additionalSessionIds: resolved.additionalSessionIds } : {}),
+      },
+      { capability: capabilityId, holderId, now: this.clock.now() },
+    )
   }
 
   private windowIdFor(caller: ControlCaller, resolved: { windowId?: string | null }): string {

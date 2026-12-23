@@ -1,21 +1,21 @@
 /**
- * Tier B `packages`：平台包生命周期、官方托管签名商店、宣言式只读三原语与伴生 RPA 托管桥（14 条能力）。
+ * Tier B `packages`：平台包生命周期、官方托管签名商店（含 CRL）、M3 草稿/试跑、声明式只读三原语与伴生 RPA 托管桥（17 条能力）。
  *
  * 权威出处：`docs/decisions/0032`、`0048`、`0064`、`docs/design/03-packages/packages.md` §4 / §10.4。
  */
 import type { Plugin } from '@ginko/cordis'
-import { GinkoError } from '@ginko/browser-core'
 import {
-  isValidPackageId,
   normalizeStartedPackageIds,
   parsePackageDeepLink,
   type CommandName,
   type InstalledPackageView,
 } from '@ginko/contracts'
 import { STARTED_PACKAGES_SETTING_KEY } from '../../bedrock/api'
+import { bindPackageLifecycleAndStoreCommands } from './bind-package-commands'
 import { bindCompanionCapabilities, ensureCompanionCollectGrantForBindings } from './companion-capabilities'
 import { resolveDefaultCompanionSearchRoots } from './companion-discovery'
 import { CompanionHost, type CompanionHostOptions } from './companion-host'
+import { enforceCatalogRevocations } from './crl'
 import {
   installPackageEntityBindings,
   readLegacyBindingsJsonForPackage,
@@ -25,9 +25,9 @@ import { scanInstalledPackages } from './installed'
 import { replayStartedPackages } from './replay'
 import { PackageRuntime } from './runtime'
 import { createPackageSkillsSyncer } from './skills-loader'
-import { packagesRoot, startPackageFromDisk } from './start'
+import { packagesRoot } from './start'
 import { PackageStoreService, type PackageStoreConfig } from './store'
-import { assertValidPackageId as checkPackageId, startSilentCatalogCheckTimer } from './store-helpers'
+import { startSilentCatalogCheckTimer } from './store-helpers'
 
 export const PACKAGES_CAPABILITIES: readonly CommandName[] = [
   'pkg_start',
@@ -38,6 +38,8 @@ export const PACKAGES_CAPABILITIES: readonly CommandName[] = [
   'pkg_upgrade',
   'pkg_rollback',
   'pkg_uninstall',
+  'pkg_draft',
+  'pkg_trial',
   'platform_identityProbe',
   'platform_signedFetch',
   'platform_downloadFile',
@@ -54,8 +56,6 @@ export type PackagesPluginConfig = {
   store?: PackageStoreConfig
   companion?: Partial<CompanionHostOptions>
 }
-
-const assertValidPackageId = (packageId: unknown): string => checkPackageId(packageId, isValidPackageId)
 
 export const packagesPlugin: Plugin.Object<PackagesPluginConfig | undefined> = {
   name: 'packages',
@@ -123,21 +123,6 @@ export const packagesPlugin: Plugin.Object<PackagesPluginConfig | undefined> = {
     )
     ctx.on('ginko:packages/changed', (ids) => (void companionHost.syncStartedPackages(ids), syncSkills(ids)))
     bindCompanionCapabilities(ctx, runtime, companionHost)
-    store = new PackageStoreService(ctx, runtime, {
-      isPackaged: ctx.core.isPackaged ?? true,
-      companionHost,
-      ...config?.store,
-    })
-
-    const refreshInstalled = async (): Promise<InstalledPackageView[]> => {
-      const catalog = store.getState().catalog
-      installedPackages = await scanInstalledPackages(packagesRoot(ctx), {
-        ...(catalog === undefined ? {} : { catalog }),
-        appVersion: ctx.core.appVersion,
-      })
-      return installedPackages
-    }
-
     const getStartedPackageIds = (): string[] => {
       const allowed = installedPackages.length > 0 ? new Set(installedPackages.map((item) => item.id)) : undefined
       return normalizeStartedPackageIds(ctx.core.store.getSetting(STARTED_PACKAGES_SETTING_KEY), allowed)
@@ -153,6 +138,34 @@ export const packagesPlugin: Plugin.Object<PackagesPluginConfig | undefined> = {
           ctx.windowManager.applyPlan(state.host.windowId)
         }
       }
+    }
+
+    store = new PackageStoreService(ctx, runtime, {
+      isPackaged: ctx.core.isPackaged ?? true,
+      companionHost,
+      onCatalogRefreshed: async (catalog) => {
+        await enforceCatalogRevocations({
+          ctx,
+          catalog,
+          runtime,
+          companionHost,
+          getStartedPackageIds,
+          detachStoppedWorkspaceViews,
+        })
+        await config?.store?.onCatalogRefreshed?.(catalog)
+      },
+      ...(config?.store === undefined
+        ? {}
+        : Object.fromEntries(Object.entries(config.store).filter(([key]) => key !== 'onCatalogRefreshed'))),
+    })
+
+    const refreshInstalled = async (): Promise<InstalledPackageView[]> => {
+      const catalog = store!.getState().catalog
+      installedPackages = await scanInstalledPackages(packagesRoot(ctx), {
+        ...(catalog === undefined ? {} : { catalog }),
+        appVersion: ctx.core.appVersion,
+      })
+      return installedPackages
     }
 
     const initialStarted = normalizeStartedPackageIds(ctx.core.store.getSetting(STARTED_PACKAGES_SETTING_KEY))
@@ -213,133 +226,14 @@ export const packagesPlugin: Plugin.Object<PackagesPluginConfig | undefined> = {
       companionStates: companionHost.snapshot(),
     }))
 
-    ctx.capabilities.bind('pkg_start', async (input) => {
-      const id = assertValidPackageId(input.packageId)
-      const started = await startPackageFromDisk(ctx, runtime, id)
-      if (started === undefined) throw new GinkoError('NOT_FOUND', `未安装平台包：${id}（请先从插件商店安装）`)
-      try {
-        await refreshInstalled()
-        const current = getStartedPackageIds()
-        if (!current.includes(id)) {
-          const next = normalizeStartedPackageIds([...current, id])
-          ctx.core.store.setSetting(STARTED_PACKAGES_SETTING_KEY, next, ctx.core.clock.now())
-          ctx.core.onAudit({ type: 'package_started', packageId: id })
-          ctx.emit('ginko:packages/changed', next)
-        }
-        ctx.windowManager.broadcastAll()
-      } catch (error) {
-        await runtime.stop(id).catch(() => undefined)
-        throw error
-      }
-      return { ok: true }
-    })
-
-    ctx.capabilities.bind('pkg_stop', async (input) => {
-      const id = assertValidPackageId(input.packageId)
-      await runtime.stop(id)
-      const current = getStartedPackageIds()
-      if (current.includes(id)) {
-        const next = normalizeStartedPackageIds(current.filter((startedId) => startedId !== id))
-        ctx.core.store.setSetting(STARTED_PACKAGES_SETTING_KEY, next, ctx.core.clock.now())
-        ctx.core.onAudit({ type: 'package_stopped', packageId: id })
-        ctx.emit('ginko:packages/changed', next)
-        detachStoppedWorkspaceViews(id, next)
-        ctx.windowManager.broadcastAll()
-      }
-      return { ok: true }
-    })
-
-    ctx.capabilities.bind('pkg_store_refresh', async (input) => {
-      try {
-        const nextState = await store.refreshCatalog({ force: input.force === true })
-        await refreshInstalled()
-        ctx.windowManager.broadcastAll()
-        return { store: nextState }
-      } catch (error) {
-        ctx.windowManager.broadcastAll()
-        throw error
-      }
-    })
-
-    ctx.capabilities.bind('pkg_store_preview', async (input) => ({
-      preview: await store.previewInstall(assertValidPackageId(input.packageId), input.version),
-    }))
-
-    const reloadAfterVersionSwitch = async (id: string, wasStarted: boolean): Promise<void> => {
-      await refreshInstalled()
-      await companionHost.reloadPackage(id, wasStarted)
-      ctx.emit('ginko:packages/changed', getStartedPackageIds())
-    }
-
-    ctx.capabilities.bind('pkg_install', async (input) => {
-      const id = assertValidPackageId(input.packageId)
-      const wasStarted = getStartedPackageIds().includes(id)
-      const result = await store.installOrUpgrade(id, input.version, {
-        ...(input.expectedDirSha256 === undefined ? {} : { expectedDirSha256: input.expectedDirSha256 }),
-        mode: 'install',
-        isCurrentlyStarted: wasStarted,
-      })
-      if (wasStarted && result.upgradedFrom !== result.installed.activeVersion) {
-        await reloadAfterVersionSwitch(id, true)
-      } else {
-        await refreshInstalled()
-      }
-      ctx.core.onAudit({ type: 'package_installed', packageId: id, version: result.installed.activeVersion })
-      ctx.windowManager.broadcastAll()
-      return { ok: true, installed: result.installed }
-    })
-
-    ctx.capabilities.bind('pkg_upgrade', async (input) => {
-      const id = assertValidPackageId(input.packageId)
-      const wasStarted = getStartedPackageIds().includes(id)
-      const result = await store.installOrUpgrade(id, input.version, {
-        ...(input.expectedDirSha256 === undefined ? {} : { expectedDirSha256: input.expectedDirSha256 }),
-        mode: 'upgrade',
-        isCurrentlyStarted: wasStarted,
-      })
-      await reloadAfterVersionSwitch(id, wasStarted)
-      ctx.core.onAudit({
-        type: 'package_upgraded',
-        packageId: id,
-        version: result.installed.activeVersion,
-        ...(result.upgradedFrom === undefined ? {} : { fromVersion: result.upgradedFrom }),
-      })
-      ctx.windowManager.broadcastAll()
-      const { installed, upgradedFrom } = result
-      return upgradedFrom === undefined ? { ok: true, installed } : { ok: true, installed, upgradedFrom }
-    })
-
-    ctx.capabilities.bind('pkg_rollback', async (input) => {
-      const id = assertValidPackageId(input.packageId)
-      const wasStarted = getStartedPackageIds().includes(id)
-      const result = await store.rollback(id, input.targetVersion, { isCurrentlyStarted: wasStarted })
-      await reloadAfterVersionSwitch(id, wasStarted)
-      ctx.core.onAudit({
-        type: 'package_rolled_back',
-        packageId: id,
-        version: result.installed.activeVersion,
-        ...(result.previousVersion === undefined ? {} : { fromVersion: result.previousVersion }),
-      })
-      ctx.windowManager.broadcastAll()
-      const { installed, previousVersion } = result
-      return previousVersion === undefined ? { ok: true, installed } : { ok: true, installed, previousVersion }
-    })
-
-    ctx.capabilities.bind('pkg_uninstall', async (input) => {
-      const id = assertValidPackageId(input.packageId)
-      await store.uninstall(id)
-      const current = getStartedPackageIds()
-      const next = normalizeStartedPackageIds(current.filter((startedId) => startedId !== id))
-      if (current.includes(id)) {
-        ctx.core.store.setSetting(STARTED_PACKAGES_SETTING_KEY, next, ctx.core.clock.now())
-        ctx.emit('ginko:packages/changed', next)
-        detachStoppedWorkspaceViews(id, next)
-      }
-      await refreshInstalled()
-      companionHost.refreshDiscovered()
-      ctx.core.onAudit({ type: 'package_uninstalled', packageId: id })
-      ctx.windowManager.broadcastAll()
-      return { ok: true }
+    bindPackageLifecycleAndStoreCommands({
+      ctx,
+      runtime,
+      store,
+      companionHost,
+      refreshInstalled,
+      getStartedPackageIds,
+      detachStoppedWorkspaceViews,
     })
   },
 }

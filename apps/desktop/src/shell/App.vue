@@ -104,7 +104,7 @@ useShellKeyboard((event) => {
   }
   if (meta && event.key.toLowerCase() === 'k') {
     event.preventDefault()
-    void store.openIdentitySwitcher()
+    void store.toggleCommandPalette()
   }
 })
 

@@ -22,7 +22,7 @@ import {
   type WindowRecord,
 } from '@ginko/contracts'
 import { ResolutionCenter, type AuditLog, type AuditTier, type ConfirmationService } from '@ginko/control-plane'
-import type { BaseWindow, BrowserWindow, WebContents } from 'electron'
+import type { BaseWindow, WebContents } from 'electron'
 import type { PlanTraceEntry } from '../../adapters/electron/window-host'
 import type { EventHub } from '../event/hub'
 import { DecisionService } from '../decision/service'
@@ -42,6 +42,7 @@ import type {
 import * as closeOps from './window-close-ops'
 import * as broadcastOps from './window-manager-broadcast'
 import * as lifecycle from './window-lifecycle-ops'
+import * as helpers from './window-manager-helpers'
 
 export type WindowManagerDeps = {
   clock: Clock
@@ -183,52 +184,16 @@ export class WindowManager extends Service implements WindowManagerService {
     continuation: (resolution: DecisionResolution) => Promise<void> | void,
     audit?: { capability: string; tier: AuditTier; paramsRedacted?: Record<string, unknown> },
   ): string {
-    const decision = this.decisions.create(
-      { ...request.decision, scope: { ...(request.decision.scope ?? {}), windowId } },
-      continuation,
-      audit,
-    )
-    const surface = this.surfaces.open(windowId, {
-      band: request.band,
-      content: request.content,
-      ...(request.trust !== undefined ? { trust: request.trust } : {}),
-      ...(request.geometry !== undefined ? { geometry: request.geometry } : {}),
-      decisionId: decision.decisionId,
-      restore: 'reload',
-    })
-    this.decisions.bindPresentation(decision.decisionId, windowId, surface.surfaceId)
-    return decision.decisionId
+    return helpers.openDecisionOf(this, windowId, request, continuation, audit)
   }
-
   closeDecisionSurface(decisionId: string): void {
-    for (const windowId of this.windows.keys()) {
-      for (const surface of this.surfaces.list(windowId)) {
-        if (surface.decisionId !== decisionId) continue
-        this.surfaces.close(windowId, surface.surfaceId)
-      }
-    }
+    helpers.closeDecisionSurfaceOf(this, decisionId)
   }
-
   releaseDecisionOnSurfaceClose(decisionId: string): void {
-    const record = this.decisions.get(decisionId)
-    if (record === null || record.state !== 'pending') return
-    if (record.kind === 'ui') {
-      try {
-        this.decisions.cancel(decisionId, 'surface_closed')
-      } catch {
-        this.decisions.unbindPresentation(decisionId)
-      }
-      return
-    }
-    this.decisions.unbindPresentation(decisionId)
+    helpers.releaseDecisionOnSurfaceCloseOf(this, decisionId)
   }
-
   closeOutsideSurfaces(windowId: string): void {
-    for (const surface of this.surfaces.list(windowId)) {
-      if (surface.dismissal.outside !== 'close') continue
-      this.surfaces.close(windowId, surface.surfaceId)
-      if (surface.decisionId !== undefined) this.releaseDecisionOnSurfaceClose(surface.decisionId)
-    }
+    helpers.closeOutsideSurfacesOf(this, windowId)
   }
 
   sendUiCommand(windowId: string, command: UiCommand): void {
@@ -239,26 +204,16 @@ export class WindowManager extends Service implements WindowManagerService {
   }
 
   focusedWindowId(): string | null {
-    for (const [windowId, state] of this.windows) {
-      if (state.host.window.isFocused()) return windowId
-    }
-    return this.windows.keys().next().value ?? null
+    return helpers.focusedWindowIdOf(this)
   }
-
   windowIdShowingSession(sessionId: string): string | null {
-    for (const [windowId, state] of this.windows) {
-      if (state.sessionId === sessionId) return windowId
-    }
-    return null
+    return helpers.windowIdShowingSessionOf(this, sessionId)
   }
   windowIdForWebContents(webContentsId: number): string | null {
     return this.viewBindings.get(webContentsId)?.windowId ?? null
   }
   windowIdForShieldWebContents(webContentsId: number): string | null {
-    for (const [windowId, state] of this.windows) {
-      if (state.host.shieldWebContents?.id === webContentsId) return windowId
-    }
-    return null
+    return helpers.windowIdForShieldWebContentsOf(this, webContentsId)
   }
   viewBindingFor(webContentsId: number): ViewBinding | null {
     return this.viewBindings.get(webContentsId) ?? null
@@ -266,21 +221,12 @@ export class WindowManager extends Service implements WindowManagerService {
   pluginBindingFor(webContentsId: number): PluginViewBinding | null {
     return this.pluginViewBindings.get(webContentsId) ?? null
   }
-
   reportError(windowId: string | null, error: unknown): void {
-    const message = error instanceof Error ? error.message : String(error)
-    const rawTarget = windowId ?? this.focusedWindowId()
-    if (rawTarget !== null) {
-      this.notices.raise(this.routeNoticeWindow(rawTarget), { severity: 'error', message, untrusted: true })
-    }
-    this.ctx.core.onAudit({ type: 'error_reported', message })
+    helpers.reportWindowErrorOf(this, this.ctx, windowId, error)
   }
-
   routeNoticeWindow(windowId: string): string {
-    if (this.windows.has(windowId)) return windowId
-    return this.focusedWindowId() ?? windowId
+    return helpers.routeNoticeWindowOf(this, windowId)
   }
-
   maybeQuitWhenIdle(): void {
     lifecycle.maybeQuitWhenIdle(this, this.ctx)
   }
@@ -307,18 +253,13 @@ export class WindowManager extends Service implements WindowManagerService {
   schedulePersistWindowState(windowId: string): void {
     lifecycle.schedulePersistWindowState(this, this.ctx, windowId)
   }
-
   applyThemeSource(preference: ThemePreference): void {
     nativeTheme.themeSource = preference
     this.effectiveTheme = nativeTheme.shouldUseDarkColors ? 'dark' : 'light'
     for (const state of this.windows.values()) state.host.applyTheme(this.effectiveTheme)
   }
-
-  windowActiveTarget(windowId: string): { sessionId?: string; tabId?: string } {
-    const state = this.windows.get(windowId)
-    if (state === undefined || state.sessionId === null) return {}
-    const activeTabId = this.ctx.sessionHost.sessionRuntime.get(state.sessionId)?.getActiveEntry()?.tabId
-    return { sessionId: state.sessionId, ...(activeTabId !== undefined ? { tabId: activeTabId } : {}) }
+  windowActiveTarget(windowId: string) {
+    return helpers.windowActiveTargetOf(this, this.ctx, windowId)
   }
 
   listWindowIds(): string[] {
@@ -376,17 +317,9 @@ export class WindowManager extends Service implements WindowManagerService {
   requireWindow(windowId: string): WindowState {
     return lifecycle.requireWindow(this, windowId)
   }
-
   boundHost(state: WindowState): BoundWindowHost {
-    return {
-      windowId: state.host.windowId,
-      attachPage: (view) => state.host.attachPage(view),
-      detachPage: () => state.host.detachPage(),
-      setTitle: (sessionName, title) => state.host.setTitle(sessionName, title),
-      popupWindow: () => state.host.window as unknown as BrowserWindow,
-    }
+    return helpers.boundHostOf(state)
   }
-
   handleCatcherPointerDown(windowId: string): void {
     if (this.windows.get(windowId)?.host.shieldTab !== null) {
       this.ctx.sessionHost.handleShieldInput(windowId, 'pointerdown')

@@ -16,7 +16,7 @@
  */
 
 /** 当前 schema 版本（每次结构变更 +1，并在 `MIGRATIONS` 中登记）。 */
-export const SCHEMA_VERSION = 10
+export const SCHEMA_VERSION = 11
 
 /** 连接级 PRAGMA（每次打开数据库后执行；不是 schema 的一部分）。 */
 export const PRAGMA_STATEMENTS: readonly string[] = [
@@ -453,6 +453,37 @@ export const MIGRATIONS: readonly SchemaMigration[] = [
       "CREATE UNIQUE INDEX IF NOT EXISTS idx_saved_credentials_global_unique ON saved_credentials(origin, username) WHERE scope = 'global'",
       "CREATE UNIQUE INDEX IF NOT EXISTS idx_saved_credentials_session_unique ON saved_credentials(session_id, origin, username) WHERE scope = 'session'",
       'CREATE INDEX IF NOT EXISTS idx_saved_credentials_origin ON saved_credentials(origin, scope, session_id)',
+    ],
+  },
+  {
+    version: 11,
+    // v11：决定内核跨重启持久化表（window-and-surface.md §6；保留终态历史与未过期 pending 恢复，守 I19）。
+    statements: [
+      `CREATE TABLE IF NOT EXISTS decisions (
+        decision_id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL CHECK (kind IN ('ui', 'security', 'grant', 'gate')),
+        state TEXT NOT NULL CHECK (state IN ('pending', 'resolved', 'cancelled', 'expired', 'superseded')),
+        scope_json TEXT NOT NULL,
+        title TEXT NOT NULL,
+        message TEXT,
+        detail TEXT,
+        actions_json TEXT NOT NULL,
+        default_action_id TEXT,
+        reason_required INTEGER,
+        cancelable INTEGER NOT NULL DEFAULT 1,
+        presentation_json TEXT,
+        audit_json TEXT NOT NULL,
+        cause_json TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL,
+        resolved_at INTEGER,
+        resolution_json TEXT,
+        has_continuation INTEGER NOT NULL DEFAULT 0,
+        audit_meta_json TEXT
+      )`,
+      'CREATE INDEX IF NOT EXISTS idx_decisions_state_created ON decisions(state, created_at ASC, decision_id ASC)',
+      'CREATE INDEX IF NOT EXISTS idx_decisions_created_desc ON decisions(created_at DESC, decision_id ASC)',
+      'CREATE INDEX IF NOT EXISTS idx_decisions_expires ON decisions(state, expires_at ASC)',
     ],
   },
 ]

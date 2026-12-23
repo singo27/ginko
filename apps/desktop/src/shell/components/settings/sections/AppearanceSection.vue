@@ -139,6 +139,25 @@
       </label>
     </div>
 
+    <div class="shell-settings-row">
+      <div class="min-w-0 flex-1 pr-3">
+        <div class="text-sm font-medium text-text-primary">网页拼写检查</div>
+        <div class="text-2xs text-text-muted">在网页与插件输入框中启用拼写检查与红线提示</div>
+      </div>
+      <label class="shell-switch" title="切换网页输入拼写检查">
+        <input
+          type="checkbox"
+          class="sr-only"
+          data-testid="toggle-spellcheck"
+          :checked="spellcheckEnabled"
+          @change="toggleSpellcheck"
+        />
+        <span :class="cn('shell-switch-track', spellcheckEnabled && 'checked')">
+          <span class="shell-switch-thumb" />
+        </span>
+      </label>
+    </div>
+
     <div class="shell-settings-row flex-wrap">
       <div class="min-w-[160px] flex-1">
         <label class="text-sm font-medium text-text-primary" for="search-engine-select">默认搜索引擎</label>
@@ -246,9 +265,11 @@ const ui = computed(() => store.ui)
 const platform = computed(() => store.platform)
 const {
   preferences,
+  spellcheckEnabled,
   shellTransparency,
   addressBarPins,
   toggleBookmarkBar,
+  toggleSpellcheck,
   setShellTransparency,
   setAddressBarPin,
   resetAddressBarPins,

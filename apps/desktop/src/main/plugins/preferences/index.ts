@@ -8,7 +8,6 @@ import {
   SOFTWARE_PROXY_SETTING_KEY,
   isAllowedNavigationUrl,
   normalizeSoftwareProxy,
-  resolveSessionUserAgent,
   tryNormalizeOrigin,
 } from '@ginko/browser-core'
 import {
@@ -25,8 +24,8 @@ import {
   type ShellTransparency,
   type ThemePreference,
 } from '@ginko/contracts'
-import { HOME_URL_MAX_CHARS } from '../../bedrock/api'
-import { logRecord } from '../../diagnostics'
+import { HOME_URL_MAX_CHARS, readSpellcheckPreference } from '../../bedrock/api'
+import { reapplyDefaultUserAgents, reapplySpellcheck, setUiScale } from './helpers'
 
 export const PREFERENCES_CAPABILITIES: readonly CommandName[] = [
   'ui_setThemePreference',
@@ -37,85 +36,9 @@ export const PREFERENCES_CAPABILITIES: readonly CommandName[] = [
   'app_clearSiteData',
 ]
 
-const UI_SCALE_TIMEOUT_MS = 300
-
-function requireSessionId(input: { sessionId?: string }): string {
-  if (typeof input.sessionId !== 'string' || input.sessionId === '') {
-    throw new GinkoError('INVALID_INPUT', '缺少 sessionId')
-  }
-  return input.sessionId
-}
-
 function isDefaultBrowser(): boolean {
   if (typeof app?.isDefaultProtocolClient !== 'function') return false
   return app.isDefaultProtocolClient('https') || app.isDefaultProtocolClient('http')
-}
-
-function setUiScale(ctx: Context, scale: ReturnType<typeof normalizeUiScale>): void {
-  const windows = ctx.windowManager
-  for (const [windowId, state] of windows.windows) {
-    state.pendingUiScale = scale
-    state.host.applyUiScale(scale)
-    const existing = windows.uiScaleTimers.get(windowId)
-    if (existing !== undefined) clearTimeout(existing)
-    const timer = setTimeout(() => {
-      windows.uiScaleTimers.delete(windowId)
-      const current = windows.windows.get(windowId)
-      if (current === undefined || current.pendingUiScale === null) return
-      const previousScale = current.uiScale
-      const nextScale = current.pendingUiScale
-      if (current.contentRect !== null && previousScale > 0 && previousScale !== nextScale) {
-        const ratio = nextScale / previousScale
-        const rect = current.contentRect
-        current.contentRect = {
-          x: Math.round(rect.x * ratio),
-          y: Math.round(rect.y * ratio),
-          width: Math.round(rect.width * ratio),
-          height: Math.round(rect.height * ratio),
-        }
-      }
-      current.uiScale = nextScale
-      current.pendingUiScale = null
-      ctx.core.logger?.write(
-        logRecord(
-          {
-            level: 'warn',
-            subsystem: 'window.runtime',
-            event: 'ui-scale.timeout',
-            msg: '界面缩放切换未在 300ms 内收到新度量，已用旧内容矩形落地',
-            data: { scale },
-          },
-          { windowId },
-        ),
-      )
-      windows.applyPlan(windowId)
-      windows.broadcast(windowId)
-    }, UI_SCALE_TIMEOUT_MS)
-    timer.unref?.()
-    windows.uiScaleTimers.set(windowId, timer)
-  }
-  windows.broadcastAll()
-}
-
-function reapplyDefaultUserAgents(ctx: Context, hideClientToken: boolean): void {
-  const host = ctx.sessionHost
-  if (host?.electronSessions === undefined || host.partitions === undefined) return
-  for (const [sessionId, electronSession] of host.electronSessions.entries()) {
-    let session: { userAgent?: string } | null = null
-    try {
-      session = host.sessions.get(sessionId)
-    } catch {
-      session = null
-    }
-    if (session === null) continue
-    if (typeof session.userAgent === 'string' && session.userAgent.trim() !== '') continue
-    const native = host.partitions.getNativeUserAgent(sessionId)
-    if (native === null) continue
-    const applied = resolveSessionUserAgent(undefined, native, { hideClientToken })
-    if (applied === '') continue
-    electronSession.setUserAgent(applied)
-    host.sessionRuntime?.get(sessionId)?.applyUserAgentForSession(sessionId, applied)
-  }
 }
 
 async function updateSettings(
@@ -129,10 +52,11 @@ async function updateSettings(
     shellTransparency?: ShellTransparency
     closeBehavior?: CloseBehavior
     hideClientUserAgent?: boolean
+    spellcheck?: boolean
     softwareProxy?: unknown
   },
 ): Promise<{ ok: true }> {
-  const next: ShellPreferences = { ...ctx.projection.getPreferences() }
+  const next: ShellPreferences & { spellcheck?: boolean } = { ...ctx.projection.getPreferences() }
   if (patch.bookmarkBarVisible !== undefined) {
     if (typeof patch.bookmarkBarVisible !== 'boolean') {
       throw new GinkoError('INVALID_INPUT', 'bookmarkBarVisible 必须是布尔值')
@@ -204,9 +128,18 @@ async function updateSettings(
     }
     next.hideClientUserAgent = patch.hideClientUserAgent
   }
+  if (patch.spellcheck !== undefined) {
+    if (typeof patch.spellcheck !== 'boolean') {
+      throw new GinkoError('INVALID_INPUT', 'spellcheck 必须是布尔值')
+    }
+    next.spellcheck = patch.spellcheck
+  }
   ctx.core.store.setSetting('preferences', next, ctx.core.clock.now())
   if (patch.hideClientUserAgent !== undefined) {
     reapplyDefaultUserAgents(ctx, patch.hideClientUserAgent)
+  }
+  if (patch.spellcheck !== undefined) {
+    reapplySpellcheck(ctx, patch.spellcheck)
   }
   if (patch.softwareProxy !== undefined) {
     const software = normalizeSoftwareProxy(patch.softwareProxy)
@@ -275,6 +208,7 @@ export const preferencesPlugin: Plugin = {
         homeUrl: prefs.homeUrl,
         closeBehavior: prefs.closeBehavior,
         hideClientUserAgent: prefs.hideClientUserAgent === true,
+        spellcheck: readSpellcheckPreference(prefs),
         maxVisibleTabsPerSession: limits.MAX_VISIBLE_TABS_PER_SESSION,
         maxBackgroundTabsGlobal: limits.MAX_BACKGROUND_TABS_GLOBAL,
         softwareProxy: normalizeSoftwareProxy(ctx.core.store.getSetting(SOFTWARE_PROXY_SETTING_KEY)),
@@ -293,7 +227,10 @@ export const preferencesPlugin: Plugin = {
       return { isDefault: isDefaultBrowser() }
     })
     ctx.capabilities.bind('app_clearSiteData', async (input) => {
-      const sessionId = requireSessionId(input)
+      if (typeof input.sessionId !== 'string' || input.sessionId === '') {
+        throw new GinkoError('INVALID_INPUT', '缺少 sessionId')
+      }
+      const sessionId = input.sessionId
       ctx.sessionHost.sessions.get(sessionId)
       const normalized = tryNormalizeOrigin(input.origin)
       if (normalized === null) throw new GinkoError('INVALID_INPUT', '站点 origin 必须是合法的 http(s) 地址')

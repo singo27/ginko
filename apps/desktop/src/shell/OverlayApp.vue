@@ -112,6 +112,11 @@ useShellKeyboard((event) => {
     }
   }
   const meta = event.metaKey || event.ctrlKey
+  if (meta && event.key.toLowerCase() === 'k') {
+    event.preventDefault()
+    void store.toggleCommandPalette()
+    return
+  }
   const hasFind = surfaces.value.some((surface) => surface.content.key === 'find')
   if (meta && hasFind && event.key.toLowerCase() === 'g') {
     event.preventDefault()

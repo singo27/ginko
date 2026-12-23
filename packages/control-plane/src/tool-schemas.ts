@@ -17,6 +17,9 @@
  */
 import { GinkoError, IDENTITY_COLOR_TOKENS } from '@ginko/browser-core'
 import {
+  PACKAGE_ACCENTS,
+  PACKAGE_CATEGORIES,
+  SCRIPT_PERMISSIONS,
   TARGET_ID_FIELD,
   type CapabilityTargetKind,
   type CapabilityTier,
@@ -348,6 +351,19 @@ export const TOOL_INPUT_SCHEMAS: Record<string, JsonSchema> = {
         enum: ['interactive', 'full'],
         description: '快照模式：interactive=交互元素优先（默认）；full=完整结构',
       },
+      sinceSnapshotId: {
+        type: 'string',
+        description: '可选：增量快照基准 snapshotId；同文档代次命中环缓存返回紧凑 diff，未命中自动回退全量快照',
+      },
+      rootRef: {
+        type: 'string',
+        description: '可选：仅采集以指定元素 ref（主帧或子帧）为根的 DOM 子树',
+      },
+      maxDepth: {
+        type: 'integer',
+        minimum: 1,
+        description: '可选：限制 DOM 子树遍历深度上限（正整数），超深子节点计入 truncatedChildren',
+      },
     },
     required: ['tabId'],
     additionalProperties: false,
@@ -534,6 +550,76 @@ export const TOOL_INPUT_SCHEMAS: Record<string, JsonSchema> = {
     required: ['skillId'],
     additionalProperties: false,
   },
+  pkg_draft: {
+    type: 'object',
+    properties: {
+      packageId: { type: 'string', description: '草稿平台包 id（小写字母开头，允许小写字母、数字与连字符）' },
+      version: { type: 'string', description: '草稿版本号（合法 semver，缺省 0.1.0）' },
+      name: { type: 'string', description: '插件展示名称' },
+      shortBadge: { type: 'string', description: '1–4 字短徽标' },
+      accent: { type: 'string', enum: [...PACKAGE_ACCENTS], description: '安全色板标识' },
+      category: { type: 'string', enum: [...PACKAGE_CATEGORIES], description: '插件分类' },
+      description: { type: 'string', description: '插件功能简介' },
+      origins: {
+        type: 'array',
+        items: { type: 'string' },
+        description: '目标站点 https origin 白名单列表',
+      },
+      permissions: {
+        type: 'array',
+        items: { type: 'string', enum: [...SCRIPT_PERMISSIONS] },
+        description: '可选：脚本权限闭集列表',
+      },
+      downloadHosts: {
+        type: 'array',
+        items: { type: 'string' },
+        description: '可选：精确下载域名白名单',
+      },
+      manifest: {
+        type: 'object',
+        description: '可选：完整 package.yaml 声明对象（未知字段 fail-closed 拒收）',
+      },
+      endpoints: {
+        type: 'array',
+        items: { type: 'object' },
+        description: '可选：endpoints.yaml 端点声明数组（逐条 fail-closed 校验）',
+      },
+      schemas: {
+        type: 'object',
+        description: '可选：schemas/<name>.json 响应 JSON Schema 映射',
+      },
+      skill: {
+        type: 'object',
+        description: '可选：0032 P2 随包技能 Frontmatter 与 SOP 正文模板参数',
+        properties: {
+          slug: { type: 'string', description: '技能短标识（生成 skills/<slug>.md，id 为 <packageId>/<slug>）' },
+          name: { type: 'string', description: '技能名称（1–80 字符）' },
+          whenToUse: { type: 'string', description: '何时优先使用本技能（1–300 字符）' },
+          avoidWhen: { type: 'string', description: '何时不应使用本技能（可选，1–300 字符）' },
+          tools: { type: 'array', items: { type: 'string' }, description: '典型组合使用的 MCP 工具名列表' },
+          samplePrompts: { type: 'array', items: { type: 'string' }, description: '1–5 条示例自然语言指令' },
+          body: { type: 'string', description: '自定义 L2 Markdown SOP 正文；省略则生成标准隔离与交接剧本' },
+        },
+        required: [],
+        additionalProperties: false,
+      },
+      overwrite: { type: 'boolean', description: '草稿已存在时是否允许覆盖更新（默认 true）' },
+    },
+    required: ['packageId'],
+    additionalProperties: false,
+  },
+  pkg_trial: {
+    type: 'object',
+    properties: {
+      packageId: { type: 'string', description: '要执行只读试跑校验的本地草稿包 id' },
+      dryRunSamples: {
+        type: 'object',
+        description: '可选：按只读 endpointId 提供离线响应样本，校验其是否满足声明的 response.schema',
+      },
+    },
+    required: ['packageId'],
+    additionalProperties: false,
+  },
   grant_request: {
     type: 'object',
     properties: {
@@ -617,6 +703,10 @@ export const TOOL_INPUT_SCHEMAS: Record<string, JsonSchema> = {
           hideClientUserAgent: {
             type: 'boolean',
             description: '是否隐藏默认 User-Agent 中的 Ginko 客户端标识（仅保留标准 Chromium UA）',
+          },
+          spellcheck: {
+            type: 'boolean',
+            description: '是否启用网页输入拼写检查',
           },
           softwareProxy: {
             type: 'object',
@@ -848,6 +938,17 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
     additionalProperties: false,
   },
   diagnostic_export: emptyInputSchema(),
+  app_checkUpdate: {
+    type: 'object',
+    properties: {
+      endpointUrl: {
+        type: 'string',
+        description: '可选：覆盖更新检查端点 URL（仅允许 https:// 或本机回环 http://127.0.0.1 / localhost）',
+      },
+    },
+    required: [],
+    additionalProperties: false,
+  },
   ui_setViewMode: {
     type: 'object',
     properties: { mode: { type: 'object', description: '窗口视图模式' } },

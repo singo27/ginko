@@ -58,6 +58,7 @@ export class SessionTabRuntime {
   activeTabId: string | null = null
   findState: FindStateView = { open: false, query: '', matches: 0, activeMatchOrdinal: 0 }
   private readonly internalNavigationUrls = new Map<string, string>()
+  private readonly retryTargetUrls = new Map<string, string>()
   private readonly persistTimers = new Map<string, NodeJS.Timeout>()
   private readonly osrIdleTimers = new Map<string, NodeJS.Timeout>()
   boundWindow: BoundWindowHost | null = null
@@ -312,6 +313,7 @@ export class SessionTabRuntime {
     this.entries.delete(tabId)
     this.cancelOsrIdleSuspend(tabId)
     this.internalNavigationUrls.delete(tabId)
+    this.retryTargetUrls.delete(tabId)
     this.unregisterOrder(entry.sessionId, tabId)
     if (wasMirroring) stopBoundMirror(this, { silent: true, closingEntry: entry })
     if (entry.view !== null || entry.osrWindow !== null) {
@@ -351,6 +353,7 @@ export class SessionTabRuntime {
     this.entries.delete(tabId)
     this.cancelOsrIdleSuspend(tabId)
     this.internalNavigationUrls.delete(tabId)
+    this.retryTargetUrls.delete(tabId)
     this.unregisterOrder(entry.sessionId, tabId)
     if (wasMirroring) stopBoundMirror(this, { silent: true, closingEntry: entry })
     try {
@@ -533,6 +536,7 @@ export class SessionTabRuntime {
     this.tabOrder.clear()
     this.activeTabId = null
     this.internalNavigationUrls.clear()
+    this.retryTargetUrls.clear()
   }
 
   getInternalNavigationUrl(tabId: string): string | null {
@@ -542,6 +546,15 @@ export class SessionTabRuntime {
   setInternalNavigationUrl(tabId: string, url: string | null): void {
     if (url === null) this.internalNavigationUrls.delete(tabId)
     else this.internalNavigationUrls.set(tabId, url)
+  }
+
+  getRetryTargetUrl(tabId: string): string | null {
+    return this.retryTargetUrls.get(tabId) ?? null
+  }
+
+  setRetryTargetUrl(tabId: string, url: string | null): void {
+    if (url === null) this.retryTargetUrls.delete(tabId)
+    else this.retryTargetUrls.set(tabId, url)
   }
 
   private cancelPersistTimer(sessionId: string): void {

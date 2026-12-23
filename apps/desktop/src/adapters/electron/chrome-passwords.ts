@@ -1,13 +1,10 @@
 /**
  * Chrome 密码导入适配层（直接读取本地 `Login Data` / `Login Data For Account` + 通用 CSV 兜底）。
  *
- * 平台策略：
- * - macOS：直接定位全部 Chrome Profile 的 `Login Data` 与 `Login Data For Account`，
- *   复制到临时目录只读打开，调用系统 `security` 读取钥匙串 `Chrome Safe Storage`（触发系统一次原生授权）
- *   并用 Chromium 公开算法（PBKDF2-HMAC-SHA1 1003 次 + AES-128-CBC）纯本地解密；
- * - Linux：支持 `v10`（peanuts）与 `v11`（secret-tool）；
- * - Windows：Chrome 127+ 启用进程绑定加密 `v20` 时明确提示并引导走 CSV 兜底；
- * - 任何平台均可经「CSV 文件」导入 Chrome / Edge / Safari / 1Password / Bitwarden 导出的标准 CSV。
+ * 线程与职责划分（`docs/design/architecture.md` §3）：
+ * - `main` 线程仅保留 OS 钥匙串读取（macOS `security` / Linux `secret-tool`）与上游 `safeStorage` 加密入库；
+ * - SQLite `Login Data` + WAL 临时复制、`DatabaseSync` 扫描、`pbkdf2Sync` 密钥派生与 AES-128-CBC 密文解密
+ *   全部卸载至 `chrome-passwords-worker.ts`（`worker_threads`），并在受限/模拟单测环境下提供干净的进程内回退。
  */
 import { execFile } from 'node:child_process'
 import { createDecipheriv, pbkdf2Sync } from 'node:crypto'
@@ -15,11 +12,13 @@ import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync }
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import type { Worker } from 'node:worker_threads'
 import {
   normalizeImportedCredentialOrigin,
   parseChromePasswordsCsv,
   type ImportedPasswordEntry,
 } from '@ginko/browser-core'
+import { readChromeLoginDatabasesOffThread } from '../chrome-passwords-worker'
 
 const CHROME_SALT = 'saltysalt'
 const CHROME_MAC_ITERATIONS = 1003
@@ -41,6 +40,10 @@ export type ChromePasswordReaderDeps = {
   platform?: NodeJS.Platform
   readMacKeychainSecret?: () => Promise<string | null>
   readLinuxSecret?: () => Promise<string | null>
+  /** 可选钩子：观测 worker 线程 ID（`threadId > 0` 表示已卸载到独立工作线程）。 */
+  onWorkerSpawned?: (threadId: number) => void
+  /** 仅单测模拟 worker 创建失败回退路径用。 */
+  createWorker?: (script: string, options: { eval: true; workerData: unknown }) => Worker
 }
 
 function execFileStdout(cmd: string, args: readonly string[], timeoutMs = 30_000): Promise<string | null> {
@@ -162,7 +165,7 @@ type RawLoginRow = {
   password_value: Uint8Array | Buffer | string | null
 }
 
-function readRawLoginRows(dbPath: string): RawLoginRow[] {
+function readRawLoginRowsFallback(dbPath: string): RawLoginRow[] {
   const tempDir = mkdtempSync(join(tmpdir(), 'ginko-chrome-pwd-'))
   const tempDb = join(tempDir, 'LoginData')
   try {
@@ -185,20 +188,17 @@ function readRawLoginRows(dbPath: string): RawLoginRow[] {
   }
 }
 
-/**
- * 读取并解密指定的一组 Chrome `Login Data` SQLite 文件。
- */
-export async function readChromeLoginDatabases(
+async function readChromeLoginDatabasesFallback(
   dbPaths: readonly string[],
-  deps: ChromePasswordReaderDeps = {},
+  platform: NodeJS.Platform,
+  requestSecret: () => Promise<string | null>,
 ): Promise<ChromeLoginDbReadResult> {
-  const platform = deps.platform ?? process.platform
   const messages: string[] = []
   const rawRows: RawLoginRow[] = []
 
   for (const dbPath of dbPaths) {
     try {
-      rawRows.push(...readRawLoginRows(dbPath))
+      rawRows.push(...readRawLoginRowsFallback(dbPath))
     } catch (error) {
       messages.push(`跳过无法读取的密码库（${error instanceof Error ? error.message : String(error)}）`)
     }
@@ -219,111 +219,161 @@ export async function readChromeLoginDatabases(
   let linuxV10Key: Buffer | null = null
   let linuxV11Key: Buffer | null = null
 
-  const needsEncryptedBlob = rawRows.some((row) => {
-    const val = row.password_value
-    return val instanceof Uint8Array && val.length > 3
-  })
+  try {
+    const needsEncryptedBlob = rawRows.some((row) => {
+      const val = row.password_value
+      return val instanceof Uint8Array && val.length > 3
+    })
 
-  if (needsEncryptedBlob) {
-    if (platform === 'darwin') {
-      const secret = await (deps.readMacKeychainSecret ?? defaultReadMacKeychainSecret)()
-      if (secret === null) {
-        return {
-          entries: [],
-          skipped: rawRows.length,
-          duplicates: 0,
-          undecryptable: rawRows.length,
-          v20Blocked: false,
-          messages: [
-            '未获得 macOS 钥匙串中「Chrome Safe Storage」读取授权（若刚才点击了拒绝，请重试并点允许，或改用「CSV 文件」导入）',
-          ],
+    if (needsEncryptedBlob) {
+      if (platform === 'darwin') {
+        const secret = await requestSecret()
+        if (secret === null) {
+          return {
+            entries: [],
+            skipped: rawRows.length,
+            duplicates: 0,
+            undecryptable: rawRows.length,
+            v20Blocked: false,
+            messages: [
+              '未获得 macOS 钥匙串中「Chrome Safe Storage」读取授权（若刚才点击了拒绝，请重试并点允许，或改用「CSV 文件」导入）',
+            ],
+          }
+        }
+        macKey = deriveChromeAes128Key(secret, CHROME_MAC_ITERATIONS)
+      } else if (platform === 'linux') {
+        linuxV10Key = deriveChromeAes128Key('peanuts', CHROME_LINUX_ITERATIONS)
+        const secret = await requestSecret()
+        if (secret !== null) {
+          linuxV11Key = deriveChromeAes128Key(secret, CHROME_LINUX_ITERATIONS)
         }
       }
-      macKey = deriveChromeAes128Key(secret, CHROME_MAC_ITERATIONS)
-    } else if (platform === 'linux') {
-      linuxV10Key = deriveChromeAes128Key('peanuts', CHROME_LINUX_ITERATIONS)
-      const secret = await (deps.readLinuxSecret ?? defaultReadLinuxSecret)()
-      if (secret !== null) {
-        linuxV11Key = deriveChromeAes128Key(secret, CHROME_LINUX_ITERATIONS)
-      }
     }
-  }
 
-  const dedup = new Map<string, ImportedPasswordEntry>()
-  let skipped = 0
-  let duplicates = 0
-  let undecryptable = 0
-  let v20Blocked = false
+    const dedup = new Map<string, ImportedPasswordEntry>()
+    let skipped = 0
+    let duplicates = 0
+    let undecryptable = 0
+    let v20Blocked = false
 
-  for (const row of rawRows) {
-    const origin =
-      normalizeImportedCredentialOrigin(row.origin_url ?? '') ?? normalizeImportedCredentialOrigin(row.action_url ?? '')
-    if (origin === null) {
-      skipped += 1
-      continue
-    }
-    const rawVal = row.password_value
-    if (rawVal === null || rawVal === undefined) {
-      skipped += 1
-      continue
-    }
-    let password: string | null = null
-    if (typeof rawVal === 'string') {
-      password = rawVal
-    } else {
-      const buf = Buffer.from(rawVal)
-      if (buf.length === 0) {
+    for (const row of rawRows) {
+      const origin =
+        normalizeImportedCredentialOrigin(row.origin_url ?? '') ??
+        normalizeImportedCredentialOrigin(row.action_url ?? '')
+      if (origin === null) {
         skipped += 1
         continue
       }
-      const prefix = buf.length >= 3 ? buf.subarray(0, 3).toString('ascii') : ''
-      if (prefix === 'v20') {
-        v20Blocked = true
+      const rawVal = row.password_value
+      if (rawVal === null || rawVal === undefined) {
+        skipped += 1
+        continue
+      }
+      let password: string | null = null
+      if (typeof rawVal === 'string') {
+        password = rawVal
+      } else {
+        const buf = Buffer.from(rawVal)
+        if (buf.length === 0) {
+          skipped += 1
+          continue
+        }
+        const prefix = buf.length >= 3 ? buf.subarray(0, 3).toString('ascii') : ''
+        if (prefix === 'v20') {
+          v20Blocked = true
+          undecryptable += 1
+          continue
+        }
+        if (platform === 'darwin' && prefix === 'v10' && macKey !== null) {
+          password = decryptChromeCbcBlob(buf, macKey)
+        } else if (platform === 'linux' && prefix === 'v10' && linuxV10Key !== null) {
+          password = decryptChromeCbcBlob(buf, linuxV10Key)
+        } else if (platform === 'linux' && prefix === 'v11' && linuxV11Key !== null) {
+          password = decryptChromeCbcBlob(buf, linuxV11Key)
+        } else if (prefix !== 'v10' && prefix !== 'v11') {
+          const plain = buf.toString('utf8')
+          if (!plain.includes('\0') && !plain.includes('\uFFFD')) password = plain
+        }
+      }
+
+      if (password === null) {
         undecryptable += 1
         continue
       }
-      if (platform === 'darwin' && prefix === 'v10' && macKey !== null) {
-        password = decryptChromeCbcBlob(buf, macKey)
-      } else if (platform === 'linux' && prefix === 'v10' && linuxV10Key !== null) {
-        password = decryptChromeCbcBlob(buf, linuxV10Key)
-      } else if (platform === 'linux' && prefix === 'v11' && linuxV11Key !== null) {
-        password = decryptChromeCbcBlob(buf, linuxV11Key)
-      } else if (prefix !== 'v10' && prefix !== 'v11') {
-        const plain = buf.toString('utf8')
-        if (!plain.includes('\0') && !plain.includes('\uFFFD')) password = plain
+      if (password === '') {
+        skipped += 1
+        continue
       }
+
+      const username = (row.username_value ?? '').trim()
+      const key = `${origin}\0${username}`
+      if (dedup.has(key)) duplicates += 1
+      dedup.set(key, { origin, username, password })
     }
 
-    if (password === null) {
-      undecryptable += 1
-      continue
-    }
-    if (password === '') {
-      skipped += 1
-      continue
+    if (v20Blocked) {
+      messages.push(
+        '检测到 Windows 新版 Chrome 进程绑定加密（v20），外部进程无法直读；请在 Chrome 密码管理器导出 CSV 后点击「CSV 文件」导入',
+      )
+    } else if (undecryptable > 0) {
+      messages.push(`有 ${undecryptable} 条记录无法解密已跳过（可尝试从 Chrome 导出 CSV 补导）`)
     }
 
-    const username = (row.username_value ?? '').trim()
-    const key = `${origin}\0${username}`
-    if (dedup.has(key)) duplicates += 1
-    dedup.set(key, { origin, username, password })
+    return {
+      entries: [...dedup.values()],
+      skipped: skipped + undecryptable,
+      duplicates,
+      undecryptable,
+      v20Blocked,
+      messages,
+    }
+  } finally {
+    macKey?.fill(0)
+    linuxV10Key?.fill(0)
+    linuxV11Key?.fill(0)
+  }
+}
+
+/**
+ * 读取并解密指定的一组 Chrome `Login Data` SQLite 文件（默认卸载到 `worker_threads` 执行，
+ * OS 钥匙串授权读取保留在 `main`；若单测环境禁用/模拟 Worker 失败则无损回退）。
+ */
+export async function readChromeLoginDatabases(
+  dbPaths: readonly string[],
+  deps: ChromePasswordReaderDeps = {},
+): Promise<ChromeLoginDbReadResult> {
+  const platform = deps.platform ?? process.platform
+  const requestSecret = async (): Promise<string | null> => {
+    if (platform === 'darwin') {
+      return (deps.readMacKeychainSecret ?? defaultReadMacKeychainSecret)()
+    }
+    if (platform === 'linux') {
+      return (deps.readLinuxSecret ?? defaultReadLinuxSecret)()
+    }
+    return null
   }
 
-  if (v20Blocked) {
-    messages.push(
-      '检测到 Windows 新版 Chrome 进程绑定加密（v20），外部进程无法直读；请在 Chrome 密码管理器导出 CSV 后点击「CSV 文件」导入',
-    )
-  } else if (undecryptable > 0) {
-    messages.push(`有 ${undecryptable} 条记录无法解密已跳过（可尝试从 Chrome 导出 CSV 补导）`)
+  if (dbPaths.length === 0) {
+    return {
+      entries: [],
+      skipped: 0,
+      duplicates: 0,
+      undecryptable: 0,
+      v20Blocked: false,
+      messages: ['Chrome 本地密码库中没有已保存的网页密码'],
+    }
   }
 
-  return {
-    entries: [...dedup.values()],
-    skipped: skipped + undecryptable,
-    duplicates,
-    undecryptable,
-    v20Blocked,
-    messages,
+  try {
+    return await readChromeLoginDatabasesOffThread({
+      dbPaths,
+      platform,
+      requestSecret,
+      ...(deps.onWorkerSpawned !== undefined ? { onWorkerSpawned: deps.onWorkerSpawned } : {}),
+      ...(deps.createWorker !== undefined ? { createWorker: deps.createWorker } : {}),
+    })
+  } catch {
+    return readChromeLoginDatabasesFallback(dbPaths, platform, requestSecret)
   }
 }
 

@@ -72,6 +72,8 @@ export type WindowHostOptions = {
   onRevealed?: (windowId: string) => void
   shieldPreloadPath?: string
   pluginPreloadPath?: string
+  /** 初始拼写检查开关偏好（缺省 false；运行期可由 `setSpellcheckEnabled` 动态同步）。 */
+  spellcheck?: boolean
 }
 
 function isSilentTestWindowMode(): boolean {
@@ -150,9 +152,12 @@ export class WindowHost {
   private readonly onRevealed?: WindowHostOptions['onRevealed']
   /** 已应用的界面缩放（WCO 高度与三视图 zoomFactor 的唯一来源）。 */
   private appliedUiScale = 1
+  /** 当前拼写检查开关（新建视图 webPreferences 与动态 session 同步共用）。 */
+  private spellcheckEnabled: boolean
 
   constructor(options: WindowHostOptions) {
     this.windowId = options.windowId ?? newId('win')
+    this.spellcheckEnabled = options.spellcheck === true
     this.preloadPath = options.preloadPath
     this.shellEntry = options.shellEntry
     this.titlePrefix = options.titlePrefix ?? ''
@@ -251,7 +256,7 @@ export class WindowHost {
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
-      spellcheck: false,
+      spellcheck: viewKind === 'shield' ? false : this.spellcheckEnabled,
       ...(kind !== undefined ? { additionalArguments: [`${VIEW_KIND_ARG_PREFIX}${kind}`] } : {}),
     }
   }
@@ -558,6 +563,31 @@ export class WindowHost {
     this.applyViewportRadius(this.shieldView)
     // `setZoomFactor` 在部分平台上不触发布局 observer：显式触发一次 resize，让壳层重新上报 CSS 度量。
     this.dispatchShellResize()
+  }
+
+  /** 动态同步窗口已挂载视图与后续新建视图的拼写检查开关。 */
+  setSpellcheckEnabled(enabled: boolean): void {
+    this.spellcheckEnabled = enabled
+    if (this.closed) return
+    const views = [this.shellView, this.overlayView, this.noticeView, this.pageView, ...this.pluginViews.values()]
+    const seen = new Set<unknown>()
+    for (const view of views) {
+      if (view === null) continue
+      try {
+        if (view.webContents.isDestroyed()) continue
+        const ses = (
+          view.webContents as Electron.WebContents & {
+            session?: { setSpellCheckerEnabled?: (value: boolean) => void }
+          }
+        ).session
+        if (ses !== undefined && !seen.has(ses)) {
+          seen.add(ses)
+          ses.setSpellCheckerEnabled?.(enabled)
+        }
+      } catch {
+        // 视图已销毁时忽略
+      }
+    }
   }
 
   private currentChromePalette: Omit<WindowControlsPayload, 'height'>
@@ -915,7 +945,7 @@ export class WindowHost {
         contextIsolation: true,
         sandbox: true,
         nodeIntegration: false,
-        spellcheck: false,
+        spellcheck: this.spellcheckEnabled,
         partition: `ginko-pkg:${packageId}`,
         additionalArguments: [`${PLUGIN_ID_ARG_PREFIX}${packageId}`],
       },

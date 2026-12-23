@@ -1,7 +1,7 @@
 {
   "name": "@ginko/browser-core",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.3.0",
   "license": "MPL-2.0",
   "description": "浏览器纯 TypeScript 领域层：会话、标签、租约、双锁、存储端口与 SQLite schema、Chrome 迁移解析。不 import electron。",
   "type": "module",

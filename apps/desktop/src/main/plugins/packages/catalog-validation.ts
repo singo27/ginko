@@ -14,6 +14,7 @@ import {
   type ScriptPermission,
   type StoreCatalog,
   type StorePackageEntry,
+  type StoreRevokedEntry,
   type StoreVersionEntry,
 } from '@ginko/contracts'
 import { MAX_ARCHIVE_BYTES } from './archive'
@@ -70,7 +71,50 @@ export function parseStoreCatalog(raw: unknown): StoreCatalog {
     packages.push(parsed)
   }
 
-  return { schemaVersion: 1, seq, publishedAt, packages }
+  const rawRevoked = raw['revoked']
+  let revoked: StoreRevokedEntry[] | undefined
+  if (rawRevoked !== undefined) {
+    if (!Array.isArray(rawRevoked)) throw new CatalogValidationError('catalog.revoked 必须是数组')
+    revoked = []
+    const seenRevokedKeys = new Set<string>()
+    for (const [index, item] of rawRevoked.entries()) {
+      const parsed = parseStoreRevokedEntry(item, `revoked[${index}]`)
+      const key = `${parsed.id}@${parsed.version ?? '*'}`
+      if (seenRevokedKeys.has(key)) throw new CatalogValidationError(`catalog.revoked 含重复吊销项：${key}`)
+      seenRevokedKeys.add(key)
+      revoked.push(parsed)
+    }
+  }
+
+  return {
+    schemaVersion: 1,
+    seq,
+    publishedAt,
+    packages,
+    ...(revoked === undefined ? {} : { revoked }),
+  }
+}
+
+function parseStoreRevokedEntry(raw: unknown, where: string): StoreRevokedEntry {
+  if (!isRecord(raw)) throw new CatalogValidationError(`${where} 必须是对象`)
+  const id = requireNonEmptyString(raw['id'], `${where}.id`)
+  if (!isValidPackageId(id)) throw new CatalogValidationError(`${where}.id 非法：${id}`)
+  const rawVersion = raw['version']
+  let version: string | undefined
+  if (rawVersion !== undefined) {
+    if (typeof rawVersion !== 'string' || !PACKAGE_SEMVER_PATTERN.test(rawVersion)) {
+      throw new CatalogValidationError(`${where}.version 必须是合法 semver`)
+    }
+    version = rawVersion
+  }
+  const reason = requireNonEmptyString(raw['reason'], `${where}.reason`)
+  const revokedAt = requireNonEmptyString(raw['revokedAt'], `${where}.revokedAt`)
+  return {
+    id,
+    ...(version === undefined ? {} : { version }),
+    reason,
+    revokedAt,
+  }
 }
 
 function parseStorePackageEntry(raw: unknown, where: string): StorePackageEntry {

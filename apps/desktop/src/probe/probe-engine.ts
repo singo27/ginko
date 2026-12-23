@@ -10,9 +10,13 @@
 import {
   PAGE_SNAPSHOT_MAX_CHARS,
   PAGE_SNAPSHOT_MAX_NODES,
+  SNAPSHOT_RING_CACHE_SIZE,
+  computeIncrementalSnapshotDiff,
   countCaseInsensitiveMatches,
   estimateSnapshotNodeChars,
+  parseSnapshotIdDocGen,
   type ProbeDiscardCheckResult,
+  type ProbeErrorCode,
   type ProbeFindTextResult,
   type ProbeFocusResult,
   type ProbeFrameLocateResult,
@@ -23,6 +27,8 @@ import {
   type ProbeResponse,
   type ProbeSensitiveRects,
   type ProbeSnapshot,
+  type ProbeSnapshotDiff,
+  type ProbeSnapshotDiffFallbackReason,
   type ProbeSnapshotNode,
   type ProbeWaitCheckResult,
 } from '@ginko/contracts'
@@ -74,9 +80,22 @@ export type SnapshotOptions = {
   maxNodes?: number
   maxChars?: number
   mode?: SnapshotMode
+  rootRef?: string
+  maxDepth?: number
+  sinceSnapshotId?: string
   sinceDocGen?: string
   sinceEpoch?: number
   includeDiff?: boolean
+}
+
+export class ProbeRequestError extends Error {
+  readonly code: ProbeErrorCode
+
+  constructor(code: ProbeErrorCode, message: string) {
+    super(message)
+    this.name = 'ProbeRequestError'
+    this.code = code
+  }
 }
 
 export type ResolveOptions = {
@@ -93,6 +112,7 @@ function buildSnapshotNode(
   win: Window,
   forcedRole?: string,
   nth?: number,
+  truncatedChildren?: number,
 ): ProbeSnapshotNode {
   const sensitivity = sensitivityOf(element)
   const tag = safeTagName(element).toLowerCase()
@@ -132,6 +152,9 @@ function buildSnapshotNode(
     else if (ariaChecked === 'false') node.checked = false
   }
   if (nth !== undefined) node.nth = nth
+  if (truncatedChildren !== undefined && truncatedChildren > 0) {
+    node.truncatedChildren = truncatedChildren
+  }
   return node
 }
 
@@ -300,42 +323,9 @@ function computeStyleSheetsFingerprint(doc: Document): string {
   return parts.join('|')
 }
 
-function sameSnapshotNode(a: ProbeSnapshotNode, b: ProbeSnapshotNode): boolean {
-  return (
-    a.ref === b.ref &&
-    a.tag === b.tag &&
-    a.role === b.role &&
-    a.name === b.name &&
-    a.value === b.value &&
-    a.sensitivity === b.sensitivity &&
-    a.href === b.href &&
-    a.disabled === b.disabled &&
-    a.checked === b.checked &&
-    a.nth === b.nth
-  )
-}
-
-function computeSnapshotDiff(
-  prevByRef: Map<string, ProbeSnapshotNode>,
-  nextNodes: readonly ProbeSnapshotNode[],
-): { added: ProbeSnapshotNode[]; updated: ProbeSnapshotNode[]; removed: string[] } {
-  const added: ProbeSnapshotNode[] = []
-  const updated: ProbeSnapshotNode[] = []
-  const seen = new Set<string>()
-  for (const node of nextNodes) {
-    seen.add(node.ref)
-    const prev = prevByRef.get(node.ref)
-    if (prev === undefined) {
-      added.push(node)
-    } else if (!sameSnapshotNode(prev, node)) {
-      updated.push(node)
-    }
-  }
-  const removed: string[] = []
-  for (const ref of prevByRef.keys()) {
-    if (!seen.has(ref)) removed.push(ref)
-  }
-  return { added, updated, removed }
+type SnapshotRingEntry = {
+  snapshotId: string
+  nodesByRef: Map<string, ProbeSnapshotNode>
 }
 
 export class ProbeEngine {
@@ -348,6 +338,8 @@ export class ProbeEngine {
   private dirtyListenersInstalled = false
   private domRevision = 1
   private snapshotEpoch = 0
+  private snapshotSeq = 0
+  private readonly snapshotRing: SnapshotRingEntry[] = []
   private domObserverActive = false
   private domObserverAttempted = false
   private domObserver: MutationObserver | null = null
@@ -499,7 +491,82 @@ export class ProbeEngine {
     }
   }
 
+  private findRingSnapshot(snapshotId: string): SnapshotRingEntry | undefined {
+    const target = snapshotId.trim()
+    if (target === '') return undefined
+    for (let i = this.snapshotRing.length - 1; i >= 0; i -= 1) {
+      const entry = this.snapshotRing[i]!
+      if (entry.snapshotId === target) return entry
+    }
+    return undefined
+  }
+
+  private recordRingSnapshot(nodes: readonly ProbeSnapshotNode[]): string {
+    this.snapshotSeq += 1
+    const snapshotId = `${this.docGen}:s${this.snapshotSeq}`
+    const nodesByRef = new Map<string, ProbeSnapshotNode>()
+    for (const node of nodes) {
+      nodesByRef.set(node.ref, node)
+    }
+    this.snapshotRing.push({ snapshotId, nodesByRef })
+    while (this.snapshotRing.length > SNAPSHOT_RING_CACHE_SIZE) {
+      this.snapshotRing.shift()
+    }
+    return snapshotId
+  }
+
+  private finalizeIncrementalSnapshot(
+    baseSnapshot: ProbeSnapshot,
+    fullNodes: readonly ProbeSnapshotNode[],
+    sinceSnapshotId: string | undefined,
+  ): ProbeSnapshot {
+    const matchedBase = sinceSnapshotId !== undefined ? this.findRingSnapshot(sinceSnapshotId) : undefined
+    const snapshotId = this.recordRingSnapshot(fullNodes)
+    if (sinceSnapshotId === undefined) {
+      return { ...baseSnapshot, snapshotId }
+    }
+    if (matchedBase !== undefined) {
+      return {
+        ...baseSnapshot,
+        snapshotId,
+        nodes: [],
+        diff: computeIncrementalSnapshotDiff(matchedBase.snapshotId, matchedBase.nodesByRef, fullNodes),
+      }
+    }
+    const baseDocGen = parseSnapshotIdDocGen(sinceSnapshotId)
+    const diffFallbackReason: ProbeSnapshotDiffFallbackReason =
+      baseDocGen !== null && baseDocGen !== this.docGen ? 'navigated' : 'base_not_found'
+    return {
+      ...baseSnapshot,
+      snapshotId,
+      diffFallbackReason,
+    }
+  }
+
+  collectSnapshot(
+    options: SnapshotOptions & { includeDiff: true },
+  ): ProbeSnapshot & { diff?: ProbeSnapshotDiff & { updated: ProbeSnapshotNode[] } }
+  collectSnapshot(options?: SnapshotOptions): ProbeSnapshot
   collectSnapshot(options?: SnapshotOptions): ProbeSnapshot {
+    if (options?.maxDepth !== undefined) {
+      if (!Number.isInteger(options.maxDepth) || options.maxDepth < 1) {
+        throw new ProbeRequestError('INVALID_INPUT', 'maxDepth 必须为大于等于 1 的正整数')
+      }
+    }
+    let rootElement: Element | undefined
+    let rootLocalRef = ''
+    if (options?.rootRef !== undefined) {
+      const resolvedRoot = this.refStore.resolveRef(options.rootRef)
+      if (resolvedRoot.status === 'docgen_mismatch' || resolvedRoot.status === 'disconnected') {
+        throw new ProbeRequestError('STALE_REF', `子树根引用已失效：${options.rootRef}`)
+      }
+      if (resolvedRoot.status !== 'ok') {
+        throw new ProbeRequestError('NOT_FOUND', `子树根引用不存在：${options.rootRef}`)
+      }
+      rootElement = resolvedRoot.element
+      rootLocalRef = resolvedRoot.localRef
+    }
+
     this.ensureDomRevisionTracker()
     // 排空尚未进入微任务回调的同步 DOM 变更，杜绝同帧突变后的假命中。
     if (typeof this.domObserver?.takeRecords === 'function') {
@@ -520,7 +587,8 @@ export class ProbeEngine {
         ? Math.min(PAGE_SNAPSHOT_MAX_CHARS, Math.max(256, Math.floor(rawMaxChars)))
         : PAGE_SNAPSHOT_MAX_CHARS
     const mode: SnapshotMode = options?.mode === 'full' ? 'full' : 'interactive'
-    const cacheKey = `${mode}|${maxNodes}|${maxChars}`
+    const maxDepth = options?.maxDepth
+    const cacheKey = `${mode}|${maxNodes}|${maxChars}|${maxDepth ?? ''}|${rootLocalRef}`
     const currentUrl = this.loc.href
     const currentTitle = safeDocumentTitle(this.doc)
     const currentStyleFingerprint = computeStyleSheetsFingerprint(this.doc)
@@ -536,7 +604,11 @@ export class ProbeEngine {
       cached.styleFingerprint === currentStyleFingerprint &&
       this.trackedControlsUnchanged(cached.trackedControls)
     ) {
-      if (options?.sinceDocGen === this.docGen && options?.sinceEpoch === cached.epoch) {
+      if (
+        options?.sinceSnapshotId === undefined &&
+        options?.sinceDocGen === this.docGen &&
+        options?.sinceEpoch === cached.epoch
+      ) {
         return {
           ...cached.snapshot,
           nodes: [],
@@ -544,10 +616,11 @@ export class ProbeEngine {
           unchanged: true,
         }
       }
-      return cached.snapshot
+      return this.finalizeIncrementalSnapshot(cached.snapshot, cached.snapshot.nodes, options?.sinceSnapshotId)
     }
 
     const prevForDiff =
+      options?.sinceSnapshotId === undefined &&
       options?.includeDiff === true &&
       cached !== null &&
       cached.key === cacheKey &&
@@ -557,12 +630,13 @@ export class ProbeEngine {
         : null
 
     const revBefore = this.domRevision
-    const fresh = withProbePassCache(() => this.collectSnapshotUncached(mode, maxNodes, maxChars))
+    const fresh = withProbePassCache(() =>
+      this.collectSnapshotUncached(mode, maxNodes, maxChars, rootElement, maxDepth),
+    )
     const nextEpoch = (this.snapshotEpoch += 1)
-    const snapshotWithEpoch: ProbeSnapshot = {
+    const baseWithEpoch: ProbeSnapshot = {
       ...fresh.snapshot,
       snapshotEpoch: nextEpoch,
-      ...(prevForDiff !== null ? { diff: computeSnapshotDiff(prevForDiff.nodesByRef, fresh.snapshot.nodes) } : {}),
     }
 
     if (this.domObserverActive && !fresh.sawOpenShadowRoot && revBefore === this.domRevision) {
@@ -575,20 +649,35 @@ export class ProbeEngine {
         url: fresh.snapshot.url,
         title: fresh.snapshot.title,
         styleFingerprint: currentStyleFingerprint,
-        snapshot: { ...fresh.snapshot, snapshotEpoch: nextEpoch },
+        snapshot: baseWithEpoch,
         nodesByRef,
         trackedControls: fresh.trackedControls,
       }
     } else {
       this.cachedSnapshot = null
     }
-    return snapshotWithEpoch
+
+    const finalized = this.finalizeIncrementalSnapshot(baseWithEpoch, fresh.snapshot.nodes, options?.sinceSnapshotId)
+    if (prevForDiff !== null) {
+      const legacyDiff = computeIncrementalSnapshotDiff(
+        prevForDiff.snapshot.snapshotId ?? `${this.docGen}:s${prevForDiff.epoch}`,
+        prevForDiff.nodesByRef,
+        fresh.snapshot.nodes,
+      )
+      return {
+        ...finalized,
+        diff: Object.assign(legacyDiff, { updated: legacyDiff.changed }),
+      }
+    }
+    return finalized
   }
 
   private collectSnapshotUncached(
     mode: SnapshotMode,
     maxNodes: number,
     maxChars: number,
+    rootElement?: Element,
+    maxDepth?: number,
   ): {
     snapshot: ProbeSnapshot
     sawOpenShadowRoot: boolean
@@ -596,9 +685,13 @@ export class ProbeEngine {
   } {
     // 只清理已脱离 DOM 的条目，绝不清空 WeakMap 映射与单调递增序号
     this.refStore.pruneDisconnected()
+    const isScoped = rootElement !== undefined || maxDepth !== undefined
 
-    const walkMeta = { sawOpenShadowRoot: false }
-    const candidates = collectSnapshotCandidates(this.doc, this.win, mode, walkMeta)
+    const walkMeta: { sawOpenShadowRoot: boolean; truncatedChildren?: number } = { sawOpenShadowRoot: false }
+    const candidates = collectSnapshotCandidates(this.doc, this.win, mode, walkMeta, {
+      ...(rootElement !== undefined ? { rootElement } : {}),
+      ...(maxDepth !== undefined ? { maxDepth } : {}),
+    })
     const nodes: ProbeSnapshotNode[] = []
     const trackedControls: TrackedControlState[] = []
     let sawOpenShadowRoot = walkMeta.sawOpenShadowRoot
@@ -606,7 +699,7 @@ export class ProbeEngine {
     const firstEmittedByKey = new Map<string, { node: ProbeSnapshotNode; localRef: string }>()
 
     let chars = 0
-    let truncated = false
+    let truncated = (walkMeta.truncatedChildren ?? 0) > 0
     let omittedNodes = 0
     let omittedChars = 0
 
@@ -632,11 +725,12 @@ export class ProbeEngine {
         this.win,
         candidate.forcedRole,
         nextNth > 0 ? nextNth : undefined,
+        candidate.truncatedChildren,
       )
       const estimated = estimateSnapshotNodeChars(node)
       const extraFirstNthChars = nextNth === 1 ? FIRST_NTH_FIELD_CHARS : 0
 
-      if (truncated || nodes.length >= maxNodes || chars + estimated + extraFirstNthChars > maxChars) {
+      if (nodes.length >= maxNodes || chars + estimated + extraFirstNthChars > maxChars) {
         truncated = true
         omittedNodes += 1
         omittedChars += estimated
@@ -645,11 +739,15 @@ export class ProbeEngine {
 
       roleNameCounts.set(key, nextNth + 1)
 
-      const committed = this.refStore.commitRef(candidate.element, {
-        role: node.role,
-        name: node.name,
-        nth: nextNth,
-      })
+      const committed = this.refStore.commitRef(
+        candidate.element,
+        {
+          role: node.role,
+          name: node.name,
+          nth: nextNth,
+        },
+        { preserveAmbiguous: isScoped },
+      )
       node.ref = committed.qualifiedRef
 
       if (nextNth === 0) {
@@ -679,6 +777,8 @@ export class ProbeEngine {
       nodes.push(node)
     }
 
+    const depthTruncatedCount = walkMeta.truncatedChildren ?? 0
+
     return {
       snapshot: {
         docGen: this.docGen,
@@ -688,6 +788,7 @@ export class ProbeEngine {
         nodes,
         truncated,
         omitted: { nodes: omittedNodes, chars: omittedChars },
+        ...(depthTruncatedCount > 0 ? { truncatedChildren: depthTruncatedCount } : {}),
       },
       sawOpenShadowRoot,
       trackedControls,
@@ -1051,6 +1152,14 @@ export class ProbeEngine {
       }
       return { requestId, ok: false, error: 'unknown probe request' }
     } catch (error) {
+      if (error instanceof ProbeRequestError) {
+        return {
+          requestId,
+          ok: false,
+          error: error.message,
+          errorCode: error.code,
+        }
+      }
       return {
         requestId,
         ok: false,

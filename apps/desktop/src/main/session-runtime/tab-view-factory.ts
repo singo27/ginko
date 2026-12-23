@@ -71,7 +71,7 @@ function webPreferences(deps: SessionTabRuntimeDeps, electronSession: Electron.S
     contextIsolation: true,
     sandbox: true,
     nodeIntegration: false,
-    spellcheck: false,
+    spellcheck: deps.isSpellcheckEnabled?.() === true,
     backgroundThrottling,
     // 决策 0059 / S5：在 sandbox:true + contextIsolation:true + nodeIntegration:false 下仅加载签名探针到子帧
     ...(deps.probePreloadPath !== undefined

@@ -117,7 +117,11 @@ export class ProbeRefStore {
   }
 
   /** 确认节点将被发出后提交映射与 `(role, name, nth)` 元数据。 */
-  commitRef(element: Element, meta: RefMeta): { localRef: string; qualifiedRef: string } {
+  commitRef(
+    element: Element,
+    meta: RefMeta,
+    options?: { preserveAmbiguous?: boolean },
+  ): { localRef: string; qualifiedRef: string } {
     let localRef = this.elementToRef.get(element)
     if (localRef === undefined) {
       this.nextRefSeq += 1
@@ -128,7 +132,7 @@ export class ProbeRefStore {
     this.refMetaMap.set(localRef, { role: meta.role, name: meta.name, nth: meta.nth })
     if (meta.nth > 0) {
       this.ambiguousRefs.add(localRef)
-    } else {
+    } else if (options?.preserveAmbiguous !== true) {
       this.ambiguousRefs.delete(localRef)
     }
     return { localRef, qualifiedRef: `${this.docGen}:${localRef}` }

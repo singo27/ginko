@@ -3,7 +3,6 @@
  */
 import { Service } from '@ginko/cordis'
 import type { Context } from '@ginko/cordis'
-import type { Session } from '@ginko/browser-core'
 import {
   APP_DISPLAY_NAME,
   THEME_PREFERENCE_SETTING_KEY,
@@ -14,7 +13,6 @@ import {
   type DownloadSummary,
   type NoticeProjection,
   type OverlayProjection,
-  type SessionSummary,
   type ShellPreferences,
   type ShellSnapshot,
   type ThemePreference,
@@ -22,15 +20,18 @@ import {
 } from '@ginko/contracts'
 import { planWindowViews, solveDockedDevToolsLayout } from '../window-runtime/plan'
 import { ProjectionDomainCache } from './projection-cache'
-import { listSessionsOf } from './session-host-queries'
 import {
   buildWindowDevToolsProjection,
   DEFAULT_PREFERENCES,
-  enrichHumanTabSummary,
   normalizeStoredPreferences,
   STARTED_PACKAGES_SETTING_KEY,
 } from './tab-summary'
 import type { AppSliceFn, ProjectionComposerService, SessionSummarySliceFn, WindowSliceFn, WindowState } from './types'
+import {
+  buildAgentTabSummariesOf,
+  buildHumanTabSummariesOf,
+  composeSessionSummariesOf,
+} from './window-projection-slices'
 
 function platformOf(): ShellSnapshot['app']['platform'] {
   if (process.platform === 'darwin') return 'macos'
@@ -113,7 +114,7 @@ export class ProjectionComposer extends Service implements ProjectionComposerSer
       sessionId !== null && activeTab !== null && activeTab.url !== '' && activeTab.url !== 'about:blank'
         ? this.cache.isUrlBookmarked(core.store, sessionId, activeTab.url)
         : false
-    const sessions = this.composeSessions()
+    const sessions = composeSessionSummariesOf(this.ctx, this.cache, this.sessionSlices, this.sessionSliceEpoch)
     const sessionNameById = new Map<string, string>(sessions.map((item) => [item.id, item.name]))
     const snapshot: ShellSnapshot = {
       revision: (this.revision += 1),
@@ -151,24 +152,7 @@ export class ProjectionComposer extends Service implements ProjectionComposerSer
       window: {
         windowId: state.host.windowId,
         activeSessionId: sessionId,
-        tabs:
-          sessionId && runtime
-            ? runtime.summaries(sessionId).map((tab) => {
-                try {
-                  const enriched = enrichHumanTabSummary(
-                    tab,
-                    host.tabs.get(tab.tabId),
-                    (id) => core.pairing.get(id)?.displayName ?? id,
-                  )
-                  const action = host.getAgentAction(tab.tabId)
-                  return action !== undefined && core.clock.now() - action.at < 15_000
-                    ? { ...enriched, agentAction: action.action }
-                    : enriched
-                } catch {
-                  return tab
-                }
-              })
-            : [],
+        tabs: buildHumanTabSummariesOf(this.ctx, sessionId, runtime),
         activeTabId: activeTab?.tabId ?? null,
         maxVisibleTabsPerSession: host.tabs.limitsSnapshot.MAX_VISIBLE_TABS_PER_SESSION,
         activeTabBookmarked,
@@ -179,31 +163,7 @@ export class ProjectionComposer extends Service implements ProjectionComposerSer
         canGoForward: history?.canGoForward() === true,
         find: runtime?.currentFind ?? { open: false, query: '', matches: 0, activeMatchOrdinal: 0 },
         mirroringTabId: windows.mirroringTabId(state.host.windowId),
-        agentTabs:
-          sessionId && runtime
-            ? runtime
-                .listClientTabs(sessionId)
-                .filter((e) => host.tabs.has(e.tabId))
-                .map((entry) => {
-                  const clientId = entry.owner === 'human' ? 'human' : entry.owner.clientId
-                  const action = host.getAgentAction(entry.tabId)
-                  return {
-                    tabId: entry.tabId,
-                    sessionId: entry.sessionId,
-                    clientId,
-                    clientName: core.pairing.get(clientId)?.displayName ?? clientId,
-                    render: entry.render,
-                    title: entry.title === '' ? '新标签页' : entry.title,
-                    url: entry.url,
-                    loading: entry.loading,
-                    active: runtime.getActiveEntry()?.tabId === entry.tabId,
-                    needsHuman: entry.needsHuman,
-                    ...(action !== undefined && core.clock.now() - action.at < 15_000
-                      ? { agentAction: action.action }
-                      : {}),
-                  }
-                })
-            : [],
+        agentTabs: buildAgentTabSummariesOf(this.ctx, sessionId, runtime),
         downloads,
         bookmarksRevision: 0,
         inboxCount: this.inboxCountOf(state.host.windowId),
@@ -313,6 +273,9 @@ export class ProjectionComposer extends Service implements ProjectionComposerSer
       focusOwner: plan.focusOwner,
       sessions: snapshot.sessions,
       activeTab: snapshot.window.tabs.find((tab) => tab.tabId === snapshot.window.activeTabId) ?? null,
+      tabs: snapshot.window.tabs,
+      startedPackageIds: snapshot.app.startedPackageIds,
+      ...(snapshot.app.installedPackages !== undefined ? { installedPackages: snapshot.app.installedPackages } : {}),
       platform: snapshot.app.platform,
       mcpSocketPath: snapshot.app.mcpSocketPath,
       mcpBridgePath: snapshot.app.mcpBridgePath,
@@ -334,38 +297,6 @@ export class ProjectionComposer extends Service implements ProjectionComposerSer
       effectiveTheme: this.ctx.windowManager.effectiveTheme,
       notices: this.ctx.windowManager.notices.list(state.host.windowId),
     }
-  }
-
-  private composeSessions(): SessionSummary[] {
-    const canPreload = this.ctx.sessionHost.proxyBlocked instanceof Set
-    const rawSessions = canPreload ? this.cache.listSessions(this.ctx.core.store, this.sessionSliceEpoch) : null
-    if (this.sessionSlices.length === 0) {
-      return rawSessions !== null
-        ? listSessionsOf(this.ctx.sessionHost, this.ctx, rawSessions)
-        : this.ctx.sessionHost.listSessions()
-    }
-    const records = rawSessions ?? this.cache.listSessions(this.ctx.core.store, this.sessionSliceEpoch)
-    const sessionsById = new Map<string, Session>(records.map((record) => [record.id, record]))
-    let sessions =
-      rawSessions !== null
-        ? listSessionsOf(this.ctx.sessionHost, this.ctx, rawSessions)
-        : this.ctx.sessionHost.listSessions()
-    for (const slice of this.sessionSlices) {
-      sessions = sessions.map((summary) => {
-        const record = sessionsById.get(summary.id) ?? this.ctx.core.store.getSession(summary.id)
-        if (record === null) return summary
-        try {
-          return slice(record, summary)
-        } catch (error) {
-          this.ctx.core.onWarning('session 投影切片执行失败（已隔离）', {
-            sessionId: summary.id,
-            error: error instanceof Error ? error.message : String(error),
-          })
-          return summary
-        }
-      })
-    }
-    return sessions
   }
 
   private inboxCountOf(windowId: string): number {

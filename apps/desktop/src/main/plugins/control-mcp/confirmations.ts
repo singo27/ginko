@@ -46,7 +46,15 @@ export async function approveConfirmation(
     })
   }
   if (record !== null && record.mode === 'gate_request' && mode === 'once') {
-    const approved = ctx.writeGateSource.approveCard(confirmationId)
+    let approved: boolean
+    try {
+      approved = ctx.writeGateSource.approveCard(confirmationId)
+    } catch (error) {
+      if (error instanceof GinkoError && error.code === 'PRESENCE_REQUIRED') {
+        ctx.core.store?.updateConfirmation?.({ ...record, status: 'pending', resolvedAt: null })
+      }
+      throw error
+    }
     if (!approved) {
       // CDP 断连 / 挂起请求消失导致核销失败：禁止滞留在 approved_once 或返回 ok: true（CP-C11）。
       ctx.core.confirmations.supersede(confirmationId, { skipAudit: true })

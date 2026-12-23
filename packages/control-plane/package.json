@@ -1,9 +1,9 @@
 {
   "name": "@ginko/control-plane",
+  "version": "0.3.0",
   "private": true,
-  "version": "0.1.0",
-  "license": "MPL-2.0",
   "description": "纯 TypeScript 控制面：能力注册表、Grant 策略、配对、确认卡、两阶段审计与写端点闸门。不 import electron / vue。",
+  "license": "MPL-2.0",
   "type": "module",
   "exports": {
     ".": "./src/index.ts"

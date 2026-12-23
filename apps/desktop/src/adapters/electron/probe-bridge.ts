@@ -16,10 +16,13 @@ import {
   PAGE_SNAPSHOT_MAX_NODES,
   PROBE_REQUEST_CHANNEL,
   PROBE_RESPONSE_CHANNEL,
+  SNAPSHOT_RING_CACHE_SIZE,
   SUBFRAME_PROBE_TIMEOUT_MS,
+  computeIncrementalSnapshotDiff,
   estimateSnapshotNodeChars,
   formatFrameRef,
   parseFrameRef,
+  parseSnapshotIdDocGen,
   type ProbeDiscardCheckResult,
   type ProbeFindTextResult,
   type ProbeFocusResult,
@@ -32,7 +35,9 @@ import {
   type ProbeResponse,
   type ProbeSensitiveRects,
   type ProbeSnapshot,
+  type ProbeSnapshotDiffFallbackReason,
   type ProbeSnapshotNode,
+  type ProbeSnapshotOptions,
   type ProbeWaitCheckResult,
 } from '@ginko/contracts'
 import {
@@ -73,6 +78,32 @@ export type ProbeBridgeOptions = {
 const DEFAULT_PROBE_TIMEOUT_MS = 5_000
 const DISCARD_CHECK_TIMEOUT_MS = 400
 const MAX_SNAPSHOT_FRAME_CACHE_ENTRIES = 128
+const MAX_TAB_SNAPSHOT_STATES = 64
+const MAX_NAVIGATED_SNAPSHOT_IDS_PER_TAB = 16
+
+type TabSnapshotRingEntry = {
+  snapshotId: string
+  docGen: string
+  navEpoch: number
+  nodesByRef: Map<string, ProbeSnapshotNode>
+}
+
+type TabSnapshotState = {
+  mainDocGen: string | null
+  navEpoch: number
+  seq: number
+  ring: TabSnapshotRingEntry[]
+  navigatedIds: Set<string>
+}
+
+function recordNavigatedSnapshotId(state: TabSnapshotState, snapshotId: string): void {
+  state.navigatedIds.add(snapshotId)
+  while (state.navigatedIds.size > MAX_NAVIGATED_SNAPSHOT_IDS_PER_TAB) {
+    const oldest = state.navigatedIds.values().next().value
+    if (oldest === undefined) break
+    state.navigatedIds.delete(oldest)
+  }
+}
 
 function isElectronRuntime(): boolean {
   return (
@@ -160,7 +191,9 @@ export class ProbeBridge {
   private readonly pending = new Map<string, PendingRequest>()
   /** 增量快照按帧缓存（见 `docs/design/02-control/mcp-protocol.md` §3.3）：配合 `docGen + snapshotEpoch` 还原 `unchanged` 帧。 */
   private readonly snapshotFrameCache = new Map<string, ProbeSnapshot>()
-  private readonly watchedDestroyIds = new Set<number>()
+  /** 按标签（`webContents.id`）有界环形快照缓存（容量 `SNAPSHOT_RING_CACHE_SIZE`，跨文档导航即清空）。 */
+  private readonly tabSnapshots = new Map<number, TabSnapshotState>()
+  private readonly watchedLifecycleCleanups = new Map<number, () => void>()
   private readonly listener = (event: Electron.IpcMainEvent, payload: ProbeResponse): void => {
     if (payload === null || payload === undefined || typeof payload !== 'object') return
     if (typeof payload.requestId !== 'string') return
@@ -177,7 +210,12 @@ export class ProbeBridge {
       request.resolve(payload.result)
     } else {
       const errMsg = typeof payload.error === 'string' ? payload.error : '未知探针错误'
-      request.reject(new GinkoError('STAGE_UNAVAILABLE', `页面探针失败：${errMsg}`))
+      const errCode: ErrorCode =
+        payload.errorCode === 'NOT_FOUND' || payload.errorCode === 'STALE_REF' || payload.errorCode === 'INVALID_INPUT'
+          ? payload.errorCode
+          : 'STAGE_UNAVAILABLE'
+      const prefix = errCode === 'STAGE_UNAVAILABLE' ? '页面探针失败：' : ''
+      request.reject(new GinkoError(errCode, `${prefix}${errMsg}`))
     }
   }
 
@@ -284,37 +322,167 @@ export class ProbeBridge {
     })
   }
 
-  private clearCachesForWebContents(webContentsId: number): void {
+  private clearFrameCacheForWebContents(webContentsId: number): void {
     const prefix = `${webContentsId}:`
     for (const key of this.snapshotFrameCache.keys()) {
       if (key.startsWith(prefix)) this.snapshotFrameCache.delete(key)
     }
-    this.watchedDestroyIds.delete(webContentsId)
+  }
+
+  private handleCrossDocumentNavigation(webContentsId: number): void {
+    this.clearFrameCacheForWebContents(webContentsId)
+    const state = this.tabSnapshots.get(webContentsId)
+    if (state === undefined) return
+    for (const entry of state.ring) {
+      recordNavigatedSnapshotId(state, entry.snapshotId)
+    }
+    state.ring.length = 0
+    state.navEpoch += 1
+    state.mainDocGen = null
+  }
+
+  private clearCachesForWebContents(webContentsId: number): void {
+    this.clearFrameCacheForWebContents(webContentsId)
+    this.tabSnapshots.delete(webContentsId)
+    const detach = this.watchedLifecycleCleanups.get(webContentsId)
+    this.watchedLifecycleCleanups.delete(webContentsId)
+    detach?.()
   }
 
   private watchWebContentsLifecycle(webContents: WebContents): void {
     const id = webContents.id
-    if (this.watchedDestroyIds.has(id)) return
+    if (this.watchedLifecycleCleanups.has(id)) return
     const wcEvents = webContents as unknown as {
       once?: (ev: string, fn: () => void) => void
       on?: (ev: string, fn: () => void) => void
+      removeListener?: (ev: string, fn: () => void) => void
     }
-    if (typeof wcEvents.once !== 'function') return
-    this.watchedDestroyIds.add(id)
-    wcEvents.once('destroyed', () => {
+    if (typeof wcEvents.once !== 'function' && typeof wcEvents.on !== 'function') return
+    const onNavigate = (): void => {
+      this.handleCrossDocumentNavigation(id)
+    }
+    const onDestroyed = (): void => {
       this.clearCachesForWebContents(id)
+    }
+    if (typeof wcEvents.on === 'function') {
+      wcEvents.on('did-navigate', onNavigate)
+    }
+    if (typeof wcEvents.once === 'function') {
+      wcEvents.once('destroyed', onDestroyed)
+    }
+    this.watchedLifecycleCleanups.set(id, () => {
+      try {
+        wcEvents.removeListener?.('did-navigate', onNavigate)
+        wcEvents.removeListener?.('destroyed', onDestroyed)
+      } catch {
+        // webContents 已释放时忽略
+      }
     })
+  }
+
+  private getOrCreateTabSnapshotState(webContentsId: number): TabSnapshotState {
+    let state = this.tabSnapshots.get(webContentsId)
+    if (state !== undefined) return state
+    if (this.tabSnapshots.size >= MAX_TAB_SNAPSHOT_STATES) {
+      const oldestTabId = this.tabSnapshots.keys().next().value
+      if (oldestTabId !== undefined) this.tabSnapshots.delete(oldestTabId)
+    }
+    state = {
+      mainDocGen: null,
+      navEpoch: 0,
+      seq: 0,
+      ring: [],
+      navigatedIds: new Set(),
+    }
+    this.tabSnapshots.set(webContentsId, state)
+    return state
+  }
+
+  private finalizeTabSnapshot(
+    webContentsId: number,
+    fullSnapshot: ProbeSnapshot,
+    isMainDoc: boolean,
+    sinceSnapshotId: string | undefined,
+  ): ProbeSnapshot {
+    const state = this.getOrCreateTabSnapshotState(webContentsId)
+    if (isMainDoc) {
+      if (state.mainDocGen !== null && state.mainDocGen !== fullSnapshot.docGen) {
+        for (const old of state.ring) {
+          recordNavigatedSnapshotId(state, old.snapshotId)
+        }
+        state.ring.length = 0
+        state.navEpoch += 1
+      }
+      state.mainDocGen = fullSnapshot.docGen
+    }
+
+    const trimmedSince = sinceSnapshotId?.trim()
+    let matchedBase: TabSnapshotRingEntry | undefined
+    if (trimmedSince !== undefined && trimmedSince !== '') {
+      for (let i = state.ring.length - 1; i >= 0; i -= 1) {
+        const candidate = state.ring[i]!
+        if (
+          candidate.snapshotId === trimmedSince &&
+          candidate.docGen === fullSnapshot.docGen &&
+          candidate.navEpoch === state.navEpoch
+        ) {
+          matchedBase = candidate
+          break
+        }
+      }
+    }
+
+    state.seq += 1
+    const snapshotId = `${fullSnapshot.docGen}:s${state.seq}`
+    const nodesByRef = new Map<string, ProbeSnapshotNode>()
+    for (const node of fullSnapshot.nodes) {
+      nodesByRef.set(node.ref, node)
+    }
+    state.ring.push({
+      snapshotId,
+      docGen: fullSnapshot.docGen,
+      navEpoch: state.navEpoch,
+      nodesByRef,
+    })
+    while (state.ring.length > SNAPSHOT_RING_CACHE_SIZE) {
+      state.ring.shift()
+    }
+
+    const { diff: _rawDiff, diffFallbackReason: _rawReason, ...cleanSnapshot } = fullSnapshot
+    if (sinceSnapshotId === undefined) {
+      return { ...cleanSnapshot, snapshotId }
+    }
+    if (matchedBase !== undefined) {
+      return {
+        ...cleanSnapshot,
+        snapshotId,
+        nodes: [],
+        diff: computeIncrementalSnapshotDiff(matchedBase.snapshotId, matchedBase.nodesByRef, cleanSnapshot.nodes),
+      }
+    }
+    const baseDocGen = trimmedSince !== undefined ? parseSnapshotIdDocGen(trimmedSince) : null
+    const diffFallbackReason: ProbeSnapshotDiffFallbackReason =
+      (trimmedSince !== undefined && state.navigatedIds.has(trimmedSince)) ||
+      (baseDocGen !== null && baseDocGen !== cleanSnapshot.docGen)
+        ? 'navigated'
+        : 'base_not_found'
+    return {
+      ...cleanSnapshot,
+      snapshotId,
+      diffFallbackReason,
+    }
   }
 
   private async requestSnapshotOnFrame(
     webContents: WebContents,
     frame: WebFrameLike | null,
-    options?: { maxNodes?: number; maxChars?: number; mode?: 'interactive' | 'full' },
+    options?: Omit<ProbeSnapshotOptions, 'sinceSnapshotId'>,
     timeoutMs?: number,
   ): Promise<ProbeSnapshot> {
     this.watchWebContentsLifecycle(webContents)
-    const cacheKey = `${webContents.id}:${frame?.frameTreeNodeId ?? 'main'}:${options?.mode ?? 'interactive'}:${options?.maxNodes ?? PAGE_SNAPSHOT_MAX_NODES}:${options?.maxChars ?? PAGE_SNAPSHOT_MAX_CHARS}`
-    const cached = this.snapshotFrameCache.get(cacheKey)
+    const bypassFrameCache = options?.rootRef !== undefined
+    const cacheKey = `${webContents.id}:${frame?.frameTreeNodeId ?? 'main'}:${options?.mode ?? 'interactive'}:${options?.maxNodes ?? PAGE_SNAPSHOT_MAX_NODES}:${options?.maxChars ?? PAGE_SNAPSHOT_MAX_CHARS}:${options?.maxDepth ?? ''}`
+    const cached = bypassFrameCache ? undefined : this.snapshotFrameCache.get(cacheKey)
     const requestOptions =
       cached !== undefined && typeof cached.snapshotEpoch === 'number'
         ? {
@@ -364,22 +532,22 @@ export class ProbeBridge {
       if (fallback.unchanged === true) {
         throw new GinkoError('STAGE_UNAVAILABLE', '页面探针增量快照代次失配，无法还原完整快照')
       }
-      if (typeof fallback.snapshotEpoch === 'number') {
+      if (!bypassFrameCache && typeof fallback.snapshotEpoch === 'number') {
         if (this.snapshotFrameCache.size >= MAX_SNAPSHOT_FRAME_CACHE_ENTRIES) {
           this.snapshotFrameCache.clear()
         }
-        const { unchanged: _unchanged, diff: _diff, ...fullFallback } = fallback
+        const { unchanged: _unchanged, diff: _diff, diffFallbackReason: _reason, ...fullFallback } = fallback
         this.snapshotFrameCache.set(cacheKey, fullFallback)
         return fullFallback
       }
       return fallback
     }
 
-    if (typeof result.snapshotEpoch === 'number') {
+    if (!bypassFrameCache && typeof result.snapshotEpoch === 'number') {
       if (this.snapshotFrameCache.size >= MAX_SNAPSHOT_FRAME_CACHE_ENTRIES) {
         this.snapshotFrameCache.clear()
       }
-      const { unchanged: _unchanged, diff: _diff, ...fullSnapshot } = result
+      const { unchanged: _unchanged, diff: _diff, diffFallbackReason: _reason, ...fullSnapshot } = result
       this.snapshotFrameCache.set(cacheKey, fullSnapshot)
       return fullSnapshot
     }
@@ -468,31 +636,146 @@ export class ProbeBridge {
     )
   }
 
-  /** 请求页面快照（主帧 + 同源/跨源子帧聚合，慢子帧容错隔离）。 */
+  /** 请求页面快照（主帧 + 同源/跨源子帧聚合、子树限定 `rootRef`/`maxDepth` 与有界环存增量 `sinceSnapshotId`）。 */
   async snapshot(
     webContents: WebContents,
-    options?: { maxNodes?: number; maxChars?: number; mode?: 'interactive' | 'full' },
+    options?: {
+      maxNodes?: number
+      maxChars?: number
+      mode?: 'interactive' | 'full'
+      rootRef?: string
+      maxDepth?: number
+      sinceSnapshotId?: string
+    },
   ): Promise<ProbeSnapshot> {
     if (webContents.isDestroyed()) {
       throw new GinkoError('STAGE_UNAVAILABLE', '标签已销毁，无法读取页面快照')
     }
+    if (options?.maxDepth !== undefined) {
+      if (!Number.isInteger(options.maxDepth) || options.maxDepth < 1) {
+        throw new GinkoError('INVALID_INPUT', 'maxDepth 必须为大于等于 1 的正整数')
+      }
+    }
+    if (options?.rootRef !== undefined && options.rootRef.trim() === '') {
+      throw new GinkoError('NOT_FOUND', '子树根引用不存在：rootRef 为空')
+    }
+
     const mainFrame = resolveMainFrame(webContents)
+    const maxNodes = Math.max(1, options?.maxNodes ?? PAGE_SNAPSHOT_MAX_NODES)
+    const maxChars = Math.max(256, options?.maxChars ?? PAGE_SNAPSHOT_MAX_CHARS)
+
+    // `rootRef` 子树限定：按 `parseFrameRef` 精准路由至主帧或目标 OOPIF/子帧，无需广播无关帧
+    if (options?.rootRef !== undefined) {
+      const { frameTreeNodeId, innerRef } = parseFrameRef(options.rootRef.trim())
+      if (frameTreeNodeId !== null) {
+        if (mainFrame === null) {
+          throw new GinkoError('NOT_FOUND', `目标子帧不存在：f${frameTreeNodeId}`)
+        }
+        const targetFrame = findFrameInSubtree(mainFrame, frameTreeNodeId)
+        if (targetFrame === null) {
+          const seenDetached = (mainFrame.framesInSubtree ?? []).some((f) => f.frameTreeNodeId === frameTreeNodeId)
+          throw new GinkoError(
+            seenDetached ? 'STALE_REF' : 'NOT_FOUND',
+            seenDetached ? `目标子帧已脱离或销毁：f${frameTreeNodeId}` : `目标子帧不存在：f${frameTreeNodeId}`,
+          )
+        }
+        const subSnap = await this.requestSnapshotOnFrame(
+          webContents,
+          targetFrame,
+          {
+            ...(options.mode !== undefined ? { mode: options.mode } : {}),
+            ...(options.maxNodes !== undefined ? { maxNodes: options.maxNodes } : {}),
+            ...(options.maxChars !== undefined ? { maxChars: options.maxChars } : {}),
+            ...(options.maxDepth !== undefined ? { maxDepth: options.maxDepth } : {}),
+            rootRef: innerRef,
+          },
+          this.subframeTimeoutMs,
+        )
+        const frameId = `f${targetFrame.frameTreeNodeId}`
+        const parentFrame = targetFrame.parent
+        const parentFrameId =
+          parentFrame === null || parentFrame === mainFrame || parentFrame.frameTreeNodeId === mainFrame.frameTreeNodeId
+            ? 'main'
+            : `f${parentFrame.frameTreeNodeId}`
+        const qualifiedNodes: ProbeSnapshotNode[] = []
+        let chars = 0
+        let anyTruncated = subSnap.truncated
+        let budgetExhausted = false
+        let omittedNodes = subSnap.omitted.nodes
+        let omittedChars = subSnap.omitted.chars
+        for (const rawNode of subSnap.nodes) {
+          const qualifiedNode: ProbeSnapshotNode = {
+            ...rawNode,
+            ref: formatFrameRef(targetFrame.frameTreeNodeId, rawNode.ref),
+            frameId,
+          }
+          const estimated = estimateSnapshotNodeChars(qualifiedNode)
+          if (budgetExhausted || qualifiedNodes.length >= maxNodes || chars + estimated > maxChars) {
+            budgetExhausted = true
+            anyTruncated = true
+            omittedNodes += 1
+            omittedChars += estimated
+            continue
+          }
+          chars += estimated
+          qualifiedNodes.push(qualifiedNode)
+        }
+        const scopedSubSnapshot: ProbeSnapshot = {
+          ...subSnap,
+          nodes: qualifiedNodes,
+          frames: [
+            {
+              frameId,
+              parentFrameId,
+              origin: subSnap.origin || targetFrame.origin || '',
+              url: subSnap.url || targetFrame.url || '',
+              title: subSnap.title,
+            },
+          ],
+          truncated: anyTruncated,
+          omitted: { nodes: omittedNodes, chars: omittedChars },
+        }
+        return this.finalizeTabSnapshot(webContents.id, scopedSubSnapshot, false, options.sinceSnapshotId)
+      }
+
+      const mainScopedSnap = await this.requestSnapshotOnFrame(webContents, mainFrame, {
+        ...(options.mode !== undefined ? { mode: options.mode } : {}),
+        ...(options.maxNodes !== undefined ? { maxNodes: options.maxNodes } : {}),
+        ...(options.maxChars !== undefined ? { maxChars: options.maxChars } : {}),
+        ...(options.maxDepth !== undefined ? { maxDepth: options.maxDepth } : {}),
+        rootRef: innerRef,
+      })
+      return this.finalizeTabSnapshot(webContents.id, mainScopedSnap, true, options.sinceSnapshotId)
+    }
+
+    const frameOptions: Omit<ProbeSnapshotOptions, 'sinceSnapshotId'> | undefined =
+      options === undefined
+        ? undefined
+        : (() => {
+            const { sinceSnapshotId: _since, ...rest } = options
+            return Object.keys(rest).length > 0 ? rest : undefined
+          })()
+
     if (mainFrame === null || mainFrame.frames.length === 0) {
-      return this.requestSnapshotOnFrame(webContents, mainFrame, options)
+      const singleSnap = await this.requestSnapshotOnFrame(webContents, mainFrame, frameOptions)
+      return this.finalizeTabSnapshot(webContents.id, singleSnap, true, options?.sinceSnapshotId)
     }
 
     const { included, skipped } = buildFrameTreeOrder(mainFrame, MAX_PROBE_FRAMES, MAX_PROBE_FRAME_DEPTH)
-    const maxNodes = Math.max(1, options?.maxNodes ?? PAGE_SNAPSHOT_MAX_NODES)
-    const maxChars = Math.max(256, options?.maxChars ?? PAGE_SNAPSHOT_MAX_CHARS)
     const childEntries = included.slice(1)
     const [mainSnap, childResults] = await Promise.all([
-      this.requestSnapshotOnFrame(webContents, mainFrame, options),
+      this.requestSnapshotOnFrame(webContents, mainFrame, frameOptions),
       Promise.allSettled(
         childEntries.map((entry) =>
           this.requestSnapshotOnFrame(
             webContents,
             entry.frame,
-            { ...(options?.mode !== undefined ? { mode: options.mode } : {}), maxNodes, maxChars },
+            {
+              ...(options?.mode !== undefined ? { mode: options.mode } : {}),
+              ...(options?.maxDepth !== undefined ? { maxDepth: options.maxDepth } : {}),
+              maxNodes,
+              maxChars,
+            },
             this.subframeTimeoutMs,
           ),
         ),
@@ -505,6 +788,7 @@ export class ProbeBridge {
     let budgetExhausted = nodes.length >= maxNodes || chars >= maxChars
     let omittedNodes = mainSnap.omitted.nodes
     let omittedChars = mainSnap.omitted.chars
+    let totalTruncatedChildren = mainSnap.truncatedChildren ?? 0
 
     const frames: ProbeFrameInfo[] = [
       { frameId: 'main', origin: mainSnap.origin, url: mainSnap.url, title: mainSnap.title },
@@ -535,6 +819,7 @@ export class ProbeBridge {
       if (subSnap.truncated) anyTruncated = true
       omittedNodes += subSnap.omitted.nodes
       omittedChars += subSnap.omitted.chars
+      totalTruncatedChildren += subSnap.truncatedChildren ?? 0
 
       for (const rawNode of subSnap.nodes) {
         const qualifiedNode: ProbeSnapshotNode = {
@@ -557,13 +842,16 @@ export class ProbeBridge {
 
     frames.push(...skipped)
 
-    return {
-      ...mainSnap,
+    const { truncatedChildren: _mainTruncChildren, ...mainSnapRest } = mainSnap
+    const aggregatedSnapshot: ProbeSnapshot = {
+      ...mainSnapRest,
       nodes,
       frames,
       truncated: anyTruncated,
       omitted: { nodes: omittedNodes, chars: omittedChars },
+      ...(totalTruncatedChildren > 0 ? { truncatedChildren: totalTruncatedChildren } : {}),
     }
+    return this.finalizeTabSnapshot(webContents.id, aggregatedSnapshot, true, options?.sinceSnapshotId)
   }
 
   /** 请求页面可见正文或标题大纲（主帧 + 活子帧聚合，敏感原地脱敏，不挂 CDP）。 */
@@ -1604,7 +1892,11 @@ export class ProbeBridge {
   dispose(): void {
     ipcMain.removeListener(PROBE_RESPONSE_CHANNEL, this.listener)
     this.snapshotFrameCache.clear()
-    this.watchedDestroyIds.clear()
+    this.tabSnapshots.clear()
+    for (const cleanup of this.watchedLifecycleCleanups.values()) {
+      cleanup()
+    }
+    this.watchedLifecycleCleanups.clear()
     for (const [id, request] of this.pending) {
       clearTimeout(request.timer)
       request.reject(new GinkoError('STAGE_UNAVAILABLE', '探针桥已关闭'))

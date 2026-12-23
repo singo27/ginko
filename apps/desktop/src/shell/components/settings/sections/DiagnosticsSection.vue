@@ -21,16 +21,37 @@
           </span>
         </div>
 
-        <button
-          type="button"
-          class="shell-btn-primary !h-[30px] shrink-0"
-          data-testid="diagnostic-export"
-          title="导出脱敏诊断包（不含书签、历史与网页正文）"
-          :disabled="busy"
-          @click="exportPackage"
-        >
-          导出诊断包
-        </button>
+        <div class="flex shrink-0 flex-wrap items-center gap-2">
+          <button
+            v-if="updateStatus?.available && updateStatus.releaseUrl !== ''"
+            type="button"
+            class="shell-btn !h-[30px] text-xs text-accent"
+            data-testid="diagnostic-open-release"
+            @click="openReleaseUrl"
+          >
+            查看新版本 →
+          </button>
+          <button
+            type="button"
+            class="shell-btn !h-[30px] shrink-0"
+            data-testid="diagnostic-check-update"
+            title="按需检查客户端版本更新（零后台静默遥测）"
+            :disabled="busy || checkingUpdate"
+            @click="checkClientUpdate"
+          >
+            {{ checkingUpdate ? '检查中…' : '检查更新' }}
+          </button>
+          <button
+            type="button"
+            class="shell-btn-primary !h-[30px] shrink-0"
+            data-testid="diagnostic-export"
+            title="导出脱敏诊断包（不含书签、历史与网页正文）"
+            :disabled="busy"
+            @click="exportPackage"
+          >
+            导出诊断包
+          </button>
+        </div>
       </div>
 
       <div class="flex flex-wrap items-center gap-2">
@@ -187,10 +208,12 @@ import {
   DIAGNOSTIC_SUBSYSTEMS,
   type DiagnosticQueryCursor,
   type DiagnosticSubsystem,
+  type InvokeResult,
   type LogErrorSummary,
   type LogLevel,
   type LogRecord,
 } from '@ginko/contracts'
+import { getBridge } from '../../../bridge'
 import { cn } from '../../../cn'
 import { formatClock } from '../../../format'
 import { onImeSafeEnter } from '../../../ime'
@@ -217,6 +240,8 @@ const nextCursor = ref<DiagnosticQueryCursor | undefined>(undefined)
 const loadError = ref(false)
 const message = ref('')
 const busy = ref(false)
+const checkingUpdate = ref(false)
+const updateStatus = ref<{ available: boolean; text: string; releaseUrl: string } | null>(null)
 const expandedKeys = ref<Set<string>>(new Set())
 const copiedKey = ref<string | null>(null)
 const scrollRef = ref<HTMLElement | null>(null)
@@ -348,6 +373,48 @@ async function exportPackage(): Promise<void> {
   } finally {
     busy.value = false
   }
+}
+
+type UpdateCheckPayload = {
+  currentVersion?: string
+  latestVersion?: string
+  updateAvailable?: boolean
+  releaseUrl?: string
+  notes?: string
+}
+
+async function checkClientUpdate(): Promise<void> {
+  if (checkingUpdate.value) return
+  checkingUpdate.value = true
+  try {
+    const result = (await getBridge().invoke(
+      'app_checkUpdate' as never,
+      {} as never,
+    )) as unknown as InvokeResult<UpdateCheckPayload>
+    if (!result.ok) {
+      updateStatus.value = null
+      message.value = `检查更新失败：${result.error.message}`
+      return
+    }
+    const current = result.data.currentVersion ?? appVersion.value
+    const latest = result.data.latestVersion ?? current
+    const available = result.data.updateAvailable === true
+    const releaseUrl = typeof result.data.releaseUrl === 'string' ? result.data.releaseUrl : ''
+    const text = available ? `发现新版本 v${latest}（当前 v${current}）` : `当前已是最新版本（v${current}）`
+    updateStatus.value = { available, text, releaseUrl }
+    message.value = text
+  } catch (error) {
+    updateStatus.value = null
+    message.value = `检查更新不可用：${error instanceof Error ? error.message : String(error)}`
+  } finally {
+    checkingUpdate.value = false
+  }
+}
+
+function openReleaseUrl(): void {
+  const url = updateStatus.value?.releaseUrl ?? ''
+  if (!/^https?:\/\//i.test(url)) return
+  void store.invoke('tab_open', { url, activate: true })
 }
 
 function consumePendingTrace(): void {

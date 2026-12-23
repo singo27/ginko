@@ -8,6 +8,7 @@ import type { FindStateView } from '@ginko/contracts'
 import { applyResolvedSessionUserAgent, resolveHydrationTargetUrl } from './tab-hydration'
 import {
   isAnyInternalUrl,
+  isEphemeralDataOrNonHttpUrl,
   persistedUrlForTab,
   recoverableUrlForInternalPage,
   sanitizeRestoredTabUrl,
@@ -31,6 +32,7 @@ export type TabFeatureHost = {
   navigateEntry(entry: TabViewEntry, url: string): void
   rememberEntry(entry: TabViewEntry): void
   ensureEntryHydrated?(entry: TabViewEntry): boolean
+  getRetryTargetUrl?(tabId: string): string | null
 }
 
 export function setZoom(host: TabFeatureHost, action: 'in' | 'out' | 'reset'): number {
@@ -152,7 +154,7 @@ export function goForwardTab(host: TabFeatureHost, tabId: string): { url: string
 export function reloadTab(host: TabFeatureHost, tabId: string, ignoreCache = false): { ok: true } {
   const entry = host.getEntry(tabId)
   host.ensureEntryHydrated?.(entry)
-  const retryUrl = recoverableUrlForInternalPage(host.deps, entry.url)
+  const retryUrl = recoverableUrlForInternalPage(host.deps, entry.url, host.getRetryTargetUrl?.(tabId))
   if (retryUrl !== null) {
     host.navigateEntry(entry, retryUrl)
     return { ok: true }
@@ -203,7 +205,7 @@ export function persistOpenTabs(
     id: entry.tabId,
     sessionId,
     state: 'open' as const,
-    url: persistedUrlForTab(host.deps, entry.url),
+    url: persistedUrlForTab(host.deps, entry.url, host.getRetryTargetUrl?.(entry.tabId)),
     title: entry.title,
     position: index,
     pinned: entry.pinned,
@@ -236,12 +238,14 @@ export function summaries(
   faviconUrl?: string
 }> {
   return host.listForSession(sessionId).map((entry) => {
-    const internal = isAnyInternalUrl(host.deps, entry.url)
+    const internal = isAnyInternalUrl(host.deps, entry.url) || isEphemeralDataOrNonHttpUrl(entry.url)
     return {
       tabId: entry.tabId,
       sessionId: entry.sessionId,
       title: entry.title === '' ? '新标签页' : entry.title,
-      url: internal ? (recoverableUrlForInternalPage(host.deps, entry.url) ?? '') : entry.url,
+      url: internal
+        ? (recoverableUrlForInternalPage(host.deps, entry.url, host.getRetryTargetUrl?.(entry.tabId)) ?? '')
+        : entry.url,
       loading: entry.loading,
       pinned: entry.pinned,
       muted: entry.muted,

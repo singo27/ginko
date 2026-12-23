@@ -116,7 +116,7 @@ describe('ProbeBridge', () => {
     emitProbeResponse(999, { requestId, ok: true, result: { ...expected, title: '错误标签' } })
     emitProbeResponse(10, { requestId, ok: true, result: expected })
 
-    await expect(promise).resolves.toEqual(expected)
+    await expect(promise).resolves.toEqual({ ...expected, snapshotId: 'g1:s1' })
   })
 
   it('read 透传 mode / maxChars、支持防串标签，并在销毁或超时时抛 STAGE_UNAVAILABLE', async () => {
@@ -941,7 +941,7 @@ describe('ProbeBridge 多帧聚合与防伪造路由（0059 / 0017 §2.3）', ()
       omitted: { nodes: 0, chars: 0 },
     }
     emitProbeResponse(59, { requestId: req1.payload.requestId, ok: true, result: snap1 })
-    expect(await p1).toEqual(snap1)
+    expect(await p1).toEqual({ ...snap1, snapshotId: 'g59:s1' })
 
     const p2 = bridge.snapshot(wc)
     const req2 = sent.shift()!
@@ -973,7 +973,7 @@ describe('ProbeBridge 多帧聚合与防伪造路由（0059 / 0017 §2.3）', ()
       omitted: { nodes: 0, chars: 0 },
     }
     emitProbeResponse(60, { requestId: req1.payload.requestId, ok: true, result: snap1 })
-    expect(await p1).toEqual(snap1)
+    expect(await p1).toEqual({ ...snap1, snapshotId: 'g60:s1' })
 
     // 第二次请求携带 sinceDocGen/sinceEpoch，但探针返回了代次失配的 unchanged 空节点响应
     const p2 = bridge.snapshot(wc)
@@ -1002,6 +1002,359 @@ describe('ProbeBridge 多帧聚合与防伪造路由（0059 / 0017 §2.3）', ()
       nodes: [{ ref: 'g60:e2', tag: 'button', role: 'button', name: '新按钮', sensitivity: 'none' }],
     }
     emitProbeResponse(60, { requestId: reqFallback!.payload.requestId, ok: true, result: snapFresh })
-    expect(await p2).toEqual(snapFresh)
+    expect(await p2).toEqual({ ...snapFresh, snapshotId: 'g60:s2' })
+  })
+
+  it('sinceSnapshotId 多帧增量 diff：聚合主帧与跨源 OOPIF 节点差异、保持敏感值 [REDACTED]，并在淘汰与导航时优雅回退', async () => {
+    const navListeners = new Set<() => void>()
+    const { wc, mainFrame, childFrames } = createFakeMultiFrameWebContents(61, {
+      mainId: 1,
+      children: [{ id: 7, url: 'https://pay.other/form', origin: 'https://pay.other', name: 'pay' }],
+    })
+    Object.assign(wc as unknown as Record<string, unknown>, {
+      on: (ev: string, fn: () => void) => {
+        if (ev === 'did-navigate') navListeners.add(fn)
+      },
+      once: () => {},
+      removeListener: (ev: string, fn: () => void) => {
+        if (ev === 'did-navigate') navListeners.delete(fn)
+      },
+    })
+    const sub = childFrames[0]!
+
+    const respondMultiFrame = async (
+      p: Promise<ProbeSnapshot>,
+      mainDocGen: string,
+      mainNodes: ProbeSnapshot['nodes'],
+      subDocGen: string,
+      subNodes: ProbeSnapshot['nodes'],
+      epoch: number,
+    ): Promise<ProbeSnapshot> => {
+      await new Promise((r) => setTimeout(r, 2))
+      emitProbeResponse(
+        61,
+        {
+          requestId: mainFrame.sent.shift()!.requestId,
+          ok: true,
+          result: {
+            docGen: mainDocGen,
+            snapshotEpoch: epoch,
+            url: 'https://main.example/',
+            origin: 'https://main.example',
+            title: 'Main',
+            nodes: mainNodes,
+            truncated: false,
+            omitted: { nodes: 0, chars: 0 },
+          },
+        },
+        1,
+      )
+      emitProbeResponse(
+        61,
+        {
+          requestId: sub.sent.shift()!.requestId,
+          ok: true,
+          result: {
+            docGen: subDocGen,
+            snapshotEpoch: epoch,
+            url: 'https://pay.other/form',
+            origin: 'https://pay.other',
+            title: 'Pay',
+            nodes: subNodes,
+            truncated: false,
+            omitted: { nodes: 0, chars: 0 },
+          },
+        },
+        7,
+      )
+      return p
+    }
+
+    // 1) 首帧全量快照
+    const s1 = await respondMultiFrame(
+      bridge.snapshot(wc),
+      'gm1',
+      [
+        { ref: 'gm1:e1', tag: 'button', role: 'button', name: '下一步', sensitivity: 'none' },
+        { ref: 'gm1:e2', tag: 'button', role: 'button', name: '取消', sensitivity: 'none' },
+      ],
+      'gs7',
+      [
+        {
+          ref: 'gs7:e1',
+          tag: 'input',
+          role: 'textbox',
+          name: '支付密码',
+          value: '[REDACTED]',
+          sensitivity: 'password',
+        },
+      ],
+      1,
+    )
+    expect(s1.snapshotId).toBe('gm1:s1')
+    expect(s1.nodes).toHaveLength(3)
+
+    // 2) 携带 sinceSnapshotId 命中：主帧 gm1:e2 移除，子帧密码框禁用态变化（保持 [REDACTED]）且新增确认按钮
+    const s2 = await respondMultiFrame(
+      bridge.snapshot(wc, { sinceSnapshotId: s1.snapshotId }),
+      'gm1',
+      [{ ref: 'gm1:e1', tag: 'button', role: 'button', name: '下一步', sensitivity: 'none' }],
+      'gs7',
+      [
+        {
+          ref: 'gs7:e1',
+          tag: 'input',
+          role: 'textbox',
+          name: '支付密码',
+          value: '[REDACTED]',
+          disabled: true,
+          sensitivity: 'password',
+        },
+        { ref: 'gs7:e2', tag: 'button', role: 'button', name: '确认支付', sensitivity: 'none' },
+      ],
+      2,
+    )
+    expect(s2.snapshotId).toBe('gm1:s2')
+    expect(s2.nodes).toEqual([])
+    expect(s2.diff).toEqual({
+      baseSnapshotId: 'gm1:s1',
+      added: [
+        { ref: 'f7:gs7:e2', frameId: 'f7', tag: 'button', role: 'button', name: '确认支付', sensitivity: 'none' },
+      ],
+      removed: ['gm1:e2'],
+      changed: [
+        {
+          ref: 'f7:gs7:e1',
+          frameId: 'f7',
+          tag: 'input',
+          role: 'textbox',
+          name: '支付密码',
+          value: '[REDACTED]',
+          disabled: true,
+          sensitivity: 'password',
+        },
+      ],
+      unchangedCount: 1,
+    })
+
+    // 3) 连续再拍 s3 / s4 / s5 淘汰 s1（环形缓存容量 4）
+    for (let ep = 3; ep <= 5; ep += 1) {
+      await respondMultiFrame(
+        bridge.snapshot(wc),
+        'gm1',
+        [{ ref: 'gm1:e1', tag: 'button', role: 'button', name: `下一步_${ep}`, sensitivity: 'none' }],
+        'gs7',
+        [],
+        ep,
+      )
+    }
+    const evicted = await respondMultiFrame(
+      bridge.snapshot(wc, { sinceSnapshotId: s1.snapshotId }),
+      'gm1',
+      [{ ref: 'gm1:e1', tag: 'button', role: 'button', name: '下一步_6', sensitivity: 'none' }],
+      'gs7',
+      [],
+      6,
+    )
+    expect(evicted.diff).toBeUndefined()
+    expect(evicted.diffFallbackReason).toBe('base_not_found')
+    expect(evicted.nodes).toHaveLength(1)
+
+    // 4) 跨文档导航（触发 did-navigate 且 docGen 切换为 gm2）：清空环存并返回 diffFallbackReason: 'navigated'
+    for (const fn of navListeners) fn()
+    const afterNav = await respondMultiFrame(
+      bridge.snapshot(wc, { sinceSnapshotId: evicted.snapshotId }),
+      'gm2',
+      [{ ref: 'gm2:e1', tag: 'button', role: 'button', name: '新页面按钮', sensitivity: 'none' }],
+      'gs8',
+      [],
+      1,
+    )
+    expect(afterNav.diff).toBeUndefined()
+    expect(afterNav.diffFallbackReason).toBe('navigated')
+    expect(afterNav.nodes.map((n) => n.ref)).toEqual(['gm2:e1'])
+  })
+
+  it('rootRef 与 maxDepth 跨帧协同：支持 f<id>:<docGen>:e<N> 定向 OOPIF 子树采集、重写引用前缀，并传播 STALE_REF / NOT_FOUND', async () => {
+    const { wc, mainFrame, childFrames } = createFakeMultiFrameWebContents(62, {
+      mainId: 1,
+      children: [
+        { id: 7, url: 'https://oopif.other/dialog', origin: 'https://oopif.other', name: 'oopif' },
+        { id: 8, url: 'https://sibling.other/', origin: 'https://sibling.other', name: 'sibling' },
+      ],
+    })
+    const oopif = childFrames[0]!
+    const sibling = childFrames[1]!
+
+    // 1) 定向 OOPIF 子帧 rootRef='f7:gs7:e3' + maxDepth=2：不向主帧或兄弟子帧 8 发请求
+    const pScoped = bridge.snapshot(wc, { rootRef: 'f7:gs7:e3', maxDepth: 2, mode: 'full' })
+    await new Promise((r) => setTimeout(r, 2))
+    expect(mainFrame.sent).toHaveLength(0)
+    expect(sibling.sent).toHaveLength(0)
+    expect(oopif.sent).toHaveLength(1)
+    expect(oopif.sent[0]).toMatchObject({
+      kind: 'snapshot',
+      options: { rootRef: 'gs7:e3', maxDepth: 2, mode: 'full' },
+    })
+    emitProbeResponse(
+      62,
+      {
+        requestId: oopif.sent.shift()!.requestId,
+        ok: true,
+        result: {
+          docGen: 'gs7',
+          url: 'https://oopif.other/dialog',
+          origin: 'https://oopif.other',
+          title: 'Dialog',
+          nodes: [
+            {
+              ref: 'gs7:e4',
+              tag: 'ul',
+              role: 'list',
+              name: '选项列表',
+              sensitivity: 'none',
+              truncatedChildren: 3,
+            },
+          ],
+          truncated: true,
+          truncatedChildren: 3,
+          omitted: { nodes: 0, chars: 0 },
+        },
+      },
+      7,
+    )
+    const scopedSnap = await pScoped
+    expect(scopedSnap.snapshotId).toBe('gs7:s1')
+    expect(scopedSnap.truncated).toBe(true)
+    expect(scopedSnap.truncatedChildren).toBe(3)
+    expect(scopedSnap.nodes).toEqual([
+      {
+        ref: 'f7:gs7:e4',
+        frameId: 'f7',
+        tag: 'ul',
+        role: 'list',
+        name: '选项列表',
+        sensitivity: 'none',
+        truncatedChildren: 3,
+      },
+    ])
+
+    // 2) 子帧探针返回 errorCode: 'STALE_REF' 时，ProbeBridge 原样抛出 GinkoError('STALE_REF')
+    const pStaleInner = bridge.snapshot(wc, { rootRef: 'f7:gold:e1' })
+    await new Promise((r) => setTimeout(r, 2))
+    emitProbeResponse(
+      62,
+      {
+        requestId: oopif.sent.shift()!.requestId,
+        ok: false,
+        error: '子树根引用已失效：gold:e1',
+        errorCode: 'STALE_REF',
+      },
+      7,
+    )
+    await expect(pStaleInner).rejects.toMatchObject({ code: 'STALE_REF' })
+
+    // 3) 目标子帧已脱离 -> STALE_REF；未知子帧 f999 -> NOT_FOUND；非法 maxDepth -> INVALID_INPUT
+    oopif.detached = true
+    await expect(bridge.snapshot(wc, { rootRef: 'f7:gs7:e3' })).rejects.toMatchObject({ code: 'STALE_REF' })
+    await expect(bridge.snapshot(wc, { rootRef: 'f999:gs9:e1' })).rejects.toMatchObject({ code: 'NOT_FOUND' })
+    await expect(bridge.snapshot(wc, { maxDepth: 0 })).rejects.toMatchObject({ code: 'INVALID_INPUT' })
+
+    // 4) 主帧 rootRef='gm1:e2' 在多帧页面上仅向主帧发请求（不广播任何子帧）
+    const pMainScoped = bridge.snapshot(wc, { rootRef: 'gm1:e2', maxDepth: 1 })
+    await new Promise((r) => setTimeout(r, 2))
+    expect(sibling.sent).toHaveLength(0)
+    expect(mainFrame.sent).toHaveLength(1)
+    expect(mainFrame.sent[0]).toMatchObject({
+      kind: 'snapshot',
+      options: { rootRef: 'gm1:e2', maxDepth: 1 },
+    })
+    emitProbeResponse(
+      62,
+      {
+        requestId: mainFrame.sent.shift()!.requestId,
+        ok: true,
+        result: {
+          docGen: 'gm1',
+          url: 'https://main.example/',
+          origin: 'https://main.example',
+          title: 'Main',
+          nodes: [{ ref: 'gm1:e5', tag: 'button', role: 'button', name: '主帧局部按钮', sensitivity: 'none' }],
+          truncated: false,
+          omitted: { nodes: 0, chars: 0 },
+        },
+      },
+      1,
+    )
+    const mainScoped = await pMainScoped
+    expect(mainScoped.nodes.map((n) => n.ref)).toEqual(['gm1:e5'])
+  })
+
+  it('无 rootRef 的多帧 maxDepth：向主帧与全部活子帧同步透传 maxDepth 并累加 truncatedChildren', async () => {
+    const { wc, mainFrame, childFrames } = createFakeMultiFrameWebContents(63, {
+      mainId: 1,
+      children: [{ id: 7, url: 'https://sub.other/', origin: 'https://sub.other', name: 'sub' }],
+    })
+    const sub = childFrames[0]!
+
+    const p = bridge.snapshot(wc, { maxDepth: 2 })
+    await new Promise((r) => setTimeout(r, 2))
+    expect(mainFrame.sent[0]).toMatchObject({ kind: 'snapshot', options: { maxDepth: 2 } })
+    expect(sub.sent[0]).toMatchObject({ kind: 'snapshot', options: { maxDepth: 2 } })
+
+    emitProbeResponse(
+      63,
+      {
+        requestId: mainFrame.sent.shift()!.requestId,
+        ok: true,
+        result: {
+          docGen: 'gm63',
+          url: 'https://main.example/',
+          origin: 'https://main.example',
+          title: 'Main',
+          nodes: [{ ref: 'gm63:e1', tag: 'button', role: 'button', name: '主帧', sensitivity: 'none' }],
+          truncated: true,
+          truncatedChildren: 4,
+          omitted: { nodes: 0, chars: 0 },
+        },
+      },
+      1,
+    )
+    emitProbeResponse(
+      63,
+      {
+        requestId: sub.sent.shift()!.requestId,
+        ok: true,
+        result: {
+          docGen: 'gs63',
+          url: 'https://sub.other/',
+          origin: 'https://sub.other',
+          title: 'Sub',
+          nodes: [
+            {
+              ref: 'gs63:e1',
+              tag: 'div',
+              role: 'button',
+              name: '子帧容器',
+              sensitivity: 'none',
+              truncatedChildren: 2,
+            },
+          ],
+          truncated: true,
+          truncatedChildren: 2,
+          omitted: { nodes: 0, chars: 0 },
+        },
+      },
+      7,
+    )
+
+    const res = await p
+    expect(res.truncated).toBe(true)
+    expect(res.truncatedChildren).toBe(6)
+    expect(res.nodes[1]).toMatchObject({
+      ref: 'f7:gs63:e1',
+      frameId: 'f7',
+      truncatedChildren: 2,
+    })
   })
 })

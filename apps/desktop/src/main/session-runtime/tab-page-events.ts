@@ -18,7 +18,7 @@ import {
   renderProxyBlockedPage,
 } from '../../adapters/electron/page-assets'
 import { runSystemEventFrame } from '../event/cause'
-import { persistedUrlForTab } from './internal-url'
+import { isAnyInternalUrl, isRecoverableExternalHttpUrl, persistedUrlForTab } from './internal-url'
 import { syncTabCachedFavicon, wireTabFaviconEvents } from './tab-favicon'
 import { createClientTabView } from './tab-view-factory'
 import type { BoundWindowHost, SessionTabRuntimeDeps, TabViewEntry } from './types'
@@ -56,6 +56,17 @@ export type TabPageHost = {
   reload(ignoreCache?: boolean): void
   getInternalNavigationUrl(tabId: string): string | null
   setInternalNavigationUrl(tabId: string, url: string | null): void
+  getRetryTargetUrl?(tabId: string): string | null
+  setRetryTargetUrl?(tabId: string, url: string | null): void
+}
+
+function isErrorOrProxyOrCrashPath(url: string): boolean {
+  try {
+    const { pathname } = new URL(url)
+    return pathname === '/error' || pathname === '/proxy-blocked' || pathname === '/crash'
+  } catch {
+    return false
+  }
 }
 
 function isCrashPagePath(url: string): boolean {
@@ -111,12 +122,16 @@ export function wireTabPageEvents(host: TabPageHost, entry: TabViewEntry, _sessi
     const prevOrigin = tryNormalizeOrigin(current.url)
     const isInternalPage = host.deps.isStartPageUrl?.(url) === true || host.deps.isInternalPageUrl?.(url) === true
     const isCrashInternalPage = host.deps.isInternalPageUrl?.(url) === true && isCrashPagePath(url)
+    const isStatusInternalPage = host.deps.isInternalPageUrl?.(url) === true && isErrorOrProxyOrCrashPath(url)
     current.url = url
     current.loading = false
     if (!isCrashInternalPage) {
       current.crashed = false
       loadingCrashPage = false
       host.setInternalNavigationUrl(current.tabId, null)
+    }
+    if (!isStatusInternalPage) {
+      host.setRetryTargetUrl?.(current.tabId, null)
     }
     if (isInternalPage) {
       current.faviconUrl = null
@@ -138,7 +153,7 @@ export function wireTabPageEvents(host: TabPageHost, entry: TabViewEntry, _sessi
         )
       }
     }
-    const persistedUrl = persistedUrlForTab(host.deps, url)
+    const persistedUrl = persistedUrlForTab(host.deps, url, host.getRetryTargetUrl?.(current.tabId))
     host.deps.tabs.updateTabState(current.tabId, {
       url: persistedUrl,
       loading: false,
@@ -182,7 +197,7 @@ export function wireTabPageEvents(host: TabPageHost, entry: TabViewEntry, _sessi
 
   webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
     if (!isMainFrame || errorCode === -3) return
-    showErrorPage(host, current, validatedURL, errorCode, errorDescription)
+    showErrorPage(host, current, validatedURL, errorCode, errorDescription, _sessionName)
   })
 
   webContents.on('render-process-gone', (_event, details) => {
@@ -371,10 +386,33 @@ function loadInternalPageOrDataFallback(
   entry.faviconUrl = null
   // 递归保护：错误页自身加载失败（例如白名单拦掉 data: / 本机错误页）时绝不能再嵌一层错误页，
   // 否则 URL 会指数级增长并把 main 进程 OOM。
-  if (failedUrl.startsWith('data:') || failedUrl === host.getInternalNavigationUrl(entry.tabId)) {
+  if (
+    failedUrl.startsWith('data:') ||
+    failedUrl === host.getInternalNavigationUrl(entry.tabId) ||
+    isAnyInternalUrl(host.deps, failedUrl)
+  ) {
     host.deps.onAudit?.({ type: 'error_page_suppressed', tabId: entry.tabId, length: failedUrl.length })
     return
   }
+  const retryTarget = isRecoverableExternalHttpUrl(failedUrl, host.deps)
+    ? failedUrl.trim()
+    : (host.getRetryTargetUrl?.(entry.tabId) ??
+      (isRecoverableExternalHttpUrl(entry.url, host.deps) ? entry.url.trim() : null))
+  host.setRetryTargetUrl?.(entry.tabId, retryTarget)
+  entry.loading = false
+  if (retryTarget !== null && (entry.url === '' || entry.url === 'about:blank' || entry.url.startsWith('data:'))) {
+    entry.url = retryTarget
+  }
+  const persistedUrl = retryTarget ?? persistedUrlForTab(host.deps, entry.url)
+  host.deps.tabs.updateTabState(entry.tabId, {
+    url: persistedUrl,
+    loading: false,
+    title: entry.title,
+    crashed: entry.crashed,
+  })
+  if (host.schedulePersistOpenTabs !== undefined) host.schedulePersistOpenTabs(entry.sessionId)
+  else host.persistOpenTabs(entry.sessionId)
+
   const targetUrl =
     localUrl !== undefined && localUrl !== null
       ? localUrl
@@ -393,10 +431,10 @@ function showErrorPage(
   failedUrl: string,
   errorCode: number,
   errorDescription: string,
+  sessionName = '',
 ): void {
-  const proxyBlocked =
-    isProxyErrorCode(errorCode, errorDescription) ||
-    (!isLoopbackTarget(failedUrl) && host.deps.isSessionProxyBlocked?.(entry.sessionId) === true)
+  const sessionBlocked = !isLoopbackTarget(failedUrl) && host.deps.isSessionProxyBlocked?.(entry.sessionId) === true
+  const proxyBlocked = isProxyErrorCode(errorCode, errorDescription) || sessionBlocked
 
   if (proxyBlocked) {
     const localProxyUrl = host.deps.proxyBlockedPageUrl?.({
@@ -407,7 +445,13 @@ function showErrorPage(
     })
     loadInternalPageOrDataFallback(host, entry, failedUrl, localProxyUrl, () =>
       renderProxyBlockedPage(
-        new URLSearchParams({ code: String(errorCode), description: errorDescription, url: failedUrl.slice(0, 2000) }),
+        new URLSearchParams({
+          code: String(errorCode),
+          description: errorDescription,
+          url: failedUrl.slice(0, 2000),
+          ...(sessionName !== '' ? { identity: sessionName } : {}),
+          ...(sessionBlocked ? { blocked: '1' } : {}),
+        }),
         { inlineStyles: true },
       ),
     )

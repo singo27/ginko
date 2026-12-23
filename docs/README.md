@@ -7,6 +7,7 @@
 ## 1. 全仓文档地图
 
 ### 1.0 入口、产品（`product/` 共 2 篇）与状态/索引
+
 | 路径 | 职责 |
 | --- | --- |
 | `docs/overview.md` | 全局一页纸（九条稳定事实） |
@@ -21,18 +22,19 @@
 | `docs/archive/README.md` | 已退役底座规格台账 |
 
 ### 1.1 `design/`（共 13 篇：顶层 4 + 三层 9）
+
 | 路径 | 职责 |
 | --- | --- |
 | `docs/design/architecture.md` | 三铁律、单向拓扑、技术栈、多进程、存储与数据流 |
 | `docs/design/invariants.md` | 跨域不变量 I1–I27 索引与验证 |
 | `docs/design/event-plane.md` | 四类信息、信封、单出站流 `ginko:out`、因果与 E1–E9 |
-| `docs/design/host-composition.md` | A1–A6、Bedrock、16+1 插件、Seam、`ginko:*`、160 归属 |
+| `docs/design/host-composition.md` | A1–A6、Bedrock、16+1 插件、Seam、`ginko:*`、163 归属 |
 | `docs/design/01-browser/session-model.md` | 会话、分区/墓碑、健康机、并发锁与常量 §5.2 |
 | `docs/design/01-browser/tab-model.md` | 三类标签、借出收回、保活/`watch`、OSR、原生 UI |
 | `docs/design/01-browser/browser-shell.md` | 壳层骨架、锁定尺寸、视觉护栏、浏览、防错号、配对与路由 |
 | `docs/design/01-browser/window-and-surface.md` | 窗口/计划器/浮层/决定/通知/焦点/三渲染器与 W·S·R |
 | `docs/design/02-control/control-plane.md` | 对等、七档、Grant 与三表、卡、写闸门、审计、脱敏与 §9 |
-| `docs/design/02-control/mcp-protocol.md` | HTTP/薄桥/CLI、48 工具 §3.1、动态网关、Tasks、错误码 |
+| `docs/design/02-control/mcp-protocol.md` | HTTP/薄桥/CLI、50 工具 §3.1、动态网关、Tasks、错误码 |
 | `docs/design/02-control/security.md` | 威胁模型、不承诺边界与安全不变量 S1–S8 |
 | `docs/design/03-packages/packages.md` | 插件与声明模型、商店验签、脚本运行时边界、白名单与组件图 |
 | `docs/design/03-packages/companion-rpa.md` | 伴生托管、只读三原语、会话锁与动态 `<pkg>_*` 网关 |

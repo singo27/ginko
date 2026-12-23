@@ -43,7 +43,7 @@ export const WINDOW_PERSIST_DEBOUNCE_MS = 300
 /** 启动时最多恢复的窗口数（防止异常数据一次拉起过多窗口）。 */
 export const MAX_RESTORED_WINDOWS = 4
 /** 默认非敏感 UI 偏好（settings_update 的基线）。 */
-export const DEFAULT_PREFERENCES: ShellPreferences = {
+export const DEFAULT_PREFERENCES: ShellPreferences & { spellcheck?: boolean } = {
   bookmarkBarVisible: false,
   defaultBookmarkScope: 'global',
   addressBarPins: { ...DEFAULT_ADDRESS_BAR_PINS },
@@ -54,6 +54,7 @@ export const DEFAULT_PREFERENCES: ShellPreferences = {
   uiScale: 1,
   closeBehavior: DEFAULT_CLOSE_BEHAVIOR,
   hideClientUserAgent: false,
+  spellcheck: false,
 }
 /** 主页地址上限（防止把超长字符串写进 app_settings 快照）。 */
 export const HOME_URL_MAX_CHARS = 2048
@@ -81,12 +82,18 @@ export function readHideClientUserAgent(raw: unknown): boolean {
   return (raw as Partial<ShellPreferences>).hideClientUserAgent === true
 }
 
+/** 读取持久化「网页输入拼写检查」开关（非布尔或缺省一律回退 false）。 */
+export function readSpellcheckPreference(raw: unknown): boolean {
+  if (typeof raw !== 'object' || raw === null) return DEFAULT_PREFERENCES.spellcheck === true
+  return (raw as { spellcheck?: unknown }).spellcheck === true
+}
+
 /** 归一化持久化 `preferences` 记录，缺省或非法字段一律回退 DEFAULT_PREFERENCES。 */
 export function normalizeStoredPreferences(
   raw: unknown,
   themePreference: ThemePreference,
   uiScale: UiScale,
-): ShellPreferences {
+): ShellPreferences & { spellcheck?: boolean } {
   const value = (typeof raw === 'object' && raw !== null ? raw : {}) as Partial<ShellPreferences>
   return {
     bookmarkBarVisible:
@@ -105,6 +112,7 @@ export function normalizeStoredPreferences(
     uiScale,
     closeBehavior: normalizeCloseBehavior(value.closeBehavior),
     hideClientUserAgent: readHideClientUserAgent(raw),
+    spellcheck: readSpellcheckPreference(raw),
   }
 }
 

@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest'
 
-import { COMPANION_HEARTBEAT_STALE_MS, ENDPOINT_TRANSPORTS, validateEndpointDecl } from '../src'
+import {
+  clampCompanionMaxOldSpaceMb,
+  COMPANION_HEARTBEAT_STALE_MS,
+  DEFAULT_COMPANION_MAX_OLD_SPACE_MB,
+  ENDPOINT_TRANSPORTS,
+  MAX_COMPANION_MAX_OLD_SPACE_MB,
+  MIN_COMPANION_MAX_OLD_SPACE_MB,
+  validateEndpointDecl,
+} from '../src'
 
 function baseReadEndpoint(extra: Record<string, unknown> = {}): Record<string, unknown> {
   return {
@@ -60,5 +68,16 @@ describe('companion-rpa contracts & EndpointDecl transport/headers（0026 Phase 
         expect(res.issues.some((i) => i.path === `headers.${forbidden}`)).toBe(true)
       }
     }
+  })
+
+  it('clampCompanionMaxOldSpaceMb 默认 1024 MiB 并夹取至 [256, 4096] 安全边界', () => {
+    expect(DEFAULT_COMPANION_MAX_OLD_SPACE_MB).toBe(1024)
+    expect(MIN_COMPANION_MAX_OLD_SPACE_MB).toBe(256)
+    expect(MAX_COMPANION_MAX_OLD_SPACE_MB).toBe(4096)
+    expect(clampCompanionMaxOldSpaceMb(undefined)).toBe(1024)
+    expect(clampCompanionMaxOldSpaceMb(Number.NaN)).toBe(1024)
+    expect(clampCompanionMaxOldSpaceMb(64)).toBe(256)
+    expect(clampCompanionMaxOldSpaceMb(1536.8)).toBe(1537)
+    expect(clampCompanionMaxOldSpaceMb(16384)).toBe(4096)
   })
 })

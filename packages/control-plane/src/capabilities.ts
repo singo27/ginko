@@ -82,6 +82,7 @@ export type CapabilityInfo = {
   humanOnly: boolean
   viewAction: boolean
   companionOnly: boolean
+  requiresWatch: boolean
   targetKind: CapabilityTargetKind
   tabAccess?: TabAccess
   auditFields?: readonly string[]
@@ -107,6 +108,7 @@ function resolveSpec(spec: CapabilitySpec, id: string): CapabilityInfo {
     humanOnly: spec.humanOnly === true,
     viewAction: spec.viewAction === true,
     companionOnly: spec.companionOnly === true,
+    requiresWatch: spec.requiresWatch === true,
     targetKind: spec.targetKind,
     ...(spec.tabAccess !== undefined ? { tabAccess: spec.tabAccess } : {}),
     ...(spec.auditFields !== undefined ? { auditFields: spec.auditFields } : {}),
@@ -236,6 +238,8 @@ export class CapabilityRegistry {
         targetKind: definition.targetKind ?? 'none',
         ...(definition.humanOnly !== undefined ? { humanOnly: definition.humanOnly } : {}),
         ...(definition.viewAction !== undefined ? { viewAction: definition.viewAction } : {}),
+        ...(definition.companionOnly !== undefined ? { companionOnly: definition.companionOnly } : {}),
+        ...(definition.requiresWatch !== undefined ? { requiresWatch: definition.requiresWatch } : {}),
         ...(definition.tabAccess !== undefined ? { tabAccess: definition.tabAccess } : {}),
         ...(definition.auditFields !== undefined ? { auditFields: definition.auditFields } : {}),
         ...(definition.inputSchema !== undefined ? { inputSchema: definition.inputSchema } : {}),

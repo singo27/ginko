@@ -27,8 +27,8 @@
 ## 4. 生命周期、签名商店与启停
 
 - **钉版（I24）**：`<userData>/packages/<id>@<semver>/` 与 manifest 全等；`registry.json` v2（兼容 v1，不入哈希，按 `packagesRoot` 锁串行原子写）存 `lastCatalogSeq`/`activeVersions`/整目录 `sha256`，每次启动重验（不符 `PACKAGE_HASH_MISMATCH`，symlink 拒 `UNSAFE_PATH`）。
-- **签名商店**：零内置底座，静态源（`catalog.json`+`.sig`、`.gpkg`+`.meta.json`）经内置 Ed25519 公钥环验签、核单调 `seq` 防降级、校 SemVer 2.0.0 `minAppVersion`（`comingSoon:true` 拒装）、验 `archiveSha256`+安全解压+`dirSha256`（与预览一致）原子落盘；网页商店零特权桥，仅经 `ginko://pkg/install` 交 `main` 验签并出权限 Diff（受控标签拦截）；延迟 15s + 每 6h 静默检更新（不热更），升级/回滚自动热切伴生并留近 2 版。
-- **安装 ≠ 启动与卸载**：商店与启停全 `human-only`；`pkg_start/stop` 写 `app_settings.packages.started` 经子 fiber 挂载，**停包不删库不解绑不关签**；活跃任务拒卸，卸载清包与动态工具但**永留 `plugin-data/<id>/`**。M3 草稿须过「静态闭合 → 夹具 → 只读试跑 → 风险摘要与 diff → 收件箱审批」钉版。
+- **签名商店与 CRL**：零内置底座，静态源（`catalog.json`+`.sig`、`.gpkg`+`.meta.json`）经内置 Ed25519 公钥环验签、核单调 `seq`、检可选 `revoked` CRL（命中拒装/拒启，刷新自动停包告警）、校 SemVer `minAppVersion`（`comingSoon:true` 拒装）、验双哈希安全解压原子落盘；网页商店仅经 `ginko://pkg/install` 交 `main` 验签出 Diff；延迟 15s + 每 6h 静默检更新，升级/回滚热切伴生留近 2 版。
+- **安装 ≠ 启动、卸载与本机草稿**：商店与启停全 `human-only`；`pkg_start/stop` 写 `packages.started` 经子 fiber 挂载，**停包不删库不解绑不关签**；活跃任务拒卸，卸载**永留 `plugin-data/<id>/`**。`pkg_draft` 在 `<userData>/drafts/<id>/` 脚手架清单/端点/`0032` 技能模板（fail-closed），`pkg_trial` 只读试跑闭合与权限 Diff（零写 `packages/` 守 I24）。
 
 ## 5. 工具档位推导与 WebMCP
 

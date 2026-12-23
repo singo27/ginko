@@ -12,6 +12,7 @@
  * - 主键冲突 / 行不存在等存储事实用 `GinkoError('INVALID_INPUT' | 'NOT_FOUND')` 表达，
  *   不得吞错或静默 upsert。
  */
+import type { DecisionRecord, DecisionState } from '@ginko/contracts'
 import type { ProxyProtocol, Session } from '../session/types'
 import type { SessionTabState, SessionTabStateRecord } from '../tab/types'
 
@@ -319,6 +320,49 @@ export interface ConfirmationStore {
   expireConsumingConfirmations(now: number): number
 }
 
+/** 决定终态审计闭合上下文（跨重启恢复后解析/过期仍能闭合原 intentAuditId，守 I19）。 */
+export type DecisionAuditMeta = {
+  capability: string
+  tier: string
+  intentAuditId?: string
+  paramsRedacted?: Record<string, unknown>
+}
+
+/** 落库决定记录（完全兼容纯 `DecisionRecord`；可选携带跨重启恢复元数据）。 */
+export type PersistedDecisionRecord = DecisionRecord & {
+  /** 是否绑定了仅驻内存的进程内 continuation 闭包（仅 `true` 时持久化置位）。 */
+  hasContinuation?: boolean
+  /** 终态审计闭合元数据。 */
+  auditMeta?: DecisionAuditMeta
+}
+
+/** 决定历史查询过滤条件。 */
+export type DecisionListFilter = {
+  state?: DecisionState
+  sessionId?: string
+  windowId?: string
+  limit?: number
+}
+
+export interface DecisionStore {
+  /** 插入新决定记录；`decisionId` 主键冲突或非法枚举抛 `INVALID_INPUT`。 */
+  insertDecision(record: PersistedDecisionRecord): void
+  /** 按 `decisionId` 幂等插入或覆盖更新。 */
+  upsertDecision(record: PersistedDecisionRecord): void
+  /** 更新既有决定记录；不存在抛 `NOT_FOUND`。 */
+  updateDecision(record: PersistedDecisionRecord): void
+  /** 条件 CAS 更新：仅当当前 `state === expectedState` 时落盘并返回 true（防重放消费）。 */
+  transitionDecisionState(record: PersistedDecisionRecord, expectedState: DecisionState): boolean
+  /** 按 `decisionId` 读取；不存在返回 `null`。 */
+  getDecision(decisionId: string): PersistedDecisionRecord | null
+  /** 按 `createdAt` 升序 → `decisionId` 升序返回全部 `pending` 决定。 */
+  listPendingDecisions(): PersistedDecisionRecord[]
+  /** 查询决定记录（含终态历史；顺序：`createdAt` 降序 → `decisionId` 升序，limit 夹在 1..1000，缺省 200）。 */
+  listDecisions(filter?: DecisionListFilter): PersistedDecisionRecord[]
+  /** 淘汰超出保留上限的最旧终态决定记录（`pending` 永不淘汰），返回删除条数。 */
+  pruneTerminalDecisions(maxTerminalRecords: number): number
+}
+
 /** 历史搜索条件。 */
 export type HistorySearchQuery = {
   sessionId: string
@@ -499,7 +543,8 @@ export interface BrowserStore
     MaintenanceStore,
     PairingStore,
     GrantStore,
-    ConfirmationStore {
+    ConfirmationStore,
+    DecisionStore {
   readonly kind: 'sqlite' | 'memory'
   /** 当前实际 schema 版本（SQLite 为 `PRAGMA user_version`，内存实现为常量）。 */
   readonly schemaVersion: number

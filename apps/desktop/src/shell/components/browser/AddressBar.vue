@@ -9,7 +9,7 @@
   <div
     :class="
       cn(
-        'flex h-[52px] shrink-0 items-center gap-2 bg-card px-3 py-2',
+        'relative z-20 flex h-[52px] shrink-0 items-center gap-2 bg-card px-3 py-2',
         !preferences.bookmarkBarVisible && 'border-b border-border-subtle',
       )
     "
@@ -129,6 +129,10 @@
         ref="addressInput"
         v-model="addressValue"
         data-testid="address-input"
+        role="combobox"
+        aria-autocomplete="list"
+        :aria-expanded="addressFocused && omniboxOpen && omniboxSuggestions.length > 0"
+        aria-controls="omnibox-listbox"
         :class="
           cn(
             formattedUrl !== null && !addressFocused
@@ -138,11 +142,95 @@
         "
         placeholder="搜索或输入网址"
         spellcheck="false"
-        @keydown.enter="onImeSafeEnter($event, () => void submitAddress())"
-        @keydown.esc="onImeSafeEscape($event, resetAddressValue)"
+        @input="onAddressInput"
+        @keydown="onOmniboxKeydown"
         @focus="onAddressFocus"
-        @blur="addressFocused = false"
+        @blur="onAddressBlur"
       />
+
+      <!-- 当前身份严格隔离的 Omnibox 自动补全下拉框 -->
+      <div
+        v-if="addressFocused && omniboxOpen && omniboxSuggestions.length > 0"
+        id="omnibox-listbox"
+        data-testid="omnibox-dropdown"
+        role="listbox"
+        aria-label="当前身份地址栏建议"
+        class="shell-dropdown-menu absolute top-full right-0 left-0 z-40 mt-1.5 max-h-[320px] overflow-y-auto p-1.5"
+        @mousedown.prevent
+      >
+        <button
+          v-for="(item, index) in omniboxSuggestions"
+          :key="item.id"
+          type="button"
+          role="option"
+          :aria-selected="index === omniboxActiveIndex"
+          data-testid="omnibox-suggestion"
+          :data-suggestion-kind="item.kind"
+          :class="
+            cn(
+              'flex w-full items-center gap-2.5 rounded-[var(--radius-item)] px-2.5 py-1.5 text-left transition-colors',
+              index === omniboxActiveIndex ? 'bg-well text-text-primary' : 'hover:bg-well/60',
+            )
+          "
+          @mousemove="omniboxActiveIndex = index"
+          @click.stop="selectOmniboxSuggestion(item)"
+        >
+          <span class="flex h-4 w-4 shrink-0 items-center justify-center text-text-muted" aria-hidden="true">
+            <SiteFavicon
+              v-if="item.kind === 'tab' || item.kind === 'bookmark'"
+              :src="item.faviconUrl ?? null"
+              fallback="globe"
+            />
+            <svg
+              v-else-if="item.kind === 'history'"
+              width="13"
+              height="13"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+            >
+              <circle cx="12" cy="12" r="9" />
+              <polyline points="12 7 12 12 15.5 14" />
+            </svg>
+            <svg
+              v-else-if="item.kind === 'action-url'"
+              width="13"
+              height="13"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+            >
+              <circle cx="12" cy="12" r="10" />
+              <line x1="2" y1="12" x2="22" y2="12" />
+              <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
+            </svg>
+            <svg v-else width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="11" cy="11" r="8" />
+              <path d="m21 21-4.3-4.3" />
+            </svg>
+          </span>
+
+          <div class="min-w-0 flex-1">
+            <div class="truncate text-xs font-medium text-text-primary">{{ item.title }}</div>
+            <div class="truncate text-2xs text-text-muted">{{ item.subtitle }}</div>
+          </div>
+
+          <span
+            :class="
+              cn(
+                'shrink-0 rounded px-1.5 py-0.5 text-2xs font-medium',
+                item.kind === 'tab' || item.kind === 'action-url' || item.kind === 'action-search'
+                  ? 'bg-accent/15 text-accent'
+                  : 'bg-card text-text-muted',
+              )
+            "
+          >
+            {{ omniboxKindBadge(item.kind) }}
+          </span>
+        </button>
+      </div>
 
       <button
         v-if="zoomPercent !== 100"
@@ -335,15 +423,17 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import type { AddressBarPinKey, CommandName } from '@ginko/contracts'
 import { cn } from '../../cn'
-import { onImeSafeEnter, onImeSafeEscape } from '../../ime'
 import { useInbox } from '../../composables/useInbox'
 import { useNavigation } from '../../composables/useNavigation'
+import { useOmnibox } from '../../composables/useOmnibox'
 import { usePermissions } from '../../composables/usePermissions'
 import { anchorRectFromEvent, useRecords } from '../../composables/useRecords'
 import { useTabs } from '../../composables/useTabs'
+import type { OmniboxSuggestion } from '../../omnibox'
 import { hasSurfaceKey } from '../../surfaces'
 import { useShellStore } from '../../store'
 import InboxCapsule from '../layout/InboxCapsule.vue'
+import SiteFavicon from './SiteFavicon.vue'
 
 const store = useShellStore()
 const ui = computed(() => store.ui)
@@ -354,7 +444,6 @@ const addressFocused = ref(false)
 const {
   addressInput,
   addressValue,
-  submitAddress,
   unsupportedProtocol,
   selectAllOnFocus,
   secure,
@@ -362,6 +451,15 @@ const {
   addressBarPins,
   goHome,
 } = useNavigation()
+const {
+  isOpen: omniboxOpen,
+  activeIndex: omniboxActiveIndex,
+  suggestions: omniboxSuggestions,
+  handleInput: onOmniboxInput,
+  handleKeydown: onOmniboxKeydown,
+  selectSuggestion: selectOmniboxSuggestion,
+  closeDropdown: closeOmniboxDropdown,
+} = useOmnibox({ onResetAddress: resetAddressValue })
 const { activeTabBookmarked, downloads, bookmarkCurrent, openOverlayPanel } = useRecords()
 const { grants, load: loadPermissions, ensureLoaded: ensurePermissionsLoaded } = usePermissions()
 const { agentTabs, agentNeedsHumanCount } = useTabs()
@@ -420,9 +518,33 @@ const formattedUrl = computed(() => {
   }
 })
 
+function omniboxKindBadge(kind: OmniboxSuggestion['kind']): string {
+  switch (kind) {
+    case 'tab':
+      return '切换标签'
+    case 'bookmark':
+      return '书签'
+    case 'history':
+      return '历史'
+    case 'action-url':
+      return '访问'
+    case 'action-search':
+      return '搜索'
+  }
+}
+
+function onAddressInput(): void {
+  onOmniboxInput()
+}
+
 function onAddressFocus(event: FocusEvent): void {
   addressFocused.value = true
   selectAllOnFocus(event)
+}
+
+function onAddressBlur(): void {
+  addressFocused.value = false
+  closeOmniboxDropdown()
 }
 
 function focusAddressIfNeeded(): void {
@@ -451,6 +573,7 @@ const canBookmark = computed(() => {
 
 // Esc 放弃编辑并恢复当前页地址（Chrome 习惯）；不影响页面自身。
 function resetAddressValue(): void {
+  closeOmniboxDropdown()
   const url = store.activeTab?.url ?? ''
   addressValue.value = url === 'about:blank' ? '' : url
   addressInput.value?.blur()

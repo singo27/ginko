@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Linux 安装包打包（本机手动执行；不进 CI，见 README「质量门禁」）。
+ * Linux 安装包打包（支持 `--arch x64|arm64` 与 Electron Fuses V1 安全固化）。
  *
  * 为什么先落临时 staging 再打包：仓库是 pnpm workspace，`apps/desktop/package.json` 里是
  * `workspace:*` 依赖，electron-builder 的依赖收集器处理不了；而 main / preload / 探针 / 壳层
@@ -9,34 +9,28 @@
  *
  * 纯净零内置底座（决策 0064 / 0066）：桌面底座保持纯 Node 内建与 Electron 零第三方原生依赖，
  * 不预置任何外部平台包（平台插件通过签名托管商店按需安装）。
- * 打包后脚本经 `verifyPackagedDesktopRuntime` 校验 asar 完整且零原生依赖残留。
+ * 打包期经 `electron-fuses.mjs`（`afterPack`）在封装 AppImage / deb 前固化安全 Fuses，
+ * 打包后校验 asar、extraResources 与最终二进制 Fuses 状态。
  *
  * 用法：
- *   node scripts/package-linux.mjs                      # 默认打 AppImage，版本取最近 git tag
- *   node scripts/package-linux.mjs --target deb         # 打 Debian 包（amd64）
+ *   node scripts/package-linux.mjs                      # 默认打当前架构 AppImage，版本取最近 git tag
+ *   node scripts/package-linux.mjs --target deb         # 打 Debian 包
+ *   node scripts/package-linux.mjs --arch arm64         # 指定目标架构（x64 | arm64）
  *   node scripts/package-linux.mjs --skip-build         # 复用现有 dist/
- *   node scripts/package-linux.mjs --version 0.2.0-alpha.1
+ *   node scripts/package-linux.mjs --version 0.3.0
  * 产物：apps/desktop/release/Ginko-<version>-<arch>.{AppImage,deb}
- *
- * deb 注意：electron-builder 要求包元信息里有 homepage 与 author.email（fpm 的 Maintainer），
- * 这里的 homepage 是内部占位；对外发布前应换成真实主页。Depends 同时列出 t64 过渡名
- * （Debian 13 / Ubuntu 24.04 起），旧发行版仍由原名满足。
- *
- * 图标纪律：本脚本只读 `build/`（复制到临时 staging），绝不写回；打包前校验
- * `build/icon.png` / `build/icon.svg` 完整合法，打包后核对产物内图标与源文件哈希一致，
- * 防止缺图 / 占位图被静默打进安装包。
  */
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import {
   chmodSync,
+  copyFileSync,
   cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
-  copyFileSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -45,12 +39,15 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { verifyPackagedElectronFuses } from './electron-fuses.mjs'
 import {
   ensureElectronDist,
   findUnpackedResourcesDir,
   listAsarEntries,
   officialPackagesExtraResources,
   resolveElectronBuilderCli,
+  resolveTargetArch,
+  shouldUseLocalElectronDist,
   stageLegalFiles,
   trayIconExtraResource,
   verifyExtraResourcesCopied,
@@ -94,8 +91,7 @@ const TARGETS = {
     electronTarget: 'deb',
     ext: '.deb',
     artifactName: 'Ginko-${version}-${arch}.deb',
-    // deb 装进 hicolor 主题：只给 1024 PNG 会落到非标准的 1024x1024/ 目录、主题查不到；
-    // 矢量 SVG 进 scalable/apps，任意尺寸都由桌面环境栅格化。
+    // deb 装进 hicolor 主题：矢量 SVG 进 scalable/apps，任意尺寸都由桌面环境栅格化。
     iconFile: 'icon.svg',
     linux: {
       maintainer: 'Jie Zhang <singo27@126.com>',
@@ -136,16 +132,25 @@ function fail(message) {
   process.exit(1)
 }
 
+let arch
+try {
+  arch = resolveTargetArch({ explicit: value('arch'), hostArch: process.arch })
+} catch (error) {
+  fail(error instanceof Error ? error.message : String(error))
+}
+
 if (electronVersion === '') fail('apps/desktop/package.json 缺少 devDependencies.electron')
 let electronDist
 let builderCli
 try {
   builderCli = resolveElectronBuilderCli(desktopRoot)
-  electronDist = ensureElectronDist({
-    desktopRoot,
-    executableRelativePath: 'electron',
-    log: (message) => console.log(`[${targetName}] ${message}`),
-  })
+  if (shouldUseLocalElectronDist({ targetPlatform: 'linux', targetArch: arch })) {
+    electronDist = ensureElectronDist({
+      desktopRoot,
+      executableRelativePath: 'electron',
+      log: (message) => console.log(`[${targetName}] ${message}`),
+    })
+  }
 } catch (error) {
   fail(error instanceof Error ? error.message : String(error))
 }
@@ -178,10 +183,10 @@ for (const required of [
 const version = resolveAppVersion({
   cwd: desktopRoot,
   explicit: value('version'),
-  fallback: String(pkg.version ?? '0.0.1'),
+  fallback: String(pkg.version ?? '0.3.0'),
 })
 const stage = mkdtempSync(join(tmpdir(), 'ginko-linux-'))
-console.log(`[${targetName}] version=${version} electron=${electronVersion} stage=${stage}`)
+console.log(`[${targetName}] version=${version} electron=${electronVersion} arch=${arch} stage=${stage}`)
 
 try {
   // 只带运行期需要的产物：dist（去掉 sourcemap）+ 一份无依赖的 package.json
@@ -209,7 +214,6 @@ try {
   }
   const extraResources = [...officialPackagesExtraResources({ desktopRoot }), trayIconExtraResource(desktopRoot)]
   if (extraResources.length > 0) {
-    // 官方包资产必须真的被复制，别让 extraResources 写错路径后静默少文件。
     for (const entry of extraResources) {
       if (!existsSync(entry.from)) fail(`官方包资产路径不存在：${entry.from}`)
     }
@@ -226,7 +230,8 @@ try {
       },
     ],
     electronVersion,
-    electronDist,
+    ...(electronDist ? { electronDist } : {}),
+    afterPack: join(desktopRoot, 'scripts', 'electron-fuses.mjs'),
     directories: { output: 'release', buildResources: join(stage, 'build') },
     files: ['dist/**/*', 'package.json', 'LICENSE', 'THIRD_PARTY_NOTICES.txt'],
     asar: true,
@@ -236,7 +241,7 @@ try {
     npmRebuild: false,
     buildDependenciesFromSource: false,
     linux: {
-      target: [target.electronTarget],
+      target: [{ target: target.electronTarget, arch: [arch] }],
       category: 'Network;WebBrowser',
       icon: join(stage, 'build', target.iconFile),
       syncDesktopName: true,
@@ -254,6 +259,7 @@ try {
       builderCli,
       '--linux',
       target.electronTarget,
+      `--${arch}`,
       '--publish',
       'never',
       '--config',
@@ -275,8 +281,14 @@ try {
       log: (message) => console.log(`[${targetName}] ${message}`),
     })
     verifyExtraResourcesCopied({ resourcesDir: unpackedResources, extraResources })
+    verifyPackagedElectronFuses({
+      targetPath: dirname(unpackedResources),
+      platform: 'linux',
+      executableName: 'ginko',
+      log: (message) => console.log(`[${targetName}] ${message}`),
+    })
   } catch (error) {
-    fail(`底座 / 资源产物校验失败：${error instanceof Error ? error.message : String(error)}`)
+    fail(`底座 / 资源 / Fuses 产物校验失败：${error instanceof Error ? error.message : String(error)}`)
   }
 
   const artifacts = readdirSync(join(stage, 'release')).filter((name) => name.endsWith(target.ext))
@@ -293,15 +305,19 @@ try {
   else verifyAppImage(outputPath, extraResources)
 
   console.log(
-    JSON.stringify({ ok: true, artifact: outputPath, version, electronVersion, target: targetName, sizeMb }, null, 2),
+    JSON.stringify(
+      { ok: true, artifact: outputPath, version, electronVersion, arch, target: targetName, sizeMb },
+      null,
+      2,
+    ),
   )
 } finally {
   rmSync(stage, { recursive: true, force: true })
 }
 
 /**
- * deb 装得上的最低验收：控制字段齐全、关键运行期文件在包里、图标与源文件一致；
- * 另核对 asar.unpacked 里的 CLI 与 MCP 薄桥完整。
+ * deb 装得上的最低验收：控制字段齐全、目标架构一致、关键运行期文件在包里、图标与源文件一致，
+ * 且解包后的 `/opt/Ginko/ginko` 二进制已完成 Electron Fuses 安全固化。
  */
 function verifyDeb(file, extraResources) {
   let info
@@ -313,6 +329,10 @@ function verifyDeb(file, extraResources) {
   for (const field of ['Package:', 'Version:', 'Architecture:', 'Depends:', 'Maintainer:', 'Section:']) {
     if (!info.includes(field)) fail(`deb 控制字段缺失：${field}`)
   }
+  const expectedDebArch = arch === 'arm64' ? 'arm64' : 'amd64'
+  if (!info.includes(`Architecture: ${expectedDebArch}`)) {
+    fail(`deb Architecture 与目标架构不匹配：期望 ${expectedDebArch}`)
+  }
   const contents = execFileSync('dpkg-deb', ['-c', file], { encoding: 'utf8' })
   const requiredPaths = [
     '/opt/Ginko/ginko',
@@ -323,7 +343,6 @@ function verifyDeb(file, extraResources) {
     '/resources/app.asar.unpacked/dist/mcp/ginko-cli.cjs',
   ]
   for (const entry of extraResources) {
-    // 目录条目（官方包资产）逐项断言；单文件条目（托盘图标）断言文件本身。
     if (!statSync(entry.from).isDirectory()) {
       requiredPaths.push(`/resources/${entry.to}`)
       continue
@@ -353,6 +372,11 @@ function verifyDeb(file, extraResources) {
       if (!existsSync(installed)) fail(`deb 内缺少 resources/${entry.to}`)
       if (sha256(installed) !== sha256(entry.from)) fail(`deb 内 resources/${entry.to} 与源文件不一致`)
     }
+    verifyPackagedElectronFuses({
+      targetPath: join(verifyDir, 'opt', 'Ginko', 'ginko'),
+      platform: 'linux',
+      log: (message) => console.log(`[deb] ${message}`),
+    })
   } finally {
     rmSync(verifyDir, { recursive: true, force: true })
   }
@@ -360,11 +384,15 @@ function verifyDeb(file, extraResources) {
 }
 
 /**
- * AppImage 图标以 .DirIcon 暴露；解开 squashfs 后核对与 build/icon.png 字节一致。
- * 同时从最终产物里解出 app.asar 与 asar.unpacked，防止「linux-unpacked 校验通过、
- * AppImage 漏文件」——这是安装包真正被用户拿到的那份字节。
+ * AppImage 图标以 .DirIcon 暴露；同架构构建时解开 squashfs 核对图标、app.asar、extraResources 与主二进制 Fuses。
  */
 function verifyAppImage(file, extraResources) {
+  if (arch !== process.arch) {
+    console.log(
+      `[appimage] 跨架构打包（host=${process.arch} -> target=${arch}）：已由 unpacked 阶段完成 asar 与 fuses 校验`,
+    )
+    return
+  }
   const verifyDir = mkdtempSync(join(tmpdir(), 'ginko-appimage-verify-'))
   try {
     execFileSync(file, ['--appimage-extract', 'usr/share/icons/*'], { cwd: verifyDir, stdio: 'ignore' })
@@ -388,7 +416,6 @@ function verifyAppImage(file, extraResources) {
       if (!entries.has(entry)) fail(`AppImage 的 app.asar 内缺少 ${entry}`)
     }
     for (const entry of extraResources) {
-      // 目录条目解出子项；单文件条目（托盘图标）直接解文件并核对字节。
       const isDirectory = statSync(entry.from).isDirectory()
       execFileSync(file, ['--appimage-extract', isDirectory ? `*resources/${entry.to}/*` : `*resources/${entry.to}`], {
         cwd: verifyDir,
@@ -399,7 +426,13 @@ function verifyAppImage(file, extraResources) {
       if (!isDirectory && sha256(extracted) !== sha256(entry.from))
         fail(`AppImage 内 resources/${entry.to} 与源文件不一致`)
     }
-    console.log('[appimage] 产物内原生依赖与 asar 内容校验通过')
+    execFileSync(file, ['--appimage-extract', 'ginko'], { cwd: verifyDir, stdio: 'ignore' })
+    verifyPackagedElectronFuses({
+      targetPath: join(root, 'ginko'),
+      platform: 'linux',
+      log: (message) => console.log(`[appimage] ${message}`),
+    })
+    console.log('[appimage] 产物内原生依赖、Fuses 与 asar 内容校验通过')
   } finally {
     rmSync(verifyDir, { recursive: true, force: true })
   }

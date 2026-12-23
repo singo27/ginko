@@ -24,8 +24,9 @@
 ## 2. 按需托管生命周期（`CompanionHost`）
 
 驻留 `packages`（`required: false`）插件内，守 A3/A5：
+
 1. **按需发现**：仅扫描已启动包伴生产物（`companion/companion.json`），未安装或未启动**零拉起**。
-2. **最小环境与凭据**：以 `ELECTRON_RUN_AS_NODE=1` 拉起内嵌运行时（零外部 Node 依赖），仅传白名单环境变量（`GINKO_MCP_URL` / `GINKO_COMPANION_TOKEN_FILE` / `GINKO_COMPANION_CONTROL_SECRET` / `GINKO_PLUGIN_DATA_DIR` / `GINKO_PACKAGE_REGISTRY_URL` 等，**禁整包继承敏感宿主环境**）；令牌经 `0600` 文件注入，仅授 `rpa.companion.{reportState,syncBindings}` 与已绑会话只读采集 Grant（禁 `allSessions`/写端点/`page_evaluate`/`human-only`）。
+2. **最小环境、V8 堆护栏与凭据**：以 `ELECTRON_RUN_AS_NODE=1` 拉起内嵌运行时并向 CLI 参数与 `NODE_OPTIONS` 注入 `--max-old-space-size=<MiB>`（默认 `1024`，夹取 `256..4096` 防失控导入 OOM 宿主），仅传白名单环境变量（`GINKO_MCP_URL` / `GINKO_COMPANION_TOKEN_FILE` / `GINKO_COMPANION_CONTROL_SECRET` / `GINKO_PLUGIN_DATA_DIR` / `GINKO_PACKAGE_REGISTRY_URL` 等，**禁整包继承宿主环境**）；令牌经 `0600` 文件注入，仅授心跳与已绑会话只读采集 Grant（禁 `allSessions`/写端点/`page_evaluate`/`human-only`）。
 3. **心跳、退避与回收**：30s 心跳；异常退出按 `[1s, 3s, 9s]` 退避重启，连续 3 次失败转 `degraded` 并卸载动态工具，绝不波及浏览；升级/回滚自动热重启伴生，停包或应用退出发 `SIGTERM`（超时 `SIGKILL`）回收并吊销令牌，零孤儿进程。
 
 ## 3. 声明式只读三原语（I11 / I21 / I23 / I26 / I27）

@@ -164,7 +164,7 @@ describe('0032 P0: MCP activation, companion isolation & protocolized skills', (
     // 2. 外部 Agent tools/list 隐藏 5 个伴生工具、保留 ginko_overview/pkg_skill 且无冗余后缀
     const extToolsRes = await postRpc(port, external.token, { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} })
     const extTools = (extToolsRes.json['result'] as { tools: Array<{ name: string; description: string }> }).tools
-    expect(extTools).toHaveLength(43)
+    expect(extTools).toHaveLength(45)
     for (const hidden of [
       'rpa_companion_reportState',
       'rpa_companion_syncBindings',
@@ -186,7 +186,7 @@ describe('0032 P0: MCP activation, companion isolation & protocolized skills', (
       params: {},
     })
     const compTools = (compToolsRes.json['result'] as { tools: Array<{ name: string }> }).tools
-    expect(compTools).toHaveLength(48)
+    expect(compTools).toHaveLength(50)
     expect(compTools.some((t) => t.name === 'rpa_companion_reportState')).toBe(true)
 
     const reportPayload = {
@@ -399,7 +399,7 @@ describe('0032 P0: MCP activation, companion isolation & protocolized skills', (
       ((extGrantCapsRes.json['result'] as { content: Array<{ text: string }> }).content[0] as { text: string }).text,
     ) as { ok: true; data: { capabilities: Array<{ id: string }> } }
     expect(extGrantCaps.ok).toBe(true)
-    expect(extGrantCaps.data.capabilities).toHaveLength(43)
+    expect(extGrantCaps.data.capabilities).toHaveLength(45)
     for (const hidden of [
       'rpa_companion_reportState',
       'rpa_companion_syncBindings',
@@ -409,7 +409,7 @@ describe('0032 P0: MCP activation, companion isolation & protocolized skills', (
     ]) {
       expect(extGrantCaps.data.capabilities.some((c) => c.id === hidden)).toBe(false)
     }
-    expect(listExposedGrantCapabilities(fakeCtx, companion.pairing.clientId).capabilities).toHaveLength(48)
+    expect(listExposedGrantCapabilities(fakeCtx, companion.pairing.clientId).capabilities).toHaveLength(50)
 
     const extGrantReqRes = await postRpc(port, external.token, {
       jsonrpc: '2.0',

@@ -47,7 +47,11 @@ export function useNavigation() {
         uiScale: 1 as const,
         closeBehavior: DEFAULT_CLOSE_BEHAVIOR,
         hideClientUserAgent: false,
+        spellcheck: false,
       },
+  )
+  const spellcheckEnabled = computed(
+    () => (preferences.value as typeof preferences.value & { spellcheck?: boolean }).spellcheck === true,
   )
   const shellTransparency = computed(() => normalizeShellTransparency(preferences.value.shellTransparency))
   const addressBarPins = computed(() => normalizeAddressBarPins(preferences.value.addressBarPins))
@@ -102,6 +106,12 @@ export function useNavigation() {
   async function toggleBookmarkBar(): Promise<void> {
     await store.invoke('settings_update', {
       patch: { bookmarkBarVisible: !preferences.value.bookmarkBarVisible },
+    })
+  }
+
+  async function toggleSpellcheck(): Promise<void> {
+    await store.invoke('settings_update', {
+      patch: { spellcheck: !spellcheckEnabled.value } as never,
     })
   }
 
@@ -161,6 +171,7 @@ export function useNavigation() {
     activeTab,
     find,
     preferences,
+    spellcheckEnabled,
     shellTransparency,
     addressBarPins,
     secure,
@@ -176,6 +187,7 @@ export function useNavigation() {
     selectAllOnFocus,
     openBookmark,
     toggleBookmarkBar,
+    toggleSpellcheck,
     setShellTransparency,
     setAddressBarPin,
     resetAddressBarPins,

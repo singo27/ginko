@@ -14,12 +14,14 @@
 ## 1. 客户端与能力对等
 
 控制面驻 `main`，由静态目录（`capability-catalog.ts`）、可逆 `CapabilityRegistry`（`bind` 静态 + `register` 伴生 `<pkg>_*`，均返 disposer）、策略引擎、确认卡与只追加审计构成，零模型调用。
+
 - **三类端**：`'human'`（壳层与 `ginko-pkg://` 视图，唯一可调 `human-only`）、`'harness:<id>'`（MCP 与伴生凭据）、`'scheduler:<planId>'`。
 - **唯一 `ControlGate`**：全部入口同路校 `inputSchema`、首检 `isBound(id)`（未绑 `STAGE_UNAVAILABLE`）、按 `pkg.entityBindings` 反查 `entityRef→sessionId`、人侧补窗口目标、白名单脱敏。`capability-parity.test.ts` 断言壳层 ⊆ 注册表且非 `human-only` ⊆ `tools/list`；`viewAction: true` 经闸门但不导出（I13）。
 
 ## 2. 七档能力分类
 
 由注册表按「能力×标签」静态定档，禁入参或网页覆盖，各档互不包含：
+
 - **`read`**：只读与申借/申权（自描述白名单恒放行，越界 `GRANT_DENIED`）。
 - **`act` / `act.lent`**：自有标签导航输入与三原语 / 借出 ① 导航输入（借出自动授，非借用方 `TAB_BUSY`/`NOT_LENT`）。
 - **`platform.write` / `data.write`**：外部平台写与闸门写 / 写插件业务数据（如插件动态导入工具）。
@@ -40,8 +42,8 @@ TTL 为 `GRANT_TEMPLATE_TTL_DAYS`（§9），范围默认全空：① **只读�
 
 ## 4. 平台写双轨
 
-1. **结构化动作（M2+，`../03-packages/packages.md` §3）**：`Grant+watch → 写锁 → 身份重检 → 读现值校边界 → 签名请求 → 回读 → 审计补偿 → 释锁`。
-2. **CDP 写端点闸门**：拦截自由点击触达的平台写请求（§6）。
+1. **结构化动作（M2+，`../03-packages/packages.md` §3）**：`Grant+watch → 会话/实体在途互斥写锁（EntityWriteLockRegistry，竞态返 SESSION_BUSY） → 身份重检 → 读现值校边界 → 签名请求 → 回读 → 审计补偿 → 释锁`；`requiresWatch` 未满足触发 `WATCH_REQUIRED` 确认或 `PRESENCE_REQUIRED` 暂停（S12）。
+2. **CDP 写端点闸门**：拦截自由点击触达的平台写请求，与 `ControlGate` 共享同一会话/绑定实体互斥在途写锁及 `requiresWatch` 在场核验（§6）。
 
 ## 5. 六要素确认卡、单一执行者与渐进授权
 
@@ -52,6 +54,7 @@ TTL 为 `GRANT_TEMPLATE_TTL_DAYS`（§9），范围默认全空：① **只读�
 ### 5.2 单一执行者与卡状态机
 
 `pending ─仅这次─▶ approved_once ─CAS─▶ consuming ─▶ consumed`；`pending ─今天/以后─▶ approved_grant`；`pending|approved_once ─▶ rejected|expired|superseded`。仅 `consuming` 具执行权，`consumed` 永不重开。
+
 - **双模消费（`mcp-protocol.md` §5）**：Tasks 工具挂 `input_required(confirmationId)` 批后 `tasks/get` CAS 续跑；轮询工具返 `CONFIRMATION_REQUIRED`，带 ID 原参重调校 `params_hash+target_json+lendGen`（失配 `PARAMS_MISMATCH`，重复 `CONFIRMATION_ALREADY_CONSUMED`）。
 - **失效与限流**：超 `CONFIRMATION_TTL_MS` 返 `CONFIRMATION_EXPIRED`；关标签/借出租约身份变更/断连置 `superseded`。按 `(client_id,mode,capability,target_json,params_hash)` 复用未过期 `pending`，受 §9 并发与建卡速率限制（超限 `CAPACITY`），卡仅生卡端可见消费（他端 `NOT_FOUND`）。
 
@@ -62,12 +65,14 @@ TTL 为 `GRANT_TEMPLATE_TTL_DAYS`（§9），范围默认全空：① **只读�
 ## 6. 写端点闸门
 
 仅挂受控标签（②/③/借出 ①，未借 ① 永不挂 CDP I12）；`Fetch.enable` 失败拒交控制返 `STAGE_UNAVAILABLE`。
+
 - **票据与规范化**：`GateTicket` 绑精确 `requestId`、大写 `method`、规范化 `origin`（默认端口归一化）、去尾斜杠 `normalizedPath`（根保 `'/'`）及防拼接碰撞的 `bodyHash = sha256("<byteLen>:" + rawBody + "\n" + canonicalQuery)`（`query` 按 key 稳定排序并百分号编码），`continueRequest` 前单次 CAS 消费，TTL `min(GATE_SUSPEND_TIMEOUT_MS,页超时)`，任一上下文失效即 `failRequest('BlockedByClient')`。
 - **三态写保护**：`active`（`strictGate` 阻未声明非 GET/HEAD/OPTIONS）；`entity_bound_no_endpoints`（绑店无规则，锁 `page_evaluate`、放行网页并在 `session_status`/`page_act`/卡三处披露）；`unprotected`（`generic` 写观察审计）。收回先 `failRequest` 再 `detach`；`page_act` 命中闸门返 `held`+`interceptedWrites`。
 
 ## 7. 两阶段审计与哈希链
 
 `main` 只追加写 `<userData>/audit/audit-YYYY-MM.jsonl` 与 `audit/media/`，无删改 API，与诊断日志分离：
+
 - **两阶段**：非 `read` 先写 `audit.intent` 确认落盘（`ControlGate` 同 tick 异步 Group Commit `fdatasync`，收回/决定走 `fsyncSync`，败拒 `STAGE_UNAVAILABLE`），执行后写 `audit.result`（复用待决卡记 `deduplicated` 闭合；落盘败置 `result_unknown` 按 `(clientId,tabId)` 熔断非人重试告警；媒体先 `fsync` 临时文件原子 rename）。读未借 ① 写轻量行。
 - **哈希链与白名单**：安装级单调 `auditSeq` + `prevHash`/`hash`（`worker_threads` 流式 `verifyChainAsync`）；`audit_list` 支持 `beforeSeq` 分页、`callId` 折叠与 `traceId` 跳诊断。`auditFields` 必在 `inputSchema` 内，URL 仅留 origin，`value` 恒 `[REDACTED]`，通用/写/闸门字段零明文；`.jsonl` 永留，`media/` 按 §9 轮转标 `mediaPurged:true`。
 

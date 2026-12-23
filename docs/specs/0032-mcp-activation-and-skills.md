@@ -3,7 +3,7 @@
 > **定位**：开源底座 MCP 可用性与 Agent 体验（UX/AX）施工规格——解决「新用户不知道怎么用、外部 AI 不知道何时用与怎么组合工具」的双侧冷启动问题。
 > **不管**：外部插件领域技能正文（归属插件包）；既有传输与闸门契约（`docs/design/02-control/mcp-protocol.md`、`docs/design/02-control/control-plane.md`）。
 
-状态：进行中（决策 `0067` 已拍板；P0/P1 已落地，待对接 M3 P2）。
+状态：进行中（决策 `0067` 已拍板；P0/P1 及 M3 P2 `pkg_draft`/`pkg_trial` 技能模板与试跑已落地，待 `pkg.test/submit` 闭环）。
 
 ## 1. 现状诊断与三层能力模型
 
@@ -63,6 +63,6 @@
 
 - **P0（最小闭环）**：① `packages/{contracts,browser-core,control-plane}` 落 `companion` 凭据角色、`companionOnly: true`、技能 Frontmatter 校验、恒放行 `ginko_overview` / `pkg_skill`，同步更新 `check:caps` 与 `mcp-protocol.md` §3.1；② `apps/desktop/src/adapters/mcp/` 落按角色过滤 `toolsFor`、去描述后缀、动态 `instructions`；③ 插件宿主自动扫描已启包 `skills/*.md`；④ 起始页与 `PairingOnboardingCard.vue` 落未配对入口、绿灯三选一（推荐只读 + `plugin:*:read`）与新版 `buildAiSetupPrompt`；⑤ `examples/hello-plugin` 补技能范本入 `m1:check`。
 - **P1（双轨与全通道）**：`McpServer` 补 `prompts/*` 与 `resources/*`；`ginko-cli.ts` 与设置页落 `ginko skill sync` 探测与显式写入；设置页补「AI 已掌握的技能」与示例复制。
-- **P2（对接 M3）**：`pkg.draft/test/trial/submit` 同步生成草稿技能模板。
+- **P2（对接 M3）**：`pkg_draft` / `pkg_trial` 在 `<userData>/drafts/<id>/` 同步生成并强校验 `skills/<slug>.md` Frontmatter+SOP 模板（已落地）；`pkg.test/submit` 待续。
 - **易错点与红线**：严守 N1、I13、I16、I24 与零商业耦合；新增工具须同步 `scripts/check-capabilities.mjs`（`EXPECTED_CAPABILITIES`）与 `docs/state/status.md`；`sqlite-store.ts` 须兼容历史库行；`ginko skill sync` 禁静默覆写非托管文件。
 - **验收**：① 外部 `tools/list` 不含 5 个 `companionOnly` 工具且无冗余后缀，伴生仍可见且正常上报，外部直调被 `ControlGate` 拒绝；② `ginko_overview` / `pkg_skill` 在 0 预授下恒放行且随插件启停热更新；③ 已启伴生但无外部配对时起始页仍显入口、配对后收起，绿灯单点「只看不动」即可完成首轮阅读与插件查询；④ `ginko skill sync` 幂等可重复。

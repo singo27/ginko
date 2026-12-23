@@ -7,7 +7,9 @@ import { isAbsolute, join, resolve, sep } from 'node:path'
 import { GinkoError } from '@ginko/browser-core'
 import type { CapabilityDefinition } from '@ginko/control-plane'
 import {
+  clampCompanionMaxOldSpaceMb,
   COMPANION_HEARTBEAT_STALE_MS,
+  DEFAULT_COMPANION_MAX_OLD_SPACE_MB,
   isValidPackageId,
   type CompanionControlRequest,
   type CompanionControlResult,
@@ -16,6 +18,15 @@ import {
   type CompanionPlanSummary,
   type CompanionRuntimeState,
 } from '@ginko/contracts'
+import { formatCompanionNodeOptions, injectCompanionV8Args } from './companion-v8'
+
+export {
+  buildCompanionSpawnEnv,
+  formatCompanionNodeOptions,
+  injectCompanionV8Args,
+  normalizeCompanionPlans,
+  resolveCompanionMaxOldSpaceMb,
+} from './companion-v8'
 
 export type ManagedCompanion = {
   discovered?: DiscoveredCompanion
@@ -96,10 +107,12 @@ export type CompanionHostOptions = {
   readonly fetchFn?: CompanionControlFetchFn
   /** 测试注入自定义退避间隔（默认 `[1000, 3000, 9000]`）。 */
   readonly backoffMs?: readonly number[]
+  /** 伴生子进程 V8 老生代堆上限覆盖（MiB，强制夹取至 `[256, 4096]`，缺省取清单声明或 1024）。 */
+  readonly maxOldSpaceSizeMb?: number
 }
 
 export const defaultCompanionSpawn: CompanionSpawnFn = (command, args, opts): ChildProcess =>
-  spawn(command, [...args], { cwd: opts.cwd, env: opts.env, stdio: opts.stdio })
+  spawn(command, injectCompanionV8Args(args, opts.env), { cwd: opts.cwd, env: opts.env, stdio: opts.stdio })
 
 export const defaultCompanionFetch: CompanionControlFetchFn = (url, init) =>
   fetch(url, init).then((resp) => ({ ok: resp.ok, status: resp.status, json: () => resp.json() }))
@@ -188,16 +201,18 @@ export type DiscoveredCompanion = {
   readonly entryPath: string
 }
 
-/** 构造伴生子进程最小环境变量白名单（严禁透传整份 `process.env`）。 */
+/** 构造伴生子进程最小环境变量白名单（严禁透传整份 `process.env`，默认注入 V8 堆内存护栏）。 */
 export function buildCompanionChildEnv(
   baseEnv: NodeJS.ProcessEnv,
   overrides: Readonly<Record<string, string>>,
+  maxOldSpaceSizeMb: number = DEFAULT_COMPANION_MAX_OLD_SPACE_MB,
 ): Record<string, string> {
   const out: Record<string, string> = {}
   for (const key of ALLOWED_BASE_ENV_KEYS) {
     const val = baseEnv[key]
     if (typeof val === 'string' && val !== '') out[key] = val
   }
+  out['NODE_OPTIONS'] = formatCompanionNodeOptions(maxOldSpaceSizeMb)
   for (const [key, val] of Object.entries(overrides)) {
     out[key] = val
   }
@@ -229,6 +244,14 @@ function parseCompanionManifest(raw: unknown, rootDir: string): DiscoveredCompan
   const version = typeof record['version'] === 'string' ? record['version'].trim() : ''
   const entry = typeof record['entry'] === 'string' ? record['entry'].trim() : ''
   const displayName = typeof record['displayName'] === 'string' ? record['displayName'].trim() : undefined
+  const rawMaxOldSpace = record['maxOldSpaceSizeMb']
+  if (
+    rawMaxOldSpace !== undefined &&
+    (typeof rawMaxOldSpace !== 'number' || !Number.isFinite(rawMaxOldSpace) || rawMaxOldSpace <= 0)
+  ) {
+    return null
+  }
+  const maxOldSpaceSizeMb = rawMaxOldSpace !== undefined ? clampCompanionMaxOldSpaceMb(rawMaxOldSpace) : undefined
 
   if (companionId === '' || !/^[a-z][a-z0-9_-]{1,48}$/.test(companionId)) return null
   if (!isValidPackageId(packageId) || version === '' || entry === '' || isAbsolute(entry)) return null
@@ -254,6 +277,7 @@ function parseCompanionManifest(raw: unknown, rootDir: string): DiscoveredCompan
       version,
       entry,
       ...(displayName === undefined || displayName === '' ? {} : { displayName }),
+      ...(maxOldSpaceSizeMb === undefined ? {} : { maxOldSpaceSizeMb }),
     },
     rootDir: resolvedRoot,
     entryPath,
@@ -302,42 +326,4 @@ export function discoverCompanionManifests(searchRoots: readonly string[]): Disc
     }
   }
   return found
-}
-
-/** 裁剪并归一化伴生上报的计划卡列表（防超长文本/脏字段污染快照投影）。 */
-export function normalizeCompanionPlans(rawPlans: readonly CompanionPlanSummary[]): CompanionPlanSummary[] {
-  const out: CompanionPlanSummary[] = []
-  for (const plan of rawPlans) {
-    if (typeof plan !== 'object' || plan === null) continue
-    if (
-      typeof plan.planId !== 'string' ||
-      typeof plan.entityRef !== 'string' ||
-      typeof plan.sessionId !== 'string' ||
-      typeof plan.schedule !== 'string'
-    ) {
-      continue
-    }
-    const status =
-      plan.status === 'active' || plan.status === 'running' || plan.status === 'paused' ? plan.status : 'paused'
-    out.push({
-      planId: plan.planId.slice(0, 128),
-      entityRef: plan.entityRef.slice(0, 128),
-      sessionId: plan.sessionId.slice(0, 128),
-      schedule: plan.schedule.slice(0, 64),
-      status,
-      ...(plan.pauseReason === undefined ? {} : { pauseReason: plan.pauseReason }),
-      ...(typeof plan.pauseSessionId === 'string' && plan.pauseSessionId.trim() !== ''
-        ? { pauseSessionId: plan.pauseSessionId.slice(0, 128) }
-        : {}),
-      ...(typeof plan.pauseAdvertiserId === 'string' && plan.pauseAdvertiserId.trim() !== ''
-        ? { pauseAdvertiserId: plan.pauseAdvertiserId.slice(0, 128) }
-        : {}),
-      ...(typeof plan.lastRunAt === 'number' ? { lastRunAt: plan.lastRunAt } : {}),
-      ...(typeof plan.lastSummary === 'string' ? { lastSummary: plan.lastSummary.slice(0, 240) } : {}),
-      pendingDays: Array.isArray(plan.pendingDays)
-        ? plan.pendingDays.filter((d): d is string => typeof d === 'string').slice(0, 64)
-        : [],
-    })
-  }
-  return out
 }

@@ -16,12 +16,12 @@
               "../**/apps/**",
               "@ginko/plugin-*",
               "@ginko/plugin-*/**",
-              "../**/plugins/**"
+              "../**/plugins/**",
             ],
-            "message": "@ginko/control-plane 不得依赖 electron 或宿主应用（I9）"
-          }
-        ]
-      }
-    ]
-  }
+            "message": "@ginko/control-plane 不得依赖 electron 或宿主应用（I9）",
+          },
+        ],
+      },
+    ],
+  },
 }

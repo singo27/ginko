@@ -49,6 +49,17 @@ export type OccludedBySummary = {
 export type SnapshotCandidate = {
   element: Element
   forcedRole?: string
+  truncatedChildren?: number
+}
+
+export type SnapshotCandidateWalkMeta = {
+  sawOpenShadowRoot: boolean
+  truncatedChildren?: number
+}
+
+export type CollectSnapshotCandidatesOptions = {
+  rootElement?: Element
+  maxDepth?: number
 }
 
 type ProbePassCache = {
@@ -230,6 +241,39 @@ const NATIVE_INTERACTIVE_TAGS = new Set(['a', 'button', 'input', 'select', 'text
 const INTERACTIVE_CONTEXT_TAGS = new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'label', 'summary'])
 
 const TEXT_TAGS = new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'li', 'td', 'th', 'label', 'summary'])
+
+/** `'full'` 模式额外暴露的结构地标/容器标签（便于调用方获取容器 `ref` 后通过 `rootRef` 限定子树采集）。 */
+const FULL_LANDMARK_TAGS = new Set([
+  'dialog',
+  'nav',
+  'main',
+  'section',
+  'article',
+  'aside',
+  'form',
+  'table',
+  'ul',
+  'ol',
+])
+
+const LANDMARK_CONTAINER_ROLES = new Set([
+  'dialog',
+  'alertdialog',
+  'region',
+  'navigation',
+  'main',
+  'form',
+  'search',
+  'tabpanel',
+  'tablist',
+  'menu',
+  'menubar',
+  'toolbar',
+  'tree',
+  'grid',
+  'row',
+  'group',
+])
 
 const CONTROL_TAGS = new Set(['input', 'textarea', 'select'])
 
@@ -528,6 +572,16 @@ export function roleOf(element: Element, forcedRole?: string): string {
       return 'listitem'
     case 'table':
       return 'table'
+    case 'dialog':
+      return 'dialog'
+    case 'nav':
+      return 'navigation'
+    case 'main':
+      return 'main'
+    case 'form':
+      return 'form'
+    case 'section':
+      return 'region'
     case 'img':
       return 'img'
     default:
@@ -909,10 +963,15 @@ export function collectVisibleTextDeep(doc: Document, win: Window): string {
 }
 
 /** 在已剪枝的 `display:none` / `aria-hidden="true"` 子树内挽救非 `inert` 的 `<input type="file">` 隐藏真身。 */
-function rescueHiddenFileInputs(root: Element, visited: Set<Element>, out: SnapshotCandidate[]): void {
-  const stack: Element[] = [root]
+function rescueHiddenFileInputs(
+  root: Element,
+  visited: Set<Element>,
+  out: SnapshotCandidate[],
+  maxRemainingDepth = MAX_DOM_WALK_DEPTH,
+): void {
+  const stack: Array<{ el: Element; depth: number }> = [{ el: root, depth: 0 }]
   while (stack.length > 0) {
-    const cur = stack.pop()!
+    const { el: cur, depth } = stack.pop()!
     if (visited.has(cur)) continue
     visited.add(cur)
     const tag = getTag(cur)
@@ -922,18 +981,50 @@ function rescueHiddenFileInputs(root: Element, visited: Set<Element>, out: Snaps
       out.push({ element: cur })
       continue
     }
+    if (depth >= maxRemainingDepth) continue
     const children: Element[] = []
     visitComposedChildren(cur, (child) => children.push(child))
     for (let i = children.length - 1; i >= 0; i -= 1) {
-      stack.push(children[i]!)
+      stack.push({ el: children[i]!, depth: depth + 1 })
     }
   }
 }
 
+function inspectStrictAncestorsVisibility(
+  element: Element,
+  win: Window,
+): 'visible' | 'inert' | 'hidden_or_aria_hidden' {
+  const visited = new Set<Node>([element])
+  let cur: Node | null = getComposedParent(element)
+  while (cur !== null && !visited.has(cur)) {
+    visited.add(cur)
+    if (isElementNode(cur)) {
+      if (isElementInert(cur)) return 'inert'
+      if (safeGetAttribute(cur, 'aria-hidden') === 'true' || getComputedStyleCached(win, cur).display === 'none') {
+        return 'hidden_or_aria_hidden'
+      }
+    }
+    cur = getComposedParent(cur)
+  }
+  return 'visible'
+}
+
+function countTraversableComposedChildren(element: Element): number {
+  let count = 0
+  visitComposedChildren(element, (child) => {
+    const childTag = getTag(child)
+    if (SKIP_SUBTREE_TAGS.has(childTag) || SVG_LEAF_TAGS.has(childTag)) return
+    if (isElementInert(child) || isHiddenInput(child)) return
+    count += 1
+  })
+  return count
+}
+
 /**
- * 递归遍历文档与开放 ShadowRoot，按「可交互元素优先、其次文本上下文」的文档序收集快照候选节点：
+ * 递归遍历文档（或 `options.rootElement` 指定子树）与开放 ShadowRoot，按「可交互元素优先、其次文本上下文」的文档序收集快照候选节点：
  * - `mode === 'interactive'`（默认）：交互元素 + 轻量定位上下文（`h1`–`h6` / `label` / `summary`），避免被段落与表格淹没；
- * - `mode === 'full'`：交互元素 + 全部可见文本块（`TEXT_TAGS`）；
+ * - `mode === 'full'`：交互元素 + 全部可见文本块（`TEXT_TAGS`）与结构地标容器；
+ * - `options.maxDepth`：限制相对根节点的最大遍历深度（正整数），并在触顶节点与 `meta.truncatedChildren` 上标注未展开子元素数量；
  * - 过滤不可见（`display:none` / `visibility:hidden` / `inert` / `aria-hidden="true"` / 零尺寸），
  *   保留 `<input type="file">` 隐藏真身与带可见 `<label>` 的原生 `checkbox`/`radio`；
  * - 补扫 `cursor: pointer` 且不包裹子级可交互元素的可见容器（跳过脚本/样式/SVG 叶子与已交互子树）；
@@ -943,14 +1034,43 @@ export function collectSnapshotCandidates(
   doc: Document,
   win: Window,
   mode: SnapshotMode = 'interactive',
-  meta?: { sawOpenShadowRoot: boolean },
+  meta?: SnapshotCandidateWalkMeta,
+  options?: CollectSnapshotCandidatesOptions,
 ): SnapshotCandidate[] {
-  const root = safeDocumentBody(doc) ?? safeDocumentElement(doc)
+  const customRoot = options?.rootElement
+  const root = customRoot ?? safeDocumentBody(doc) ?? safeDocumentElement(doc)
   if (root === null) return []
 
-  const contextTags = mode === 'full' ? TEXT_TAGS : INTERACTIVE_CONTEXT_TAGS
+  const depthLimit =
+    options?.maxDepth !== undefined && Number.isInteger(options.maxDepth) && options.maxDepth >= 1
+      ? Math.min(MAX_DOM_WALK_DEPTH, options.maxDepth)
+      : undefined
+
   const visited = new Set<Element>()
+  if (customRoot !== undefined) {
+    const ancestorState = inspectStrictAncestorsVisibility(customRoot, win)
+    if (ancestorState === 'inert') return []
+    if (ancestorState === 'hidden_or_aria_hidden') {
+      const rescued: SnapshotCandidate[] = []
+      rescueHiddenFileInputs(customRoot, visited, rescued, depthLimit ?? MAX_DOM_WALK_DEPTH)
+      return rescued
+    }
+  }
+
+  const isContextCandidate = (element: Element, tag: string): boolean => {
+    if (mode !== 'full') return INTERACTIVE_CONTEXT_TAGS.has(tag)
+    if (TEXT_TAGS.has(tag) || FULL_LANDMARK_TAGS.has(tag)) return true
+    const explicitRole = (safeGetAttribute(element, 'role') ?? '').trim().toLowerCase()
+    return explicitRole !== '' && LANDMARK_CONTAINER_ROLES.has(explicitRole)
+  }
+
   const textCandidates: Element[] = []
+  const truncatedByElement = new Map<Element, number>()
+  const recordTruncated = (cut: number): void => {
+    if (cut > 0 && meta !== undefined) {
+      meta.truncatedChildren = (meta.truncatedChildren ?? 0) + cut
+    }
+  }
 
   const walk = (
     element: Element,
@@ -983,10 +1103,11 @@ export function collectSnapshotCandidates(
       visited.add(element)
       return []
     }
+    const remainingDepth = depthLimit !== undefined ? Math.max(0, depthLimit - depth) : MAX_DOM_WALK_DEPTH
     // aria-hidden="true" 容器剪枝，但挽救内部非 inert 的 <input type="file">
     if (safeGetAttribute(element, 'aria-hidden') === 'true') {
       const rescued: SnapshotCandidate[] = []
-      rescueHiddenFileInputs(element, visited, rescued)
+      rescueHiddenFileInputs(element, visited, rescued, remainingDepth)
       return rescued
     }
 
@@ -999,7 +1120,7 @@ export function collectSnapshotCandidates(
         return [{ element }]
       }
       const rescued: SnapshotCandidate[] = []
-      rescueHiddenFileInputs(element, visited, rescued)
+      rescueHiddenFileInputs(element, visited, rescued, remainingDepth)
       return rescued
     }
 
@@ -1014,10 +1135,17 @@ export function collectSnapshotCandidates(
       return [{ element }]
     }
 
+    const atMaxDepth = depthLimit !== undefined && depth >= depthLimit
+
     // 1) 原生或显式 ARIA 可交互元素
     if (selfVisible && isExplicitInteractive(element)) {
       if (CONTROL_TAGS.has(tag)) {
         return [{ element }]
+      }
+      if (atMaxDepth) {
+        const cut = countTraversableComposedChildren(element)
+        recordTruncated(cut)
+        return [{ element, ...(cut > 0 ? { truncatedChildren: cut } : {}) }]
       }
       const childInteractives: SnapshotCandidate[] = []
       visitComposedChildren(element, (child) => {
@@ -1033,7 +1161,14 @@ export function collectSnapshotCandidates(
           const innerNative = isNativeInteractive(onlyChild.element)
           // 若外层是原生控件而内层不是（如 `<button><span role="button">Save</span></button>`），保留外层原生控件
           if (outerNative && !innerNative) {
-            return [{ element }]
+            return [
+              {
+                element,
+                ...(onlyChild.truncatedChildren !== undefined
+                  ? { truncatedChildren: onlyChild.truncatedChildren }
+                  : {}),
+              },
+            ]
           }
           // 否则跳过外层重复包装，保留内层唯一可交互节点
           return childInteractives
@@ -1053,6 +1188,18 @@ export function collectSnapshotCandidates(
       !(tag === 'label' && safeHasAttribute(element, 'for'))
 
     if (canPromotePointer) {
+      if (atMaxDepth) {
+        const cut = countTraversableComposedChildren(element)
+        recordTruncated(cut)
+        const explicitRole = (safeGetAttribute(element, 'role') ?? '').trim()
+        return [
+          {
+            element,
+            ...(explicitRole === '' ? { forcedRole: 'button' } : {}),
+            ...(cut > 0 ? { truncatedChildren: cut } : {}),
+          },
+        ]
+      }
       const childInteractives: SnapshotCandidate[] = []
       const deferredTexts: Element[] = []
       visitComposedChildren(element, (child) => {
@@ -1070,12 +1217,21 @@ export function collectSnapshotCandidates(
     // 3) 非交互元素：若当前元素通过显式非 pointer 样式重置了继承光标（如可点遮罩内的 cursor:default 弹窗体），
     //    则解除 pointer 继承抑制，确保内部独立的 cursor:pointer 按钮与文本块不会被静默吞掉。
     const stillInPointer = insidePointerCandidate && style.cursor === 'pointer'
-    if (selfVisible && contextTags.has(tag)) {
+    if (selfVisible && isContextCandidate(element, tag)) {
       if (!stillInPointer) {
         textCandidates.push(element)
       } else if (targetTexts !== textCandidates) {
         targetTexts.push(element)
       }
+    }
+
+    if (atMaxDepth) {
+      const cut = countTraversableComposedChildren(element)
+      if (cut > 0) {
+        truncatedByElement.set(element, cut)
+        recordTruncated(cut)
+      }
+      return []
     }
 
     const childInteractives: SnapshotCandidate[] = []
@@ -1090,7 +1246,8 @@ export function collectSnapshotCandidates(
   const combined: SnapshotCandidate[] = [...interactiveCandidates]
   for (const textEl of textCandidates) {
     if (!interactiveSet.has(textEl)) {
-      combined.push({ element: textEl })
+      const cut = truncatedByElement.get(textEl)
+      combined.push(cut !== undefined && cut > 0 ? { element: textEl, truncatedChildren: cut } : { element: textEl })
     }
   }
   return combined

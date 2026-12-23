@@ -5,9 +5,11 @@
  * - 每个插件视图使用独立无持久化网页 Cookie 的内存分区 `session.fromPartition('ginko-pkg:' + packageId)`；
  * - 分区级 `pkgSession.protocol.handle('ginko-pkg', ...)` 严格锁定 `url.hostname === packageId`，禁止跨包读取资源；
  * - `resolve` + `sep` 前缀防 `..` 路径穿越；所有响应强制携带严格 CSP 与 `X-Content-Type-Options: nosniff`；
- * - 分区设备权限同步/异步全拒（fail-closed）。
+ * - 分区设备权限同步/异步全拒（fail-closed）；
+ * - 内存活跃版本缓存消除每次 `ginko-pkg://` 静态资源请求时的同步 `existsSync`/`readFileSync(registry.json)` 阻塞，
+ *   支持 `invalidatePluginUiRootCache(packageId?)` 显式失效与轻量 `statSync` 时间戳复验。
  */
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { readFile, realpath, stat } from 'node:fs/promises'
 import { extname, join, resolve, sep } from 'node:path'
 import { session, type Session as ElectronSession } from 'electron'
@@ -15,6 +17,9 @@ import { PACKAGE_ID_PATTERN } from '@ginko/contracts'
 
 export const PLUGIN_CSP =
   "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+
+/** 热窗口期内（同一页面突发加载数十个静态资源）零同步磁盘 I/O；超窗口后仅以一次轻量 stat 复验 registry.json 是否变更。 */
+export const PLUGIN_UI_ROOT_HOT_CACHE_TTL_MS = 1_500
 
 const MIME_BY_EXT: Readonly<Record<string, string>> = {
   '.html': 'text/html; charset=utf-8',
@@ -43,12 +48,48 @@ export type ResolvePluginUiRootOptions = {
   readonly activeVersion?: string
   readonly env?: NodeJS.ProcessEnv
   readonly resourcesPath?: string
+  /** 可选时钟注入（单测精确验证缓存热窗口与复验）。 */
+  readonly now?: number
+}
+
+type InstalledUiCacheEntry = {
+  readonly userDataKey: string
+  readonly packageId: string
+  uiDir: string
+  registryStamp: string
+  verifiedAt: number
+}
+
+const installedUiRootCache = new Map<string, InstalledUiCacheEntry>()
+
+/**
+ * 显式失效 `ginko-pkg://` 已安装包 UI 根目录缓存：
+ * - 不传参数：清空全部缓存；
+ * - 传 `packageId`（可选同时限定 `userDataDir`）：仅失效指定包的缓存条目（包安装/升级/回滚/卸载后可即时切换）。
+ */
+export function invalidatePluginUiRootCache(packageId?: string, userDataDir?: string): void {
+  if (packageId === undefined && userDataDir === undefined) {
+    installedUiRootCache.clear()
+    return
+  }
+  const normalizedUserData = userDataDir !== undefined ? resolve(userDataDir) : undefined
+  for (const [key, entry] of installedUiRootCache) {
+    if (packageId !== undefined && entry.packageId !== packageId) continue
+    if (normalizedUserData !== undefined && entry.userDataKey !== normalizedUserData) continue
+    installedUiRootCache.delete(key)
+  }
 }
 
 const SAFE_VERSION_SEGMENT_RE = /^[0-9A-Za-z][0-9A-Za-z._+-]{0,63}$/
 
 function isSafeVersionSegment(version: string): boolean {
   return SAFE_VERSION_SEGMENT_RE.test(version) && !version.includes('..')
+}
+
+function readRegistryStamp(packagesDir: string): string {
+  const st = statSync(join(packagesDir, 'registry.json'), { throwIfNoEntry: false })
+  if (st === undefined) return 'none'
+  return `${st.mtimeMs}:${st.size}`
 }
 
 function readActiveVersionFromRegistry(packagesDir: string, packageId: string): string | null {
@@ -67,7 +108,7 @@ function readActiveVersionFromRegistry(packagesDir: string, packageId: string): 
   }
 }
 
-function findInstalledUiDir(userDataDir: string, packageId: string, explicitActiveVer?: string): string | null {
+function findInstalledUiDirUncached(userDataDir: string, packageId: string, explicitActiveVer?: string): string | null {
   const packagesDir = resolve(join(userDataDir, 'packages'))
   if (!existsSync(packagesDir)) return null
   const activeVer =
@@ -96,6 +137,46 @@ function findInstalledUiDir(userDataDir: string, packageId: string, explicitActi
   return null
 }
 
+function findInstalledUiDirCached(
+  userDataDir: string,
+  packageId: string,
+  explicitActiveVer: string | undefined,
+  now: number,
+): string | null {
+  const userDataKey = resolve(userDataDir)
+  const packagesDir = join(userDataKey, 'packages')
+  const verKey = explicitActiveVer ?? ''
+  const cacheKey = `${userDataKey}\0${packageId}\0${verKey}`
+  const cached = installedUiRootCache.get(cacheKey)
+  if (cached !== undefined) {
+    if (now - cached.verifiedAt < PLUGIN_UI_ROOT_HOT_CACHE_TTL_MS) {
+      return cached.uiDir
+    }
+    const currentStamp = readRegistryStamp(packagesDir)
+    if (currentStamp === cached.registryStamp && existsSync(cached.uiDir)) {
+      cached.verifiedAt = now
+      return cached.uiDir
+    }
+    installedUiRootCache.delete(cacheKey)
+  }
+
+  const resolvedUi = findInstalledUiDirUncached(userDataKey, packageId, explicitActiveVer)
+  if (resolvedUi !== null) {
+    if (installedUiRootCache.size >= 256) {
+      const oldest = installedUiRootCache.keys().next().value
+      if (oldest !== undefined) installedUiRootCache.delete(oldest)
+    }
+    installedUiRootCache.set(cacheKey, {
+      userDataKey,
+      packageId,
+      uiDir: resolvedUi,
+      registryStamp: readRegistryStamp(packagesDir),
+      verifiedAt: now,
+    })
+  }
+  return resolvedUi
+}
+
 /**
  * 按优先级解析插件静态 UI 根目录（守 I24 / S8）：
  * - 生产打包态（`isPackaged !== false`，默认 fail-closed）**仅允许**已验签安装目录 `<userData>/packages/<id>@<activeVer>/ui`，硬忽略一切环境变量与本地未验签目录；
@@ -114,7 +195,12 @@ export function resolvePluginUiRoot(packageId: string, options: ResolvePluginUiR
     }
   }
 
-  const installedUi = findInstalledUiDir(options.userDataDir, packageId, options.activeVersion)
+  const installedUi = findInstalledUiDirCached(
+    options.userDataDir,
+    packageId,
+    options.activeVersion,
+    options.now ?? Date.now(),
+  )
   if (installedUi !== null) return installedUi
 
   if (!isDevMode) return null

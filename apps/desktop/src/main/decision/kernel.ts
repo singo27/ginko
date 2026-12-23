@@ -151,6 +151,30 @@ export class DecisionKernel {
     record.audit = { ...record.audit, ...patch }
   }
 
+  /** 从持久化存储恢复单条决定记录（含 pending 与终态历史）。 */
+  hydrate(record: DecisionRecord): void {
+    const copy: DecisionRecord = {
+      ...record,
+      scope: { ...record.scope },
+      actions: record.actions.map((action) => ({ ...action })),
+      presentation: record.presentation === null ? null : { ...record.presentation },
+      audit: { ...record.audit },
+      cause: { ...record.cause },
+      ...(record.resolution !== undefined ? { resolution: { ...record.resolution } } : {}),
+    }
+    this.records.set(copy.decisionId, copy)
+    if (TERMINAL.has(copy.state)) {
+      this.terminal.set(copy.decisionId, copy.state)
+      if (this.terminal.size > DECISION_TERMINAL_RECORD_LIMIT) {
+        const oldest = this.terminal.keys().next().value
+        if (oldest !== undefined) this.terminal.delete(oldest)
+      }
+      this.evictTerminalRecords()
+    } else {
+      this.terminal.delete(copy.decisionId)
+    }
+  }
+
   private requirePending(decisionId: string): DecisionRecord {
     const record = this.records.get(decisionId)
     if (record === undefined) throw new GinkoError('NOT_FOUND', `决定不存在：${decisionId}`)

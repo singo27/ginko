@@ -216,11 +216,47 @@ export function isProxyErrorCode(code: number, description = ''): boolean {
     code === -141 || // ERR_HTTPS_PROXY_TUNNEL_RESPONSE_REDIRECT
     code === -327 || // ERR_PAC_SCRIPT_FAILED
     code === -336 || // ERR_NO_SUPPORTED_PROXIES
-    code === -341 // ERR_UNEXPECTED_PROXY_AUTH
+    code === -341 || // ERR_UNEXPECTED_PROXY_AUTH
+    code === -364 // ERR_PROXY_HTTP_1_1_REQUIRED
   ) {
     return true
   }
-  return /ERR_(?:(?:MANDATORY_|HTTPS_|UNEXPECTED_)?PROXY|SOCKS|TUNNEL|PAC|NO_SUPPORTED_PROXIES)/i.test(description)
+  return /\bERR_[A-Z0-9_]*(?:PROXY|SOCKS|TUNNEL|PAC)[A-Z0-9_]*\b/i.test(description)
+}
+
+function classifyProxyFailureHint(code: number, description: string, failClosedActive: boolean): string {
+  if (failClosedActive || code === -131 || /MANDATORY_PROXY/i.test(description)) {
+    return '当前身份代理处于安全阻断（fail-closed）保护态，已禁止直连回退。'
+  }
+  if (code === -120 || code === -121 || /SOCKS/i.test(description)) {
+    return 'SOCKS 代理节点握手失败或目标主机不可达，请确认本地/远端 SOCKS5 服务端口在线。'
+  }
+  if (code === -111 || code === -141 || /TUNNEL/i.test(description)) {
+    return 'HTTPS 代理隧道建立失败，请检查代理服务器是否支持 CONNECT 隧道转发。'
+  }
+  if (code === -115 || code === -127 || code === -135 || code === -341 || /PROXY_AUTH/i.test(description)) {
+    return '代理节点要求身份认证或凭据被拒绝，请在身份代理设置中核对用户名与密码。'
+  }
+  return '代理服务器拒绝连接或网络不可达，请检查该身份绑定的代理节点地址与端口。'
+}
+
+function classifyErrorGuidance(code: number, description: string): string {
+  if (code === -106 || /INTERNET_DISCONNECTED/i.test(description)) {
+    return '本机当前无可用网络连接，请检查 Wi-Fi / 有线网络状态后重试。'
+  }
+  if (code === -105 || /NAME_NOT_RESOLVED/i.test(description)) {
+    return '无法解析该站点的域名，请确认网址拼写正确或检查 DNS / 代理配置。'
+  }
+  if (code === -118 || code === -7 || /TIMED_OUT/i.test(description)) {
+    return '目标站点响应超时，可能是网络链路拥塞或远端服务暂时不可达。'
+  }
+  if ((code <= -200 && code >= -299) || /CERT|SSL|TLS/i.test(description)) {
+    return 'TLS 证书或加密握手校验未通过，为保护当前身份凭据已中止连接。'
+  }
+  if (code === -102 || /CONNECTION_REFUSED/i.test(description)) {
+    return '目标主机主动拒绝了连接请求，请确认服务端口是否已启动。'
+  }
+  return '请确认目标网址可访问，或稍后点击「重试」重新加载。'
 }
 
 function classifyNetworkBadge(code: number, description: string): string {
@@ -273,21 +309,27 @@ export function renderErrorPage(params: URLSearchParams, options?: RenderStatusP
   const { html, rootDir } = readPageTemplate('error', options)
   const rawCode = (params.get('code') ?? '').slice(0, 32)
   const numericCode = Number(rawCode)
+  const safeNumericCode = Number.isFinite(numericCode) ? numericCode : 0
   const rawDescription = (params.get('description') ?? '页面加载失败').slice(0, 200)
   const failedUrl = (params.get('url') ?? '').slice(0, 2000)
-  const badge = escapeHtml(classifyNetworkBadge(Number.isFinite(numericCode) ? numericCode : 0, rawDescription))
+  const badge = escapeHtml(classifyNetworkBadge(safeNumericCode, rawDescription))
   const description = escapeHtml(rawDescription)
   const codeText = escapeHtml(rawCode)
+  const guidance = escapeHtml(classifyErrorGuidance(safeNumericCode, rawDescription))
   // 只有合法 http(s) 失败地址才给「重试」链接，避免错误页成为危险协议跳板。
   const actions = isHttpRetryUrl(failedUrl)
     ? `<div class="status-actions"><a class="action action-primary" href="${escapeHtml(failedUrl)}">重试</a></div>`
     : ''
+  const diagnosticParts = [
+    `<div class="status-guidance"><p class="status-guidance-title">排查建议</p><ul class="status-guidance-list"><li>${guidance}</li></ul></div>`,
+    ...(codeText === '' ? [] : [`<p class="status-meta">错误代码：${codeText}</p>`]),
+  ]
   const rendered = replaceSlots(html, {
     badge: `<span class="status-badge error-badge"><span class="status-badge-dot" aria-hidden="true"></span>${badge}</span>`,
     headline: '页面加载失败',
     description: `${description}${codeText === '' ? '' : `（${codeText}）`}`,
     'failed-url': renderFailedUrlSlot(failedUrl),
-    diagnostic: codeText === '' ? '' : `<p class="status-meta">错误代码：${codeText}</p>`,
+    diagnostic: diagnosticParts.join(''),
     actions,
   })
   return options?.inlineStyles === true ? inlineStylesheets(rendered, rootDir) : rendered
@@ -296,19 +338,31 @@ export function renderErrorPage(params: URLSearchParams, options?: RenderStatusP
 export function renderProxyBlockedPage(params: URLSearchParams, options?: RenderStatusPageOptions): string {
   const { html, rootDir } = readPageTemplate('proxy-blocked', options)
   const rawCode = (params.get('code') ?? '').slice(0, 32)
+  const numericCode = Number(rawCode)
+  const safeNumericCode = Number.isFinite(numericCode) ? numericCode : 0
   const rawDescription = (params.get('description') ?? '').slice(0, 200)
   const failedUrl = (params.get('url') ?? '').slice(0, 2000)
+  const rawIdentity = (params.get('identity') ?? '').trim().slice(0, 80)
+  const failClosedActive = params.get('blocked') === '1'
   const codeText = escapeHtml(rawCode)
   const descDetail =
     rawDescription === ''
       ? '当前身份配置的代理节点不可达或凭据不可用。为防止真实网络出口意外泄露，Ginko 已主动拦截本次请求，不会回退为本机直连。'
       : `当前身份代理不可用（${escapeHtml(rawDescription)}）。为防止真实网络出口泄露，Ginko 已主动拦截本次请求，不会回退为本机直连。`
+  const proxyHint = escapeHtml(classifyProxyFailureHint(safeNumericCode, rawDescription, failClosedActive))
+  const identityLine =
+    rawIdentity === '' ? '' : `<li>受保护身份：<strong>${escapeHtml(rawIdentity)}</strong>（独立网络分区隔离）</li>`
+  const guidanceBlock = `<div class="status-guidance"><p class="status-guidance-title">身份代理诊断与恢复指引</p><ul class="status-guidance-list">${identityLine}<li>${proxyHint}</li><li>前往「检查身份代理设置」核对代理主机、端口与认证凭据，修复后点击「重试连接」。</li></ul></div>`
+  const metaLine =
+    codeText === '' && rawDescription === ''
+      ? ''
+      : `<p class="status-meta">诊断代码：${codeText === '' ? escapeHtml(rawDescription) : `${codeText}${rawDescription === '' ? '' : ` · ${escapeHtml(rawDescription)}`}`}</p>`
   const retryLink = isHttpRetryUrl(failedUrl) ? `<a class="action" href="${escapeHtml(failedUrl)}">重试连接</a>` : ''
   const actions = `<div class="status-actions"><a class="action action-primary" href="ginko://identities">检查身份代理设置</a>${retryLink}</div>`
   const rendered = replaceSlots(html, {
     description: descDetail,
     'failed-url': renderFailedUrlSlot(failedUrl),
-    diagnostic: codeText === '' ? '' : `<p class="status-meta">诊断代码：${codeText}</p>`,
+    diagnostic: `${guidanceBlock}${metaLine}`,
     actions,
   })
   return options?.inlineStyles === true ? inlineStylesheets(rendered, rootDir) : rendered
