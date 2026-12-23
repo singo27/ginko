@@ -25,7 +25,8 @@ export default defineConfig(() => {
       emptyOutDir: false,
       target: 'node24',
       minify: false,
-      sourcemap: true,
+      sourcemap: process.env.GINKO_SOURCEMAP === '1',
+      reportCompressedSize: false,
       ssr: true,
       lib: {
         entry: { [target.name]: target.src },

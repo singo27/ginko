@@ -5,7 +5,6 @@ import type { Context } from '@ginko/cordis'
 import { sortSessionsForDisplay, type BrowserStore, type PermissionKind, type Session } from '@ginko/browser-core'
 import type { SessionSummary } from '@ginko/contracts'
 import type { TabLookup } from '@ginko/control-plane'
-import type { WebContents } from 'electron'
 import { safeOrigin } from './tab-summary'
 import type { FoundHostTab, LendRequestView, NeedsHumanItem, SessionHostService, SessionWriteGateInfo } from './types'
 
@@ -205,14 +204,9 @@ export async function openHumanTabInSessionOf(
 
 export function isControlledWebContentsOf(host: SessionHostService, webContentsId: number): boolean {
   for (const runtime of host.sessionRuntime.allRuntimes()) {
-    for (const entry of runtime.list()) {
-      let target: WebContents
-      try {
-        target = runtime.webContentsFor(entry.tabId)
-      } catch {
-        continue
-      }
-      if (target.id !== webContentsId) continue
+    for (const entry of runtime.entries.values()) {
+      const target = entry.view?.webContents ?? entry.osrWindow?.webContents
+      if (target === undefined || target.id !== webContentsId) continue
       if (entry.owner !== 'human') return true
       if (!host.tabs.has(entry.tabId)) return false
       const lend = host.tabs.get(entry.tabId).lend

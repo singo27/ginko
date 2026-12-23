@@ -41,14 +41,6 @@ export interface Logger {
   debug: (...args: any[]) => void
 }
 
-function neverThrow(fn: () => void) {
-  try {
-    fn()
-  } catch {
-    /* logger itself must never throw */
-  }
-}
-
 export class Logger {
   name!: string
   level?: number
@@ -63,6 +55,35 @@ export class Logger {
     private service: LoggerService,
   ) {
     Object.assign(this, options)
+    const metaKeys = options.meta ? Object.keys(options.meta) : []
+    const simpleFiberOnly = metaKeys.length === 1 && metaKeys[0] === 'fiber'
+    const metaFiber = simpleFiberOnly ? options.meta!.fiber : undefined
+    const emitSimple = (type: LoggerType, level: number, args: any[]) => {
+      const list = this.service._getExporterList()
+      const expLen = list.length
+      if (expLen === 0) {
+        ++this.service._snMessage
+        return
+      }
+      const sn = ++this.service._snMessage
+      const ts = Date.now()
+      let message: Message | undefined
+      for (let i = 0; i < expLen; i++) {
+        const exporter = list[i]!
+        const target = exporter.levels?.[this.name] ?? exporter.levels?.default ?? this.level ?? LoggerLevel.INFO
+        if (target < level) continue
+        if (message === undefined) {
+          if (simpleFiberOnly) {
+            message = { sn, ts, type, level, name: this.name, fiber: metaFiber, args }
+          } else if (this.meta) {
+            message = { sn, ts, type, level, name: this.name, ...this.meta, args }
+          } else {
+            message = { sn, ts, type, level, name: this.name, args }
+          }
+        }
+        exporter.export(message)
+      }
+    }
     const emitWithVisited = (type: LoggerType, level: number, args: any[], visited: WeakSet<object>) => {
       const first = args[0]
       if (args.length === 1 && first instanceof Error) {
@@ -83,20 +104,21 @@ export class Logger {
           if (emittedChild) return
         }
       }
-      const sn = ++this.service._snMessage
-      const ts = Date.now()
-      for (const exporter of this.service.exporters.values()) {
-        const target = exporter.levels?.[this.name] ?? exporter.levels?.default ?? this.level ?? LoggerLevel.INFO
-        if (target < level) continue
-        exporter.export({ sn, ts, type, level, name: this.name, ...this.meta, args })
-      }
+      emitSimple(type, level, args)
     }
     const make =
       (type: LoggerType, level: number) =>
-      (...args: any[]) =>
-        neverThrow(() => {
-          emitWithVisited(type, level, args, new WeakSet<object>())
-        })
+      (...args: any[]) => {
+        try {
+          if (args.length === 1 && typeof args[0] === 'object' && args[0] instanceof Error) {
+            emitWithVisited(type, level, args, new WeakSet<object>())
+          } else {
+            emitSimple(type, level, args)
+          }
+        } catch {
+          /* logger itself must never throw */
+        }
+      }
     this.error = make('error', LoggerLevel.ERROR)
     this.info = make('info', LoggerLevel.INFO)
     this.warn = make('warn', LoggerLevel.WARN)
@@ -114,11 +136,18 @@ export interface LoggerService {
 
 export class LoggerService {
   bufferSize = 1000
-  buffer: Message[] = []
+  declare buffer: Message[]
   ctx!: Context
   _snMessage = 0
   _snExporter = 0
   exporters = new Map<number, Exporter>()
+  private _exporterCache: Exporter[] | null = null
+  private _exporterCacheSize = -1
+  _ring: (Message | undefined)[] = []
+  _ringHead = 0
+  _ringLen = 0
+  _ringCap = 0
+  _materialized: Message[] | null = []
 
   constructor(ctx: Context) {
     const tracker: Tracker = { property: 'ctx', noShadow: true }
@@ -130,22 +159,90 @@ export class LoggerService {
     Object.assign(self, this)
     self.ctx = ctx
     defineProperty(self, symbols.tracker, tracker)
+    Object.defineProperty(self, 'buffer', {
+      enumerable: true,
+      configurable: true,
+      get() {
+        if (self._materialized !== null) return self._materialized
+        const out = new Array<Message>(self._ringLen)
+        const cap = self._ringCap
+        let idx = self._ringHead
+        for (let i = 0; i < self._ringLen; i++) {
+          out[i] = self._ring[idx]!
+          idx += 1
+          if (idx === cap) idx = 0
+        }
+        self._materialized = out
+        return out
+      },
+      set(next: Message[]) {
+        self._ring = next.slice()
+        self._ringHead = 0
+        self._ringLen = self._ring.length
+        self._ringCap = self._ring.length
+        self._materialized = next
+      },
+    })
     self.exporter({
       export: (message) => {
-        self.buffer.push(message)
-        const overflow = self.buffer.length - self.bufferSize
-        if (overflow === 1) self.buffer.shift()
-        else if (overflow > 1) self.buffer.splice(0, overflow)
+        const cap = Math.max(0, self.bufferSize | 0)
+        if (cap === 0) {
+          if (self._ringLen > 0) {
+            self._ring = []
+            self._ringHead = 0
+            self._ringLen = 0
+            self._ringCap = 0
+          }
+          self._materialized = []
+          return
+        }
+        if (self._ringCap !== cap) {
+          const prev = self.buffer
+          const keep = prev.length >= cap ? prev.slice(prev.length - (cap - 1)) : prev
+          self._ring = new Array<Message | undefined>(cap)
+          for (let i = 0; i < keep.length; i++) self._ring[i] = keep[i]
+          self._ringHead = 0
+          self._ringLen = keep.length
+          self._ringCap = cap
+        }
+        if (self._ringLen < cap) {
+          let tail = self._ringHead + self._ringLen
+          if (tail >= cap) tail -= cap
+          self._ring[tail] = message
+          self._ringLen += 1
+        } else {
+          self._ring[self._ringHead] = message
+          self._ringHead += 1
+          if (self._ringHead === cap) self._ringHead = 0
+        }
+        self._materialized = null
       },
     })
     return self
   }
 
+  _getExporterList(): Exporter[] {
+    if (this._exporterCache !== null && this._exporterCacheSize === this.exporters.size) {
+      return this._exporterCache
+    }
+    const list = [...this.exporters.values()]
+    this._exporterCache = list
+    this._exporterCacheSize = list.length
+    return list
+  }
+
   exporter(exporter: Exporter) {
-    return this.ctx.effect(() => {
-      const id = ++this._snExporter
-      this.exporters.set(id, exporter)
-      return () => this.exporters.delete(id)
+    const useCtx = this.ctx
+    const raw = ((this as unknown as Record<symbol, LoggerService | undefined>)[symbols.original] ??
+      this) as LoggerService
+    return useCtx.fiber._syncDisposer(() => {
+      const id = ++raw._snExporter
+      raw.exporters.set(id, exporter)
+      raw._exporterCache = null
+      return () => {
+        raw.exporters.delete(id)
+        raw._exporterCache = null
+      }
     }, 'ctx.logger.exporter()')
   }
 

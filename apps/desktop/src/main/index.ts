@@ -5,7 +5,7 @@ import { app, dialog, globalShortcut, ipcMain, protocol, session, type BrowserWi
 import { join } from 'node:path'
 import { monitorEventLoopDelay } from 'node:perf_hooks'
 import { IPC_HELLO_CHANNEL, IPC_INVOKE_CHANNEL, type ErrorPayloadView, type HelloPayload } from '@ginko/contracts'
-import { resolveAppVersion } from '../../scripts/resolve-app-version.mjs'
+import { readGitRefsStamp, resolveAppVersion } from '../../scripts/resolve-app-version.mjs'
 import { ChromeImporter } from '../adapters/electron/chrome-import'
 import { KeepaliveHost } from '../adapters/electron/keepalive-host'
 import { registerPluginIpcHandlers } from '../adapters/electron/plugin-ipc'
@@ -125,7 +125,19 @@ function resolveMcpHttpPortConfig(
 function resolveRuntimeAppVersion(): string {
   // 打包产物没有 .git；版本已在打包时写入 staging package.json。
   if (app.isPackaged) return app.getVersion()
-  return resolveAppVersion({ cwd: app.getAppPath(), fallback: app.getVersion() })
+  const appPath = app.getAppPath()
+  const bundledVersion = process.env.GINKO_BUNDLED_APP_VERSION
+  const bundledStamp = process.env.GINKO_BUNDLED_GIT_STAMP
+  if (
+    typeof bundledVersion === 'string' &&
+    bundledVersion !== '' &&
+    typeof bundledStamp === 'string' &&
+    bundledStamp !== '' &&
+    readGitRefsStamp(appPath) === bundledStamp
+  ) {
+    return bundledVersion
+  }
+  return resolveAppVersion({ cwd: appPath, fallback: app.getVersion() })
 }
 
 function resolveMcpDistFile(fileName: string): string {

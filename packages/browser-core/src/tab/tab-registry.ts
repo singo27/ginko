@@ -155,12 +155,41 @@ export type TabRegistryOptions = {
 
 // ── 内部工具 ──────────────────────────────────────────────────────────────
 
-function cloneTab(record: TabRecord): TabRecord {
-  return structuredClone(record)
+function cloneLend(lend: LendState): LendState {
+  const copy: LendState = {
+    status: lend.status,
+    clientId: lend.clientId,
+    lendGen: lend.lendGen,
+    allowedOrigins: lend.allowedOrigins.slice(),
+  }
+  if (lend.requestId !== undefined) copy.requestId = lend.requestId
+  if (lend.reason !== undefined) copy.reason = lend.reason
+  if (lend.requestedAt !== undefined) copy.requestedAt = lend.requestedAt
+  if (lend.approvedAt !== undefined) copy.approvedAt = lend.approvedAt
+  if (lend.expiresAt !== undefined) copy.expiresAt = lend.expiresAt
+  if (lend.lastClientSeenAt !== undefined) copy.lastClientSeenAt = lend.lastClientSeenAt
+  if (lend.lentOrigin !== undefined) copy.lentOrigin = lend.lentOrigin
+  return copy
 }
 
-function cloneLend(lend: LendState): LendState {
-  return structuredClone(lend)
+function cloneTab(record: TabRecord): TabRecord {
+  const copy: TabRecord = {
+    tabId: record.tabId,
+    sessionId: record.sessionId,
+    owner: record.owner === 'human' ? 'human' : { clientId: record.owner.clientId },
+    render: record.render,
+    mount: record.mount,
+    url: record.url,
+    title: record.title,
+    loading: record.loading,
+    crashed: record.crashed,
+  }
+  if (record.lend !== undefined) copy.lend = cloneLend(record.lend)
+  if (record.lease !== undefined) copy.lease = { ...record.lease }
+  if (record.lastReadBy !== undefined) {
+    copy.lastReadBy = { clientId: record.lastReadBy.clientId, at: record.lastReadBy.at }
+  }
+  return copy
 }
 
 function requireNonEmptyString(value: unknown, field: string): string {
@@ -212,9 +241,17 @@ export class TabRegistry {
   private readonly closedPositions = new Map<string, { sessionId: string; position: number }>()
   private readonly limits: Limits
   private readonly generateId: TabIdGenerator
-  private readonly onEvent: (event: TabRegistryEvent) => void
+  private readonly onEvent: ((event: TabRegistryEvent) => void) | null
   /** tabId -> 运行期标签记录（标签关闭即删除；客户端标签不持久化）。 */
   private readonly tabs = new Map<string, TabRecord>()
+  /** sessionId -> (tabId -> TabRecord) 二级索引，避免跨会话全量线性扫描。 */
+  private readonly tabsBySession = new Map<string, Map<string, TabRecord>>()
+  /** sessionId -> 当前可见标签计数（O(1) 容量门校验）。 */
+  private readonly visibleCountBySession = new Map<string, number>()
+  /** 全应用当前后台标签计数（O(1) 容量门校验）。 */
+  private backgroundTabCount = 0
+  /** 当前处于 `lend.status === 'suspended'` 的 tabId 集合（O(1) 空清扫）。 */
+  private readonly suspendedTabIds = new Set<string>()
   /**
    * tabId -> 最近一次借出代次。`lend` 在 returned / expired 后会清空，但代次必须跨
    * 借出周期单调递增，否则上一轮冻结的确认卡会在下一轮借出时「复活」。
@@ -227,7 +264,7 @@ export class TabRegistry {
     this.leases = options.leases
     this.limits = limitsWithOverrides(options.limits ?? {})
     this.generateId = options.idGenerator ?? ((prefix, now) => newId(prefix, now))
-    this.onEvent = options.onEvent ?? (() => {})
+    this.onEvent = options.onEvent ?? null
   }
 
   // ── 创建与查询 ───────────────────────────────────────────────────────────
@@ -265,8 +302,11 @@ export class TabRegistry {
     assertTabRecordInvariants(record)
     this.appendOpenRow(record)
     this.commit(record)
-    this.onEvent({ type: 'tab.opened', tab: cloneTab(record), combo: tabComboOf(record.owner, record.render) })
-    return cloneTab(record)
+    const out = cloneTab(record)
+    if (this.onEvent !== null) {
+      this.onEvent({ type: 'tab.opened', tab: cloneTab(record), combo: tabComboOf(record.owner, record.render) })
+    }
+    return out
   }
 
   /**
@@ -315,8 +355,11 @@ export class TabRegistry {
     }
     assertTabRecordInvariants(record)
     this.commit(record)
-    this.onEvent({ type: 'tab.opened', tab: cloneTab(record), combo: tabComboOf(record.owner, record.render) })
-    return cloneTab(record)
+    const out = cloneTab(record)
+    if (this.onEvent !== null) {
+      this.onEvent({ type: 'tab.opened', tab: cloneTab(record), combo: tabComboOf(record.owner, record.render) })
+    }
+    return out
   }
 
   /** 取标签快照；不存在抛 `NOT_FOUND`（壳层与 MCP 的 `tab_list` 都应先 list 再 get）。 */
@@ -331,9 +374,18 @@ export class TabRegistry {
 
   /** 全部标签快照（按创建顺序）；可按会话过滤。 */
   list(sessionId?: string): TabRecord[] {
-    const records = [...this.tabs.values()]
-    const filtered = sessionId === undefined ? records : records.filter((record) => record.sessionId === sessionId)
-    return filtered.map(cloneTab)
+    if (sessionId !== undefined) {
+      const bucket = this.tabsBySession.get(sessionId)
+      if (bucket === undefined || bucket.size === 0) return []
+      const out = new Array<TabRecord>(bucket.size)
+      let idx = 0
+      for (const record of bucket.values()) out[idx++] = cloneTab(record)
+      return out
+    }
+    const out = new Array<TabRecord>(this.tabs.size)
+    let idx = 0
+    for (const record of this.tabs.values()) out[idx++] = cloneTab(record)
+    return out
   }
 
   /** 某会话全部标签快照。 */
@@ -343,30 +395,31 @@ export class TabRegistry {
 
   /** 某会话当前在窗口内激活的可见标签（壳层标签条渲染 / Z-Order 恢复）。 */
   activeVisibleTabs(sessionId: string): TabRecord[] {
-    return [...this.tabs.values()]
-      .filter(
-        (record) =>
-          record.sessionId === sessionId && record.render === 'visible' && record.mount === 'active_in_window',
-      )
-      .map(cloneTab)
+    const bucket = this.tabsBySession.get(sessionId)
+    if (bucket === undefined || bucket.size === 0) return []
+    const out: TabRecord[] = []
+    for (const record of bucket.values()) {
+      if (record.render === 'visible' && record.mount === 'active_in_window') {
+        out.push(cloneTab(record))
+      }
+    }
+    return out
   }
 
   /** 离屏保活中的可见标签（切会话 / 切左轨期间仍在后台执行的借出 ① 与 ②）。 */
   parkedKeepaliveTabs(sessionId?: string): TabRecord[] {
-    return [...this.tabs.values()]
-      .filter(
-        (record) => record.mount === 'parked_keepalive' && (sessionId === undefined || record.sessionId === sessionId),
-      )
-      .map(cloneTab)
+    const source = sessionId !== undefined ? this.tabsBySession.get(sessionId)?.values() : this.tabs.values()
+    if (source === undefined) return []
+    const out: TabRecord[] = []
+    for (const record of source) {
+      if (record.mount === 'parked_keepalive') out.push(cloneTab(record))
+    }
+    return out
   }
 
   /** 当前某会话存活的可见标签数（① 人的标签 + ② 客户端可见标签，统管单会话容量）。 */
   countVisibleTabsInSession(sessionId: string): number {
-    let count = 0
-    for (const record of this.tabs.values()) {
-      if (record.sessionId === sessionId && record.render === 'visible') count += 1
-    }
-    return count
+    return this.visibleCountBySession.get(sessionId) ?? 0
   }
 
   private assertVisibleTabCapacity(sessionId: string): void {
@@ -384,11 +437,7 @@ export class TabRegistry {
 
   /** 当前全应用存活的后台标签数（容量诊断 / CAPACITY 详情）。 */
   countBackgroundTabs(): number {
-    let count = 0
-    for (const record of this.tabs.values()) {
-      if (record.render === 'background') count += 1
-    }
-    return count
+    return this.backgroundTabCount
   }
 
   /** 容量指标快照（壳层 / MCP 启动前自检）。 */
@@ -443,7 +492,7 @@ export class TabRegistry {
       const next: TabRecord = { ...record, mount: 'detached_idle' }
       this.commit(next)
       const tab = cloneTab(next)
-      this.onEvent({
+      this.onEvent?.({
         type: 'tab.taken_over',
         tab,
         previousOwnerClientId,
@@ -477,7 +526,7 @@ export class TabRegistry {
     this.appendOpenRow(next)
     this.commit(next)
     const tab = cloneTab(next)
-    this.onEvent({
+    this.onEvent?.({
       type: 'tab.taken_over',
       tab,
       previousOwnerClientId,
@@ -537,7 +586,7 @@ export class TabRegistry {
     const next: TabRecord = { ...record, lend }
     this.commit(next)
     const tab = cloneTab(next)
-    this.onEvent({ type: 'lend.requested', tab, lend: cloneLend(lend) })
+    this.onEvent?.({ type: 'lend.requested', tab, lend: cloneLend(lend) })
     return tab
   }
 
@@ -566,7 +615,7 @@ export class TabRegistry {
     const next: TabRecord = { ...record, lend: nextLend }
     this.commit(next)
     const tab = cloneTab(next)
-    this.onEvent({ type: 'lend.approved', tab, lend: cloneLend(nextLend) })
+    this.onEvent?.({ type: 'lend.approved', tab, lend: cloneLend(nextLend) })
     return tab
   }
 
@@ -600,7 +649,7 @@ export class TabRegistry {
     const next: TabRecord = { ...record, lend: nextLend }
     this.commit(next)
     const tab = cloneTab(next)
-    this.onEvent({ type: 'lend.suspended', tab, lend: cloneLend(nextLend) })
+    this.onEvent?.({ type: 'lend.suspended', tab, lend: cloneLend(nextLend) })
     return tab
   }
 
@@ -629,7 +678,7 @@ export class TabRegistry {
     const next: TabRecord = { ...record, lend: nextLend }
     this.commit(next)
     const tab = cloneTab(next)
-    this.onEvent({ type: 'lend.resumed', tab, lend: cloneLend(nextLend) })
+    this.onEvent?.({ type: 'lend.resumed', tab, lend: cloneLend(nextLend) })
     return tab
   }
 
@@ -658,7 +707,7 @@ export class TabRegistry {
     const next: TabRecord = { ...record, lend: nextLend }
     this.commit(next)
     const tab = cloneTab(next)
-    this.onEvent({ type: 'lend.reclaiming', tab, lend: cloneLend(nextLend) })
+    this.onEvent?.({ type: 'lend.reclaiming', tab, lend: cloneLend(nextLend) })
     return tab
   }
 
@@ -687,7 +736,7 @@ export class TabRegistry {
     delete next.lend
     this.commit(next)
     const tab = cloneTab(next)
-    this.onEvent({ type: 'lend.returned', tab, lend: cloneLend(returnedLend) })
+    this.onEvent?.({ type: 'lend.returned', tab, lend: cloneLend(returnedLend) })
     return tab
   }
 
@@ -696,9 +745,11 @@ export class TabRegistry {
    * （清空 lend）。返回本次转为 expired 的标签快照（壳层据此摘除条幅 / 更新收件箱）。
    */
   expireSuspended(now: number = this.clock.now()): TabRecord[] {
+    if (this.suspendedTabIds.size === 0) return []
     const due: string[] = []
-    for (const [tabId, record] of this.tabs) {
-      const lend = record.lend
+    for (const tabId of this.suspendedTabIds) {
+      const record = this.tabs.get(tabId)
+      const lend = record?.lend
       if (lend === undefined || lend.status !== 'suspended') continue
       if (lend.expiresAt === undefined || lend.expiresAt > now) continue
       due.push(tabId)
@@ -721,7 +772,7 @@ export class TabRegistry {
       delete next.lend
       this.commit(next)
       const tab = cloneTab(next)
-      this.onEvent({ type: 'lend.expired', tab, lend: cloneLend(expiredLend) })
+      this.onEvent?.({ type: 'lend.expired', tab, lend: cloneLend(expiredLend) })
       expired.push(tab)
     }
     return expired
@@ -754,7 +805,7 @@ export class TabRegistry {
     const next: TabRecord = { ...record, mount }
     this.commit(next)
     const tab = cloneTab(next)
-    this.onEvent({ type: 'tab.mount_changed', tab, from: record.mount, to: mount })
+    this.onEvent?.({ type: 'tab.mount_changed', tab, from: record.mount, to: mount })
     return tab
   }
 
@@ -825,9 +876,9 @@ export class TabRegistry {
       }
       recentlyClosedId = this.pushRecentlyClosed(record, now, closedFlags)
     }
-    this.tabs.delete(tabId)
+    this.removeTab(tabId)
     const combo = tabComboOf(record.owner, record.render)
-    this.onEvent({ type: 'tab.closed', tab: snapshot, combo, recentlyClosedId })
+    this.onEvent?.({ type: 'tab.closed', tab: snapshot, combo, recentlyClosedId })
     return {
       tabId,
       sessionId: record.sessionId,
@@ -854,10 +905,10 @@ export class TabRegistry {
       })
     }
     this.leases.revoke(tabId)
-    this.tabs.delete(tabId)
+    this.removeTab(tabId)
     const snapshot = cloneTab(record)
     const combo = tabComboOf(record.owner, record.render)
-    this.onEvent({ type: 'tab.closed', tab: snapshot, combo, recentlyClosedId: null })
+    this.onEvent?.({ type: 'tab.closed', tab: snapshot, combo, recentlyClosedId: null })
     return {
       tabId,
       sessionId: record.sessionId,
@@ -916,7 +967,7 @@ export class TabRegistry {
     this.store.replaceSessionTabsState(sessionId, [...renumbered, ...remainingClosed])
     this.commit(record)
     const tab = cloneTab(record)
-    this.onEvent({ type: 'tab.restored', tab, recentlyClosedId: last.id })
+    this.onEvent?.({ type: 'tab.restored', tab, recentlyClosedId: last.id })
     return tab
   }
 
@@ -941,10 +992,15 @@ export class TabRegistry {
    */
   listVisibleTo(viewer: string | 'human', sessionId: string): TabRecord[] {
     requireNonEmptyString(viewer, 'viewer')
-    return [...this.tabs.values()]
-      .filter((record) => record.sessionId === sessionId)
-      .filter((record) => viewer === 'human' || isHumanOwner(record.owner) || record.owner.clientId === viewer)
-      .map(cloneTab)
+    const bucket = this.tabsBySession.get(sessionId)
+    if (bucket === undefined || bucket.size === 0) return []
+    const out: TabRecord[] = []
+    for (const record of bucket.values()) {
+      if (viewer === 'human' || isHumanOwner(record.owner) || record.owner.clientId === viewer) {
+        out.push(cloneTab(record))
+      }
+    }
+    return out
   }
 
   /**
@@ -1008,9 +1064,11 @@ export class TabRegistry {
     }
     if (changed.length === 0) return cloneTab(record)
     this.commit(next)
-    if (isHumanOwner(next.owner)) this.syncOpenRow(next)
+    if (isHumanOwner(next.owner) && (next.url !== record.url || next.title !== record.title)) {
+      this.syncOpenRow(next)
+    }
     const tab = cloneTab(next)
-    this.onEvent({ type: 'tab.updated', tab, changed })
+    this.onEvent?.({ type: 'tab.updated', tab, changed })
     return tab
   }
 
@@ -1025,7 +1083,7 @@ export class TabRegistry {
     const next: TabRecord = { ...record, lastReadBy: { clientId, at: now } }
     this.commit(next)
     const tab = cloneTab(next)
-    this.onEvent({ type: 'tab.read', tab, clientId, at: now })
+    this.onEvent?.({ type: 'tab.read', tab, clientId, at: now })
     return tab
   }
 
@@ -1150,10 +1208,66 @@ export class TabRegistry {
     if (lendGen > previous) this.lastLendGenerations.set(tabId, lendGen)
   }
 
-  /** 统一提交：先校验领域不变量，再写内存态（所有状态变更的唯一入口）。 */
+  /** 统一提交：先校验领域不变量，再写内存态与二级索引（所有状态变更的唯一入口）。 */
   private commit(record: TabRecord): void {
     assertTabRecordInvariants(record)
     if (record.lend !== undefined) this.rememberLendGeneration(record.tabId, record.lend.lendGen)
+    const prev = this.tabs.get(record.tabId)
+    if (prev !== undefined) {
+      if (prev.render === 'background') {
+        this.backgroundTabCount -= 1
+      } else {
+        const prevCount = this.visibleCountBySession.get(prev.sessionId) ?? 0
+        if (prevCount <= 1) this.visibleCountBySession.delete(prev.sessionId)
+        else this.visibleCountBySession.set(prev.sessionId, prevCount - 1)
+      }
+      if (prev.sessionId !== record.sessionId) {
+        const prevBucket = this.tabsBySession.get(prev.sessionId)
+        if (prevBucket !== undefined) {
+          prevBucket.delete(record.tabId)
+          if (prevBucket.size === 0) this.tabsBySession.delete(prev.sessionId)
+        }
+      }
+      if (prev.lend?.status === 'suspended') {
+        this.suspendedTabIds.delete(record.tabId)
+      }
+    }
+
     this.tabs.set(record.tabId, record)
+    let bucket = this.tabsBySession.get(record.sessionId)
+    if (bucket === undefined) {
+      bucket = new Map()
+      this.tabsBySession.set(record.sessionId, bucket)
+    }
+    bucket.set(record.tabId, record)
+    if (record.render === 'background') {
+      this.backgroundTabCount += 1
+    } else {
+      this.visibleCountBySession.set(record.sessionId, (this.visibleCountBySession.get(record.sessionId) ?? 0) + 1)
+    }
+    if (record.lend?.status === 'suspended') {
+      this.suspendedTabIds.add(record.tabId)
+    }
+  }
+
+  private removeTab(tabId: string): void {
+    const prev = this.tabs.get(tabId)
+    if (prev === undefined) return
+    this.tabs.delete(tabId)
+    if (prev.render === 'background') {
+      this.backgroundTabCount -= 1
+    } else {
+      const prevCount = this.visibleCountBySession.get(prev.sessionId) ?? 0
+      if (prevCount <= 1) this.visibleCountBySession.delete(prev.sessionId)
+      else this.visibleCountBySession.set(prev.sessionId, prevCount - 1)
+    }
+    const bucket = this.tabsBySession.get(prev.sessionId)
+    if (bucket !== undefined) {
+      bucket.delete(tabId)
+      if (bucket.size === 0) this.tabsBySession.delete(prev.sessionId)
+    }
+    if (prev.lend?.status === 'suspended') {
+      this.suspendedTabIds.delete(tabId)
+    }
   }
 }

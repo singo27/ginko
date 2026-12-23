@@ -6,18 +6,41 @@
  * main / preload / shield / plugin-preload 分四次单入口构建：Electron 沙箱 preload 不支持共享 chunk
  * （详见 `vite.main.config.ts` 头部说明）。
  *
- * 用法：仓库根 `pnpm run build`（或本目录 `node scripts/build.mjs`）
+ * 用法：仓库根 `pnpm run build`（或本目录 `node scripts/build.mjs [--only=...] [--no-cache]`）
  */
 import { fork } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs'
 import { builtinModules } from 'node:module'
 import { availableParallelism } from 'node:os'
-import { dirname, join } from 'node:path'
+import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { build } from 'vite'
+import { APP_VERSION_FALLBACK, readGitRefsStamp, resolveAppVersion } from './resolve-app-version.mjs'
+
+let cachedViteBuild = null
+async function loadViteBuild() {
+  if (cachedViteBuild === null) {
+    const mod = await import('vite')
+    cachedViteBuild = mod.build
+  }
+  return cachedViteBuild
+}
 
 const scriptPath = fileURLToPath(import.meta.url)
 const repoRoot = join(dirname(scriptPath), '..')
+const monorepoRoot = resolve(repoRoot, '..', '..')
+const cacheDir = join(repoRoot, 'node_modules', '.cache', 'ginko-desktop-build')
+const cacheManifestPath = join(cacheDir, 'manifest-v1.json')
 const isWorkerProcess = process.argv.includes('--build-worker')
 if (!isWorkerProcess) {
   process.chdir(repoRoot)
@@ -30,6 +53,8 @@ const NODE_BUILTINS = new Set([...builtinModules, ...builtinModules.map((name) =
 const REQUIRED_ELECTRON_BUNDLES = ['main.cjs', 'preload.cjs', 'shield.cjs', 'plugin-preload.cjs', 'probe.cjs']
 /** `dist/mcp` 下必须齐全的 2 个零外部依赖 CJS 产物。 */
 const REQUIRED_MCP_BUNDLES = ['ginko-mcp.cjs', 'ginko-cli.cjs']
+
+const IGNORED_TREE_NAMES = new Set(['node_modules', 'dist', '.git', 'test-results', '.cache'])
 
 /**
  * 发布阻断守卫：打包 staging 不带 node_modules，任何被 Vite 外部化的运行时依赖
@@ -79,25 +104,239 @@ function assertSelfContainedMcpBundles() {
 
 /**
  * 9 个输出互不重叠的 Vite 构建入口，按长耗时优先排列以压低并行尾延迟：
- * - `dist/electron/*.cjs` 的 5 个单文件产物（`emptyOutDir: false`）共用预先清空并建好的目录；
+ * - `dist/electron/*.cjs` 的 5 个单文件产物（`emptyOutDir: false`）共用目录；
  * - `dist/shell`、`dist/pages` 独占目录；`dist/mcp` 产出 `ginko-mcp.cjs` 与 `ginko-cli.cjs`。
  */
 const BUILD_JOBS = [
-  { id: 'shell', label: 'shell renderer', configFile: 'vite.shell.config.ts' },
-  { id: 'main', label: 'main', configFile: 'vite.main.config.ts', mainEntry: 'main' },
-  { id: 'probe', label: 'page probe (sandboxed preload, single-file CJS)', configFile: 'vite.probe.config.ts' },
-  { id: 'pages', label: 'internal browser pages', configFile: 'vite.pages.config.ts' },
-  { id: 'preload', label: 'preload', configFile: 'vite.main.config.ts', mainEntry: 'preload' },
-  { id: 'shield', label: 'shield', configFile: 'vite.main.config.ts', mainEntry: 'shield' },
+  {
+    id: 'shell',
+    label: 'shell renderer',
+    configFile: 'vite.shell.config.ts',
+    inputs: ['vite.shell.config.ts', 'tsconfig.shell.json', 'src/shell', '../../packages/contracts'],
+    outputDir: 'dist/shell',
+  },
+  {
+    id: 'main',
+    label: 'main',
+    configFile: 'vite.main.config.ts',
+    mainEntry: 'main',
+    includeVersionMeta: true,
+    inputs: [
+      'vite.main.config.ts',
+      'tsconfig.main.json',
+      'src/main',
+      'src/adapters',
+      'src/mcp',
+      'src/pages',
+      '../../packages/contracts',
+      '../../packages/cordis',
+      '../../packages/browser-core',
+      '../../packages/control-plane',
+    ],
+    outputBase: 'dist/electron/main.cjs',
+  },
+  {
+    id: 'probe',
+    label: 'page probe (sandboxed preload, single-file CJS)',
+    configFile: 'vite.probe.config.ts',
+    inputs: ['vite.probe.config.ts', 'tsconfig.main.json', 'src/probe', '../../packages/contracts'],
+    outputBase: 'dist/electron/probe.cjs',
+  },
+  {
+    id: 'pages',
+    label: 'internal browser pages',
+    configFile: 'vite.pages.config.ts',
+    inputs: ['vite.pages.config.ts', 'tsconfig.pages.json', 'src/pages'],
+    outputDir: 'dist/pages',
+  },
+  {
+    id: 'preload',
+    label: 'preload',
+    configFile: 'vite.main.config.ts',
+    mainEntry: 'preload',
+    inputs: ['vite.main.config.ts', 'tsconfig.main.json', 'src/preload', '../../packages/contracts'],
+    outputBase: 'dist/electron/preload.cjs',
+  },
+  {
+    id: 'shield',
+    label: 'shield',
+    configFile: 'vite.main.config.ts',
+    mainEntry: 'shield',
+    inputs: ['vite.main.config.ts', 'tsconfig.main.json', 'src/preload', '../../packages/contracts'],
+    outputBase: 'dist/electron/shield.cjs',
+  },
   {
     id: 'plugin-preload',
     label: 'plugin-preload (sandboxed preload, single-file CJS)',
     configFile: 'vite.main.config.ts',
     mainEntry: 'plugin-preload',
+    inputs: ['vite.main.config.ts', 'tsconfig.main.json', 'src/preload', '../../packages/contracts'],
+    outputBase: 'dist/electron/plugin-preload.cjs',
   },
-  { id: 'mcp', label: 'ginko-mcp thin bridge', configFile: 'vite.mcp.config.ts', mcpEntry: 'mcp' },
-  { id: 'cli', label: 'ginko CLI', configFile: 'vite.mcp.config.ts', mcpEntry: 'cli' },
+  {
+    id: 'mcp',
+    label: 'ginko-mcp thin bridge',
+    configFile: 'vite.mcp.config.ts',
+    mcpEntry: 'mcp',
+    inputs: ['vite.mcp.config.ts', 'tsconfig.main.json', 'src/mcp', '../../packages/contracts'],
+    outputBase: 'dist/mcp/ginko-mcp.cjs',
+  },
+  {
+    id: 'cli',
+    label: 'ginko CLI',
+    configFile: 'vite.mcp.config.ts',
+    mcpEntry: 'cli',
+    inputs: ['vite.mcp.config.ts', 'tsconfig.main.json', 'src/mcp', '../../packages/contracts'],
+    outputBase: 'dist/mcp/ginko-cli.cjs',
+  },
 ]
+
+function hashFileBytes(absPath) {
+  return createHash('sha256').update(readFileSync(absPath)).digest('hex')
+}
+
+function hashInputPath(relToDesktop, memo) {
+  const cached = memo.get(relToDesktop)
+  if (cached !== undefined) return cached
+  const abs = resolve(repoRoot, relToDesktop)
+  if (!existsSync(abs)) {
+    memo.set(relToDesktop, 'missing')
+    return 'missing'
+  }
+  const st = statSync(abs)
+  if (st.isFile()) {
+    const digest = `f:${hashFileBytes(abs)}`
+    memo.set(relToDesktop, digest)
+    return digest
+  }
+  const hasher = createHash('sha256')
+  const walk = (dir) => {
+    const entries = readdirSync(dir, { withFileTypes: true }).sort((a, b) =>
+      a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
+    )
+    for (const entry of entries) {
+      if (IGNORED_TREE_NAMES.has(entry.name) || entry.name.endsWith('.tsbuildinfo')) continue
+      const childAbs = join(dir, entry.name)
+      const childRel = relative(abs, childAbs).replaceAll('\\', '/')
+      if (entry.isDirectory()) {
+        hasher.update(`d:${childRel}\0`)
+        walk(childAbs)
+      } else if (entry.isFile()) {
+        hasher.update(`f:${childRel}\0`)
+        hasher.update(readFileSync(childAbs))
+        hasher.update('\0')
+      }
+    }
+  }
+  walk(abs)
+  const digest = `d:${hasher.digest('hex')}`
+  memo.set(relToDesktop, digest)
+  return digest
+}
+
+function collectJobOutputs(job, sourcemapEnabled) {
+  if (job.outputBase !== undefined) {
+    const files = [job.outputBase]
+    if (sourcemapEnabled) files.push(`${job.outputBase}.map`)
+    const out = {}
+    for (const rel of files) {
+      const abs = join(repoRoot, rel)
+      if (!existsSync(abs)) return null
+      out[rel] = hashFileBytes(abs)
+    }
+    return out
+  }
+  if (job.outputDir !== undefined) {
+    const absDir = join(repoRoot, job.outputDir)
+    if (!existsSync(absDir)) return null
+    const out = {}
+    const walk = (dir) => {
+      const entries = readdirSync(dir, { withFileTypes: true }).sort((a, b) =>
+        a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
+      )
+      for (const entry of entries) {
+        const childAbs = join(dir, entry.name)
+        if (entry.isDirectory()) walk(childAbs)
+        else if (entry.isFile()) {
+          const rel = relative(repoRoot, childAbs).replaceAll('\\', '/')
+          out[rel] = hashFileBytes(childAbs)
+        }
+      }
+    }
+    walk(absDir)
+    return Object.keys(out).length > 0 ? out : null
+  }
+  return null
+}
+
+function outputsMatchRecorded(currentOutputs, recordedOutputs) {
+  if (currentOutputs === null || recordedOutputs === undefined || recordedOutputs === null) return false
+  const currentKeys = Object.keys(currentOutputs)
+  const recordedKeys = Object.keys(recordedOutputs)
+  if (currentKeys.length !== recordedKeys.length) return false
+  for (const key of currentKeys) {
+    if (currentOutputs[key] !== recordedOutputs[key]) return false
+  }
+  return true
+}
+
+function loadCacheManifest() {
+  try {
+    if (!existsSync(cacheManifestPath)) return { jobs: {} }
+    const parsed = JSON.parse(readFileSync(cacheManifestPath, 'utf8'))
+    if (typeof parsed === 'object' && parsed !== null && typeof parsed.jobs === 'object' && parsed.jobs !== null) {
+      return parsed
+    }
+  } catch {
+    // 缓存清单损坏时安全退回全量构建
+  }
+  return { jobs: {} }
+}
+
+function saveCacheManifest(manifest) {
+  try {
+    mkdirSync(cacheDir, { recursive: true })
+    const tmp = `${cacheManifestPath}.${process.pid}.tmp`
+    writeFileSync(tmp, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8')
+    rmSync(cacheManifestPath, { force: true })
+    copyFileSync(tmp, cacheManifestPath)
+    rmSync(tmp, { force: true })
+  } catch {
+    // 缓存写入失败不阻断构建产物本身
+  }
+}
+
+function computeGlobalBuildHash(memo) {
+  const globalFiles = [
+    'scripts/build.mjs',
+    'scripts/resolve-app-version.mjs',
+    'package.json',
+    'tsconfig.json',
+    '../../package.json',
+    '../../pnpm-lock.yaml',
+    '../../tsconfig.base.json',
+  ]
+  const hasher = createHash('sha256')
+  hasher.update(`node:${process.version}|sourcemap:${process.env.GINKO_SOURCEMAP === '1' ? '1' : '0'}\0`)
+  for (const rel of globalFiles) {
+    const abs = resolve(repoRoot, rel)
+    const norm = relative(monorepoRoot, abs).replaceAll('\\', '/')
+    hasher.update(`${norm}=${hashInputPath(rel, memo)}\0`)
+  }
+  return hasher.digest('hex')
+}
+
+function computeJobInputHash(job, globalHash, memo, versionMeta) {
+  const hasher = createHash('sha256')
+  hasher.update(`job:${job.id}|global:${globalHash}\0`)
+  if (job.includeVersionMeta === true) {
+    hasher.update(`versionMeta:${versionMeta}\0`)
+  }
+  for (const rel of job.inputs) {
+    hasher.update(`${rel}=${hashInputPath(rel, memo)}\0`)
+  }
+  return hasher.digest('hex')
+}
 
 /** 解析可选 `--only=main,pages` 增量构建过滤参数（未传则返回 null，表示全量构建）。 */
 function parseOnlyJobs(argv) {
@@ -132,8 +371,9 @@ async function runSingleBuildJob(job) {
   } else {
     delete process.env.GINKO_MCP_ENTRY
   }
+  const viteBuild = await loadViteBuild()
   const jobStartedAt = Date.now()
-  await build({
+  await viteBuild({
     configFile: join(repoRoot, job.configFile),
     logLevel: 'warn',
   })
@@ -141,7 +381,8 @@ async function runSingleBuildJob(job) {
 }
 
 async function runBuildJobsParallel(jobs) {
-  // 4 个长驻构建子进程足以饱和重入口（shell / main / probe）并复用热 Vite 实例消化短入口，避免 9 份 Vite 冷加载争抢 CPU。
+  if (jobs.length === 0) return
+  // 单任务增量重编直接在当前进程执行（零 fork 开销）；多任务用最多 4 个独立子进程并行隔离 V8 主线程（Vue SFC / Rollup AST 均为单线程 JS）。
   const concurrency = Math.min(jobs.length, 4, Math.max(1, availableParallelism()))
   if (concurrency <= 1) {
     for (const job of jobs) {
@@ -154,7 +395,7 @@ async function runBuildJobsParallel(jobs) {
 
   let nextIndex = 0
   const workers = new Set()
-  await new Promise((resolve, reject) => {
+  await new Promise((resolvePromise, rejectPromise) => {
     let settled = false
     let completed = 0
 
@@ -164,7 +405,7 @@ async function runBuildJobsParallel(jobs) {
       for (const worker of workers) {
         worker.kill()
       }
-      reject(error)
+      rejectPromise(error)
     }
 
     const assignNext = (worker) => {
@@ -172,16 +413,23 @@ async function runBuildJobsParallel(jobs) {
       const job = jobs[nextIndex]
       nextIndex += 1
       if (job === undefined) {
-        worker.send({ type: 'stop' })
+        if (worker.connected) worker.send({ type: 'stop' })
         return
       }
       console.log(`[build] ${job.label} ...`)
-      worker.send({ type: 'run', job })
+      worker.send({
+        type: 'run',
+        job: {
+          id: job.id,
+          label: job.label,
+          configFile: job.configFile,
+          mainEntry: job.mainEntry,
+          mcpEntry: job.mcpEntry,
+        },
+      })
     }
 
     for (let i = 0; i < concurrency; i += 1) {
-      // 使用独立子进程而非 worker_threads：Vite / Rollup / Tailwind 原生插件（如 macOS fsevents.node）
-      // 在同一进程多 isolate 卸载时存在 N-API 断言冲突，独立子进程可彻底隔离且充分利用多核。
       const worker = fork(scriptPath, ['--build-worker'], { cwd: repoRoot })
       workers.add(worker)
       worker.on('message', (msg) => {
@@ -194,7 +442,7 @@ async function runBuildJobsParallel(jobs) {
             for (const active of workers) {
               if (active.connected) active.send({ type: 'stop' })
             }
-            resolve()
+            resolvePromise()
             return
           }
           assignNext(worker)
@@ -235,28 +483,95 @@ async function runWorkerLoop() {
   })
 }
 
+function pruneUnexpectedBundleFiles(dirPath, allowedNames) {
+  if (!existsSync(dirPath)) return
+  for (const name of readdirSync(dirPath)) {
+    if (!allowedNames.has(name)) {
+      rmSync(join(dirPath, name), { recursive: true, force: true })
+    }
+  }
+}
+
+function touchIfExists(absPath, nowSec) {
+  if (!existsSync(absPath)) return
+  try {
+    utimesSync(absPath, nowSec, nowSec)
+  } catch {
+    // 只读文件系统下忽略时间戳刷新失败
+  }
+}
+
 async function main() {
   const startedAt = Date.now()
-  const onlyJobs = parseOnlyJobs(process.argv.slice(2))
+  const rawArgs = process.argv.slice(2)
+  const noCache = rawArgs.includes('--no-cache') || rawArgs.includes('--force') || process.env.GINKO_NO_CACHE === '1'
+  const sourcemapEnabled = process.env.GINKO_SOURCEMAP === '1'
+  const onlyJobs = parseOnlyJobs(rawArgs)
   const jobs = onlyJobs ?? BUILD_JOBS
   const isPartial = onlyJobs !== null
-  const builtIds = new Set(jobs.map((job) => job.id))
+  const selectedIds = new Set(jobs.map((job) => job.id))
 
-  // 全量构建清空 dist/electron 与 dist/mcp 后预建目录；`--only=` 增量构建保留其它兄弟产物只覆盖目标入口。
   const electronOutDir = join(repoRoot, 'dist', 'electron')
   const mcpOutDir = join(repoRoot, 'dist', 'mcp')
   const legacyCompanionsOutDir = join(repoRoot, 'dist', 'companions')
   if (!isPartial) {
-    rmSync(electronOutDir, { recursive: true, force: true })
-    rmSync(mcpOutDir, { recursive: true, force: true })
     rmSync(legacyCompanionsOutDir, { recursive: true, force: true })
+    const allowedElectron = new Set(
+      REQUIRED_ELECTRON_BUNDLES.flatMap((name) => (sourcemapEnabled ? [name, `${name}.map`] : [name])),
+    )
+    const allowedMcp = new Set(
+      REQUIRED_MCP_BUNDLES.flatMap((name) => (sourcemapEnabled ? [name, `${name}.map`] : [name])),
+    )
+    if (noCache) {
+      rmSync(electronOutDir, { recursive: true, force: true })
+      rmSync(mcpOutDir, { recursive: true, force: true })
+    } else {
+      pruneUnexpectedBundleFiles(electronOutDir, allowedElectron)
+      pruneUnexpectedBundleFiles(mcpOutDir, allowedMcp)
+    }
   }
   mkdirSync(electronOutDir, { recursive: true })
   mkdirSync(mcpOutDir, { recursive: true })
 
-  await runBuildJobsParallel(jobs)
+  const hashMemo = new Map()
+  const globalHash = computeGlobalBuildHash(hashMemo)
+  const gitStamp = readGitRefsStamp(repoRoot)
+  const versionMeta = gitStamp ?? resolveAppVersion({ cwd: repoRoot, fallback: APP_VERSION_FALLBACK })
+  const manifest = noCache ? { jobs: {} } : loadCacheManifest()
 
-  if (!isPartial || builtIds.has('pages')) {
+  const inputHashByJob = new Map()
+  const jobsToRun = []
+  let cachedCount = 0
+
+  for (const job of jobs) {
+    const inputHash = computeJobInputHash(job, globalHash, hashMemo, versionMeta)
+    inputHashByJob.set(job.id, inputHash)
+    if (!noCache) {
+      const recorded = manifest.jobs[job.id]
+      if (recorded?.inputHash === inputHash) {
+        const currentOutputs = collectJobOutputs(job, sourcemapEnabled)
+        if (outputsMatchRecorded(currentOutputs, recorded.outputs)) {
+          cachedCount += 1
+          continue
+        }
+      }
+    }
+    if (job.outputBase !== undefined) {
+      rmSync(join(repoRoot, job.outputBase), { force: true })
+      rmSync(join(repoRoot, `${job.outputBase}.map`), { force: true })
+    }
+    jobsToRun.push(job)
+  }
+
+  if (cachedCount > 0 && jobsToRun.length > 0) {
+    console.log(`[build] cache hit for ${cachedCount}/${jobs.length} unchanged bundles; rebuilding ${jobsToRun.length}`)
+  } else if (cachedCount === jobs.length) {
+    console.log(`[build] ✓ all ${jobs.length} bundles up-to-date (input+output SHA-256 verified)`)
+  }
+
+  await runBuildJobsParallel(jobsToRun)
+
+  if (!isPartial || selectedIds.has('pages')) {
     for (const page of ['start', 'error', 'proxy-blocked', 'crash']) {
       if (!existsSync(join(repoRoot, 'dist', 'pages', page, 'index.html'))) {
         throw new Error(`[build] 缺少内置页产物 dist/pages/${page}/index.html`)
@@ -271,16 +586,20 @@ async function main() {
       throw new Error('[build] 缺少内置页样式产物 dist/pages/assets/*.css')
     }
   }
-  const touchesElectronBundle = ['main', 'preload', 'shield', 'plugin-preload', 'probe'].some((id) => builtIds.has(id))
+  const touchesElectronBundle = ['main', 'preload', 'shield', 'plugin-preload', 'probe'].some((id) =>
+    selectedIds.has(id),
+  )
   if (!isPartial || touchesElectronBundle) {
     assertSelfContainedBundles()
   }
-  const touchesMcpBundle = ['mcp', 'cli'].some((id) => builtIds.has(id))
-  if (!isPartial || (builtIds.has('mcp') && builtIds.has('cli'))) {
+  const touchesMcpBundle = ['mcp', 'cli'].some((id) => selectedIds.has(id))
+  if (!isPartial || (selectedIds.has('mcp') && selectedIds.has('cli'))) {
     assertSelfContainedMcpBundles()
   } else if (touchesMcpBundle) {
-    // 增量仅构建单入口时仅校验本次产出的文件
-    for (const entry of [builtIds.has('mcp') ? 'ginko-mcp.cjs' : null, builtIds.has('cli') ? 'ginko-cli.cjs' : null]) {
+    for (const entry of [
+      selectedIds.has('mcp') ? 'ginko-mcp.cjs' : null,
+      selectedIds.has('cli') ? 'ginko-cli.cjs' : null,
+    ]) {
       if (entry === null) continue
       const source = readFileSync(join(repoRoot, 'dist', 'mcp', entry), 'utf8')
       for (const match of source.matchAll(/\brequire\("([^"]+)"\)/g)) {
@@ -293,9 +612,30 @@ async function main() {
   if (!isPartial) {
     mkdirSync(join(repoRoot, 'dist', 'build'), { recursive: true })
     for (const asset of ['icon.png', 'tray-icon.png', 'tray-iconTemplate.png', 'tray-iconTemplate@2x.png']) {
-      copyFileSync(join(repoRoot, 'build', asset), join(repoRoot, 'dist', 'build', asset))
+      const srcAsset = join(repoRoot, 'build', asset)
+      const destAsset = join(repoRoot, 'dist', 'build', asset)
+      if (!existsSync(destAsset) || statSync(srcAsset).size !== statSync(destAsset).size) {
+        copyFileSync(srcAsset, destAsset)
+      }
     }
+    // 同步核心入口 mtime，确保 m1-check.mjs 的 dist 新鲜度守卫在增量跳过未改动壳层/主进程时依然准确反映本次构建校验时刻。
+    const nowSec = Date.now() / 1000
+    touchIfExists(join(repoRoot, 'dist', 'electron', 'main.cjs'), nowSec)
+    touchIfExists(join(repoRoot, 'dist', 'shell', 'index.html'), nowSec)
   }
+
+  if (jobsToRun.length > 0) {
+    const nextManifest = noCache ? loadCacheManifest() : manifest
+    for (const job of jobsToRun) {
+      const outputs = collectJobOutputs(job, sourcemapEnabled)
+      const inputHash = inputHashByJob.get(job.id)
+      if (outputs !== null && inputHash !== undefined) {
+        nextManifest.jobs[job.id] = { inputHash, outputs }
+      }
+    }
+    saveCacheManifest(nextManifest)
+  }
+
   console.log(`[build] done in ${Date.now() - startedAt}ms`)
 }
 

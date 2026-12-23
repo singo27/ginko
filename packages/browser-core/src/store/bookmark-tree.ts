@@ -6,17 +6,53 @@
  */
 import type { BookmarkNode, BookmarkRecord, BookmarkTarget } from './types'
 
-function pathOf(node: BookmarkNode, byId: ReadonlyMap<string, BookmarkNode>): string[] {
-  const parts: string[] = []
-  let current: BookmarkNode | undefined = node
-  const seen = new Set<string>()
-  while (current !== undefined && !seen.has(current.id)) {
-    seen.add(current.id)
-    if (current.kind === 'folder') parts.unshift(current.title)
-    current = current.parentId === '' ? undefined : byId.get(current.parentId)
+function buildFolderString(
+  parentId: string,
+  root: BookmarkNode['root'],
+  lookupNode: (id: string) => BookmarkNode | undefined,
+): string {
+  if (parentId === '') {
+    return root === 'other' ? '其他书签' : ''
   }
-  if (node.root === 'other') parts.unshift('其他书签')
-  return parts
+  const parts: string[] = []
+  let current = lookupNode(parentId)
+  let steps = 0
+  let seen: Set<string> | null = null
+  while (current !== undefined) {
+    if (steps >= 8) {
+      if (seen === null) seen = new Set<string>()
+      if (seen.has(current.id)) break
+      seen.add(current.id)
+    }
+    steps += 1
+    if (current.kind === 'folder') {
+      const raw = current.title
+      const trimmed =
+        raw.length > 0 && (raw.charCodeAt(0) <= 32 || raw.charCodeAt(raw.length - 1) <= 32) ? raw.trim() : raw
+      if (trimmed !== '') parts.push(trimmed)
+    }
+    current = current.parentId === '' ? undefined : lookupNode(current.parentId)
+  }
+  if (parts.length === 0) {
+    return root === 'other' ? '其他书签' : ''
+  }
+  if (parts.length === 1) {
+    return root === 'other' ? `其他书签/${parts[0]!}` : parts[0]!
+  }
+  parts.reverse()
+  const joined = parts.join('/')
+  return root === 'other' ? `其他书签/${joined}` : joined
+}
+
+type ParentFolderSlot = {
+  folder: string
+  bucket: BookmarkRecord[]
+}
+
+function compareWithinFolder(left: BookmarkRecord, right: BookmarkRecord): number {
+  if (left.position !== right.position) return left.position - right.position
+  if (left.createdAt !== right.createdAt) return left.createdAt - right.createdAt
+  return left.id < right.id ? -1 : left.id > right.id ? 1 : 0
 }
 
 /** 把树节点转换为按 folder → position 排序的扁平行（只保留 url 节点）。 */
@@ -24,41 +60,120 @@ export function flattenBookmarkNodes(
   nodes: readonly BookmarkNode[],
   target?: string | BookmarkTarget,
 ): BookmarkRecord[] {
-  const byId = new Map(nodes.map((node) => [node.id, node]))
+  const len = nodes.length
+  if (len === 0) return []
+
+  let byId: Map<string, BookmarkNode> | null = null
+  let fullByIdBuilt = false
+  const lookupNode = (id: string): BookmarkNode | undefined => {
+    if (byId === null) {
+      byId = new Map<string, BookmarkNode>()
+      for (let i = 0; i < len; i += 1) {
+        const n = nodes[i]!
+        if (n.kind === 'folder') byId.set(n.id, n)
+      }
+    }
+    const hit = byId.get(id)
+    if (hit !== undefined || fullByIdBuilt) return hit
+    fullByIdBuilt = true
+    for (let i = 0; i < len; i += 1) {
+      const n = nodes[i]!
+      if (!byId.has(n.id)) byId.set(n.id, n)
+    }
+    return byId.get(id)
+  }
+
   const resolvedTarget: BookmarkTarget | undefined =
     target === undefined ? undefined : typeof target === 'string' ? { scope: 'session', sessionId: target } : target
-  const records: BookmarkRecord[] = []
-  for (const node of nodes) {
+  const wantGlobal = resolvedTarget?.scope === 'global'
+  const wantSessionId = resolvedTarget?.scope === 'session' ? resolvedTarget.sessionId : null
+
+  const toolbarSlots = new Map<string, ParentFolderSlot>()
+  const otherSlots = new Map<string, ParentFolderSlot>()
+  const bucketsByFolder = new Map<string, BookmarkRecord[]>()
+  let lastParentId: string | null = null
+  let lastRoot: BookmarkNode['root'] | null = null
+  let lastSlot: ParentFolderSlot | null = null
+  let totalRecords = 0
+
+  for (let i = 0; i < len; i += 1) {
+    const node = nodes[i]!
     if (node.kind !== 'url' || node.url === null) continue
     if (resolvedTarget !== undefined) {
-      if (resolvedTarget.scope === 'global') {
+      if (wantGlobal) {
         if (node.scope !== 'global') continue
-      } else if (node.scope !== 'session' || node.sessionId !== resolvedTarget.sessionId) {
+      } else if (node.scope !== 'session' || node.sessionId !== wantSessionId) {
         continue
       }
     }
-    const folder = pathOf(node, byId)
-      .map((part) => part.trim())
-      .filter((part) => part !== '')
-      .join('/')
-    records.push({
+
+    let slot: ParentFolderSlot | undefined
+    if (node.parentId === lastParentId && node.root === lastRoot && lastSlot !== null) {
+      slot = lastSlot
+    } else {
+      const slotMap = node.root === 'other' ? otherSlots : toolbarSlots
+      slot = slotMap.get(node.parentId)
+      if (slot === undefined) {
+        const folder = buildFolderString(node.parentId, node.root, lookupNode)
+        let bucket = bucketsByFolder.get(folder)
+        if (bucket === undefined) {
+          bucket = []
+          bucketsByFolder.set(folder, bucket)
+        }
+        slot = { folder, bucket }
+        slotMap.set(node.parentId, slot)
+      }
+      lastParentId = node.parentId
+      lastRoot = node.root
+      lastSlot = slot
+    }
+
+    slot.bucket.push({
       id: node.id,
       scope: node.scope,
       sessionId: node.sessionId,
-      folder,
+      folder: slot.folder,
       title: node.title,
       url: node.url,
       position: node.position,
       createdAt: node.createdAt,
     })
+    totalRecords += 1
   }
-  records.sort((left, right) => {
-    if (left.folder !== right.folder) return left.folder < right.folder ? -1 : 1
-    if (left.position !== right.position) return left.position - right.position
-    if (left.createdAt !== right.createdAt) return left.createdAt - right.createdAt
-    return left.id < right.id ? -1 : left.id > right.id ? 1 : 0
-  })
-  return records
+
+  if (totalRecords === 0) return []
+
+  const folderKeys = [...bucketsByFolder.keys()]
+  if (folderKeys.length > 1) {
+    folderKeys.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+  }
+
+  const out = new Array<BookmarkRecord>(totalRecords)
+  let offset = 0
+  for (let f = 0; f < folderKeys.length; f += 1) {
+    const bucket = bucketsByFolder.get(folderKeys[f]!)!
+    const bLen = bucket.length
+    if (bLen > 1) {
+      let alreadySorted = true
+      let prev = bucket[0]!
+      for (let k = 1; k < bLen; k += 1) {
+        const cur = bucket[k]!
+        if (compareWithinFolder(prev, cur) > 0) {
+          alreadySorted = false
+          break
+        }
+        prev = cur
+      }
+      if (!alreadySorted) {
+        bucket.sort(compareWithinFolder)
+      }
+    }
+    for (let k = 0; k < bLen; k += 1) {
+      out[offset] = bucket[k]!
+      offset += 1
+    }
+  }
+  return out
 }
 
 /**

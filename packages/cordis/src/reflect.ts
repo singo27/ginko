@@ -6,7 +6,8 @@
 
 import { defineProperty, isNullable, type Dict } from './shim'
 import { Context } from './context'
-import { getTraceable, symbols, withProps } from './utils'
+import { EventsService } from './events'
+import { getPropertyDescriptor, getTraceable, symbols, withProps } from './utils'
 import { Fiber, FiberState } from './fiber'
 
 declare module './context' {
@@ -82,19 +83,73 @@ function enhanceError(error: Error) {
   return error
 }
 
-const RESERVED_WORDS = ['prototype', 'then']
+function resolveAboveRoot<T>(ctx: Context, rootProxy: Context, prop: string | symbol, rootVal: T): T {
+  let cur: object | null = ctx
+  while (cur !== null && cur !== rootProxy) {
+    if (Object.hasOwn(cur, prop)) {
+      return (cur as Record<string | symbol, T>)[prop]!
+    }
+    cur = Object.getPrototypeOf(cur)
+  }
+  return rootVal
+}
 
 // - is a symbol
 // - is a reserved word (prototype, then)
 // - is a number string (0, 1, 2, ...)
 // - starts with `_`
 function isSpecialProperty(prop: string | symbol): prop is symbol {
-  return (
-    typeof prop === 'symbol' ||
-    RESERVED_WORDS.includes(prop) ||
-    parseInt(prop).toString() === prop ||
-    prop.startsWith('_')
-  )
+  if (typeof prop === 'symbol') return true
+  if (prop === 'prototype' || prop === 'then') return true
+  const c = prop.charCodeAt(0)
+  if (c === 95) return true // '_'
+  if ((c >= 48 && c <= 57) || c === 45) {
+    return parseInt(prop, 10).toString() === prop
+  }
+  return false
+}
+
+/** Wrap a callback so calls trace `this` and arguments to `ctx` without extra allocations when args are untraced. */
+export function bindCallback<T extends Function>(ctx: Context, callback: T): T {
+  return new Proxy(callback, {
+    apply: (target, thisArg, args) => {
+      const tracedThis = getTraceable(ctx, thisArg)
+      const len = args.length
+      if (len === 0) return target.call(tracedThis)
+      if (len === 1) return target.call(tracedThis, getTraceable(ctx, args[0]))
+      if (len === 2) return target.call(tracedThis, getTraceable(ctx, args[0]), getTraceable(ctx, args[1]))
+      if (len === 3) {
+        return target.call(
+          tracedThis,
+          getTraceable(ctx, args[0]),
+          getTraceable(ctx, args[1]),
+          getTraceable(ctx, args[2]),
+        )
+      }
+      let tracedArgs = args
+      for (let i = 0; i < len; i++) {
+        const arg = args[i]
+        const traced = getTraceable(ctx, arg)
+        if (traced !== arg) {
+          if (tracedArgs === args) tracedArgs = args.slice()
+          tracedArgs[i] = traced
+        }
+      }
+      return Reflect.apply(target, tracedThis, tracedArgs)
+    },
+    construct: (target, args, newTarget) => {
+      let tracedArgs = args
+      for (let i = 0; i < args.length; i++) {
+        const arg = args[i]
+        const traced = getTraceable(ctx, arg)
+        if (traced !== arg) {
+          if (tracedArgs === args) tracedArgs = args.slice()
+          tracedArgs[i] = traced
+        }
+      }
+      return Reflect.construct(target, tracedArgs, newTarget)
+    },
+  })
 }
 
 /** Context property definition known by the reflection service. */
@@ -116,6 +171,8 @@ export namespace Property {
     get: (this: Context, receiver: any, error: Error) => any
     /** Optional setter; return `false` to reject the write. */
     set?: (this: Context, value: any, receiver: any, error: Error) => boolean
+    /** Internal zero-proxy fast path receiving raw root target and receiver context. */
+    _fastGet?: (target: Context, ctx: Context) => any
   }
 }
 
@@ -149,24 +206,76 @@ export class ReflectService {
   /** Proxy traps implementing service resolution for every context object. */
   static handler: ProxyHandler<Context> = {
     get: (target, prop, ctx: Context) => {
+      if (typeof prop === 'symbol') {
+        if (prop === symbols.original) return target
+        return Reflect.get(target, prop, ctx)
+      }
       if (isSpecialProperty(prop)) {
         return Reflect.get(target, prop, ctx)
       }
-      if (Reflect.has(target, prop)) {
+      if (prop in target) {
         return getTraceable(ctx, Reflect.get(target, prop, ctx))
       }
 
-      const error = new Error(`cannot get property "${prop}" without inject`)
-
-      try {
-        const def = target.reflect.props[prop]
-        if (def?.type === 'accessor') {
-          return def.get.call(ctx, ctx[symbols.receiver], error)
+      const def = target.reflect.props[prop]
+      if (def?.type === 'accessor') {
+        if (def._fastGet && (ctx === target.root || ctx[symbols.receiver] === undefined)) {
+          return def._fastGet(target, ctx)
         }
+        const error = new Error(`cannot get property "${prop}" without inject`)
+        try {
+          return def.get.call(ctx, ctx[symbols.receiver], error)
+        } catch (e: any) {
+          throw e === error ? enhanceError(e) : e
+        }
+      }
 
-        // a fiber-less def site cannot declare `inject` at all, so it keeps the unchecked root access.
-        const defSite = (ctx[symbols.shadow] as Context | undefined) ?? ctx
-        if (!defSite.fiber.runtime) return ctx.reflect.get(prop, false)
+      const hooks = target.events._hooks
+      const hasGetHooks = !!(hooks['internal/get']?.length || hooks['internal/dispatch']?.length)
+
+      // Fast path for normal child plugin contexts (`Object.create(root)`) with own `fiber` and no shadow
+      if (!hasGetHooks && ctx !== target.root && Object.hasOwn(ctx, 'fiber') && !Object.hasOwn(ctx, symbols.shadow)) {
+        const ownFiber = (ctx as Context).fiber
+        if (ownFiber.runtime && ownFiber.provisions.size === 0) {
+          const committedImpl = ownFiber.committed?.[prop]
+          if (committedImpl) return getTraceable(ctx, committedImpl.value)
+        }
+      }
+
+      // a fiber-less def site cannot declare `inject` at all, so it keeps the unchecked root access.
+      const defSite = (ctx === target.root ? undefined : (ctx[symbols.shadow] as Context | undefined)) ?? ctx
+      const defFiber = resolveAboveRoot(defSite, target.root, 'fiber', target.fiber)
+      if (!defFiber.runtime) {
+        const isoMap = resolveAboveRoot(ctx, target.root, symbols.isolate, target[symbols.isolate])
+        const key = isoMap[prop]
+        const impl = key && target.reflect.store[key]
+        return getTraceable(ctx, impl?.value)
+      }
+
+      if (!hasGetHooks) {
+        const isoMap = resolveAboveRoot(defSite, target.root, symbols.isolate, target[symbols.isolate])
+        const key = isoMap[prop]
+        let fiber = defFiber
+        while (true) {
+          let impl = fiber.committed?.[prop]
+          if (fiber.provisions.size > 0) {
+            for (const provision of fiber.provisions) {
+              if (provision.name === prop && provision.ctx[symbols.isolate][prop] === key) impl = provision
+            }
+          }
+          if (impl) return getTraceable(ctx, impl.value)
+          if (prop in fiber.inject) {
+            throw enhanceError(new Error(`cannot get required service "${prop}" in inactive context`))
+          }
+          if (!fiber.runtime || fiber.parent[symbols.isolate][prop] !== key) {
+            throw enhanceError(new Error(`cannot get property "${prop}" without inject`))
+          }
+          fiber = fiber.parent.fiber
+        }
+      }
+
+      const error = new Error(`cannot get property "${prop}" without inject`)
+      try {
         return ctx.events.waterfall('internal/get', ctx, prop, error, () => {
           const key = defSite[symbols.isolate][prop]
           let fiber = defSite.fiber
@@ -195,13 +304,13 @@ export class ReflectService {
         return Reflect.set(target, prop, value, ctx)
       }
 
-      const error = new Error(`cannot set property "${prop}" without provide`)
       const def = target.reflect.props[prop]
       if (!def) {
         if (!ctx.fiber.runtime) return Reflect.set(target, prop, value, ctx)
-        throw enhanceError(error)
+        throw enhanceError(new Error(`cannot set property "${prop}" without provide`))
       }
 
+      const error = new Error(`cannot set property "${prop}" without provide`)
       try {
         if (def.type === 'accessor') {
           if (!def.set) return false
@@ -391,7 +500,7 @@ export class ReflectService {
    * @returns a disposer that removes the accessor.
    */
   accessor(name: string, options: Omit<Property.Accessor, 'type'>) {
-    return this.ctx.fiber.effect(
+    return this.ctx.fiber._syncDisposer(
       () => {
         if (isSpecialProperty(name)) {
           throw new Error(`cannot declare accessor for special property "${String(name)}"`)
@@ -401,7 +510,9 @@ export class ReflectService {
           throw new Error(`property "${name}" is already declared as ${declared.type}`)
         }
         this.props[name] = { type: 'accessor', ...options }
-        return () => delete this.props[name]
+        return () => {
+          delete this.props[name]
+        }
       },
       `ctx.accessor(${JSON.stringify(name)})`,
     )
@@ -418,30 +529,132 @@ export class ReflectService {
    */
   mixin(source: any, mixins: string[] | Dict<string>) {
     const self = this
+    const STATELESS_EVENT_MIXINS = new Set(['emit', 'bail', 'serial', 'parallel', 'waterfall'])
     return this.ctx.fiber.effect(
       function* () {
         const entries = Array.isArray(mixins) ? mixins.map((key) => [key, key]) : Object.entries(mixins)
-        const getTarget = (ctx: Context, _error: Error): any => {
-          // TODO enhance error message
-          return (ctx as unknown as Record<string, unknown>)[source]
+        const isPropName = typeof source === 'string'
+        const getTarget = (ctx: Context): any => {
+          return isPropName ? (ctx as unknown as Record<string, unknown>)[source] : source
         }
         for (const [key, value] of entries) {
           if (value === undefined || key === undefined) continue
-          yield self.accessor(value, {
-            get(receiver, error) {
-              const service = getTarget(this, error)
+          const isStatelessEvent = source === 'events' && STATELESS_EVENT_MIXINS.has(key)
+          const isFastEventOn = source === 'events' && (key === 'on' || key === 'once')
+          let cachedRawEvents: unknown
+          let cachedRawEventBound: Function | undefined
+          const fastOnBoundCache = new WeakMap<Context, { rawService: unknown; boundFn: Function }>()
+          const ctxBoundCache = new WeakMap<Context, { rawService: unknown; rawFn: unknown; boundFn: Function }>()
+          if (isSpecialProperty(value)) {
+            throw new Error(`cannot declare accessor for special property "${String(value)}"`)
+          }
+          const declared = self.props[value]
+          if (declared) {
+            throw new Error(`property "${value}" is already declared as ${declared.type}`)
+          }
+          self.props[value] = {
+            type: 'accessor',
+            _fastGet(rawRoot, ctx) {
+              if (isStatelessEvent) {
+                const rawEvents = resolveAboveRoot(ctx, rawRoot.root, 'events', rawRoot.events)
+                if (
+                  rawEvents === rawRoot.events &&
+                  !Object.hasOwn(rawEvents, key) &&
+                  (rawEvents as unknown as Record<string, unknown>)[key] ===
+                    (EventsService.prototype as unknown as Record<string, unknown>)[key]
+                ) {
+                  if (cachedRawEvents === rawEvents && cachedRawEventBound) {
+                    return cachedRawEventBound
+                  }
+                  const fn = (rawEvents as unknown as Record<string, Function>)[key]!
+                  cachedRawEvents = rawEvents
+                  cachedRawEventBound = fn.bind(rawEvents)
+                  return cachedRawEventBound
+                }
+              }
+              if (isFastEventOn) {
+                const rawEvents = resolveAboveRoot(ctx, rawRoot.root, 'events', rawRoot.events)
+                if (
+                  rawEvents === rawRoot.events &&
+                  !Object.hasOwn(rawEvents, 'on') &&
+                  !Object.hasOwn(rawEvents, 'once') &&
+                  rawEvents.on === EventsService.prototype.on &&
+                  rawEvents.once === EventsService.prototype.once
+                ) {
+                  const hit = fastOnBoundCache.get(ctx)
+                  if (hit && hit.rawService === rawEvents) return hit.boundFn
+                  const rawFiber = resolveAboveRoot(ctx, rawRoot.root, 'fiber', rawRoot.fiber)
+                  const boundFn =
+                    key === 'on'
+                      ? (name: string | symbol, listener: (...a: any[]) => any, opts?: boolean | object) =>
+                          rawEvents._onFor(ctx, rawFiber, name, listener, opts as any)
+                      : (name: string | symbol, listener: (...a: any[]) => any, opts?: boolean | object) => {
+                          const dispose = rawEvents._onFor(
+                            ctx,
+                            rawFiber,
+                            name,
+                            function (this: unknown, ...a: any[]) {
+                              dispose()
+                              return listener.apply(this, a)
+                            },
+                            opts as any,
+                          )
+                          return dispose
+                        }
+                  fastOnBoundCache.set(ctx, { rawService: rawEvents, boundFn })
+                  return boundFn
+                }
+              }
+              if (isPropName && Object.hasOwn(rawRoot, source)) {
+                const rawSvc = resolveAboveRoot(
+                  ctx,
+                  rawRoot.root,
+                  source,
+                  (rawRoot as unknown as Record<string, unknown>)[source],
+                )
+                if (isNullable(rawSvc)) return rawSvc
+                const rawPropDesc = getPropertyDescriptor(rawSvc, key)
+                const isPlainMethod =
+                  rawPropDesc !== undefined && 'value' in rawPropDesc && typeof rawPropDesc.value === 'function'
+                if (isPlainMethod) {
+                  const hit = ctxBoundCache.get(ctx)
+                  if (hit && hit.rawService === rawSvc && hit.rawFn === rawPropDesc.value) {
+                    return hit.boundFn
+                  }
+                }
+                const service = getTraceable(ctx, rawSvc) as Record<string, unknown>
+                if (isNullable(service)) return service
+                const resolved = Reflect.get(service, key, service)
+                if (typeof resolved !== 'function') return resolved
+                const boundFn = resolved.bind(service)
+                if (isPlainMethod) {
+                  ctxBoundCache.set(ctx, { rawService: rawSvc, rawFn: rawPropDesc.value, boundFn })
+                }
+                return boundFn
+              }
+              const service = getTarget(ctx)
+              if (isNullable(service)) return service
+              const resolved = Reflect.get(service, key, service)
+              if (typeof resolved !== 'function') return resolved
+              return resolved.bind(service)
+            },
+            get(receiver) {
+              const service = getTarget(this)
               if (isNullable(service)) return service
               const mixin = receiver ? withProps(receiver, service) : service
               const resolved = Reflect.get(service, key, mixin)
               if (typeof resolved !== 'function') return resolved
               return resolved.bind(mixin ?? service)
             },
-            set(value, receiver, error) {
-              const service = getTarget(this, error)
+            set(val, receiver) {
+              const service = getTarget(this)
               const mixin = receiver ? withProps(receiver, service) : service
-              return Reflect.set(service, key, value, mixin)
+              return Reflect.set(service, key, val, mixin)
             },
-          })
+          }
+          yield () => {
+            delete self.props[value]
+          }
         }
       },
       `ctx.mixin(${JSON.stringify(source)})`,
@@ -465,21 +678,6 @@ export class ReflectService {
    * @returns a proxy delegating to `callback` with traced values.
    */
   bind<T extends Function>(callback: T) {
-    return new Proxy(callback, {
-      apply: (target, thisArg, args) => {
-        return Reflect.apply(
-          target,
-          this.trace(thisArg),
-          args.map((arg) => this.trace(arg)),
-        )
-      },
-      construct: (target, args, newTarget) => {
-        return Reflect.construct(
-          target,
-          args.map((arg) => this.trace(arg)),
-          newTarget,
-        )
-      },
-    })
+    return bindCallback(this.ctx, callback)
   }
 }

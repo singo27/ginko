@@ -89,6 +89,7 @@ export type FoundTab = {
 /** 按 sessionId 驻留的标签运行态集合。 */
 export class SessionRuntimeManager {
   private readonly runtimes = new Map<string, SessionTabRuntime>()
+  private readonly tabToRuntime = new Map<string, SessionTabRuntime>()
   private readonly host: SessionRuntimeHost
   private readonly idleSweepTimer: NodeJS.Timeout
   private sweepTail: Promise<void> = Promise.resolve()
@@ -107,7 +108,9 @@ export class SessionRuntimeManager {
     const existing = this.runtimes.get(sessionId)
     if (existing !== undefined) return existing
     this.host.sessions.get(sessionId)
-    const runtime = new SessionTabRuntime(this.runtimeDeps(sessionId))
+    const runtime: SessionTabRuntime = new SessionTabRuntime(
+      this.runtimeDeps(sessionId, (): SessionTabRuntime => runtime),
+    )
     this.runtimes.set(sessionId, runtime)
     return runtime
   }
@@ -116,14 +119,21 @@ export class SessionRuntimeManager {
     return this.runtimes.get(sessionId) ?? null
   }
 
-  /** 全局按 tabId 查找（不依赖窗口）。 */
+  /** 全局按 tabId 查找（O(1) 索引命中，自愈回退零异常栈构造）。 */
   findTab(tabId: string): FoundTab | null {
+    const indexed = this.tabToRuntime.get(tabId)
+    if (indexed !== undefined) {
+      if (!indexed.disposed) {
+        const entry = indexed.peekEntry(tabId)
+        if (entry !== undefined) return { sessionId: indexed.sessionId, runtime: indexed, entry }
+      }
+      this.tabToRuntime.delete(tabId)
+    }
     for (const [sessionId, runtime] of this.runtimes) {
-      try {
-        const entry = runtime.getEntry(tabId)
+      const entry = runtime.peekEntry(tabId)
+      if (entry !== undefined) {
+        this.tabToRuntime.set(tabId, runtime)
         return { sessionId, runtime, entry }
-      } catch {
-        // 该运行态没有此标签
       }
     }
     return null
@@ -203,6 +213,7 @@ export class SessionRuntimeManager {
     this.persistAll()
     for (const runtime of this.runtimes.values()) runtime.destroy()
     this.runtimes.clear()
+    this.tabToRuntime.clear()
   }
 
   allRuntimes(): SessionTabRuntime[] {
@@ -340,7 +351,7 @@ export class SessionRuntimeManager {
     return discarded
   }
 
-  private runtimeDeps(sessionId: string): SessionTabRuntimeDeps {
+  private runtimeDeps(sessionId: string, getRuntime: () => SessionTabRuntime): SessionTabRuntimeDeps {
     const host = this.host
     const deps: SessionTabRuntimeDeps = {
       sessionId,
@@ -397,6 +408,14 @@ export class SessionRuntimeManager {
     if (host.onTabOriginChanged !== undefined) deps.onTabOriginChanged = host.onTabOriginChanged
     if (host.onTabWebContentsDisposed !== undefined) deps.onTabWebContentsDisposed = host.onTabWebContentsDisposed
     deps.onIdlePoolChanged = () => this.maybeSweepOverWatermark()
+    deps.onTabRegistered = (tabId) => {
+      this.tabToRuntime.set(tabId, getRuntime())
+    }
+    deps.onTabUnregistered = (tabId) => {
+      if (this.tabToRuntime.get(tabId) === getRuntime()) {
+        this.tabToRuntime.delete(tabId)
+      }
+    }
     return deps
   }
 }

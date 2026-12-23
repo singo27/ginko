@@ -10,6 +10,8 @@
  * - URL 只记 origin，文本截断，理由只记长度，凭据类键永不进入。
  */
 
+import { tryNormalizeOrigin } from '@ginko/browser-core'
+
 /** 字段脱敏规则。`'redacted'` 对任何非 `undefined` 值恒输出 `'[REDACTED]'`。 */
 export type AuditFieldRule = 'id' | 'text' | 'origin' | 'length' | 'redacted'
 
@@ -92,28 +94,58 @@ const RULE_BY_FIELD: Readonly<Record<string, AuditFieldRule>> = Object.freeze({
   password: 'redacted',
 })
 
+/** 全部命中 `'redacted'` 规则的敏感字段名集合（单一真源，供冻结参数快速投影遍历）。 */
+export const REDACTED_AUDIT_FIELDS: readonly string[] = Object.freeze(
+  Object.keys(RULE_BY_FIELD).filter((key) => RULE_BY_FIELD[key] === 'redacted'),
+)
+
 /** 字段是否命中 `'redacted'` 规则（确认卡 `frozen_params_json` 据此附 HMAC）。 */
 export function isRedactedAuditField(field: string): boolean {
-  return RULE_BY_FIELD[field] === 'redacted'
+  return Object.hasOwn(RULE_BY_FIELD, field) && RULE_BY_FIELD[field] === 'redacted'
 }
 
 const TEXT_MAX = 120
+const OBJECT_PROTO = Object.prototype
 
-function asPrimitive(value: unknown): string | number | boolean | null | undefined {
-  if (value === null) return null
-  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return value
-  return undefined
+// 0: id, 1: text, 2: origin, 3: length, 4: redacted
+type CompiledFieldDesc = {
+  readonly field: string
+  readonly ruleCode: 0 | 1 | 2 | 3 | 4
+  readonly protoCollision: boolean
 }
 
-function originOf(value: string): string | null {
-  try {
-    const url = new URL(value)
-    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null
-    return url.origin
-  } catch {
-    return null
+function ruleCodeOf(field: string): 0 | 1 | 2 | 3 | 4 {
+  const rule = Object.hasOwn(RULE_BY_FIELD, field) ? RULE_BY_FIELD[field] : 'text'
+  switch (rule) {
+    case 'id':
+      return 0
+    case 'origin':
+      return 2
+    case 'length':
+      return 3
+    case 'redacted':
+      return 4
+    default:
+      return 1
   }
 }
+
+function compileFieldList(fields: readonly string[]): readonly CompiledFieldDesc[] {
+  const out = new Array<CompiledFieldDesc>(fields.length)
+  for (let i = 0; i < fields.length; i += 1) {
+    const field = fields[i]!
+    out[i] = {
+      field,
+      ruleCode: ruleCodeOf(field),
+      protoCollision: field in OBJECT_PROTO,
+    }
+  }
+  return out
+}
+
+const COMPILED_FIELD_CACHE = new WeakMap<readonly string[], readonly CompiledFieldDesc[]>()
+const DEFAULT_COMPILED_FIELDS = compileFieldList(DEFAULT_AUDIT_FIELDS)
+COMPILED_FIELD_CACHE.set(DEFAULT_AUDIT_FIELDS, DEFAULT_COMPILED_FIELDS)
 
 /** 把一条能力入参投影成可安全落盘的审计参数。 */
 export function projectAuditParams(
@@ -122,33 +154,56 @@ export function projectAuditParams(
 ): Record<string, unknown> {
   if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) return {}
   const record = payload as Record<string, unknown>
+
+  let compiled: readonly CompiledFieldDesc[] | undefined
+  if (fields === DEFAULT_AUDIT_FIELDS) {
+    compiled = DEFAULT_COMPILED_FIELDS
+  } else {
+    compiled = COMPILED_FIELD_CACHE.get(fields)
+    if (compiled === undefined || compiled.length !== fields.length) {
+      compiled = compileFieldList(fields)
+      COMPILED_FIELD_CACHE.set(fields, compiled)
+    }
+  }
+
   const out: Record<string, unknown> = {}
-  for (const field of fields) {
-    if (!Object.hasOwn(record, field)) continue
-    const rule = RULE_BY_FIELD[field] ?? 'text'
-    if (rule === 'redacted') {
-      if (record[field] === undefined) continue
-      out[field] = '[REDACTED]'
+  const len = compiled.length
+  for (let i = 0; i < len; i += 1) {
+    const desc = compiled[i]!
+    const raw = record[desc.field]
+    if (raw === undefined) continue
+    if (desc.protoCollision && !Object.hasOwn(record, desc.field)) continue
+
+    const code = desc.ruleCode
+    if (code === 4) {
+      // redacted
+      out[desc.field] = '[REDACTED]'
       continue
     }
-    const primitive = asPrimitive(record[field])
-    if (primitive === undefined) continue
-    if (rule === 'origin') {
-      if (typeof primitive !== 'string') continue
-      const origin = originOf(primitive)
-      if (origin !== null) out[field] = origin
-      continue
+
+    const t = typeof raw
+    if (raw !== null && t !== 'string' && t !== 'number' && t !== 'boolean') continue
+
+    if (code === 0) {
+      // id
+      out[desc.field] = raw
+    } else if (code === 1) {
+      // text
+      if (t === 'string' && (raw as string).length > TEXT_MAX) {
+        out[desc.field] = `${(raw as string).slice(0, TEXT_MAX)}…`
+      } else {
+        out[desc.field] = raw
+      }
+    } else if (code === 2) {
+      // origin
+      if (t !== 'string') continue
+      const origin = tryNormalizeOrigin(raw as string)
+      if (origin !== null) out[desc.field] = origin
+    } else {
+      // length
+      if (t !== 'string') continue
+      out[desc.field] = `length:${(raw as string).length}`
     }
-    if (rule === 'length') {
-      if (typeof primitive !== 'string') continue
-      out[field] = `length:${primitive.length}`
-      continue
-    }
-    if (rule === 'text' && typeof primitive === 'string' && primitive.length > TEXT_MAX) {
-      out[field] = `${primitive.slice(0, TEXT_MAX)}…`
-      continue
-    }
-    out[field] = primitive
   }
   return out
 }

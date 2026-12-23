@@ -209,7 +209,7 @@ type LockCallContext = {
  */
 export class SessionLockManager {
   private readonly waitTimeoutMs: number
-  private readonly onEvent: (event: SessionLockEvent) => void
+  private readonly onEvent: ((event: SessionLockEvent) => void) | null
   private readonly scheduler: SessionLockScheduler
   private readonly idGenerator: () => string
   /** 当前调用上下文：识别嵌套获取与加锁序违规。 */
@@ -228,7 +228,7 @@ export class SessionLockManager {
     // （生产监听器按契约本就不应抛错，这里只做兜底隔离）。
     this.onEvent =
       listener === undefined
-        ? () => {}
+        ? null
         : (event) => {
             try {
               listener(event)
@@ -301,7 +301,7 @@ export class SessionLockManager {
       })
     }
     try {
-      return await this.lockContext.run({ callId, sessionId: canonicalSessionId, kind }, async () => await fn())
+      return await this.lockContext.run({ callId, sessionId: canonicalSessionId, kind }, fn)
     } finally {
       release()
     }
@@ -332,7 +332,7 @@ export class SessionLockManager {
     }
     state.waiters.length = 0
 
-    this.onEvent({
+    this.onEvent?.({
       type: 'session_lock.revoked',
       sessionId: canonicalSessionId,
       releasedKind: held?.kind ?? null,
@@ -405,16 +405,18 @@ export class SessionLockManager {
 
     // 无持有者且无排队 → 立即获取（不同会话 / 空闲会话不受影响）。
     if (state.held === null && state.waiters.length === 0) {
-      const token = Symbol(`session-lock:${sessionId}:${kind}`)
+      const token = Symbol()
       state.held = { kind, callId, token }
       const release = this.createRelease(sessionId, kind, callId, token)
-      this.onEvent({ type: 'session_lock.acquired', sessionId, kind, callId, queued: false })
+      if (this.onEvent !== null) {
+        this.onEvent({ type: 'session_lock.acquired', sessionId, kind, callId, queued: false })
+      }
       return Promise.resolve({ release, token })
     }
 
     // 同一会话已有持有者或排队者 → 严格 FIFO 排队。
     return new Promise<{ release: SessionLockRelease; token: symbol }>((resolve, reject) => {
-      const token = Symbol(`session-lock:${sessionId}:${kind}`)
+      const token = Symbol()
       const waiter: LockWaiter = {
         sessionId,
         kind,
@@ -440,14 +442,16 @@ export class SessionLockManager {
         reject(error)
         return
       }
-      this.onEvent({
-        type: 'session_lock.queued',
-        sessionId,
-        kind,
-        callId,
-        waiters: state.waiters.length,
-        timeoutMs,
-      })
+      if (this.onEvent !== null) {
+        this.onEvent({
+          type: 'session_lock.queued',
+          sessionId,
+          kind,
+          callId,
+          waiters: state.waiters.length,
+          timeoutMs,
+        })
+      }
     })
   }
 
@@ -472,7 +476,7 @@ export class SessionLockManager {
     waiter.settled = true
     state.waiters.splice(index, 1)
     this.activeCallIds.delete(waiter.callId)
-    this.onEvent({
+    this.onEvent?.({
       type: 'session_lock.wait_timeout',
       sessionId: waiter.sessionId,
       kind: waiter.kind,
@@ -517,12 +521,14 @@ export class SessionLockManager {
     const held = state.held
     state.held = null
     this.activeCallIds.delete(held.callId)
-    this.onEvent({
-      type: 'session_lock.released',
-      sessionId,
-      kind: held.kind,
-      callId: held.callId,
-    })
+    if (this.onEvent !== null) {
+      this.onEvent({
+        type: 'session_lock.released',
+        sessionId,
+        kind: held.kind,
+        callId: held.callId,
+      })
+    }
     this.promoteNextWaiter(state)
     this.deleteIfIdle(state)
   }
@@ -537,13 +543,15 @@ export class SessionLockManager {
       waiter.cancelTimer = undefined
       state.held = { kind: waiter.kind, callId: waiter.callId, token: waiter.token }
       const release = this.createRelease(state.sessionId, waiter.kind, waiter.callId, waiter.token)
-      this.onEvent({
-        type: 'session_lock.acquired',
-        sessionId: state.sessionId,
-        kind: waiter.kind,
-        callId: waiter.callId,
-        queued: true,
-      })
+      if (this.onEvent !== null) {
+        this.onEvent({
+          type: 'session_lock.acquired',
+          sessionId: state.sessionId,
+          kind: waiter.kind,
+          callId: waiter.callId,
+          queued: true,
+        })
+      }
       waiter.resolve(release)
       return
     }
@@ -571,7 +579,7 @@ export class SessionLockManager {
     callId: string,
   ): void {
     this.ignoredReleases += 1
-    this.onEvent({ type: 'session_lock.release_ignored', sessionId, kind, callId, reason })
+    this.onEvent?.({ type: 'session_lock.release_ignored', sessionId, kind, callId, reason })
   }
 
   private assertNotInLockScope(api: 'acquire' | 'withSessionLock'): void {

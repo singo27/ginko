@@ -6,8 +6,28 @@
 
 import { defineProperty, type Awaitable, type Promisify } from './shim'
 import { Context } from './context'
-import { Fiber, FiberState, resolveConfig } from './fiber'
-import { DisposableList, symbols } from './utils'
+import { CordisError, Fiber, FiberState, resolveConfig, type EffectMeta } from './fiber'
+import { DisposableList, getTraceable, isTraceableCandidate, symbols } from './utils'
+
+const OPTS_DEFAULT: EventOptions = Object.freeze({})
+const OPTS_PREPEND_TRUE: EventOptions = Object.freeze({ prepend: true })
+const OPTS_PREPEND_FALSE: EventOptions = Object.freeze({ prepend: false })
+const ON_LABEL_CACHE: Record<string, string> = Object.create(null)
+
+function bindEventListener(ctx: Context, target: (...args: any[]) => any): (...args: any[]) => any {
+  return function (this: unknown, ...args: any[]) {
+    const tracedThis = this === null || this === undefined ? this : getTraceable(ctx, this)
+    const len = args.length
+    if (len === 0) return target.call(tracedThis)
+    if (len === 1) return target.call(tracedThis, getTraceable(ctx, args[0]))
+    if (len === 2) return target.call(tracedThis, getTraceable(ctx, args[0]), getTraceable(ctx, args[1]))
+    if (len === 3) {
+      return target.call(tracedThis, getTraceable(ctx, args[0]), getTraceable(ctx, args[1]), getTraceable(ctx, args[2]))
+    }
+    for (let i = 0; i < len; i++) args[i] = getTraceable(ctx, args[i])
+    return Reflect.apply(target, tracedThis, args)
+  }
+}
 
 /**
  * Return whether an event result should stop a bail-style dispatch.
@@ -141,6 +161,7 @@ export interface EventOptions {
 export interface Hook extends EventOptions {
   ctx: Context
   callback: (...args: any[]) => any
+  rawCallback?: (...args: any[]) => any
 }
 
 /**
@@ -151,6 +172,8 @@ export interface Hook extends EventOptions {
  */
 export class EventsService {
   _hooks: Record<keyof any, Hook[]> = Object.create(null)
+  private _hasCustomInternalListener = false
+  private _bootstrapped = false
 
   constructor(private ctx: Context) {
     defineProperty(this, symbols.tracker, {
@@ -172,8 +195,9 @@ export class EventsService {
       'internal/update',
       function (this: Fiber, config, next) {
         const cbs = [...(this._hooks['internal/update'] || [])]
+        let idx = 0
         const _next = () => {
-          const cb = cbs.shift() ?? next
+          const cb = idx < cbs.length ? cbs[idx++]! : next
           return cb.call(this, config, _next)
         }
         return _next()
@@ -185,21 +209,35 @@ export class EventsService {
       const config = next()
       return fiber.runtime ? resolveConfig(fiber.runtime, config) : config
     })
+    this._bootstrapped = true
+  }
+
+  private _raw(): EventsService {
+    return ((this as unknown as Record<symbol, EventsService | undefined>)[symbols.original] ?? this) as EventsService
+  }
+
+  private _notifyDispatch(type: string, name: string | symbol, payload: any[], thisArg: any) {
+    if ((typeof name !== 'string' || !name.startsWith('internal/')) && this._hooks['internal/dispatch']?.length) {
+      this.emit('internal/dispatch', type, name, payload, thisArg)
+    }
   }
 
   private _resolve(type: string, args: any[]) {
+    const raw = this._raw()
     const thisArg = typeof args[0] === 'object' || typeof args[0] === 'function' ? args.shift() : null
     const name: string | symbol = args.shift()
-    if ((typeof name !== 'string' || !name.startsWith('internal/')) && this._hooks['internal/dispatch']?.length) {
-      this.emit('internal/dispatch', type, name, args, thisArg)
-    }
+    raw._notifyDispatch(type, name, args, thisArg)
+    const hooks = raw._hooks[name]
+    if (!hooks || hooks.length === 0) return [thisArg, [] as Hook['callback'][]] as const
     const filter = thisArg?.[Context.filter]
-    return [
-      thisArg,
-      (this._hooks[name] || [])
-        .filter((hook) => hook.global || !filter || filter.call(thisArg, hook.ctx))
-        .map((hook) => hook.callback),
-    ] as const
+    const callbacks: Hook['callback'][] = []
+    for (let i = 0; i < hooks.length; i++) {
+      const hook = hooks[i]!
+      if (hook.global || !filter || filter.call(thisArg, hook.ctx)) {
+        callbacks.push(hook.callback)
+      }
+    }
+    return [thisArg, callbacks] as const
   }
 
   /**
@@ -222,6 +260,7 @@ export class EventsService {
    */
   async parallel(...args: any[]) {
     const [thisArg, callbacks] = this._resolve('parallel', args)
+    if (callbacks.length === 0) return
     const results = await Promise.allSettled(callbacks.map(async (callback) => Reflect.apply(callback, thisArg, args)))
     const errors = results.filter((result): result is PromiseRejectedResult => result.status === 'rejected')
     if (errors.length) throw new AggregateError(errors.map((error) => error.reason))
@@ -233,8 +272,82 @@ export class EventsService {
    * @param args — optional `this`, the event name, then listener arguments.
    */
   emit(...args: any[]) {
-    const [thisArg, callbacks] = this._resolve('emit', args)
-    for (const callback of callbacks) Reflect.apply(callback, thisArg, args)
+    const raw = this._hooks ? this : this._raw()
+    const argLen = args.length
+    const a0 = args[0]
+    const hasThis = typeof a0 === 'object' || typeof a0 === 'function'
+    const thisArg = hasThis ? a0 : null
+    const name: string | symbol = hasThis ? args[1] : a0
+    const offset = hasThis ? 2 : 1
+    if ((typeof name !== 'string' || !name.startsWith('internal/')) && raw._hooks['internal/dispatch']?.length) {
+      raw.emit('internal/dispatch', 'emit', name, args.slice(offset), thisArg)
+    }
+    const hooks = raw._hooks[name]
+    if (!hooks || hooks.length === 0) return
+    const filter = thisArg?.[Context.filter]
+    const payloadLen = argLen - offset
+    if (!hasThis) {
+      if (payloadLen <= 0) {
+        for (let i = 0; i < hooks.length; i++) {
+          const hook = hooks[i]!
+          ;(hook.rawCallback ?? hook.callback).call(null)
+        }
+        return
+      }
+      if (payloadLen === 1) {
+        const p0 = args[1]
+        if (!isTraceableCandidate(p0)) {
+          for (let i = 0; i < hooks.length; i++) {
+            const hook = hooks[i]!
+            ;(hook.rawCallback ?? hook.callback).call(null, p0)
+          }
+        } else {
+          for (let i = 0; i < hooks.length; i++) hooks[i]!.callback.call(null, p0)
+        }
+        return
+      }
+      if (payloadLen === 2) {
+        const p0 = args[1]
+        const p1 = args[2]
+        if (!isTraceableCandidate(p0) && !isTraceableCandidate(p1)) {
+          for (let i = 0; i < hooks.length; i++) {
+            const hook = hooks[i]!
+            ;(hook.rawCallback ?? hook.callback).call(null, p0, p1)
+          }
+        } else {
+          for (let i = 0; i < hooks.length; i++) hooks[i]!.callback.call(null, p0, p1)
+        }
+        return
+      }
+      if (payloadLen === 3) {
+        const p0 = args[1]
+        const p1 = args[2]
+        const p2 = args[3]
+        if (!isTraceableCandidate(p0) && !isTraceableCandidate(p1) && !isTraceableCandidate(p2)) {
+          for (let i = 0; i < hooks.length; i++) {
+            const hook = hooks[i]!
+            ;(hook.rawCallback ?? hook.callback).call(null, p0, p1, p2)
+          }
+        } else {
+          for (let i = 0; i < hooks.length; i++) hooks[i]!.callback.call(null, p0, p1, p2)
+        }
+        return
+      }
+    }
+    let sliceCache: any[] | undefined
+    for (let i = 0; i < hooks.length; i++) {
+      const hook = hooks[i]!
+      if (!hook.global && filter && !filter.call(thisArg, hook.ctx)) continue
+      const cb = hook.callback
+      if (payloadLen <= 0) cb.call(thisArg)
+      else if (payloadLen === 1) cb.call(thisArg, args[offset])
+      else if (payloadLen === 2) cb.call(thisArg, args[offset], args[offset + 1])
+      else if (payloadLen === 3) cb.call(thisArg, args[offset], args[offset + 1], args[offset + 2])
+      else {
+        sliceCache ??= args.slice(offset)
+        Reflect.apply(cb, thisArg, sliceCache)
+      }
+    }
   }
 
   /**
@@ -245,8 +358,8 @@ export class EventsService {
    */
   async serial(...args: any[]) {
     const [thisArg, callbacks] = this._resolve('serial', args)
-    for (const callback of callbacks) {
-      const result = await Reflect.apply(callback, thisArg, args)
+    for (let i = 0; i < callbacks.length; i++) {
+      const result = await Reflect.apply(callbacks[i]!, thisArg, args)
       if (isBailed(result)) return result
     }
   }
@@ -258,9 +371,38 @@ export class EventsService {
    * @returns the first bail value (see {@link isBailed}), if any.
    */
   bail(...args: any[]) {
-    const [thisArg, callbacks] = this._resolve('bail', args)
-    for (const callback of callbacks) {
-      const result = Reflect.apply(callback, thisArg, args)
+    const raw = this._hooks ? this : this._raw()
+    const first = args[0]
+    const hasThis = typeof first === 'object' || typeof first === 'function'
+    const thisArg = hasThis ? first : null
+    const name: string | symbol = hasThis ? args[1] : first
+    const offset = hasThis ? 2 : 1
+    if ((typeof name !== 'string' || !name.startsWith('internal/')) && raw._hooks['internal/dispatch']?.length) {
+      raw.emit('internal/dispatch', 'bail', name, args.slice(offset), thisArg)
+    }
+    const hooks = raw._hooks[name]
+    if (!hooks || hooks.length === 0) return
+    const filter = thisArg?.[Context.filter]
+    const payloadLen = args.length - offset
+    const canUseRaw =
+      !hasThis &&
+      (payloadLen === 0 ||
+        (payloadLen === 1 && !isTraceableCandidate(args[1])) ||
+        (payloadLen === 2 && !isTraceableCandidate(args[1]) && !isTraceableCandidate(args[2])))
+    let sliceCache: any[] | undefined
+    for (let i = 0; i < hooks.length; i++) {
+      const hook = hooks[i]!
+      if (!hook.global && filter && !filter.call(thisArg, hook.ctx)) continue
+      const cb = canUseRaw ? (hook.rawCallback ?? hook.callback) : hook.callback
+      let result: any
+      if (payloadLen === 0) result = cb.call(thisArg)
+      else if (payloadLen === 1) result = cb.call(thisArg, args[offset])
+      else if (payloadLen === 2) result = cb.call(thisArg, args[offset], args[offset + 1])
+      else if (payloadLen === 3) result = cb.call(thisArg, args[offset], args[offset + 1], args[offset + 2])
+      else {
+        sliceCache ??= args.slice(offset)
+        result = Reflect.apply(cb, thisArg, sliceCache)
+      }
       if (isBailed(result)) return result
     }
   }
@@ -276,38 +418,163 @@ export class EventsService {
    * @returns the outermost listener's return value.
    */
   waterfall(...args: any[]) {
-    const [thisArg, callbacks] = this._resolve('waterfall', args)
-    const inner = args.pop()
-    const dispatch = () => {
-      const callback = callbacks.shift()
-      if (!callback) return inner()
-      let called = false
-      const next = () => {
-        if (called) throw new Error('next() called multiple times')
-        called = true
-        return dispatch()
+    const raw = this._hooks ? this : this._raw()
+    const first = args[0]
+    const hasThis = typeof first === 'object' || typeof first === 'function'
+    const thisArg = hasThis ? first : null
+    const name: string | symbol = hasThis ? args[1] : first
+    const offset = hasThis ? 2 : 1
+    if ((typeof name !== 'string' || !name.startsWith('internal/')) && raw._hooks['internal/dispatch']?.length) {
+      raw.emit('internal/dispatch', 'waterfall', name, args.slice(offset), thisArg)
+    }
+    const inner = args[args.length - 1]
+    const hooks = raw._hooks[name]
+    if (!hooks || hooks.length === 0) return inner()
+    const hookLen = hooks.length
+    const filter = thisArg?.[Context.filter]
+    const payloadEnd = args.length - 1
+    const payloadLen = payloadEnd - offset
+    const canUseRaw =
+      !hasThis &&
+      (payloadLen === 0 ||
+        (payloadLen === 1 && !isTraceableCandidate(args[offset])) ||
+        (payloadLen === 2 && !isTraceableCandidate(args[offset]) && !isTraceableCandidate(args[offset + 1])))
+
+    // Fast 1-closure synchronous/async state machine for <= 30 hooks (eliminates per-hook dispatch + next closures)
+    if (hookLen <= 30) {
+      const p0 = payloadLen >= 1 ? args[offset] : undefined
+      const p1 = payloadLen >= 2 ? args[offset + 1] : undefined
+      let index = 0
+      let calledBits = 0
+      let syncFrame = -1
+      let deepestFrame = -1
+      const step = (): any => {
+        while (index < hookLen) {
+          const frame = index++
+          const hook = hooks[frame]!
+          if (!hook.global && filter && !filter.call(thisArg, hook.ctx)) continue
+          const prevSync = syncFrame
+          syncFrame = frame
+          deepestFrame = frame
+          const cb = canUseRaw ? (hook.rawCallback ?? hook.callback) : hook.callback
+          try {
+            if (payloadLen === 0) return cb.call(thisArg, next)
+            if (payloadLen === 1) return cb.call(thisArg, p0, next)
+            if (payloadLen === 2) return cb.call(thisArg, p0, p1, next)
+            const callArgs = args.slice(offset, payloadEnd)
+            callArgs.push(next)
+            return Reflect.apply(cb, thisArg, callArgs)
+          } finally {
+            syncFrame = prevSync
+          }
+        }
+        deepestFrame = hookLen
+        return inner()
       }
-      return Reflect.apply(callback, thisArg, [...args, next])
+      const next = (): any => {
+        const caller = syncFrame >= 0 ? syncFrame : deepestFrame
+        if (caller >= hookLen || (calledBits & (1 << caller)) !== 0) {
+          throw new Error('next() called multiple times')
+        }
+        calledBits |= 1 << caller
+        return step()
+      }
+      return step()
+    }
+
+    let index = 0
+    const dispatch = (): any => {
+      while (index < hookLen) {
+        const hook = hooks[index++]!
+        if (!hook.global && filter && !filter.call(thisArg, hook.ctx)) continue
+        let called = false
+        const next = () => {
+          if (called) throw new Error('next() called multiple times')
+          called = true
+          return dispatch()
+        }
+        const cb = canUseRaw ? (hook.rawCallback ?? hook.callback) : hook.callback
+        if (payloadLen === 0) return cb.call(thisArg, next)
+        if (payloadLen === 1) return cb.call(thisArg, args[offset], next)
+        if (payloadLen === 2) return cb.call(thisArg, args[offset], args[offset + 1], next)
+        const callArgs = args.slice(offset, payloadEnd)
+        callArgs.push(next)
+        return Reflect.apply(cb, thisArg, callArgs)
+      }
+      return inner()
     }
     return dispatch()
   }
 
-  private register(label: string, name: string | symbol, callback: any, options: EventOptions): () => boolean {
-    const method = options.prepend ? 'unshift' : 'push'
-    return this.ctx.fiber.effect(() => {
-      const hooks = (this._hooks[name] ??= [])
-      hooks[method]({ ctx: this.ctx, callback, ...options })
-      return () => this.unregister(name, callback)
-    }, label) as unknown as () => boolean
+  private registerFor(
+    rawFiber: Fiber,
+    useCtx: Context,
+    label: string,
+    name: string | symbol,
+    callback: any,
+    rawCallback: any,
+    options: EventOptions,
+  ): () => boolean {
+    if (rawFiber.state === FiberState.UNLOADING) {
+      throw new CordisError('INACTIVE_EFFECT')
+    }
+    const prev = this._hooks[name]
+    const entry: Hook = {
+      ctx: useCtx,
+      callback,
+      rawCallback,
+      prepend: options.prepend,
+      global: options.global,
+    }
+    if (!prev || prev.length === 0) {
+      this._hooks[name] = [entry]
+    } else if (options.prepend) {
+      this._hooks[name] = [entry, ...prev]
+    } else {
+      this._hooks[name] = [...prev, entry]
+    }
+    if (this._bootstrapped && name === 'internal/listener') {
+      this._hasCustomInternalListener = true
+    }
+
+    const meta: EffectMeta = { label, children: [] }
+    let active = true
+    const disposer = ((): boolean => {
+      if (!active) return false
+      active = false
+      rawFiber._disposables._unlinkRaw(node)
+      return this.unregister(name, callback)
+    }) as (() => boolean) & { [symbols.effect]?: EffectMeta }
+    disposer[symbols.effect] = meta
+    const node = rawFiber._disposables._pushRaw(disposer as any)
+    return disposer
   }
 
   private unregister(name: string | symbol, callback: any): boolean {
     const hooks = this._hooks[name]
     if (!hooks) return false
-    const index = hooks.findIndex((hook) => hook.callback === callback)
+    const len = hooks.length
+    if (len === 0) return false
+    let index = -1
+    if (hooks[len - 1]!.callback === callback) {
+      index = len - 1
+    } else {
+      for (let i = 0; i < len - 1; i++) {
+        if (hooks[i]!.callback === callback) {
+          index = i
+          break
+        }
+      }
+    }
     if (index >= 0) {
-      hooks.splice(index, 1)
-      if (!hooks.length) delete this._hooks[name]
+      if (len === 1) {
+        this._hooks[name] = []
+      } else {
+        const next = new Array<Hook>(len - 1)
+        for (let i = 0; i < index; i++) next[i] = hooks[i]!
+        for (let i = index + 1; i < len; i++) next[i - 1] = hooks[i]!
+        this._hooks[name] = next
+      }
       return true
     }
     return false
@@ -324,19 +591,50 @@ export class EventsService {
    * @param options — listener options; a boolean is shorthand for `prepend`.
    * @returns a disposer removing the listener; `true` if it was still registered.
    */
-  on(name: string | symbol, listener: (...args: any) => any, options?: boolean | EventOptions) {
-    if (typeof options !== 'object') {
-      options = { prepend: options }
+  _onFor(
+    useCtx: Context,
+    rawFiber: Fiber,
+    name: string | symbol,
+    listener: (...args: any) => any,
+    options?: boolean | EventOptions,
+  ) {
+    let resolvedOptions: EventOptions
+    if (options === undefined) {
+      resolvedOptions = OPTS_DEFAULT
+    } else if (typeof options === 'boolean') {
+      resolvedOptions = options ? OPTS_PREPEND_TRUE : OPTS_PREPEND_FALSE
+    } else if (typeof options !== 'object' || options === null) {
+      resolvedOptions = { prepend: options as any }
+    } else {
+      resolvedOptions = options
+    }
+    rawFiber.assertActive()
+    const rawListener = listener
+    listener = bindEventListener(useCtx, rawListener)
+    if (name === 'internal/update' || this._hasCustomInternalListener || this._hooks['internal/dispatch']?.length) {
+      const result = this.bail(useCtx, 'internal/listener', name, listener, resolvedOptions)
+      if (result) return result
     }
 
-    // handle special events
-    this.ctx.fiber.assertActive()
-    listener = this.ctx.reflect.bind(listener)
-    const result = this.bail(this.ctx, 'internal/listener', name, listener, options)
-    if (result) return result
+    let label: string
+    if (typeof name === 'string') {
+      const cached = ON_LABEL_CACHE[name]
+      if (cached !== undefined) {
+        label = cached
+      } else {
+        label = !name.includes('"') && !name.includes('\\') ? `ctx.on("${name}")` : `ctx.on(${JSON.stringify(name)})`
+        ON_LABEL_CACHE[name] = label
+      }
+    } else {
+      label = `ctx.on(${name.toString()})`
+    }
+    return this.registerFor(rawFiber, useCtx, label, name, listener, rawListener, resolvedOptions)
+  }
 
-    const label = `ctx.on(${typeof name === 'string' ? JSON.stringify(name) : name.toString()})`
-    return this.register(label, name, listener, options)
+  on(name: string | symbol, listener: (...args: any) => any, options?: boolean | EventOptions) {
+    const useCtx = this.ctx
+    const raw = this._raw()
+    return raw._onFor(useCtx, useCtx.fiber, name, listener, options)
   }
 
   /**

@@ -319,11 +319,11 @@ function parseMountEntries(source) {
 function parseOwnedCapabilities(entry) {
   let matchedConst = false
   const names = []
-  for (const file of readdirSafe(join(PLUGINS_DIR, entry.id))) {
+  for (const file of readdirSafe(join(ROOT, PLUGINS_DIR, entry.id))) {
     if (!file.endsWith('.ts')) continue
     const abs = join(PLUGINS_DIR, entry.id, file)
     const source = readSource(abs)
-    if (source === null) continue
+    if (source === null || !source.includes(entry.capabilitiesConst)) continue
     if (!new RegExp(`export const ${entry.capabilitiesConst}\\b`).test(source)) continue
     matchedConst = true
     const extracted = extractArrayBody(source, entry.capabilitiesConst)

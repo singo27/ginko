@@ -17,7 +17,7 @@
  * 用法：node scripts/check-docs.mjs
  * 退出码：0 通过；1 有问题。
  */
-import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs'
+import { readFileSync, readdirSync, existsSync } from 'node:fs'
 import { join, dirname, resolve, relative, sep, basename } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -51,19 +51,19 @@ const MANAGED_DIRS = ['docs/product/', 'docs/design/', 'docs/specs/']
 const STATUS_WORDS = new Set(['草案', '现行', '已完成', '待开工', '进行中', '已归档', '冻结'])
 
 function budgetBytes(relPath) {
+  const cached = texts.get(relPath)
+  if (cached !== undefined) return Buffer.byteLength(cached, 'utf8')
   return readFileSync(join(ROOT, relPath)).length
 }
 
 /** 递归收集 docs 下的 .md，返回仓库相对路径（统一 / 分隔）。 */
-function collectDocs(dir = DOCS) {
-  const out = []
-  for (const name of readdirSync(dir)) {
-    const full = join(dir, name)
-    const st = statSync(full)
-    if (st.isDirectory()) out.push(...collectDocs(full))
-    else if (name.endsWith('.md')) out.push(toRel(full))
+function collectDocs(dir = DOCS, out = []) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name)
+    if (entry.isDirectory()) collectDocs(full, out)
+    else if (entry.isFile() && entry.name.endsWith('.md')) out.push(toRel(full))
   }
-  return out.sort()
+  return out
 }
 
 function toRel(full) {
@@ -149,7 +149,7 @@ function headingsOf(text) {
   return set
 }
 
-const docs = collectDocs()
+const docs = collectDocs().sort()
 const byBase = new Map()
 for (const d of docs) {
   const b = basename(d)
@@ -219,11 +219,18 @@ function looksLikeDocRef(token) {
   return token.endsWith('.md') || /(^|\/)(archive\/)?specs\/\d{4}$/.test(token)
 }
 
+const LIVE_SPECS_DIR = resolve(DOCS, 'specs')
+const ARCHIVE_SPECS_DIR = resolve(DOCS, 'archive', 'specs')
+const LIVE_SPECS_NAMES = existsSync(LIVE_SPECS_DIR) ? readdirSync(LIVE_SPECS_DIR) : []
+const ARCHIVE_SPECS_NAMES = existsSync(ARCHIVE_SPECS_DIR) ? readdirSync(ARCHIVE_SPECS_DIR) : []
+
 function existsFileOrSpecGlob(base) {
   if (existsSync(base)) return true
   if (/\/\d{4}$/.test(base)) {
     const dir = dirname(base)
     const prefix = basename(base)
+    if (dir === LIVE_SPECS_DIR) return LIVE_SPECS_NAMES.some((name) => name.startsWith(prefix))
+    if (dir === ARCHIVE_SPECS_DIR) return ARCHIVE_SPECS_NAMES.some((name) => name.startsWith(prefix))
     if (existsSync(dir)) return readdirSync(dir).some((name) => name.startsWith(prefix))
   }
   return false
@@ -272,8 +279,13 @@ for (const doc of docs) {
 // ---- 3. § 引用解析（research / archive 冻结区豁免） ----
 const headingCache = new Map()
 function headingsFor(absPath) {
-  if (!headingCache.has(absPath)) headingCache.set(absPath, headingsOf(readFileSync(absPath, 'utf8')))
-  return headingCache.get(absPath)
+  let cached = headingCache.get(absPath)
+  if (cached === undefined) {
+    const raw = texts.get(toRel(absPath)) ?? readFileSync(absPath, 'utf8')
+    cached = headingsOf(raw)
+    headingCache.set(absPath, cached)
+  }
+  return cached
 }
 function resolveRef(fromAbs, refPath) {
   const candidates = []
@@ -335,11 +347,11 @@ for (const doc of docs) {
 function specShorthandHits(token) {
   const slot = basename(token)
   const hits = []
-  for (const dir of [resolve(DOCS, 'specs'), resolve(DOCS, 'archive', 'specs')]) {
-    if (!existsSync(dir)) continue
-    for (const name of readdirSync(dir)) {
-      if (name.startsWith(slot) && name.endsWith('.md')) hits.push(join(dir, name))
-    }
+  for (const name of LIVE_SPECS_NAMES) {
+    if (name.startsWith(slot) && name.endsWith('.md')) hits.push(join(LIVE_SPECS_DIR, name))
+  }
+  for (const name of ARCHIVE_SPECS_NAMES) {
+    if (name.startsWith(slot) && name.endsWith('.md')) hits.push(join(ARCHIVE_SPECS_DIR, name))
   }
   return hits
 }
@@ -570,13 +582,12 @@ for (const doc of docs) {
 // ---- 10. 文档即代码：源码注释里引用的 docs/**.md 必须存在 ----
 function walkCode(dir, out = []) {
   if (!existsSync(dir)) return out
-  for (const name of readdirSync(dir)) {
-    const full = join(dir, name)
-    const st = statSync(full)
-    if (st.isDirectory()) {
-      if (name === 'node_modules' || name === 'dist') continue
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name)
+    if (entry.isDirectory()) {
+      if (entry.name === 'node_modules' || entry.name === 'dist') continue
       walkCode(full, out)
-    } else if (/\.(ts|vue|mjs|cjs|mts)$/.test(name)) {
+    } else if (entry.isFile() && /\.(ts|vue|mjs|cjs|mts)$/.test(entry.name)) {
       out.push(full)
     }
   }
@@ -616,6 +627,7 @@ const codeDocRefRe = /docs\/[A-Za-z0-9_./-]+\.md|(?:docs\/)?(?:archive\/)?specs\
 for (const file of [...codeRoots.flatMap((root) => walkCode(root)), ...rootConfigFiles]) {
   if (toRel(file) === 'scripts/check-docs.mjs') continue // 本脚本内含旧扁平路径映射表，属规则数据
   const text = readFileSync(file, 'utf8')
+  if (!text.includes('docs/') && !text.includes('specs/')) continue
   const seen = new Set()
   for (const match of text.matchAll(codeDocRefRe)) {
     const token = match[0]

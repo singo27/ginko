@@ -8,67 +8,159 @@ import { defineProperty } from './shim'
 import type { Context } from './context'
 import type { Service } from './service'
 
-/** Ordered collection of disposable values with O(1) deletion by value. */
+export interface DisposableNode<T> {
+  value: T
+  prev: DisposableNode<T> | null
+  next: DisposableNode<T> | null
+  alive: boolean
+}
+
+/** Ordered collection of disposable values with O(1) push, unshift, and deletion by value. */
 export class DisposableList<T extends WeakKey> {
-  private sn = 0
-  private map = new Map<number, T>()
-  private weak = new WeakMap<T, number[]>()
+  private head: DisposableNode<T> | null = null
+  private tail: DisposableNode<T> | null = null
+  private size = 0
+  private weak = new WeakMap<T, DisposableNode<T> | DisposableNode<T>[]>()
 
   get length() {
-    return this.map.size
+    return this.size
+  }
+
+  /** Fast internal node insertion for unique disposer closures that never use `delete(value)`. */
+  _pushRaw(value: T): DisposableNode<T> {
+    const node: DisposableNode<T> = { value, prev: this.tail, next: null, alive: true }
+    if (this.tail) {
+      this.tail.next = node
+    } else {
+      this.head = node
+    }
+    this.tail = node
+    this.size += 1
+    return node
+  }
+
+  /** Fast internal node removal paired with `_pushRaw`. */
+  _unlinkRaw(node: DisposableNode<T>): boolean {
+    if (!node.alive) return false
+    this._unlink(node)
+    return true
   }
 
   push(value: T) {
-    const sn = ++this.sn
-    this.map.set(sn, value)
-    const list = this.weak.get(value)
-    if (list) list.push(sn)
-    else this.weak.set(value, [sn])
-    return () => this._deleteSn(value, sn)
+    const node: DisposableNode<T> = { value, prev: this.tail, next: null, alive: true }
+    if (this.tail) {
+      this.tail.next = node
+    } else {
+      this.head = node
+    }
+    this.tail = node
+    this.size += 1
+    const existing = this.weak.get(value)
+    if (existing === undefined) {
+      this.weak.set(value, node)
+    } else if (Array.isArray(existing)) {
+      existing.push(node)
+    } else {
+      this.weak.set(value, [existing, node])
+    }
+    return () => this._deleteNode(node)
   }
 
   unshift(value: T) {
-    const sn = ++this.sn
-    const entries = [...this.map.entries()]
-    this.map.clear()
-    this.map.set(sn, value)
-    for (const [k, v] of entries) this.map.set(k, v)
-    const list = this.weak.get(value)
-    if (list) list.unshift(sn)
-    else this.weak.set(value, [sn])
-    return () => this._deleteSn(value, sn)
+    const node: DisposableNode<T> = { value, prev: null, next: this.head, alive: true }
+    if (this.head) {
+      this.head.prev = node
+    } else {
+      this.tail = node
+    }
+    this.head = node
+    this.size += 1
+    const existing = this.weak.get(value)
+    if (existing === undefined) {
+      this.weak.set(value, node)
+    } else if (Array.isArray(existing)) {
+      existing.unshift(node)
+    } else {
+      this.weak.set(value, [node, existing])
+    }
+    return () => this._deleteNode(node)
   }
 
-  private _deleteSn(value: T, sn: number) {
-    const deleted = this.map.delete(sn)
-    if (deleted) {
-      const list = this.weak.get(value)
-      if (list) {
-        const index = list.indexOf(sn)
-        if (index >= 0) list.splice(index, 1)
-        if (list.length === 0) this.weak.delete(value)
+  private _unlink(node: DisposableNode<T>) {
+    node.alive = false
+    const prev = node.prev
+    const next = node.next
+    if (prev) prev.next = next
+    else this.head = next
+    if (next) next.prev = prev
+    else this.tail = prev
+    node.prev = null
+    node.next = null
+    this.size -= 1
+  }
+
+  private _deleteNode(node: DisposableNode<T>) {
+    if (!node.alive) return false
+    this._unlink(node)
+    const existing = this.weak.get(node.value)
+    if (existing !== undefined) {
+      if (Array.isArray(existing)) {
+        const index = existing.indexOf(node)
+        if (index >= 0) existing.splice(index, 1)
+        if (existing.length === 0) this.weak.delete(node.value)
+      } else if (existing === node) {
+        this.weak.delete(node.value)
       }
     }
-    return deleted
+    return true
   }
 
   delete(value: T) {
-    const list = this.weak.get(value)
-    if (!list || list.length === 0) return false
-    const sn = list.pop()!
-    if (list.length === 0) this.weak.delete(value)
-    return this.map.delete(sn)
+    const existing = this.weak.get(value)
+    if (existing === undefined) return false
+    if (!Array.isArray(existing)) {
+      this.weak.delete(value)
+      if (!existing.alive) return false
+      this._unlink(existing)
+      return true
+    }
+    while (existing.length > 0) {
+      const node = existing.pop()!
+      if (!node.alive) continue
+      if (existing.length === 0) this.weak.delete(value)
+      this._unlink(node)
+      return true
+    }
+    this.weak.delete(value)
+    return false
   }
 
   clear() {
-    const values = [...this.map.values()]
-    this.map.clear()
-    this.weak = new WeakMap<T, number[]>()
-    return values.reverse()
+    const values: T[] = new Array(this.size)
+    let idx = 0
+    let cur = this.tail
+    while (cur) {
+      const prev = cur.prev
+      cur.alive = false
+      cur.prev = null
+      cur.next = null
+      values[idx++] = cur.value
+      cur = prev
+    }
+    this.head = null
+    this.tail = null
+    this.size = 0
+    this.weak = new WeakMap<T, DisposableNode<T> | DisposableNode<T>[]>()
+    return values
   }
 
-  [Symbol.iterator]() {
-    return this.map.values()
+  *[Symbol.iterator]() {
+    let cur = this.head
+    while (cur) {
+      const next = cur.next
+      yield cur.value
+      cur = next
+    }
   }
 
   [Symbol.for('nodejs.util.inspect.custom')]() {
@@ -151,11 +243,18 @@ export function getPropertyDescriptor(target: any, prop: string | symbol) {
   }
 }
 
+/** Return true if a value might be a shadow context or carry a tracker symbol. */
+export function isTraceableCandidate(value: any): boolean {
+  if (!value || (typeof value !== 'object' && typeof value !== 'function')) return false
+  const record = value as Record<symbol, any>
+  return record[symbols.tracker] !== undefined || record[symbols.shadow] !== undefined
+}
+
 /** Wrap services/functions so method calls see the caller's active context. */
 export function getTraceable<T>(ctx: Context, value: T): T {
-  if (!isObject(value)) return value
+  if (!value || (typeof value !== 'object' && typeof value !== 'function')) return value
   const record = value as Record<symbol, any>
-  if (Object.hasOwn(record, symbols.shadow)) {
+  if (record[symbols.shadow] !== undefined && Object.hasOwn(record, symbols.shadow)) {
     return Object.getPrototypeOf(record)
   }
   const tracker = record[symbols.tracker]
@@ -196,7 +295,27 @@ function createShadow(useSite: Context, target: any, property: string | undefine
   return withProp(receiver, property, useSite.extend({ [symbols.shadow]: defSite }))
 }
 
+function hasCustomFunctionProps(fn: Function): boolean {
+  const keys = Reflect.ownKeys(fn)
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i]
+    if (k !== 'length' && k !== 'name' && k !== 'prototype') return true
+  }
+  return false
+}
+
 function createShadowMethod(ctx: Context, value: any, outer: any, shadow: {}) {
+  if (!hasCustomFunctionProps(value)) {
+    return function (this: unknown, ...args: any[]) {
+      const actualThis = this === outer || this === shadow ? shadow : this
+      const len = args.length
+      if (len === 0) return getTraceable(ctx, value.call(actualThis))
+      if (len === 1) return getTraceable(ctx, value.call(actualThis, args[0]))
+      if (len === 2) return getTraceable(ctx, value.call(actualThis, args[0], args[1]))
+      if (len === 3) return getTraceable(ctx, value.call(actualThis, args[0], args[1], args[2]))
+      return getTraceable(ctx, Reflect.apply(value, actualThis, args))
+    }
+  }
   return new Proxy(value, {
     apply: (target, thisArg, args) => {
       if (thisArg === outer) thisArg = shadow
@@ -205,24 +324,187 @@ function createShadowMethod(ctx: Context, value: any, outer: any, shadow: {}) {
   })
 }
 
+const traceableCache = new WeakMap<WeakKey, WeakMap<Context, any>>()
+
+interface CachedShadowState {
+  propValue: unknown
+  shadow: any
+  shadowCtx: Context
+  methods: WeakMap<Function, any>
+}
+
 // `ctx` may be a shadow, i.e. a pair of:
 // - def site: where the accessing code was defined, governs service resolution
 // - use site: where the service is consumed, governs intercept, isolate and effects
 function createTraceable(ctx: Context, value: any, tracker: Tracker) {
-  const defSite = (ctx[symbols.shadow] as Context | undefined) ?? ctx
-  const useSite = ctx[symbols.shadow] ? (Object.getPrototypeOf(ctx) as Context) : ctx
-  const proxy = new Proxy(value, {
-    get: (target, prop, receiver) => {
+  let byCtx = traceableCache.get(value)
+  if (byCtx) {
+    const existing = byCtx.get(ctx)
+    if (existing !== undefined) return existing
+  } else {
+    byCtx = new WeakMap()
+    traceableCache.set(value, byCtx)
+  }
+
+  const hasShadow = Object.hasOwn(ctx, symbols.shadow)
+  const defSite = (hasShadow ? (ctx[symbols.shadow] as Context | undefined) : undefined) ?? ctx
+  const useSite = hasShadow ? (Object.getPrototypeOf(ctx) as Context) : ctx
+  const rawRoot = (useSite as unknown as Record<symbol, Context | undefined>)[symbols.original]
+  const rawReflectProps = rawRoot?.reflect.props
+  let cachedShadow: CachedShadowState | undefined
+  const protoMethodCache = new Map<string, { holder: object; fn: Function }>()
+
+  const readTargetPropValue = (target: any, propName: string) => {
+    if (Object.hasOwn(target, propName)) return target[propName]
+    return getPropertyDescriptor(target, propName)?.value
+  }
+
+  const resolveOnProxyOrShadow = (
+    target: any,
+    prop: string | symbol,
+    receiver: any,
+    isShadowReceiver: boolean,
+  ): any => {
+    if (prop === symbols.original) return target
+    if (prop === symbols.caller) return defSite
+    if (prop === tracker.property) {
+      return isShadowReceiver && cachedShadow ? cachedShadow.shadowCtx : useSite
+    }
+    if (typeof prop === 'symbol') {
+      return Reflect.get(target, prop, receiver)
+    }
+    if (tracker.associate) {
+      const props = rawReflectProps ?? useSite.reflect.props
+      if (props[`${tracker.associate}.${prop}`]) {
+        return Reflect.get(ctx, `${tracker.associate}.${prop}`, withProp(ctx, symbols.receiver, receiver))
+      }
+    }
+    // Fast own data property read (e.g. `this.counter` inside a Service method!)
+    if (Object.hasOwn(target, prop)) {
+      const ownDesc = Object.getOwnPropertyDescriptor(target, prop)
+      if (ownDesc && 'value' in ownDesc) {
+        const innerValue = ownDesc.value
+        if (!isObject(innerValue)) return innerValue
+        const innerTracker = (innerValue as Record<symbol, any>)[symbols.tracker]
+        if (innerTracker) return createTraceable(useSite, innerValue, innerTracker)
+        if (!tracker.noShadow && typeof innerValue === 'function') {
+          const proxyShadow = getProxyShadow(target)
+          if (cachedShadow && proxyShadow === cachedShadow.shadow) {
+            let fn = cachedShadow.methods.get(innerValue)
+            if (!fn) {
+              fn = createShadowMethod(useSite, innerValue, proxy, proxyShadow)
+              cachedShadow.methods.set(innerValue, fn)
+            }
+            return fn
+          }
+          return createShadowMethod(useSite, innerValue, receiver, proxyShadow)
+        }
+        return innerValue
+      }
+    } else {
+      const cachedProto = protoMethodCache.get(prop)
+      if (cachedProto && cachedProto.holder === Object.getPrototypeOf(target) && cachedProto.fn === target[prop]) {
+        const innerFn = cachedProto.fn
+        if (!tracker.noShadow) {
+          const proxyShadow = getProxyShadow(target)
+          if (cachedShadow && proxyShadow === cachedShadow.shadow) {
+            let wrapped = cachedShadow.methods.get(innerFn)
+            if (!wrapped) {
+              wrapped = createShadowMethod(useSite, innerFn, proxy, proxyShadow)
+              cachedShadow.methods.set(innerFn, wrapped)
+            }
+            return wrapped
+          }
+          return createShadowMethod(useSite, innerFn, proxy, proxyShadow)
+        }
+        return innerFn
+      }
+    }
+
+    let shadow: any, innerValue: any
+    const desc = getPropertyDescriptor(target, prop)
+    if (desc && 'value' in desc) {
+      innerValue = desc.value
+      if (!Object.hasOwn(target, prop) && typeof innerValue === 'function' && !innerValue[symbols.tracker]) {
+        const proto = Object.getPrototypeOf(target)
+        if (proto && Object.hasOwn(proto, prop)) {
+          protoMethodCache.set(prop, { holder: proto, fn: innerValue })
+        }
+      }
+    } else {
+      shadow = isShadowReceiver ? receiver : getProxyShadow(target)
+      innerValue = Reflect.get(target, prop, shadow)
+    }
+    const innerTracker = innerValue?.[symbols.tracker]
+    if (innerTracker) {
+      return createTraceable(useSite, innerValue, innerTracker)
+    } else if (!tracker.noShadow && typeof innerValue === 'function') {
+      const proxyShadow = shadow ?? getProxyShadow(target)
+      if (cachedShadow && proxyShadow === cachedShadow.shadow) {
+        let fn = cachedShadow.methods.get(innerValue)
+        if (!fn) {
+          fn = createShadowMethod(useSite, innerValue, proxy, proxyShadow)
+          cachedShadow.methods.set(innerValue, fn)
+        }
+        return fn
+      }
+      return createShadowMethod(useSite, innerValue, receiver, proxyShadow)
+    } else {
+      return innerValue
+    }
+  }
+
+  const getProxyShadow = (target: any): any => {
+    const propName = tracker.property
+    if (!propName) return proxy
+    const currentVal = readTargetPropValue(target, propName)
+    if (!currentVal) return proxy
+    if (cachedShadow && cachedShadow.propValue === currentVal) {
+      return cachedShadow.shadow
+    }
+    const def = (Object.hasOwn(currentVal, symbols.shadow) ? currentVal[symbols.shadow] : undefined) ?? currentVal
+    const shadowCtx = useSite.extend({ [symbols.shadow]: def })
+    const shadowProxy = new Proxy(target, {
+      get: (t, p, rec): any => {
+        if (rec === shadowProxy) return resolveOnProxyOrShadow(t, p, shadowProxy, true)
+        if (p === propName) return shadowCtx
+        return Reflect.get(proxy, p, rec)
+      },
+      set: (t, p, val, rec): boolean => {
+        if (p === symbols.original || p === symbols.caller || p === propName) return false
+        if (typeof p === 'symbol') return Reflect.set(t, p, val, rec)
+        if (tracker.associate) {
+          const props = rawReflectProps ?? useSite.reflect.props
+          if (props[`${tracker.associate}.${p}`]) {
+            return Reflect.set(ctx, `${tracker.associate}.${p}`, val, withProp(ctx, symbols.receiver, rec))
+          }
+        }
+        if (rec === shadowProxy && Object.hasOwn(t, p)) {
+          t[p] = val
+          return true
+        }
+        return Reflect.set(t, p, val, rec)
+      },
+      apply: (t, thisArg, args) => applyTraceable(shadowProxy, t, thisArg, args),
+    })
+    cachedShadow = { propValue: currentVal, shadow: shadowProxy, shadowCtx, methods: new WeakMap() }
+    return shadowProxy
+  }
+
+  const proxy: any = new Proxy(value, {
+    get: (target, prop, receiver): any => {
+      if (receiver === proxy) return resolveOnProxyOrShadow(target, prop, proxy, false)
       if (prop === symbols.original) return target
       if (prop === symbols.caller) return defSite
       if (prop === tracker.property) return useSite
       if (typeof prop === 'symbol') {
         return Reflect.get(target, prop, receiver)
       }
-      // `ctx` rather than `useSite`, so that `ctx.foo.bar` and `ctx['foo.bar']` are
-      // governed by the same def site
-      if (tracker.associate && useSite.reflect.props[`${tracker.associate}.${prop}`]) {
-        return Reflect.get(ctx, `${tracker.associate}.${prop}`, withProp(ctx, symbols.receiver, receiver))
+      if (tracker.associate) {
+        const props = rawReflectProps ?? useSite.reflect.props
+        if (props[`${tracker.associate}.${prop}`]) {
+          return Reflect.get(ctx, `${tracker.associate}.${prop}`, withProp(ctx, symbols.receiver, receiver))
+        }
       }
       let shadow: any, innerValue: any
       const desc = getPropertyDescriptor(target, prop)
@@ -242,24 +524,32 @@ function createTraceable(ctx: Context, value: any, tracker: Tracker) {
         return innerValue
       }
     },
-    set: (target, prop, value, receiver) => {
+    set: (target, prop, val, receiver): boolean => {
       if (prop === symbols.original) return false
       if (prop === symbols.caller) return false
       if (prop === tracker.property) return false
       if (typeof prop === 'symbol') {
-        return Reflect.set(target, prop, value, receiver)
+        return Reflect.set(target, prop, val, receiver)
       }
-      if (tracker.associate && useSite.reflect.props[`${tracker.associate}.${prop}`]) {
-        return Reflect.set(ctx, `${tracker.associate}.${prop}`, value, withProp(ctx, symbols.receiver, receiver))
+      if (tracker.associate) {
+        const props = rawReflectProps ?? useSite.reflect.props
+        if (props[`${tracker.associate}.${prop}`]) {
+          return Reflect.set(ctx, `${tracker.associate}.${prop}`, val, withProp(ctx, symbols.receiver, receiver))
+        }
+      }
+      if (receiver === proxy) {
+        const shadow = getProxyShadow(target)
+        return Reflect.set(target, prop, val, shadow)
       }
       const shadow = createShadow(useSite, target, tracker.property, receiver)
-      return Reflect.set(target, prop, value, shadow)
+      return Reflect.set(target, prop, val, shadow)
     },
     apply: (target, thisArg, args) => {
-      const receiver = tracker.noShadow ? proxy : createShadow(useSite, target, tracker.property, proxy)
+      const receiver = tracker.noShadow ? proxy : getProxyShadow(target)
       return applyTraceable(receiver, target, thisArg, args)
     },
   })
+  byCtx.set(ctx, proxy)
   return proxy
 }
 

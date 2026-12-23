@@ -20,6 +20,7 @@ export function isAnyInternalUrl(deps: InternalUrlPredicateDeps | undefined, url
 export function isEphemeralDataOrNonHttpUrl(url: string): boolean {
   const trimmed = url.trim()
   if (trimmed === '' || trimmed === 'about:blank') return false
+  if (trimmed.startsWith('https://') || trimmed.startsWith('http://')) return false
   return !/^https?:\/\//i.test(trimmed)
 }
 
@@ -52,6 +53,10 @@ export function matchStaleInternalPageUrl(
   url: string,
   deps?: InternalUrlPredicateDeps,
 ): { matched: true; recovered: string | null } | { matched: false } {
+  // 快速短路：99.9% 常规外链不是 http://127.0.0.1:<port>，免除每次构造 WHATWG URL 实例开销。
+  if (!url.startsWith('http://127.0.0.1:') && !/^http:\/\/127\.0\.0\.1:/i.test(url)) {
+    return { matched: false }
+  }
   let parsed: URL
   try {
     parsed = new URL(url)

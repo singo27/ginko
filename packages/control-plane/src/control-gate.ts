@@ -5,7 +5,7 @@
  *
  * 固定八步管线，无旁路。
  */
-import { asGinkoError, GinkoError, newCallId } from '@ginko/browser-core'
+import { asGinkoError, GinkoError, newCallId, tryNormalizeOrigin } from '@ginko/browser-core'
 import type { Clock } from '@ginko/browser-core'
 import type {
   CapabilityTargetKind,
@@ -29,7 +29,6 @@ import {
   evaluatePolicy,
   isWriteTierCapability,
   SAFE_DEGRADE_CAPABILITIES,
-  type PolicyTarget,
   type PolicyTier,
 } from './policy'
 import { ALL_CAPABILITY_SCHEMAS, toolRequiresTarget } from './tool-schemas'
@@ -113,6 +112,7 @@ export const PRECHECK_TIMEOUT_MS = 5_000
 
 /** 借出标签自动享受 `act.lent` 的页面导航 / 输入能力（control-plane §2）。 */
 const LENT_ACT_CAPABILITIES = new Set(['page_act', 'page_navigate', 'page_back', 'page_forward', 'page_reload'])
+const SAFE_DEGRADE_SET = new Set(SAFE_DEGRADE_CAPABILITIES)
 
 export type ControlGateOptions = {
   registry: CapabilityRegistry
@@ -164,6 +164,14 @@ function displayNameOf(caller: ControlCaller): string {
 
 function schemaOf(definition: { id: string; inputSchema?: JsonSchema }): JsonSchema | undefined {
   return definition.inputSchema ?? ALL_CAPABILITY_SCHEMAS[definition.id]
+}
+
+function isPromiseLike<T>(value: unknown): value is PromiseLike<T> {
+  return (
+    value !== null &&
+    (typeof value === 'object' || typeof value === 'function') &&
+    typeof (value as { then?: unknown }).then === 'function'
+  )
 }
 
 function envelopeError(error: unknown): InvokeResult<unknown> {
@@ -300,21 +308,28 @@ export class ControlGate {
     return tabId !== null && this.resultUnknownBlocked.has(`${clientId}::${tabId}`)
   }
 
-  async execute(input: ControlGateExecuteInput): Promise<InvokeResult<unknown>> {
+  execute(input: ControlGateExecuteInput): Promise<InvokeResult<unknown>> {
     try {
-      return await this.run(input)
+      const out = this.run(input)
+      if (isPromiseLike<InvokeResult<unknown>>(out)) {
+        return Promise.resolve(out).then(undefined, envelopeError)
+      }
+      return Promise.resolve(out)
     } catch (error) {
-      return envelopeError(error)
+      return Promise.resolve(envelopeError(error))
     }
   }
 
-  private async run(input: ControlGateExecuteInput): Promise<InvokeResult<unknown>> {
-    const resolvedCapId = this.registry.has(input.capabilityId)
-      ? input.capabilityId
-      : normalizeCapabilityId(input.capabilityId)
-    const definition = this.registry.list().find((capability) => capability.id === resolvedCapId)
+  private run(input: ControlGateExecuteInput): InvokeResult<unknown> | Promise<InvokeResult<unknown>> {
+    let definition = this.registry.get(input.capabilityId)
     if (definition === undefined) {
-      throw new GinkoError('NOT_FOUND', `未知能力：${input.capabilityId}`)
+      const normalizedCapId = normalizeCapabilityId(input.capabilityId)
+      if (normalizedCapId !== input.capabilityId) {
+        definition = this.registry.get(normalizedCapId)
+      }
+      if (definition === undefined) {
+        throw new GinkoError('NOT_FOUND', `未知能力：${input.capabilityId}`)
+      }
     }
 
     // 1. 通道可见性
@@ -331,7 +346,7 @@ export class ControlGate {
     if (input.caller.kind === 'human' && !isCapabilityAllowedForViewKind(input.caller.viewKind, definition.id)) {
       const viewKind = input.caller.viewKind
       const deniedCause = this.newCause()
-      return await runCapabilityFrame(deniedCause, async () => {
+      return runCapabilityFrame(deniedCause, async () => {
         const intent = await this.audit.appendIntentAsync({
           clientId: clientIdOf(input.caller),
           capability: definition.id,
@@ -364,7 +379,7 @@ export class ControlGate {
     if (input.rawInput !== undefined && !isPlainObject(input.rawInput)) {
       throw new GinkoError('INVALID_INPUT', '入参必须是非数组对象')
     }
-    const raw = input.rawInput !== undefined ? { ...input.rawInput } : {}
+    const rawSource: NormalizedArgs = input.rawInput !== undefined ? input.rawInput : {}
     // MCP 轮询重调令牌：只从非 read 且非业务 confirmationId 的客户端通道剥离。
     // `confirmation_status` / 人侧 `confirmation_approve/reject` 的 confirmationId 是业务入参；
     // read 档能力不接受重调令牌，传非法 confirmationId 须交由 Schema 校验拒绝。
@@ -374,10 +389,14 @@ export class ControlGate {
       definition.id === 'confirmation_reject'
     const allowsReplayConfirmationId =
       input.caller.kind !== 'human' && definition.tier !== 'read' && !confirmationIdIsBusinessArg
-    const confirmationIdFromArgs = allowsReplayConfirmationId ? stringField(raw, 'confirmationId') : undefined
+    const confirmationIdFromArgs = allowsReplayConfirmationId ? stringField(rawSource, 'confirmationId') : undefined
     const confirmationId = allowsReplayConfirmationId ? (input.confirmationId ?? confirmationIdFromArgs) : undefined
+    let raw: NormalizedArgs
     if (allowsReplayConfirmationId && confirmationIdFromArgs !== undefined) {
+      raw = { ...rawSource }
       delete raw.confirmationId
+    } else {
+      raw = rawSource
     }
 
     const schema = schemaOf(definition)
@@ -413,35 +432,37 @@ export class ControlGate {
     }
 
     const clientId = clientIdOf(input.caller)
-    const policyTarget: PolicyTarget = {
-      ...(resolved.sessionId !== undefined ? { sessionId: resolved.sessionId } : {}),
-      ...(resolved.secondarySessionId !== undefined ? { secondarySessionId: resolved.secondarySessionId } : {}),
-      ...(resolved.additionalSessionIds !== undefined && resolved.additionalSessionIds.length > 0
-        ? { additionalSessionIds: resolved.additionalSessionIds }
-        : {}),
-      ...(resolved.globalTarget ? { globalTarget: true } : {}),
-      ...(resolved.origin !== undefined ? { origin: resolved.origin } : {}),
-      ...(resolved.entityRef !== undefined ? { entityRef: resolved.entityRef } : {}),
-    }
-    const sortedAdditionalSessions =
-      resolved.additionalSessionIds !== undefined && resolved.additionalSessionIds.length > 0
-        ? [...new Set(resolved.additionalSessionIds)].sort()
-        : undefined
-    const confirmationTarget: ConfirmationTarget = {
-      ...(resolved.sessionId !== undefined ? { sessionId: resolved.sessionId } : {}),
-      ...(resolved.secondarySessionId !== undefined ? { secondarySessionId: resolved.secondarySessionId } : {}),
-      ...(sortedAdditionalSessions !== undefined ? { additionalSessionIds: sortedAdditionalSessions } : {}),
-      ...(resolved.globalTarget ? { globalTarget: true } : {}),
-      ...(resolved.tabId !== undefined ? { tabId: resolved.tabId } : {}),
-      ...(resolved.origin !== undefined ? { origin: resolved.origin } : {}),
-      ...(resolved.entityRef !== undefined ? { entityRef: resolved.entityRef } : {}),
-      // 冻结借出代次：卡批准后、消费前若发生收回 / 重新借出，target 不再匹配 → 拒绝执行。
-      ...(resolved.tab?.lend?.lendGen !== undefined ? { lendGen: resolved.tab.lend.lendGen } : {}),
+
+    let cachedConfirmationTarget: ConfirmationTarget | null = null
+    const getConfirmationTarget = (): ConfirmationTarget => {
+      if (cachedConfirmationTarget !== null) return cachedConfirmationTarget
+      const sortedAdditionalSessions =
+        resolved.additionalSessionIds !== undefined && resolved.additionalSessionIds.length > 0
+          ? [...new Set(resolved.additionalSessionIds)].sort()
+          : undefined
+      cachedConfirmationTarget = {
+        ...(resolved.sessionId !== undefined ? { sessionId: resolved.sessionId } : {}),
+        ...(resolved.secondarySessionId !== undefined ? { secondarySessionId: resolved.secondarySessionId } : {}),
+        ...(sortedAdditionalSessions !== undefined ? { additionalSessionIds: sortedAdditionalSessions } : {}),
+        ...(resolved.globalTarget ? { globalTarget: true } : {}),
+        ...(resolved.tabId !== undefined ? { tabId: resolved.tabId } : {}),
+        ...(resolved.origin !== undefined ? { origin: resolved.origin } : {}),
+        ...(resolved.entityRef !== undefined ? { entityRef: resolved.entityRef } : {}),
+        // 冻结借出代次：卡批准后、消费前若发生收回 / 重新借出，target 不再匹配 → 拒绝执行。
+        ...(resolved.tab?.lend?.lendGen !== undefined ? { lendGen: resolved.tab.lend.lendGen } : {}),
+      }
+      return cachedConfirmationTarget
     }
 
     const auditSessionId = resolved.sessionId ?? windowTarget?.sessionId
     const auditTabId = resolved.tabId ?? windowTarget?.tabId
-    const paramsRedacted = projectAuditParams(filled, definition.auditFields)
+    let cachedParamsRedacted: Record<string, unknown> | null = null
+    const getParamsRedacted = (): Record<string, unknown> => {
+      if (cachedParamsRedacted === null) {
+        cachedParamsRedacted = projectAuditParams(filled, definition.auditFields)
+      }
+      return cachedParamsRedacted
+    }
 
     // 4. 因果帧（确认卡 / 决定跨轮次继承根 traceId）
     const inheritedTraceId =
@@ -452,13 +473,14 @@ export class ControlGate {
 
     this.assertEvaluateAllowed(definition.id, resolved.sessionId)
 
-    return runCapabilityFrame(cause, async () => {
+    return runCapabilityFrame(cause, (): InvokeResult<unknown> | Promise<InvokeResult<unknown>> => {
       // I17：若该客户端/标签已因审计终态失败进入 result_unknown，在任何非只读执行前
       // （含 confirmationId 消费重调）立即熔断；safeDegrade 白名单例外放行。
       if (
         input.caller.kind !== 'human' &&
         definition.tier !== 'read' &&
-        !SAFE_DEGRADE_CAPABILITIES.includes(definition.id) &&
+        this.resultUnknownBlocked.size > 0 &&
+        !SAFE_DEGRADE_SET.has(definition.id) &&
         this.isResultUnknownBlocked(clientId, auditTabId ?? null)
       ) {
         throw new GinkoError(
@@ -475,66 +497,69 @@ export class ControlGate {
 
       // 已批准「仅这次」重调：继承 traceId，执行冻结参数
       if (confirmationId !== undefined) {
-        const existingCard = this.confirmations.get(confirmationId)
-        if (
-          existingCard !== null &&
-          existingCard.clientId === clientId &&
-          existingCard.status === 'approved_once' &&
-          existingCard.expiresAt > this.clock.now() &&
-          input.caller.kind !== 'human' &&
-          definition.requiresWatch === true
-        ) {
-          this.assertWatchSatisfied(resolved)
-        }
-        const writeLock =
-          existingCard !== null &&
-          existingCard.clientId === clientId &&
-          existingCard.status === 'approved_once' &&
-          existingCard.expiresAt > this.clock.now() &&
-          definition.tier === 'platform.write'
-            ? this.acquirePlatformWriteLock(resolved, definition.id, clientId)
-            : null
-        try {
-          const frozen = this.confirmations.beginConsume({
-            confirmationId,
-            clientId,
-            capability: definition.id,
-            args: filled,
-            target: confirmationTarget,
-          })
-          const windowId = this.windowIdFor(input.caller, resolved)
-          let result: InvokeResult<unknown>
-          try {
-            result = await this.invokeHandler(definition.id, frozen.args, clientId, windowId, input.signal)
-          } catch (error) {
-            // 执行抛错也必须收口 consuming，否则该卡永久不可批准 / 拒绝（只能等重启恢复）。
-            this.confirmations.finishConsume(confirmationId)
-            throw error
+        return (async () => {
+          const confirmationTarget = getConfirmationTarget()
+          const existingCard = this.confirmations.get(confirmationId)
+          if (
+            existingCard !== null &&
+            existingCard.clientId === clientId &&
+            existingCard.status === 'approved_once' &&
+            existingCard.expiresAt > this.clock.now() &&
+            input.caller.kind !== 'human' &&
+            definition.requiresWatch === true
+          ) {
+            this.assertWatchSatisfied(resolved)
           }
-          this.confirmations.finishConsume(confirmationId)
-          const deferredDecisionId = result.ok ? deferredDecisionIdOf(result.data) : null
-          await this.writeResult(frozen.originAuditId, result, {
-            clientId,
-            capability: definition.id,
-            tier: definition.tier,
-            sessionId: auditSessionId,
-            tabId: auditTabId,
-            cause,
-            decisionId: deferredDecisionId,
-          })
-          if (deferredDecisionId !== null) {
-            this.onDeferredDecision?.(deferredDecisionId, {
-              intentAuditId: frozen.originAuditId,
+          const writeLock =
+            existingCard !== null &&
+            existingCard.clientId === clientId &&
+            existingCard.status === 'approved_once' &&
+            existingCard.expiresAt > this.clock.now() &&
+            definition.tier === 'platform.write'
+              ? this.acquirePlatformWriteLock(resolved, definition.id, clientId)
+              : null
+          try {
+            const frozen = this.confirmations.beginConsume({
+              confirmationId,
+              clientId,
+              capability: definition.id,
+              args: filled,
+              target: confirmationTarget,
+            })
+            const windowId = this.windowIdFor(input.caller, resolved)
+            let result: InvokeResult<unknown>
+            try {
+              result = await this.invokeHandlerMaybeSync(definition.id, frozen.args, clientId, windowId, input.signal)
+            } catch (error) {
+              // 执行抛错也必须收口 consuming，否则该卡永久不可批准 / 拒绝（只能等重启恢复）。
+              this.confirmations.finishConsume(confirmationId)
+              throw error
+            }
+            this.confirmations.finishConsume(confirmationId)
+            const deferredDecisionId = result.ok ? deferredDecisionIdOf(result.data) : null
+            this.writeResult(frozen.originAuditId, result, {
+              clientId,
               capability: definition.id,
               tier: definition.tier,
+              sessionId: auditSessionId,
+              tabId: auditTabId,
+              cause,
+              decisionId: deferredDecisionId,
             })
+            if (deferredDecisionId !== null) {
+              this.onDeferredDecision?.(deferredDecisionId, {
+                intentAuditId: frozen.originAuditId,
+                capability: definition.id,
+                tier: definition.tier,
+              })
+            }
+            this.emitExecuted(input.caller, definition.id, windowId)
+            this.onConfirmationsChanged?.()
+            return result
+          } finally {
+            writeLock?.release()
           }
-          this.emitExecuted(input.caller, definition.id, windowId)
-          this.onConfirmationsChanged?.()
-          return result
-        } finally {
-          writeLock?.release()
-        }
+        })()
       }
 
       // 5. 策略求值（借出特例优先）
@@ -545,6 +570,7 @@ export class ControlGate {
         input.caller.kind !== 'human' &&
         (this.isTabLentTo?.(clientId, tabId) ?? false)
       const now = this.clock.now()
+      let clientGrants: ReturnType<GrantService['listForClient']> | null = null
       const decision =
         input.caller.kind === 'human'
           ? { decision: 'allow' as const, reason: 'human_client' as const, grantId: undefined as string | undefined }
@@ -558,12 +584,11 @@ export class ControlGate {
                   tier: definition.tier as PolicyTier,
                   requiresTarget: toolRequiresTarget(definition),
                   isDynamicCapability: this.registry.isDynamic(definition.id),
-                  // 始终传目标（空对象与缺省在 evaluatePolicy 里等价）：避免「字段清单漂移」——
-                  // 只传 entityRef 的调用曾因漏判而被当成无目标（M14）。
-                  target: policyTarget,
+                  // resolved 直接包含全部 PolicyTarget 所需字段，免额外对象构造
+                  target: resolved,
                   now,
                 },
-                this.grants.listForClient(clientId),
+                (clientGrants = this.grants.listForClient(clientId)),
               )
 
       if (decision.decision === 'deny') {
@@ -586,150 +611,49 @@ export class ControlGate {
 
       // 6+7. 确认卡 / 两阶段审计
       if (decision.decision === 'confirmation') {
-        const watchRequired = input.caller.kind !== 'human' && definition.requiresWatch === true
-        const watchUnsatisfied = watchRequired && !this.isTargetCurrentlyWatched(resolved)
-        // 先去重：同键已有 pending 卡时直接复用，不重复写 intent（防孤儿审计行）。
-        const duplicate = this.confirmations.findPendingDuplicate({
-          clientId,
-          capability: definition.id,
-          args: filled,
-          target: confirmationTarget,
-          mode: 'tool_call',
-        })
-        if (duplicate !== null) {
-          const approved = duplicate.status === 'approved_once'
-          return {
-            ok: false,
-            error: {
-              code: 'CONFIRMATION_REQUIRED',
-              message: approved ? '该调用已获批准，等待以 confirmationId 消费' : '已有同键待批准确认卡，复用该卡',
-              retryable: false,
-              nextAction: approved
-                ? 'retry once with confirmationId and identical frozen params to consume the approved card'
-                : 'do not retry unchanged; ask the user to approve in the inbox, poll confirmation_status, then retry once with confirmationId and identical frozen params',
-              details: {
-                confirmationId: duplicate.id,
-                cardStatus: duplicate.status,
-                inboxHint: 'Ginko 全局收件箱',
-                ...(watchUnsatisfied ? { reason: WATCH_REQUIRED_REASON, watchRequired: true } : {}),
-              },
-            },
-          }
-        }
-        // `data.write` 出卡前只读预检（0013 §3.2）：零副作用、超时受控；摘要并入六要素
-        // 「对象与范围」与 `details.precheck`。钩子失败按真实错误返回，不降级为无摘要批准。
-        const precheck = await this.runPrecheck(
-          definition.id,
-          filled,
-          clientId,
-          this.windowIdFor(input.caller, resolved),
-        )
-        if (precheck !== null) this.assertPrecheckMatchesTarget(precheck, confirmationTarget)
-
-        const intent = await this.audit.appendIntentAsync({
-          clientId,
-          capability: definition.id,
-          tier: auditTier,
-          sessionId: auditSessionId ?? null,
-          tabId: auditTabId ?? null,
-          paramsRedacted,
-          authBasis,
-          traceId: cause.traceId,
-          callId: cause.callId,
-        })
-        setCauseAuditId(intent.auditId)
-        const writeGateStatus =
-          resolved.sessionId !== undefined ? this.lookups.lookupWriteGateStatus?.(resolved.sessionId) : undefined
-        let created
-        try {
-          created = this.confirmations.create({
+        return (async () => {
+          const confirmationTarget = getConfirmationTarget()
+          const paramsRedacted = getParamsRedacted()
+          const watchRequired = input.caller.kind !== 'human' && definition.requiresWatch === true
+          const watchUnsatisfied = watchRequired && !this.isTargetCurrentlyWatched(resolved)
+          // 先去重：同键已有 pending 卡时直接复用，不重复写 intent（防孤儿审计行）。
+          const duplicate = this.confirmations.findPendingDuplicate({
             clientId,
-            clientDisplayName: displayNameOf(input.caller),
             capability: definition.id,
-            tier: definition.tier as PolicyTier,
-            description: definition.description,
             args: filled,
-            redactedArgsOverride: paramsRedacted,
             target: confirmationTarget,
-            originAuditId: intent.auditId,
-            traceId: cause.traceId,
-            ...(precheck !== null ? { precheck } : {}),
-            ...(writeGateStatus !== undefined ? { writeGateStatus } : {}),
-            ...(watchRequired ? { watchRequired: true } : {}),
+            mode: 'tool_call',
           })
-        } catch (error) {
-          // 建卡失败（CAPACITY / 限速 / SQLite 故障）必须闭合 intent，不留孤儿审计行。
-          try {
-            this.audit.appendResult({
-              originAuditId: intent.auditId,
-              clientId,
-              capability: definition.id,
-              tier: auditTier,
-              sessionId: auditSessionId ?? null,
-              tabId: auditTabId ?? null,
-              resultCode: error instanceof GinkoError ? error.code : 'STAGE_UNAVAILABLE',
-              resultState: 'failed',
-              traceId: cause.traceId,
-              callId: cause.callId,
-            })
-          } catch {
-            // 闭合失败不掩盖原始建卡错误
+          if (duplicate !== null) {
+            const approved = duplicate.status === 'approved_once'
+            return {
+              ok: false,
+              error: {
+                code: 'CONFIRMATION_REQUIRED',
+                message: approved ? '该调用已获批准，等待以 confirmationId 消费' : '已有同键待批准确认卡，复用该卡',
+                retryable: false,
+                nextAction: approved
+                  ? 'retry once with confirmationId and identical frozen params to consume the approved card'
+                  : 'do not retry unchanged; ask the user to approve in the inbox, poll confirmation_status, then retry once with confirmationId and identical frozen params',
+                details: {
+                  confirmationId: duplicate.id,
+                  cardStatus: duplicate.status,
+                  inboxHint: 'Ginko 全局收件箱',
+                  ...(watchUnsatisfied ? { reason: WATCH_REQUIRED_REASON, watchRequired: true } : {}),
+                },
+              },
+            }
           }
-          throw error
-        }
-        if (created.record.originAuditId !== intent.auditId) {
-          // 并发去重：本调用写入的新 intent 未挂到新建卡上，立即以 deduplicated 闭合（消除孤儿 intent）。
-          try {
-            this.audit.appendResult({
-              originAuditId: intent.auditId,
-              clientId,
-              capability: definition.id,
-              tier: auditTier,
-              sessionId: auditSessionId ?? null,
-              tabId: auditTabId ?? null,
-              resultCode: 'CONFIRMATION_REQUIRED',
-              resultState: 'deduplicated',
-              traceId: cause.traceId,
-              callId: cause.callId,
-            })
-          } catch {
-            // 闭合失败不阻塞返回已有待决确认卡
-          }
-        }
-        this.onConfirmationsChanged?.()
-        return {
-          ok: false,
-          error: {
-            code: 'CONFIRMATION_REQUIRED',
-            message: watchUnsatisfied
-              ? '该写操作要求人工在场观看（WATCH_REQUIRED），已在收件箱生成确认卡，请切回目标标签并批准'
-              : '已在全局收件箱生成确认卡，等待用户批准',
-            retryable: false,
-            nextAction:
-              'do not retry unchanged; ask the user to approve in the inbox, poll confirmation_status, then retry once with confirmationId and identical frozen params',
-            details: {
-              confirmationId: created.record.id,
-              inboxHint: 'Ginko 全局收件箱',
-              ...(precheck !== null ? { precheck: precheckPayload(precheck) } : {}),
-              ...(watchUnsatisfied ? { reason: WATCH_REQUIRED_REASON, watchRequired: true } : {}),
-            },
-          },
-        }
-      }
+          // `data.write` 出卡前只读预检（0013 §3.2）：零副作用、超时受控；摘要并入六要素
+          // 「对象与范围」与 `details.precheck`。钩子失败按真实错误返回，不降级为无摘要批准。
+          const precheck = await this.runPrecheck(
+            definition.id,
+            filled,
+            clientId,
+            this.windowIdFor(input.caller, resolved),
+          )
+          if (precheck !== null) this.assertPrecheckMatchesTarget(precheck, confirmationTarget)
 
-      const matchedGrant =
-        decision.grantId !== undefined
-          ? this.grants.listForClient(clientId).find((grant) => grant.id === decision.grantId)
-          : undefined
-      if (input.caller.kind !== 'human' && (definition.requiresWatch === true || matchedGrant?.presence === 'watch')) {
-        this.assertWatchSatisfied(resolved)
-      }
-      const writeLock =
-        definition.tier === 'platform.write' ? this.acquirePlatformWriteLock(resolved, definition.id, clientId) : null
-
-      try {
-        let intentAuditId: string | null = null
-        if (auditTier !== 'read') {
           const intent = await this.audit.appendIntentAsync({
             clientId,
             capability: definition.id,
@@ -741,36 +665,167 @@ export class ControlGate {
             traceId: cause.traceId,
             callId: cause.callId,
           })
-          intentAuditId = intent.auditId
           setCauseAuditId(intent.auditId)
-        }
-
-        const windowId = this.windowIdFor(input.caller, resolved)
-        const result = await this.invokeHandler(definition.id, filled, clientId, windowId, input.signal)
-        const deferredDecisionId = result.ok ? deferredDecisionIdOf(result.data) : null
-        if (intentAuditId !== null) {
-          await this.writeResult(intentAuditId, result, {
-            clientId,
-            capability: definition.id,
-            tier: auditTier,
-            sessionId: auditSessionId,
-            tabId: auditTabId,
-            cause,
-            decisionId: deferredDecisionId,
-          })
-          if (deferredDecisionId !== null) {
-            this.onDeferredDecision?.(deferredDecisionId, {
-              intentAuditId,
+          const writeGateStatus =
+            resolved.sessionId !== undefined ? this.lookups.lookupWriteGateStatus?.(resolved.sessionId) : undefined
+          let created
+          try {
+            created = this.confirmations.create({
+              clientId,
+              clientDisplayName: displayNameOf(input.caller),
               capability: definition.id,
-              tier: auditTier,
+              tier: definition.tier as PolicyTier,
+              description: definition.description,
+              args: filled,
+              redactedArgsOverride: paramsRedacted,
+              target: confirmationTarget,
+              originAuditId: intent.auditId,
+              traceId: cause.traceId,
+              ...(precheck !== null ? { precheck } : {}),
+              ...(writeGateStatus !== undefined ? { writeGateStatus } : {}),
+              ...(watchRequired ? { watchRequired: true } : {}),
             })
+          } catch (error) {
+            // 建卡失败（CAPACITY / 限速 / SQLite 故障）必须闭合 intent，不留孤儿审计行。
+            try {
+              this.audit.appendResult({
+                originAuditId: intent.auditId,
+                clientId,
+                capability: definition.id,
+                tier: auditTier,
+                sessionId: auditSessionId ?? null,
+                tabId: auditTabId ?? null,
+                resultCode: error instanceof GinkoError ? error.code : 'STAGE_UNAVAILABLE',
+                resultState: 'failed',
+                traceId: cause.traceId,
+                callId: cause.callId,
+              })
+            } catch {
+              // 闭合失败不掩盖原始建卡错误
+            }
+            throw error
+          }
+          if (created.record.originAuditId !== intent.auditId) {
+            // 并发去重：本调用写入的新 intent 未挂到新建卡上，立即以 deduplicated 闭合（消除孤儿 intent）。
+            try {
+              this.audit.appendResult({
+                originAuditId: intent.auditId,
+                clientId,
+                capability: definition.id,
+                tier: auditTier,
+                sessionId: auditSessionId ?? null,
+                tabId: auditTabId ?? null,
+                resultCode: 'CONFIRMATION_REQUIRED',
+                resultState: 'deduplicated',
+                traceId: cause.traceId,
+                callId: cause.callId,
+              })
+            } catch {
+              // 闭合失败不阻塞返回已有待决确认卡
+            }
+          }
+          this.onConfirmationsChanged?.()
+          return {
+            ok: false,
+            error: {
+              code: 'CONFIRMATION_REQUIRED',
+              message: watchUnsatisfied
+                ? '该写操作要求人工在场观看（WATCH_REQUIRED），已在收件箱生成确认卡，请切回目标标签并批准'
+                : '已在全局收件箱生成确认卡，等待用户批准',
+              retryable: false,
+              nextAction:
+                'do not retry unchanged; ask the user to approve in the inbox, poll confirmation_status, then retry once with confirmationId and identical frozen params',
+              details: {
+                confirmationId: created.record.id,
+                inboxHint: 'Ginko 全局收件箱',
+                ...(precheck !== null ? { precheck: precheckPayload(precheck) } : {}),
+                ...(watchUnsatisfied ? { reason: WATCH_REQUIRED_REASON, watchRequired: true } : {}),
+              },
+            },
+          }
+        })()
+      }
+
+      if (input.caller.kind !== 'human') {
+        let watchNeeded = definition.requiresWatch === true
+        if (!watchNeeded && decision.grantId !== undefined) {
+          const grantsList = clientGrants ?? this.grants.listForClient(clientId)
+          for (let i = 0; i < grantsList.length; i += 1) {
+            const g = grantsList[i]!
+            if (g.id === decision.grantId) {
+              watchNeeded = g.presence === 'watch'
+              break
+            }
           }
         }
-        this.emitExecuted(input.caller, definition.id, windowId)
-        return result
-      } finally {
-        writeLock?.release()
+        if (watchNeeded) {
+          this.assertWatchSatisfied(resolved)
+        }
       }
+
+      // 快速同步只读通道（auditTier === 'read' 且非 platform.write）：零中间 Promise / 微任务挂起
+      if (auditTier === 'read' && definition.tier !== 'platform.write') {
+        const windowId = this.windowIdFor(input.caller, resolved)
+        const out = this.invokeHandlerMaybeSync(definition.id, filled, clientId, windowId, input.signal)
+        if (isPromiseLike<InvokeResult<unknown>>(out)) {
+          return Promise.resolve(out).then((result) => {
+            this.emitExecuted(input.caller, definition.id, windowId)
+            return result
+          })
+        }
+        this.emitExecuted(input.caller, definition.id, windowId)
+        return out
+      }
+
+      return (async () => {
+        const writeLock =
+          definition.tier === 'platform.write' ? this.acquirePlatformWriteLock(resolved, definition.id, clientId) : null
+
+        try {
+          let intentAuditId: string | null = null
+          if (auditTier !== 'read') {
+            const intent = await this.audit.appendIntentAsync({
+              clientId,
+              capability: definition.id,
+              tier: auditTier,
+              sessionId: auditSessionId ?? null,
+              tabId: auditTabId ?? null,
+              paramsRedacted: getParamsRedacted(),
+              authBasis,
+              traceId: cause.traceId,
+              callId: cause.callId,
+            })
+            intentAuditId = intent.auditId
+            setCauseAuditId(intent.auditId)
+          }
+
+          const windowId = this.windowIdFor(input.caller, resolved)
+          const result = await this.invokeHandlerMaybeSync(definition.id, filled, clientId, windowId, input.signal)
+          const deferredDecisionId = result.ok ? deferredDecisionIdOf(result.data) : null
+          if (intentAuditId !== null) {
+            this.writeResult(intentAuditId, result, {
+              clientId,
+              capability: definition.id,
+              tier: auditTier,
+              sessionId: auditSessionId,
+              tabId: auditTabId,
+              cause,
+              decisionId: deferredDecisionId,
+            })
+            if (deferredDecisionId !== null) {
+              this.onDeferredDecision?.(deferredDecisionId, {
+                intentAuditId,
+                capability: definition.id,
+                tier: auditTier,
+              })
+            }
+          }
+          this.emitExecuted(input.caller, definition.id, windowId)
+          return result
+        } finally {
+          writeLock?.release()
+        }
+      })()
     })
   }
 
@@ -829,7 +884,7 @@ export class ControlGate {
         tabId,
         ...(targetOrigin !== undefined ? { origin: targetOrigin } : {}),
         windowId: actual.windowId ?? this.lookups.windowIdForSession?.(actual.sessionId) ?? null,
-        tab: { ...actual, tabId },
+        tab: actual.tabId === tabId ? actual : { ...actual, tabId },
       }
     }
     if (bookmarkId !== undefined) {
@@ -1116,7 +1171,7 @@ export class ControlGate {
   ): Promise<PrecheckResult | null> {
     const precheck: CapabilityPrecheck | undefined = this.registry.precheckOf(capabilityId)
     if (precheck === undefined) return null
-    const definition = this.registry.list().find((capability) => capability.id === capabilityId)
+    const definition = this.registry.get(capabilityId)
     if (definition === undefined || definition.tier !== 'data.write') return null
     let timer: ReturnType<typeof setTimeout> | undefined
     // 超时不只是「抛错走人」：必须 abort 钩子，读流 / 子进程预检才会真的停下（H2）。
@@ -1228,18 +1283,18 @@ export class ControlGate {
     return resolved.windowId ?? ''
   }
 
-  private async invokeHandler(
+  private invokeHandlerMaybeSync(
     capabilityId: string,
     args: NormalizedArgs,
     clientId: string,
     windowId: string,
     signal?: AbortSignal,
-  ): Promise<InvokeResult<unknown>> {
-    return this.registry.invoke(capabilityId, args, {
-      clientId,
-      windowId,
-      ...(signal === undefined ? {} : { signal }),
-    })
+  ): InvokeResult<unknown> | Promise<InvokeResult<unknown>> {
+    return this.registry.invokeMaybeSync(
+      capabilityId,
+      args,
+      signal === undefined ? { clientId, windowId } : { clientId, windowId, signal },
+    )
   }
 
   private newCause(inheritedTraceId?: string): Cause {
@@ -1247,7 +1302,7 @@ export class ControlGate {
     return { traceId: inheritedTraceId ?? callId, callId }
   }
 
-  private async writeResult(
+  private writeResult(
     originAuditId: string,
     result: InvokeResult<unknown>,
     ctx: {
@@ -1259,7 +1314,7 @@ export class ControlGate {
       cause: Cause
       decisionId?: string | null
     },
-  ): Promise<void> {
+  ): void {
     try {
       this.audit.appendResult({
         originAuditId,
@@ -1319,11 +1374,5 @@ function precheckPayload(precheck: PrecheckResult): Record<string, unknown> {
 }
 
 function originOf(url: string): string | undefined {
-  try {
-    const parsed = new URL(url)
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return undefined
-    return parsed.origin
-  } catch {
-    return undefined
-  }
+  return tryNormalizeOrigin(url) ?? undefined
 }

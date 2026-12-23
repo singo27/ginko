@@ -142,6 +142,7 @@ export type PolicyDecision = {
 
 /** 只减权限 / 只归还控制的调用：越界时免确认直通（control-plane §5.1）。 */
 export const SAFE_DEGRADE_CAPABILITIES: readonly string[] = ['grant_revoke', 'tab_release', 'plan_pause']
+const SAFE_DEGRADE_SET: ReadonlySet<string> = new Set(SAFE_DEGRADE_CAPABILITIES)
 
 /** 多租户公共托管域与常见二级公共后缀：禁止对这些根域直接授 `*.<domain>` 子域通配（0025 §1.3）。 */
 const PUBLIC_WILDCARD_BLOCKED_DOMAINS: ReadonlySet<string> = new Set([
@@ -268,6 +269,36 @@ export function assertAllowedGrantOriginPattern(pattern: string): string {
   return normalized
 }
 
+type ParsedConcreteOrigin = {
+  readonly full: string
+  readonly isHttps: boolean
+  readonly host: string
+}
+
+const PARSED_ORIGIN_CACHE = new Map<string, ParsedConcreteOrigin | null>()
+const MAX_ORIGIN_CACHE_SIZE = 4_096
+
+function resolveConcreteOrigin(origin: string): ParsedConcreteOrigin | null {
+  const cached = PARSED_ORIGIN_CACHE.get(origin)
+  if (cached !== undefined) return cached
+  let result: ParsedConcreteOrigin | null = null
+  try {
+    const norm = normalizeOriginPattern(origin)
+    if (!norm.includes('//*.')) {
+      const isHttps = norm.startsWith('https://')
+      const host = norm.slice(isHttps ? 8 : 7)
+      result = { full: norm, isHttps, host }
+    }
+  } catch {
+    result = null
+  }
+  if (PARSED_ORIGIN_CACHE.size >= MAX_ORIGIN_CACHE_SIZE) {
+    PARSED_ORIGIN_CACHE.clear()
+  }
+  PARSED_ORIGIN_CACHE.set(origin, result)
+  return result
+}
+
 /** origin 是否命中模式（host 大小写不敏感；通配符匹配一个或多个左侧标签段）。 */
 export function matchOriginPattern(pattern: string, origin: string): boolean {
   let normalizedPattern: string
@@ -287,75 +318,130 @@ export function matchOriginPattern(pattern: string, origin: string): boolean {
   return originHost.endsWith(suffix) && originHost.length > suffix.length
 }
 
-function grantIsLive(grant: Grant, now: number): boolean {
-  if (grant.revokedAt !== undefined) return false
-  if (grant.expiresAt !== null && grant.expiresAt <= now) return false
-  return true
+type CompiledGrant = {
+  readonly capsLen: number
+  readonly sessionsLen: number
+  readonly originsRef: string[] | 'all'
+  readonly originsLen: number
+  readonly entitiesLen: number
+  readonly capSet: ReadonlySet<string>
+  readonly allowsPluginRead: boolean
+  readonly allSessions: boolean
+  readonly sessionSet: ReadonlySet<string>
+  readonly excludeSet: ReadonlySet<string> | null
+  readonly originsAll: boolean
+  readonly originsEmpty: boolean
+  readonly exactOrigins: ReadonlySet<string>
+  readonly httpsWildcardSuffixes: readonly string[]
+  readonly entitySet: ReadonlySet<string>
+  readonly allSessionEntitiesManual: boolean
+  readonly globalAllowed: boolean
+}
+
+const COMPILED_GRANTS = new WeakMap<Grant, CompiledGrant>()
+
+function getCompiledGrant(grant: Grant): CompiledGrant {
+  const origins = grant.scope.origins
+  const originsLen = origins === 'all' ? -1 : origins.length
+  let compiled = COMPILED_GRANTS.get(grant)
+  if (
+    compiled !== undefined &&
+    compiled.capsLen === grant.capabilities.length &&
+    compiled.sessionsLen === grant.scope.sessions.length &&
+    compiled.originsRef === origins &&
+    compiled.originsLen === originsLen &&
+    compiled.entitiesLen === grant.scope.entities.length
+  ) {
+    return compiled
+  }
+
+  const capSet = new Set<string>(grant.capabilities)
+  const sessionSet = new Set<string>(grant.scope.sessions)
+  const excludeArr = grant.scope.excludeSessions
+  const excludeSet = excludeArr !== undefined && excludeArr.length > 0 ? new Set<string>(excludeArr) : null
+  const entitySet = new Set<string>(grant.scope.entities)
+
+  const exactOrigins = new Set<string>()
+  const httpsWildcardSuffixes: string[] = []
+  let originsEmpty = false
+  if (origins !== 'all') {
+    if (origins.length === 0) {
+      originsEmpty = true
+    } else {
+      for (let i = 0; i < origins.length; i += 1) {
+        try {
+          const norm = normalizeOriginPattern(origins[i]!)
+          const wcIdx = norm.indexOf('//*.')
+          if (wcIdx >= 0) {
+            // norm = 'https://*.example.com' -> suffix = '.example.com'
+            httpsWildcardSuffixes.push(norm.slice(wcIdx + 3))
+          } else {
+            exactOrigins.add(norm)
+          }
+        } catch {
+          // 非法模式保持永不命中
+        }
+      }
+    }
+  }
+
+  const allowsPluginRead =
+    grant.source === 'manual' &&
+    (capSet.has(PLUGIN_READ_CAPABILITY) || grant.scope.allSessionEntities === true) &&
+    (origins === 'all' || grant.scope.allSessionEntities === true || grant.scope.entities.length > 0)
+
+  compiled = {
+    capsLen: grant.capabilities.length,
+    sessionsLen: grant.scope.sessions.length,
+    originsRef: origins,
+    originsLen,
+    entitiesLen: grant.scope.entities.length,
+    capSet,
+    allowsPluginRead,
+    allSessions: grant.scope.allSessions === true,
+    sessionSet,
+    excludeSet,
+    originsAll: origins === 'all',
+    originsEmpty,
+    exactOrigins,
+    httpsWildcardSuffixes,
+    entitySet,
+    allSessionEntitiesManual: grant.source === 'manual' && grant.scope.allSessionEntities === true,
+    globalAllowed: grant.scope.global === true,
+  }
+  COMPILED_GRANTS.set(grant, compiled)
+  return compiled
 }
 
 function isDynamicPluginReadRequest(request: PolicyRequest): boolean {
   if (request.tier !== 'read') return false
   if (request.isDynamicCapability === false) return false
-  if (STATIC_CAPABILITY_IDS.has(request.capability)) return false
-  if (request.capability.startsWith('endpoint:') || request.capability.startsWith('plugin:')) return false
-  const sepIndex = request.capability.indexOf('_')
-  return sepIndex > 0 && sepIndex < request.capability.length - 1
+  const cap = request.capability
+  if (STATIC_CAPABILITY_IDS.has(cap)) return false
+  if (cap.startsWith('endpoint:') || cap.startsWith('plugin:')) return false
+  const sepIndex = cap.indexOf('_')
+  return sepIndex > 0 && sepIndex < cap.length - 1
 }
 
-function grantCoversCapability(grant: Grant, request: PolicyRequest): boolean {
-  if (grant.capabilities.includes(request.capability)) return true
-  // 端点级能力：`endpoint:<pkg>.<endpointId>` 精确匹配，禁止裸 platform.write 覆盖一批端点
-  if (grant.capabilities.some((granted) => granted.startsWith('endpoint:') && granted === request.capability)) {
-    return true
+function compiledCoversSession(compiled: CompiledGrant, sessionId: string): boolean {
+  if (compiled.allSessions) {
+    return compiled.excludeSet === null || !compiled.excludeSet.has(sessionId)
   }
-  // 人工管理预设（单身份 / 全浏览器）对动态 `<pkg>_*` 只读工具放行：
-  // 仅限 source=manual、非纯单站点范围（须含 origins='all' 或显式/动态实体范围），且目标能力必须为 tier='read' 的动态插件工具。
-  const allowsPluginRead =
-    grant.source === 'manual' &&
-    (grant.capabilities.includes(PLUGIN_READ_CAPABILITY) || grant.scope.allSessionEntities === true) &&
-    (grant.scope.origins === 'all' || grant.scope.allSessionEntities === true || grant.scope.entities.length > 0)
-  return allowsPluginRead && isDynamicPluginReadRequest(request)
+  return compiled.sessionSet.has(sessionId)
 }
 
-function grantCoversSession(grant: Grant, sessionId: string): boolean {
-  if (grant.scope.allSessions === true) {
-    return !(grant.scope.excludeSessions ?? []).includes(sessionId)
+function compiledMatchesOrigin(compiled: CompiledGrant, parsedOrigin: ParsedConcreteOrigin | null): boolean {
+  if (compiled.originsAll) return true
+  if (compiled.originsEmpty || parsedOrigin === null) return false
+  if (compiled.exactOrigins.has(parsedOrigin.full)) return true
+  if (!parsedOrigin.isHttps || compiled.httpsWildcardSuffixes.length === 0) return false
+  const host = parsedOrigin.host
+  const hostLen = host.length
+  for (let i = 0; i < compiled.httpsWildcardSuffixes.length; i += 1) {
+    const suffix = compiled.httpsWildcardSuffixes[i]!
+    if (hostLen > suffix.length && host.endsWith(suffix)) return true
   }
-  return grant.scope.sessions.includes(sessionId)
-}
-
-function grantCoversTarget(grant: Grant, target: PolicyTarget | undefined): boolean {
-  if (target?.globalTarget === true && grant.scope.global !== true) {
-    return false
-  }
-  if (target?.sessionId !== undefined && !grantCoversSession(grant, target.sessionId)) {
-    return false
-  }
-  if (target?.secondarySessionId !== undefined && !grantCoversSession(grant, target.secondarySessionId)) {
-    return false
-  }
-  if (target?.additionalSessionIds !== undefined) {
-    for (const sid of target.additionalSessionIds) {
-      if (!grantCoversSession(grant, sid)) return false
-    }
-  }
-  if (target?.origin !== undefined && target.origin !== '') {
-    if (grant.scope.origins !== 'all') {
-      const origins = grant.scope.origins
-      if (origins.length === 0) return false
-      const matched = origins.some((pattern) => matchOriginPattern(pattern, target.origin ?? ''))
-      if (!matched) return false
-    }
-  }
-  if (target?.entityRef !== undefined && target.entityRef !== '') {
-    const coveredByAllSessionEntities =
-      grant.source === 'manual' &&
-      grant.scope.allSessionEntities === true &&
-      target.sessionId !== undefined &&
-      grantCoversSession(grant, target.sessionId)
-    if (!coveredByAllSessionEntities && !grant.scope.entities.includes(target.entityRef)) return false
-  }
-  return true
+  return false
 }
 
 /**
@@ -371,13 +457,14 @@ export function evaluatePolicy(request: PolicyRequest, grants: readonly Grant[])
   if (request.clientKind === 'human') {
     return { decision: 'allow', reason: 'human_client' }
   }
+  const target = request.target
   // 3. 需要目标的能力必须显式传目标（I2）：`sessionId`、`entityRef` 或 `globalTarget` 有其一即可
   //    （0013 §3.2；只传 sessionId 不传 entityRef 时按 Grant 的 sessions 匹配）。
   if (
     request.requiresTarget &&
-    request.target?.sessionId === undefined &&
-    request.target?.entityRef === undefined &&
-    !request.target?.globalTarget
+    target?.sessionId === undefined &&
+    target?.entityRef === undefined &&
+    !target?.globalTarget
   ) {
     return { decision: 'deny', reason: 'no_target' }
   }
@@ -388,25 +475,77 @@ export function evaluatePolicy(request: PolicyRequest, grants: readonly Grant[])
 
   // 全局书签写操作（system 档）及 M1 写档位（platform.write / data.write）：
   // 会话级 Grant 不自动覆盖，必须走确认卡（并执行 data.write 只读预检，0028）。
-  const globalWriteBlocked = request.target?.globalTarget === true && request.tier !== 'read'
+  const globalWriteBlocked = target?.globalTarget === true && request.tier !== 'read'
   const writeTierBlocked = WRITE_TIERS_SET.has(request.tier)
 
-  const candidates =
-    globalWriteBlocked || writeTierBlocked
-      ? []
-      : grants
-          .filter((grant) => grant.clientId === request.clientId)
-          .filter((grant) => grantIsLive(grant, request.now))
-          .filter((grant) => grantCoversCapability(grant, request))
-          .filter((grant) => grantCoversTarget(grant, request.target))
+  if (!globalWriteBlocked && !writeTierBlocked && grants.length > 0) {
+    const reqClientId = request.clientId
+    const reqCap = request.capability
+    const now = request.now
+    const wantGlobal = target?.globalTarget === true
+    const targetSessionId = target?.sessionId
+    const secondarySessionId = target?.secondarySessionId
+    const additionalSessionIds = target?.additionalSessionIds
+    const targetOriginRaw = target?.origin
+    const hasOriginCheck = targetOriginRaw !== undefined && targetOriginRaw !== ''
+    let parsedTargetOrigin: ParsedConcreteOrigin | null | undefined = undefined
+    const targetEntityRef = target?.entityRef
+    const hasEntityCheck = targetEntityRef !== undefined && targetEntityRef !== ''
+    let dynamicPluginReadChecked = false
+    let dynamicPluginReadResult = false
 
-  const matched = candidates[0]
-  if (matched !== undefined) {
-    return { decision: 'allow', reason: 'grant_match', grantId: matched.id }
+    for (let i = 0; i < grants.length; i += 1) {
+      const grant = grants[i]!
+      if (grant.clientId !== reqClientId) continue
+      if (grant.revokedAt !== undefined) continue
+      if (grant.expiresAt !== null && grant.expiresAt <= now) continue
+
+      const compiled = getCompiledGrant(grant)
+
+      // Capability check
+      if (!compiled.capSet.has(reqCap)) {
+        if (!compiled.allowsPluginRead) continue
+        if (!dynamicPluginReadChecked) {
+          dynamicPluginReadResult = isDynamicPluginReadRequest(request)
+          dynamicPluginReadChecked = true
+        }
+        if (!dynamicPluginReadResult) continue
+      }
+
+      // Target check
+      if (wantGlobal && !compiled.globalAllowed) continue
+      if (targetSessionId !== undefined && !compiledCoversSession(compiled, targetSessionId)) continue
+      if (secondarySessionId !== undefined && !compiledCoversSession(compiled, secondarySessionId)) continue
+      if (additionalSessionIds !== undefined) {
+        let allCovered = true
+        for (let s = 0; s < additionalSessionIds.length; s += 1) {
+          if (!compiledCoversSession(compiled, additionalSessionIds[s]!)) {
+            allCovered = false
+            break
+          }
+        }
+        if (!allCovered) continue
+      }
+      if (hasOriginCheck && !compiled.originsAll) {
+        if (parsedTargetOrigin === undefined) {
+          parsedTargetOrigin = resolveConcreteOrigin(targetOriginRaw!)
+        }
+        if (!compiledMatchesOrigin(compiled, parsedTargetOrigin)) continue
+      }
+      if (hasEntityCheck) {
+        const coveredByAllSessionEntities =
+          compiled.allSessionEntitiesManual &&
+          targetSessionId !== undefined &&
+          compiledCoversSession(compiled, targetSessionId)
+        if (!coveredByAllSessionEntities && !compiled.entitySet.has(targetEntityRef!)) continue
+      }
+
+      return { decision: 'allow', reason: 'grant_match', grantId: grant.id }
+    }
   }
 
   // 4. 越界：safeDegrade 白名单免卡直通（只减权限 / 只归还控制）
-  if (SAFE_DEGRADE_CAPABILITIES.includes(request.capability)) {
+  if (SAFE_DEGRADE_SET.has(request.capability)) {
     return { decision: 'allow', reason: 'safe_degrade' }
   }
   // 5. read 越界：立即拒绝并指引 grant_request（不弹卡）

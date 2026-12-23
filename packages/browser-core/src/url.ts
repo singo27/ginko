@@ -13,8 +13,136 @@ import { GinkoError } from './errors'
 /** 明确禁止导航的协议（browser-shell §2.1）。 */
 export const DANGEROUS_PROTOCOLS = ['javascript:', 'file:', 'data:', 'blob:', 'chrome:', 'view-source:'] as const
 
+// 1: a-z, 2: 0-9 或 '-', 4: 导航安全 ASCII tail（0x21..0x7e 排除 '\'）, 8: 规范化比对安全 ASCII tail（再排除 % " ' < > ` { } | ^）
+const URL_CHAR_FLAGS = (() => {
+  const table = new Uint8Array(128)
+  for (let c = 0x21; c <= 0x7e; c += 1) {
+    if (c !== 92) {
+      let flags = 4
+      if (
+        c !== 37 &&
+        c !== 34 &&
+        c !== 39 &&
+        c !== 60 &&
+        c !== 62 &&
+        c !== 96 &&
+        c !== 123 &&
+        c !== 125 &&
+        c !== 124 &&
+        c !== 94
+      ) {
+        flags |= 8
+      }
+      table[c] = flags
+    }
+  }
+  for (let c = 97; c <= 122; c += 1) table[c]! |= 3
+  for (let c = 48; c <= 57; c += 1) table[c]! |= 2
+  table[45]! |= 2 // '-'
+  return table
+})()
+
+/**
+ * 快速判定规范小写 ASCII 域名（无端口、无 punycode `xn--`、无空标签、末段纯字母因此不触发 WHATWG IPv4 解析）。
+ * 返回 authority 结束下标（`/`、`?`、`#` 或字符串末尾），不满足快速条件返回 -1 交由标准 `new URL` 兜底。
+ */
+function scanCanonicalSafeHttpAuthority(raw: string): number {
+  const len = raw.length
+  let hostStart = 0
+  if (len > 8 && raw.charCodeAt(0) === 104) {
+    if (raw.startsWith('https://')) hostStart = 8
+    else if (raw.startsWith('http://')) hostStart = 7
+    else return -1
+  } else if (len > 7 && raw.startsWith('http://')) {
+    hostStart = 7
+  } else {
+    return -1
+  }
+
+  let i = hostStart
+  let labelStart = hostStart
+  let lastLabelAlphaOnly = true
+  while (i < len) {
+    const c = raw.charCodeAt(i)
+    if (c === 47 || c === 63 || c === 35) break // '/', '?', '#'
+    if (c === 46) {
+      if (i === labelStart) return -1
+      if (
+        i - labelStart >= 4 &&
+        raw.charCodeAt(labelStart) === 120 &&
+        raw.charCodeAt(labelStart + 1) === 110 &&
+        raw.charCodeAt(labelStart + 2) === 45 &&
+        raw.charCodeAt(labelStart + 3) === 45
+      ) {
+        return -1
+      }
+      labelStart = i + 1
+      lastLabelAlphaOnly = true
+      i += 1
+      continue
+    }
+    if (c >= 128) return -1
+    const f = URL_CHAR_FLAGS[c]!
+    if ((f & 2) === 0) return -1
+    if ((f & 1) === 0) lastLabelAlphaOnly = false
+    i += 1
+  }
+  const hostLen = i - hostStart
+  if (hostLen < 1 || hostLen > 253 || i === labelStart || !lastLabelAlphaOnly) return -1
+  if (
+    i - labelStart >= 4 &&
+    raw.charCodeAt(labelStart) === 120 &&
+    raw.charCodeAt(labelStart + 1) === 110 &&
+    raw.charCodeAt(labelStart + 2) === 45 &&
+    raw.charCodeAt(labelStart + 3) === 45
+  ) {
+    return -1
+  }
+  return i
+}
+
+function hasCleanNavTail(raw: string, hostEnd: number): boolean {
+  const len = raw.length
+  for (let i = hostEnd; i < len; i += 1) {
+    const c = raw.charCodeAt(i)
+    if (c >= 128 || (URL_CHAR_FLAGS[c]! & 4) === 0) return false
+  }
+  return true
+}
+
+/**
+ * 校验从 `hostEnd` 起的 path/query/hash 是否全部为无需 WHATWG 重写或转义的安全可打印 ASCII。
+ */
+function hasCanonicalSafeHttpTail(raw: string, hostEnd: number): boolean {
+  const len = raw.length
+  if (hostEnd === len) return true
+  if (raw.charCodeAt(hostEnd) !== 47) return false // 必须以 '/' 起始，否则需要补 '/'
+  for (let i = hostEnd; i < len; i += 1) {
+    const c = raw.charCodeAt(i)
+    if (c >= 128 || (URL_CHAR_FLAGS[c]! & 8) === 0) return false
+    if (c === 47 && i + 1 < len && raw.charCodeAt(i + 1) === 46) return false // '/.'
+    if (c === 63 && (i + 1 === len || raw.charCodeAt(i + 1) === 35)) return false // 空 '?'
+    if (c === 35 && i + 1 === len) return false // 空 '#'
+  }
+  return true
+}
+
+/**
+ * 单趟快速判定并输出规范化比对 URL：
+ * 若 `raw` 已是无需首尾 trim、无需 WHATWG 重写/转义的合法小写 ASCII `http(s)` URL，
+ * 直接返回规范化比对串（裸 origin 自动补 `/`）；否则返回 `null` 交由 `new URL` 兜底。
+ */
+export function tryFastCanonicalHttpUrl(raw: string): string | null {
+  const hostEnd = scanCanonicalSafeHttpAuthority(raw)
+  if (hostEnd < 0) return null
+  if (hostEnd === raw.length) return `${raw}/`
+  return hasCanonicalSafeHttpTail(raw, hostEnd) ? raw : null
+}
+
 /** 是否为合法导航 URL（仅 http/https；I11）。 */
 export function isAllowedNavigationUrl(raw: string): boolean {
+  const hostEnd = scanCanonicalSafeHttpAuthority(raw)
+  if (hostEnd > 0 && hasCleanNavTail(raw, hostEnd)) return true
   try {
     const url = new URL(raw)
     return url.protocol === 'http:' || url.protocol === 'https:'
@@ -34,6 +162,10 @@ export function hasDangerousProtocol(raw: string): boolean {
  * @throws GinkoError INVALID_INPUT 当输入不是合法 http(s) URL / origin。
  */
 export function normalizeOrigin(raw: string): string {
+  const hostEnd = scanCanonicalSafeHttpAuthority(raw)
+  if (hostEnd > 0 && hasCleanNavTail(raw, hostEnd)) {
+    return hostEnd === raw.length ? raw : raw.slice(0, hostEnd)
+  }
   let url: URL
   try {
     url = new URL(raw)
@@ -48,8 +180,14 @@ export function normalizeOrigin(raw: string): string {
 
 /** 安全版 normalizeOrigin：不抛错，非法返回 `null`（用于页面回传数据）。 */
 export function tryNormalizeOrigin(raw: string): string | null {
+  const hostEnd = scanCanonicalSafeHttpAuthority(raw)
+  if (hostEnd > 0 && hasCleanNavTail(raw, hostEnd)) {
+    return hostEnd === raw.length ? raw : raw.slice(0, hostEnd)
+  }
   try {
-    return normalizeOrigin(raw)
+    const url = new URL(raw)
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null
+    return url.origin
   } catch {
     return null
   }
@@ -68,7 +206,20 @@ export function isSameOrigin(a: string, b: string): boolean {
  * （比对必须严格，绝不把不同页面当成同一个 URL）。
  */
 export function normalizeUrlForCompare(raw: string): string {
-  const trimmed = raw.trim()
+  const rawLen = raw.length
+  if (rawLen === 0) return ''
+  const trimmed =
+    raw.charCodeAt(0) > 32 &&
+    raw.charCodeAt(0) < 127 &&
+    raw.charCodeAt(rawLen - 1) > 32 &&
+    raw.charCodeAt(rawLen - 1) < 127
+      ? raw
+      : raw.trim()
+  const hostEnd = scanCanonicalSafeHttpAuthority(trimmed)
+  if (hostEnd > 0) {
+    if (hostEnd === trimmed.length) return `${trimmed}/`
+    if (hasCanonicalSafeHttpTail(trimmed, hostEnd)) return trimmed
+  }
   try {
     const url = new URL(trimmed)
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return trimmed

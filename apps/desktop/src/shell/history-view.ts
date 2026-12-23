@@ -13,21 +13,67 @@ export type HistoryDayGroup = {
   entries: HistoryEntry[]
 }
 
+const ZH_DAY_FORMATTER = new Intl.DateTimeFormat('zh-CN', {
+  year: 'numeric',
+  month: 'long',
+  day: 'numeric',
+})
+
+type CachedDaySpan = {
+  startMs: number
+  endMs: number
+  key: string
+}
+
+const MAX_CACHED_DAY_SPANS = 1_024
+const daySpanByStartMs = new Map<number, CachedDaySpan>()
+
+function resolveLocalDaySpan(timestamp: number): CachedDaySpan {
+  const d = new Date(timestamp)
+  const year = d.getFullYear()
+  const month = d.getMonth()
+  const day = d.getDate()
+  const startMs = new Date(year, month, day).getTime()
+  const cached = daySpanByStartMs.get(startMs)
+  if (cached !== undefined && timestamp >= cached.startMs && timestamp < cached.endMs) {
+    return cached
+  }
+  const endMs = new Date(year, month, day + 1).getTime()
+  const span: CachedDaySpan = {
+    startMs,
+    endMs,
+    key: ZH_DAY_FORMATTER.format(d),
+  }
+  if (daySpanByStartMs.size >= MAX_CACHED_DAY_SPANS) {
+    daySpanByStartMs.clear()
+  }
+  daySpanByStartMs.set(startMs, span)
+  return span
+}
+
 /** 按本地日期（`zh-CN` 年/月/日）分组，保持输入顺序（新的在前）；相邻同一天才并入一组。 */
 export function groupHistoryByDay(entries: HistoryEntry[]): HistoryDayGroup[] {
+  if (entries.length === 0) return []
   const groups: HistoryDayGroup[] = []
-  let currentKey = ''
-  for (const entry of entries) {
-    const key = new Date(entry.visitedAt).toLocaleDateString('zh-CN', {
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric',
-    })
-    if (key !== currentKey) {
-      groups.push({ key, entries: [] })
-      currentKey = key
+  let activeSpan: CachedDaySpan | null = null
+  let currentGroup: HistoryDayGroup | null = null
+
+  for (let i = 0; i < entries.length; i += 1) {
+    const entry = entries[i]!
+    const ts = entry.visitedAt
+    let key: string
+    if (activeSpan !== null && ts >= activeSpan.startMs && ts < activeSpan.endMs) {
+      key = activeSpan.key
+    } else {
+      activeSpan = resolveLocalDaySpan(ts)
+      key = activeSpan.key
     }
-    groups[groups.length - 1]?.entries.push(entry)
+    if (currentGroup === null || currentGroup.key !== key) {
+      currentGroup = { key, entries: [entry] }
+      groups.push(currentGroup)
+    } else {
+      currentGroup.entries.push(entry)
+    }
   }
   return groups
 }
@@ -56,24 +102,33 @@ export function flattenHistoryRows(
   collapsedDays: ReadonlySet<string>,
   forceExpandAll = false,
 ): FlattenedHistoryRow[] {
-  const rows: FlattenedHistoryRow[] = []
-  for (const group of groups) {
+  let totalRows = 0
+  for (let g = 0; g < groups.length; g += 1) {
+    const group = groups[g]!
     const collapsed = !forceExpandAll && collapsedDays.has(group.key)
-    rows.push({
+    totalRows += collapsed ? 1 : 1 + group.entries.length
+  }
+  const rows = new Array<FlattenedHistoryRow>(totalRows)
+  let offset = 0
+  for (let g = 0; g < groups.length; g += 1) {
+    const group = groups[g]!
+    const entries = group.entries
+    const collapsed = !forceExpandAll && collapsedDays.has(group.key)
+    rows[offset++] = {
       kind: 'day',
       key: group.key,
       label: group.key,
-      count: group.entries.length,
+      count: entries.length,
       collapsed,
       height: DAY_HEADER_HEIGHT,
-    })
+    }
     if (!collapsed) {
-      for (const entry of group.entries) {
-        rows.push({
+      for (let e = 0; e < entries.length; e += 1) {
+        rows[offset++] = {
           kind: 'entry',
-          entry,
+          entry: entries[e]!,
           height: HISTORY_ROW_HEIGHT,
-        })
+        }
       }
     }
   }

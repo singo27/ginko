@@ -92,11 +92,9 @@ export type CapabilityInfo = {
 }
 
 type Binding = { token: symbol; handler: DynamicCapabilityHandler; precheck?: CapabilityPrecheck }
-type StoredSpec = CapabilityInfo & { dynamicToken?: symbol }
 
-function toCapabilityInfo(entry: StoredSpec): CapabilityInfo {
-  const { dynamicToken: _, ...info } = entry
-  return info
+function cloneCapabilityInfo(entry: CapabilityInfo): CapabilityInfo {
+  return { ...entry }
 }
 
 function resolveSpec(spec: CapabilitySpec, id: string): CapabilityInfo {
@@ -128,10 +126,12 @@ function once(dispose: () => void): () => void {
 
 /** 能力注册表：静态目录可逆绑定、动态注册、按 id 调用、统一错误信封。 */
 export class CapabilityRegistry {
-  private readonly catalog = new Map<string, StoredSpec>()
-  private readonly dynamic = new Map<string, StoredSpec>()
+  private readonly catalog = new Map<string, CapabilityInfo>()
+  private readonly dynamic = new Map<string, CapabilityInfo>()
+  private readonly dynamicTokens = new Map<string, symbol>()
   private readonly bindings = new Map<string, Binding>()
   private readonly dynamicChangeListeners = new Set<() => void>()
+  private cachedExposed: CapabilityInfo[] | null = null
 
   /** 装载静态目录（未绑 handler 的条目处于 unbound 态；`list()` 立即可用）。 */
   loadCatalog(specs: readonly CapabilitySpec[]): this {
@@ -142,7 +142,13 @@ export class CapabilityRegistry {
       }
       this.catalog.set(id, resolveSpec(spec, id))
     }
+    this.cachedExposed = null
     return this
+  }
+
+  /** 按 id O(1) 获取能力只读元数据（不存在返回 undefined；控制闸门热路径专用，零对象拷贝）。 */
+  get(id: string): Readonly<CapabilityInfo> | undefined {
+    return this.catalog.get(id) ?? this.dynamic.get(id)
   }
 
   has(id: string): boolean {
@@ -156,7 +162,7 @@ export class CapabilityRegistry {
 
   /** 按能力 id 查档位（静态目录与动态能力统一覆盖，未知返回 undefined）。 */
   tierOf(id: string): CapabilityTier | undefined {
-    return this.catalog.get(id)?.tier ?? this.dynamic.get(id)?.tier
+    return (this.catalog.get(id) ?? this.dynamic.get(id))?.tier
   }
 
   /** 订阅动态可见能力注册/卸载变化（供 MCP Server 推送 `notifications/tools/list_changed`）。 */
@@ -179,16 +185,41 @@ export class CapabilityRegistry {
 
   /** 该能力已在目录/动态表中且当前绑有活跃 handler。 */
   isBound(id: string): boolean {
-    return this.has(id) && this.bindings.has(id)
+    return this.bindings.has(id) && this.has(id)
   }
 
   list(): CapabilityInfo[] {
-    return [...this.catalog.values(), ...this.dynamic.values()].map(toCapabilityInfo)
+    const out = new Array<CapabilityInfo>(this.catalog.size + this.dynamic.size)
+    let idx = 0
+    for (const info of this.catalog.values()) {
+      out[idx] = cloneCapabilityInfo(info)
+      idx += 1
+    }
+    for (const info of this.dynamic.values()) {
+      out[idx] = cloneCapabilityInfo(info)
+      idx += 1
+    }
+    return out
   }
 
   /** M1b `tools/list`：全部非 `human-only` 且非纯视图动作的能力。 */
   listExposedCapabilities(): CapabilityInfo[] {
-    return this.list().filter((capability) => !capability.humanOnly && !capability.viewAction)
+    if (this.cachedExposed === null) {
+      const exposed: CapabilityInfo[] = []
+      for (const info of this.catalog.values()) {
+        if (!info.humanOnly && !info.viewAction) exposed.push(info)
+      }
+      for (const info of this.dynamic.values()) {
+        if (!info.humanOnly && !info.viewAction) exposed.push(info)
+      }
+      this.cachedExposed = exposed
+    }
+    const src = this.cachedExposed
+    const out = new Array<CapabilityInfo>(src.length)
+    for (let i = 0; i < src.length; i += 1) {
+      out[i] = cloneCapabilityInfo(src[i]!)
+    }
+    return out
   }
 
   /** 当前未绑 handler 的目录能力 id（不含动态注册项）。 */
@@ -207,7 +238,7 @@ export class CapabilityRegistry {
   bind<C extends CommandName>(id: C, handler: CapabilityHandler<C>, options: CapabilityBindOptions = {}): () => void {
     if (!this.catalog.has(id)) throw new GinkoError('INVALID_INPUT', `能力未在目录中：${id}`)
     if (this.bindings.has(id)) throw new GinkoError('INVALID_INPUT', `能力已绑定：${id}`)
-    const token = Symbol(id)
+    const token = Symbol()
     this.bindings.set(id, {
       token,
       handler: handler as unknown as DynamicCapabilityHandler,
@@ -229,7 +260,7 @@ export class CapabilityRegistry {
     if (this.catalog.has(definition.id) || this.dynamic.has(definition.id)) {
       throw new GinkoError('INVALID_INPUT', `能力重复注册：${definition.id}`)
     }
-    const token = Symbol(definition.id)
+    const token = Symbol()
     const spec = resolveSpec(
       {
         id: definition.id,
@@ -259,47 +290,80 @@ export class CapabilityRegistry {
         assertTargetFieldInSchema(spec, spec.inputSchema)
       }
     }
-    this.dynamic.set(definition.id, {
-      ...spec,
-      ...(definition.precheck !== undefined ? { precheck: definition.precheck } : {}),
-      dynamicToken: token,
-    })
+    const storedInfo: CapabilityInfo =
+      definition.precheck !== undefined ? { ...spec, precheck: definition.precheck } : spec
+    this.dynamic.set(definition.id, storedInfo)
+    this.dynamicTokens.set(definition.id, token)
     this.bindings.set(definition.id, {
       token,
       handler: definition.handler as unknown as DynamicCapabilityHandler,
       ...(definition.precheck !== undefined ? { precheck: definition.precheck } : {}),
     })
-    if (exposesTool) this.emitDynamicChanged()
+    if (exposesTool) {
+      this.cachedExposed = null
+      this.emitDynamicChanged()
+    }
     return once(() => {
       const current = this.bindings.get(definition.id)
       if (current?.token === token) this.bindings.delete(definition.id)
-      const entry = this.dynamic.get(definition.id)
-      const removed = entry?.dynamicToken === token && this.dynamic.delete(definition.id)
-      if (removed && exposesTool) this.emitDynamicChanged()
+      const currentToken = this.dynamicTokens.get(definition.id)
+      let removed = false
+      if (currentToken === token) {
+        this.dynamicTokens.delete(definition.id)
+        removed = this.dynamic.delete(definition.id)
+      }
+      if (removed && exposesTool) {
+        this.cachedExposed = null
+        this.emitDynamicChanged()
+      }
     })
+  }
+
+  /**
+   * 同步优先调用（控制闸门内部热路径专用）：
+   * 若 handler 同步返回非 PromiseLike 值，则直接同步返回 `InvokeResult`（省去多层 Promise/microtask 包装）；
+   * 若返回 PromiseLike，则等待其落定并统一收敛错误信封。
+   */
+  invokeMaybeSync(
+    id: string,
+    input: unknown,
+    context: InvocationContext,
+  ): InvokeResult<unknown> | Promise<InvokeResult<unknown>> {
+    const binding = this.bindings.get(id)
+    if (binding === undefined) {
+      if (!this.has(id)) {
+        return {
+          ok: false,
+          error: {
+            code: 'NOT_FOUND',
+            message: `未知能力：${id}`,
+            retryable: false,
+            nextAction: 'check the capability list',
+          },
+        }
+      }
+      return { ok: false, error: new GinkoError('STAGE_UNAVAILABLE', `能力当前不可用：${id}`).toPayload() }
+    }
+    try {
+      const out = binding.handler(input as Record<string, unknown>, context)
+      if (
+        out !== null &&
+        (typeof out === 'object' || typeof out === 'function') &&
+        typeof (out as { then?: unknown }).then === 'function'
+      ) {
+        return Promise.resolve(out).then(
+          (data) => ({ ok: true as const, data }),
+          (error) => ({ ok: false as const, error: asGinkoError(error).toPayload() }),
+        )
+      }
+      return { ok: true, data: out }
+    } catch (error) {
+      return { ok: false, error: asGinkoError(error).toPayload() }
+    }
   }
 
   /** 调用能力；所有异常收敛为统一错误信封，绝不把原始异常抛给 IPC / MCP 层。 */
   async invoke(id: string, input: unknown, context: InvocationContext): Promise<InvokeResult<unknown>> {
-    if (!this.has(id)) {
-      return {
-        ok: false,
-        error: {
-          code: 'NOT_FOUND',
-          message: `未知能力：${id}`,
-          retryable: false,
-          nextAction: 'check the capability list',
-        },
-      }
-    }
-    const binding = this.bindings.get(id)
-    if (binding === undefined) {
-      return { ok: false, error: new GinkoError('STAGE_UNAVAILABLE', `能力当前不可用：${id}`).toPayload() }
-    }
-    try {
-      return { ok: true, data: await binding.handler(input as Record<string, unknown>, context) }
-    } catch (error) {
-      return { ok: false, error: asGinkoError(error).toPayload() }
-    }
+    return await this.invokeMaybeSync(id, input, context)
   }
 }

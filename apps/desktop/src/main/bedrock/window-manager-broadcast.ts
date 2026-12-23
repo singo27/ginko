@@ -31,6 +31,24 @@ import type { WindowManagerService, WindowState } from './types-host'
 /** 记录已向隐藏空态 overlay / 空态 notice 投递过的干净签名；签名未变且仍为空态时跳过冗余 IPC。 */
 const lastIdleOverlaySignature = new WeakMap<WindowState, string>()
 const lastIdleNoticeSignature = new WeakMap<WindowState, string>()
+const lastPersistedWindowSignature = new WeakMap<WindowState, string>()
+
+function readyViewsOf(
+  wm: WindowManagerService,
+  windowId: string,
+): { chrome: boolean; overlay: boolean; notice: boolean } {
+  let chrome = false
+  let overlay = false
+  let notice = false
+  for (const binding of wm.viewBindings.values()) {
+    if (binding.windowId !== windowId || !binding.hello) continue
+    if (binding.viewKind === 'chrome') chrome = true
+    else if (binding.viewKind === 'overlay') overlay = true
+    else if (binding.viewKind === 'notice') notice = true
+    if (chrome && overlay && notice) break
+  }
+  return { chrome, overlay, notice }
+}
 
 function hasHelloView(wm: WindowManagerService, windowId: string, viewKind: ViewKind): boolean {
   for (const binding of wm.viewBindings.values()) {
@@ -197,9 +215,7 @@ export function broadcast(wm: WindowManagerService, ctx: Context, windowId: stri
   const state = wm.windows.get(windowId)
   if (!state) return
   const plan = wm.applyPlan(windowId)
-  const chromeReady = hasHelloView(wm, windowId, 'chrome')
-  const overlayReady = hasHelloView(wm, windowId, 'overlay')
-  const noticeReady = hasHelloView(wm, windowId, 'notice')
+  const { chrome: chromeReady, overlay: overlayReady, notice: noticeReady } = readyViewsOf(wm, windowId)
   const cachedPlugins = state.host.cachedPluginPackageIds?.() ?? []
   if (chromeReady || overlayReady || cachedPlugins.length > 0) {
     const snapshot = ctx.projection.buildSnapshot(state)
@@ -278,18 +294,24 @@ export function persistWindowState(wm: WindowManagerService, ctx: Context, windo
   if (!state || state.sessionId === null) return
   try {
     const runtime = ctx.sessionHost.sessionRuntime.get(state.sessionId)
+    const activeTabId = runtime?.getActiveEntry()?.tabId ?? null
+    const geometryJson = JSON.stringify({
+      ...state.host.getNormalGeometry(),
+      maximized: state.host.window.isMaximized(),
+      fullScreen: state.host.window.isFullScreen(),
+    })
+    const contentJson = JSON.stringify(state.viewMode)
+    const sig = `${state.sessionId}\0${activeTabId ?? ''}\0${geometryJson}\0${contentJson}`
+    if (lastPersistedWindowSignature.get(state) === sig) return
     ctx.core.store.upsertWindowSession({
       windowId,
       sessionId: state.sessionId,
-      activeTabId: runtime?.getActiveEntry()?.tabId ?? null,
-      geometryJson: JSON.stringify({
-        ...state.host.getNormalGeometry(),
-        maximized: state.host.window.isMaximized(),
-        fullScreen: state.host.window.isFullScreen(),
-      }),
-      contentJson: JSON.stringify(state.viewMode),
+      activeTabId,
+      geometryJson,
+      contentJson,
       updatedAt: ctx.core.clock.now(),
     })
+    lastPersistedWindowSignature.set(state, sig)
   } catch (error) {
     ctx.core.onWarning('窗口恢复记录写入失败', {
       windowId,
@@ -321,10 +343,11 @@ export function pruneStoppedPluginViews(wm: WindowManagerService, startedPackage
 }
 
 export function persistAllWindowStates(wm: WindowManagerService, ctx: Context): void {
-  for (const windowId of [...wm.windows.keys()]) {
+  for (const [windowId, state] of [...wm.windows.entries()]) {
     const timer = wm.windowPersistTimers.get(windowId)
     if (timer) clearTimeout(timer)
     wm.windowPersistTimers.delete(windowId)
+    lastPersistedWindowSignature.delete(state)
     persistWindowState(wm, ctx, windowId)
   }
 }

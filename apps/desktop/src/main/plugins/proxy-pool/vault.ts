@@ -106,12 +106,13 @@ export async function loadProxyCredential(
   return decrypted
 }
 
-/** 启动热身：只把 hasCredential 的配置解密进缓存；解密失败不抛、不回退明文。 */
+/** 启动热身：只把 hasCredential 的配置解密进缓存；零凭据配置时短路跳过系统钥匙串 IPC。 */
 export async function warmupProxyVault(store: Pick<BrowserStore, 'listProxyProfiles' | 'getSetting'>): Promise<void> {
+  const credentialed = store.listProxyProfiles().filter((profile) => profile.hasCredential)
+  if (credentialed.length === 0) return
   const available = await safeStorage.isAsyncEncryptionAvailable()
   if (!available) return
-  for (const profile of store.listProxyProfiles()) {
-    if (!profile.hasCredential) continue
+  for (const profile of credentialed) {
     try {
       await loadProxyCredential(store, profile.id)
     } catch {

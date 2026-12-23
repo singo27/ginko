@@ -589,6 +589,49 @@ export class Fiber {
   }
 
   /**
+   * Fast synchronous single-shot effect registration for internal hot paths
+   * (such as `ctx.on`, `ctx.accessor`, and `ctx.logger.exporter`) whose setup
+   * and returned disposer are guaranteed synchronous.
+   */
+  _syncDisposer<R extends boolean | void>(setup: () => () => R, label: string): () => R {
+    this.assertActive()
+    if (this.state === FiberState.UNLOADING) {
+      throw new CordisError('INACTIVE_EFFECT')
+    }
+    const meta: EffectMeta = { label, children: [] }
+    let active = true
+    let hasBoolean = false
+    let cleanup: (() => R) | undefined
+    let removeWrapper = () => false
+    const wrapper = ((): any => {
+      if (!active) return hasBoolean ? false : undefined
+      active = false
+      removeWrapper()
+      const result = cleanup ? cleanup() : undefined
+      if (typeof result === 'boolean') hasBoolean = true
+      return result
+    }) as unknown as (() => R) & { [symbols.effect]?: EffectMeta; then?: AsyncDisposable['then'] }
+    wrapper[symbols.effect] = meta
+    removeWrapper = this._disposables.push(wrapper)
+    try {
+      cleanup = setup()
+    } catch (reason) {
+      active = false
+      removeWrapper()
+      throw reason
+    }
+    wrapper.then = (onFulfilled, onRejected) => {
+      return Promise.resolve(() => {
+        if (!active) return
+        active = false
+        removeWrapper()
+        cleanup?.()
+      }).then(onFulfilled, onRejected)
+    }
+    return wrapper
+  }
+
+  /**
    * Return metadata for currently registered effects.
    *
    * @returns one {@link EffectMeta} tree per labeled live effect.

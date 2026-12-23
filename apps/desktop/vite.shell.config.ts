@@ -18,6 +18,7 @@ export default defineConfig({
     emptyOutDir: true,
     target: 'chrome130',
     sourcemap: process.env.GINKO_SOURCEMAP === '1',
+    reportCompressedSize: false,
   },
   server: { port: 5173, strictPort: true },
 })

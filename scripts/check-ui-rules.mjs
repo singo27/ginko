@@ -80,11 +80,10 @@ function allowlistOf(rawEntries, label) {
 const dynamicStyleAllowlist = allowlistOf(config.dynamicStyleAllowlist ?? [], 'dynamicStyleAllowlist')
 const colorAllowlist = allowlistOf(config.colorAllowlist ?? [], 'colorAllowlist')
 
-function walk(dir) {
-  const out = []
+function walk(dir, out = []) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const path = join(dir, entry.name)
-    if (entry.isDirectory()) out.push(...walk(path))
+    if (entry.isDirectory()) walk(path, out)
     else if (entry.isFile()) out.push(path)
   }
   return out
@@ -281,6 +280,7 @@ if (rootFlagIndex < 0) {
   for (const path of walk(pagesDir).filter((file) => file.endsWith('.css'))) {
     if (path === pagesTheme) continue
     const source = readFileSync(path, 'utf8')
+    if (!source.includes('#') && !source.includes('rgb') && !source.includes('hsl')) continue
     const relPage = relative(pagesDir, path).split('\\').join('/')
     for (const decl of cssDeclarations(source)) {
       const tokens = [

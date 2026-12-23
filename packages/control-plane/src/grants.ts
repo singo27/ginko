@@ -222,11 +222,26 @@ function normalizeEntities(entities: readonly string[] | undefined): string[] {
   return [...new Set(entities ?? [])].filter((entityRef) => entityRef !== '')
 }
 
+type CachedDeserializedGrant = {
+  readonly scopeJson: string
+  readonly capabilitiesJson: string
+  readonly constraintsJson: string
+  readonly presence: GrantRecord['presence']
+  readonly expiresAt: number | null
+  readonly source: GrantRecord['source']
+  readonly createdAt: number
+  readonly revokedAt: number | null
+  readonly grant: Grant
+}
+
 export class GrantService {
   private readonly store: BrowserStore
   private readonly clock: Clock
   private readonly idGenerator: (now: number) => string
   private lookupCapabilityTier?: (capabilityId: string) => PolicyTier | undefined
+  private readonly recordCache = new Map<string, CachedDeserializedGrant>()
+  private cachedStoreRevision = -1
+  private readonly clientGrantsByRev = new Map<string, readonly Grant[]>()
 
   constructor(options: GrantServiceOptions) {
     this.store = options.store
@@ -316,23 +331,82 @@ export class GrantService {
     })
   }
 
+  private deserializeCached(record: GrantRecord): Grant {
+    const hit = this.recordCache.get(record.id)
+    if (
+      hit !== undefined &&
+      hit.revokedAt === record.revokedAt &&
+      hit.expiresAt === record.expiresAt &&
+      hit.scopeJson === record.scopeJson &&
+      hit.capabilitiesJson === record.capabilitiesJson &&
+      hit.constraintsJson === record.constraintsJson &&
+      hit.presence === record.presence &&
+      hit.source === record.source &&
+      hit.createdAt === record.createdAt
+    ) {
+      return hit.grant
+    }
+    const grant = deserializeGrant(record)
+    if (this.recordCache.size >= 4_096) this.recordCache.clear()
+    this.recordCache.set(record.id, {
+      scopeJson: record.scopeJson,
+      capabilitiesJson: record.capabilitiesJson,
+      constraintsJson: record.constraintsJson,
+      presence: record.presence,
+      expiresAt: record.expiresAt,
+      source: record.source,
+      createdAt: record.createdAt,
+      revokedAt: record.revokedAt,
+      grant,
+    })
+    return grant
+  }
+
   /** 列出某客户端的全部有效 Grant（domain 形态；供策略引擎求值）。 */
   listForClient(clientId: string): Grant[] {
-    return (
-      this.store
-        .listGrants(clientId)
-        .map((record) => deserializeGrant(record))
-        // 只返回当前有效授权：过期 Grant 不能再出现在 tools/list 描述或「当前授权」列表里。
-        .filter(
-          (grant) => grant.revokedAt === undefined && (grant.expiresAt === null || grant.expiresAt > this.clock.now()),
-        )
-    )
+    const now = this.clock.now()
+    const rev = (this.store as { grantsRevision?: unknown }).grantsRevision
+    if (typeof rev === 'number') {
+      if (rev !== this.cachedStoreRevision) {
+        this.clientGrantsByRev.clear()
+        this.cachedStoreRevision = rev
+      }
+      let allForClient = this.clientGrantsByRev.get(clientId)
+      if (allForClient === undefined) {
+        const rows = this.store.listGrants(clientId)
+        const parsed = new Array<Grant>(rows.length)
+        for (let i = 0; i < rows.length; i += 1) {
+          parsed[i] = this.deserializeCached(rows[i]!)
+        }
+        allForClient = parsed
+        this.clientGrantsByRev.set(clientId, allForClient)
+      }
+      // 只返回当前有效授权：过期 Grant 不能再出现在 tools/list 描述或「当前授权」列表里。
+      const live: Grant[] = []
+      for (let i = 0; i < allForClient.length; i += 1) {
+        const g = allForClient[i]!
+        if (g.revokedAt === undefined && (g.expiresAt === null || g.expiresAt > now)) {
+          live.push(g)
+        }
+      }
+      return live
+    }
+
+    const rows = this.store.listGrants(clientId)
+    const live: Grant[] = []
+    for (let i = 0; i < rows.length; i += 1) {
+      const grant = this.deserializeCached(rows[i]!)
+      if (grant.revokedAt === undefined && (grant.expiresAt === null || grant.expiresAt > now)) {
+        live.push(grant)
+      }
+    }
+    return live
   }
 
   /** 按 id 读取 Grant（含已撤销；不存在返回 null）。 */
   get(grantId: string): Grant | null {
     const record = this.store.getGrant(grantId)
-    return record === null ? null : deserializeGrant(record)
+    return record === null ? null : this.deserializeCached(record)
   }
 
   /** `grant_request` 获批后按申请的能力与作用域落地 Grant。 */

@@ -49,7 +49,7 @@ export class TabLeaseManager {
   private readonly clock: Clock
   private readonly ttlMs: number
   private readonly heartbeatMs: number
-  private readonly onEvent: (event: LeaseEvent) => void
+  private readonly onEvent: ((event: LeaseEvent) => void) | null
   private readonly idGenerator: () => string
   /** tabId -> 当前租约。 */
   private readonly leases = new Map<string, TabLease>()
@@ -61,7 +61,7 @@ export class TabLeaseManager {
     const limits = limitsWithOverrides(options.limits ?? {})
     this.ttlMs = limits.LEASE_TTL_MS
     this.heartbeatMs = limits.LEASE_HEARTBEAT_MS
-    this.onEvent = options.onEvent ?? (() => {})
+    this.onEvent = options.onEvent ?? null
     this.idGenerator = options.idGenerator ?? (() => newCallId(this.clock.now()))
   }
 
@@ -109,7 +109,7 @@ export class TabLeaseManager {
       expiresAt: this.clock.now() + this.ttlMs,
     }
     this.leases.set(tabId, lease)
-    this.onEvent({ type: 'lease.acquired', lease: { ...lease } })
+    if (this.onEvent !== null) this.onEvent({ type: 'lease.acquired', lease: { ...lease } })
     return { ...lease }
   }
 
@@ -120,7 +120,7 @@ export class TabLeaseManager {
   renew(tabId: string, holder: string, callId: string, generation: number): TabLease {
     const lease = this.assertLive(tabId, holder, callId, generation)
     lease.expiresAt = this.clock.now() + this.ttlMs
-    this.onEvent({ type: 'lease.renewed', lease: { ...lease } })
+    if (this.onEvent !== null) this.onEvent({ type: 'lease.renewed', lease: { ...lease } })
     return { ...lease }
   }
 
@@ -128,13 +128,15 @@ export class TabLeaseManager {
   release(tabId: string, holder: string, callId: string, generation: number): void {
     const lease = this.assertLive(tabId, holder, callId, generation)
     this.leases.delete(tabId)
-    this.onEvent({
-      type: 'lease.released',
-      tabId,
-      holder: lease.holder,
-      callId: lease.callId,
-      generation: lease.generation,
-    })
+    if (this.onEvent !== null) {
+      this.onEvent({
+        type: 'lease.released',
+        tabId,
+        holder: lease.holder,
+        callId: lease.callId,
+        generation: lease.generation,
+      })
+    }
   }
 
   /**
@@ -146,12 +148,14 @@ export class TabLeaseManager {
     const previous = this.leases.get(tabId) ?? null
     this.leases.delete(tabId)
     const generation = this.bumpGeneration(tabId)
-    this.onEvent({
-      type: 'lease.revoked',
-      tabId,
-      previous: previous ? { ...previous } : null,
-      generation,
-    })
+    if (this.onEvent !== null) {
+      this.onEvent({
+        type: 'lease.revoked',
+        tabId,
+        previous: previous ? { ...previous } : null,
+        generation,
+      })
+    }
     return generation
   }
 
@@ -175,7 +179,7 @@ export class TabLeaseManager {
         this.leases.delete(tabId)
         this.bumpGeneration(tabId)
         expired.push({ ...lease })
-        this.onEvent({ type: 'lease.expired', lease: { ...lease } })
+        if (this.onEvent !== null) this.onEvent({ type: 'lease.expired', lease: { ...lease } })
       }
     }
     return expired
@@ -213,7 +217,7 @@ export class TabLeaseManager {
   private expire(lease: TabLease): void {
     this.leases.delete(lease.tabId)
     this.bumpGeneration(lease.tabId)
-    this.onEvent({ type: 'lease.expired', lease: { ...lease } })
+    if (this.onEvent !== null) this.onEvent({ type: 'lease.expired', lease: { ...lease } })
   }
 
   private assertLive(tabId: string, holder: string, callId: string, generation: number): TabLease {

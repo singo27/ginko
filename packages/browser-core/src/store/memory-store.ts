@@ -11,10 +11,9 @@
  *   `expireConfirmations` 只影响 `pending` / `approved_once` 并写 `resolvedAt`。
  */
 import { GinkoError } from '../errors'
-import { SCHEMA_VERSION } from './schema'
+import { SCHEMA_VERSION, MIGRATIONS } from './schema'
 import { newId } from '../ids'
 import { BOOKMARK_MAX_NESTING, FAVICON_MAX_ORIGINS_PER_SESSION, MAX_BOOKMARK_TITLE_CHARS } from '../limits'
-import { MIGRATIONS } from './schema'
 import { flattenBookmarkNodes } from './bookmark-tree'
 import type { DecisionKind, DecisionState } from '@ginko/contracts'
 import type {
@@ -55,6 +54,7 @@ import {
   assertProxyProfileNotInUse,
   normalizeProxyProfileFields,
   normalizeSoftwareProxy,
+  type PermissionKind,
   type Session,
 } from '../session/types'
 import type { SessionTabState, SessionTabStateRecord } from '../tab/types'
@@ -106,27 +106,187 @@ function requireTitle(title: string): string {
   return trimmed
 }
 
-type Snapshot = {
-  sessions: Map<string, Session>
-  lastActiveTabUrls: Map<string, string | null>
-  tombstones: Map<string, SessionTombstone>
-  tabsState: Map<string, SessionTabStateRecord>
-  bookmarks: Map<string, BookmarkRecord>
-  bookmarkNodes: Map<string, BookmarkNode>
-  siteFavicons: Map<string, SiteFaviconRecord>
-  savedCredentials: Map<string, SavedCredentialRecord>
-  history: HistoryEntryRecord[]
-  historySeq: number
-  downloads: Map<string, DownloadRecord>
-  settings: Map<string, AppSettingRecord>
-  proxyProfiles: Map<string, ProxyProfile>
-  windows: Map<string, WindowSessionRecord>
-  maintenance: Map<string, MaintenanceStateRecord>
-  pairings: Map<string, PairingRecord>
-  grants: Map<string, GrantRecord>
-  confirmations: Map<string, ConfirmationRecord>
-  decisions: Map<string, PersistedDecisionRecord>
+function clone<T>(value: T): T {
+  if (value === null || typeof value !== 'object') return value
+  return structuredClone(value)
 }
+
+function cloneDevicePermissions(src: Record<string, PermissionKind[]>): Record<string, PermissionKind[]> {
+  const out: Record<string, PermissionKind[]> = {}
+  for (const origin in src) {
+    if (Object.hasOwn(src, origin)) {
+      const list = src[origin]
+      if (list !== undefined) out[origin] = list.slice()
+    }
+  }
+  return out
+}
+
+function cloneSession(s: Session): Session {
+  return {
+    ...s,
+    proxy: { ...s.proxy },
+    policy: {
+      downloads: s.policy.downloads,
+      evaluate: s.policy.evaluate,
+      devicePermissions: cloneDevicePermissions(s.policy.devicePermissions),
+    },
+  }
+}
+
+type InternalHistoryEntry = HistoryEntryRecord & {
+  readonly urlLower: string
+  readonly titleLower: string
+  readonly uChar: number
+  readonly u0: number
+  readonly u1: number
+  readonly u2: number
+  readonly u3: number
+  readonly tChar: number
+  readonly t0: number
+  readonly t1: number
+  readonly t2: number
+  readonly t3: number
+}
+
+// 复用模块级输出槽，避免每次计算 128-bit 二元组 Bloom 时分配临时元组对象
+let _bChar = 0
+let _b0 = 0
+let _b1 = 0
+let _b2 = 0
+let _b3 = 0
+
+/**
+ * 计算单字段独立的 32-bit 字符掩码 + 128-bit 二元组 Bloom 签名（4 × 32-bit 整数）。
+ * URL 与 Title 各自独立签名（不混合 OR），确保非匹配字段在首条位运算即被快速短路，零假阴性。
+ */
+function computeBloom128(text: string): void {
+  const len = text.length
+  if (len === 0) {
+    _bChar = 0
+    _b0 = 0
+    _b1 = 0
+    _b2 = 0
+    _b3 = 0
+    return
+  }
+  let prev = text.charCodeAt(0)
+  let cMask = 1 << (prev & 31)
+  let b0 = 0
+  let b1 = 0
+  let b2 = 0
+  let b3 = 0
+  for (let i = 1; i < len; i += 1) {
+    const cur = text.charCodeAt(i)
+    cMask |= 1 << (cur & 31)
+    const h = (Math.imul(prev, 131) ^ cur) & 127
+    const bit = 1 << (h & 31)
+    const slot = h >>> 5
+    if (slot === 0) b0 |= bit
+    else if (slot === 1) b1 |= bit
+    else if (slot === 2) b2 |= bit
+    else b3 |= bit
+    prev = cur
+  }
+  _bChar = cMask
+  _b0 = b0
+  _b1 = b1
+  _b2 = b2
+  _b3 = b3
+}
+
+function buildInternalHistoryEntry(
+  id: number,
+  sessionId: string,
+  url: string,
+  title: string,
+  visitedAt: number,
+  existing?: InternalHistoryEntry,
+): InternalHistoryEntry {
+  let urlLower: string
+  let uChar: number
+  let u0: number
+  let u1: number
+  let u2: number
+  let u3: number
+  if (existing !== undefined) {
+    urlLower = existing.urlLower
+    uChar = existing.uChar
+    u0 = existing.u0
+    u1 = existing.u1
+    u2 = existing.u2
+    u3 = existing.u3
+  } else {
+    urlLower = url.toLowerCase()
+    computeBloom128(urlLower)
+    uChar = _bChar
+    u0 = _b0
+    u1 = _b1
+    u2 = _b2
+    u3 = _b3
+  }
+  const titleLower = title.toLowerCase()
+  computeBloom128(titleLower)
+  return {
+    id,
+    sessionId,
+    url,
+    title,
+    visitedAt,
+    urlLower,
+    titleLower,
+    uChar,
+    u0,
+    u1,
+    u2,
+    u3,
+    tChar: _bChar,
+    t0: _b0,
+    t1: _b1,
+    t2: _b2,
+    t3: _b3,
+  }
+}
+
+function toPublicHistoryEntry(entry: InternalHistoryEntry): HistoryEntryRecord {
+  return {
+    id: entry.id,
+    sessionId: entry.sessionId,
+    url: entry.url,
+    title: entry.title,
+    visitedAt: entry.visitedAt,
+  }
+}
+
+type SessionHistoryBucket = {
+  items: InternalHistoryEntry[]
+  ascSorted: boolean
+}
+
+type TxFrame = {
+  domainVersions: Record<StoreDomain, number>
+  historySeq: number
+  sessions?: Map<string, Session>
+  lastActiveTabUrls?: Map<string, string | null>
+  tombstones?: Map<string, SessionTombstone>
+  tabsState?: Map<string, SessionTabStateRecord>
+  bookmarks?: Map<string, BookmarkRecord>
+  bookmarkNodes?: Map<string, BookmarkNode>
+  siteFavicons?: Map<string, SiteFaviconRecord>
+  savedCredentials?: Map<string, SavedCredentialRecord>
+  history?: InternalHistoryEntry[]
+  downloads?: Map<string, DownloadRecord>
+  settings?: Map<string, AppSettingRecord>
+  proxyProfiles?: Map<string, ProxyProfile>
+  windows?: Map<string, WindowSessionRecord>
+  maintenance?: Map<string, MaintenanceStateRecord>
+  pairings?: Map<string, PairingRecord>
+  grants?: Map<string, GrantRecord>
+  confirmations?: Map<string, ConfirmationRecord>
+  decisions?: Map<string, PersistedDecisionRecord>
+}
+
+type TableKey = Exclude<keyof TxFrame, 'domainVersions' | 'historySeq'>
 
 const VALID_DECISION_KINDS: ReadonlySet<DecisionKind> = new Set(['ui', 'security', 'grant', 'gate'])
 const VALID_DECISION_STATES: ReadonlySet<DecisionState> = new Set([
@@ -172,10 +332,6 @@ function normalizePersistedDecision(record: PersistedDecisionRecord): PersistedD
   return normalized
 }
 
-function clone<T>(value: T): T {
-  return structuredClone(value)
-}
-
 function compareText(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0
 }
@@ -211,6 +367,9 @@ export class MemoryBrowserStore implements BrowserStore {
   readonly kind = 'memory' as const
   readonly schemaVersion: number = SCHEMA_VERSION
 
+  /** 单调递增的授权表修订号（供 GrantService O(1) 校验内存缓存是否仍然新鲜）。 */
+  grantsRevision = 0
+
   private sessions = new Map<string, Session>()
   private lastActiveTabUrls = new Map<string, string | null>()
   private tombstones = new Map<string, SessionTombstone>()
@@ -219,7 +378,7 @@ export class MemoryBrowserStore implements BrowserStore {
   private bookmarkNodes = new Map<string, BookmarkNode>()
   private siteFavicons = new Map<string, SiteFaviconRecord>()
   private savedCredentials = new Map<string, SavedCredentialRecord>()
-  private history: HistoryEntryRecord[] = []
+  private history: InternalHistoryEntry[] = []
   private historySeq = 0
   private downloads = new Map<string, DownloadRecord>()
   private settings = new Map<string, AppSettingRecord>()
@@ -241,6 +400,24 @@ export class MemoryBrowserStore implements BrowserStore {
     appliedAt: 0,
   }))
 
+  private txStack: TxFrame[] = []
+
+  // ── 派生二级索引（追加类写入增量维护，删除/回滚置脏惰性重建）───────────────
+  private _globalBookmarkUrls = new Set<string>()
+  private _sessionBookmarkUrls = new Map<string, Set<string>>()
+  private _urlIndexDirty = false
+
+  private _historyKeys = new Set<string>()
+  private _historyBySession = new Map<string, SessionHistoryBucket>()
+  private _historyIndexDirty = false
+
+  private _pairingByToken = new Map<string, PairingRecord>()
+  private _pairingIndexDirty = false
+
+  private _grantsByClient = new Map<string, GrantRecord[]>()
+  private _grantsAllSorted: GrantRecord[] = []
+  private _grantsIndexDirty = false
+
   domainVersion(domain: StoreDomain): number {
     return this.domainVersions[domain]
   }
@@ -249,60 +426,170 @@ export class MemoryBrowserStore implements BrowserStore {
     this.domainVersions[domain] += 1
   }
 
-  // ── 事务 ─────────────────────────────────────────────────────────────────
+  // ── 二级索引辅助 ─────────────────────────────────────────────────────────
 
-  private snapshot(): Snapshot {
-    return clone({
-      sessions: this.sessions,
-      lastActiveTabUrls: this.lastActiveTabUrls,
-      tombstones: this.tombstones,
-      tabsState: this.tabsState,
-      bookmarks: this.bookmarks,
-      bookmarkNodes: this.bookmarkNodes,
-      siteFavicons: this.siteFavicons,
-      savedCredentials: this.savedCredentials,
-      history: this.history,
-      historySeq: this.historySeq,
-      downloads: this.downloads,
-      settings: this.settings,
-      proxyProfiles: this.proxyProfiles,
-      windows: this.windows,
-      maintenance: this.maintenance,
-      pairings: this.pairings,
-      grants: this.grants,
-      confirmations: this.confirmations,
-      decisions: this.decisions,
-    })
+  private addUrlToIndex(sessionId: string | null, url: string): void {
+    if (this._urlIndexDirty) return
+    if (sessionId === null) {
+      this._globalBookmarkUrls.add(url)
+      return
+    }
+    let set = this._sessionBookmarkUrls.get(sessionId)
+    if (set === undefined) {
+      set = new Set<string>()
+      this._sessionBookmarkUrls.set(sessionId, set)
+    }
+    set.add(url)
   }
 
-  private restore(snapshot: Snapshot): void {
-    this.sessions = snapshot.sessions
-    this.lastActiveTabUrls = snapshot.lastActiveTabUrls
-    this.tombstones = snapshot.tombstones
-    this.tabsState = snapshot.tabsState
-    this.bookmarks = snapshot.bookmarks
-    this.bookmarkNodes = snapshot.bookmarkNodes
-    this.siteFavicons = snapshot.siteFavicons
-    this.savedCredentials = snapshot.savedCredentials
-    this.history = snapshot.history
-    this.historySeq = snapshot.historySeq
-    this.downloads = snapshot.downloads
-    this.settings = snapshot.settings
-    this.proxyProfiles = snapshot.proxyProfiles
-    this.windows = snapshot.windows
-    this.maintenance = snapshot.maintenance
-    this.pairings = snapshot.pairings
-    this.grants = snapshot.grants
-    this.confirmations = snapshot.confirmations
-    this.decisions = snapshot.decisions
+  private ensureUrlIndex(): void {
+    if (!this._urlIndexDirty) return
+    this._globalBookmarkUrls.clear()
+    this._sessionBookmarkUrls.clear()
+    this._urlIndexDirty = false
+    for (const bookmark of this.bookmarks.values()) {
+      this.addUrlToIndex(bookmark.sessionId, bookmark.url)
+    }
+    for (const node of this.bookmarkNodes.values()) {
+      if (node.kind === 'url' && node.url !== null) {
+        this.addUrlToIndex(node.scope === 'global' ? null : node.sessionId, node.url)
+      }
+    }
+  }
+
+  private ensureHistoryIndex(): void {
+    if (!this._historyIndexDirty) return
+    this._historyKeys.clear()
+    this._historyBySession.clear()
+    for (let i = 0; i < this.history.length; i += 1) {
+      const entry = this.history[i]!
+      this._historyKeys.add(`${entry.sessionId}\u0000${entry.visitedAt}\u0000${entry.url}`)
+      let bucket = this._historyBySession.get(entry.sessionId)
+      if (bucket === undefined) {
+        bucket = { items: [entry], ascSorted: true }
+        this._historyBySession.set(entry.sessionId, bucket)
+      } else {
+        if (bucket.ascSorted) {
+          const prev = bucket.items[bucket.items.length - 1]!
+          if (entry.visitedAt < prev.visitedAt || (entry.visitedAt === prev.visitedAt && entry.id < prev.id)) {
+            bucket.ascSorted = false
+          }
+        }
+        bucket.items.push(entry)
+      }
+    }
+    this._historyIndexDirty = false
+  }
+
+  private ensurePairingIndex(): void {
+    if (!this._pairingIndexDirty) return
+    this._pairingByToken.clear()
+    for (const record of this.pairings.values()) {
+      this._pairingByToken.set(record.tokenSha256, record)
+    }
+    this._pairingIndexDirty = false
+  }
+
+  private invalidateGrantsIndex(): void {
+    this._grantsIndexDirty = true
+    this.grantsRevision += 1
+  }
+
+  private ensureGrantsIndex(): void {
+    if (!this._grantsIndexDirty) return
+    this._grantsByClient.clear()
+    const all = [...this.grants.values()].sort((a, b) => a.createdAt - b.createdAt || compareText(a.id, b.id))
+    this._grantsAllSorted = all
+    for (let i = 0; i < all.length; i += 1) {
+      const rec = all[i]!
+      let list = this._grantsByClient.get(rec.clientId)
+      if (list === undefined) {
+        list = [rec]
+        this._grantsByClient.set(rec.clientId, list)
+      } else {
+        list.push(rec)
+      }
+    }
+    this._grantsIndexDirty = false
+  }
+
+  // ── 事务（按表写时浅拷贝 Copy-On-Write，表内记录采用不可变替换）───────────
+
+  private willMutate(key: TableKey): void {
+    const depth = this.txStack.length
+    if (depth === 0) return
+    for (let i = 0; i < depth; i += 1) {
+      const frame = this.txStack[i]!
+      if (frame[key] === undefined) {
+        if (key === 'history') {
+          frame.history = this.history.slice()
+        } else {
+          ;(frame as Record<string, unknown>)[key] = new Map(this[key] as Map<unknown, unknown>)
+        }
+      }
+    }
+  }
+
+  private restoreFrame(frame: TxFrame): void {
+    this.domainVersions.settings = frame.domainVersions.settings
+    this.domainVersions.sessions = frame.domainVersions.sessions
+    this.domainVersions.downloads = frame.domainVersions.downloads
+    this.domainVersions.bookmarks = frame.domainVersions.bookmarks
+    this.historySeq = frame.historySeq
+
+    if (frame.sessions !== undefined) this.sessions = frame.sessions
+    if (frame.lastActiveTabUrls !== undefined) this.lastActiveTabUrls = frame.lastActiveTabUrls
+    if (frame.tombstones !== undefined) this.tombstones = frame.tombstones
+    if (frame.tabsState !== undefined) this.tabsState = frame.tabsState
+    if (frame.bookmarks !== undefined) {
+      this.bookmarks = frame.bookmarks
+      this._urlIndexDirty = true
+    }
+    if (frame.bookmarkNodes !== undefined) {
+      this.bookmarkNodes = frame.bookmarkNodes
+      this._urlIndexDirty = true
+    }
+    if (frame.siteFavicons !== undefined) this.siteFavicons = frame.siteFavicons
+    if (frame.savedCredentials !== undefined) this.savedCredentials = frame.savedCredentials
+    if (frame.history !== undefined) {
+      this.history = frame.history
+      this._historyIndexDirty = true
+    }
+    if (frame.downloads !== undefined) this.downloads = frame.downloads
+    if (frame.settings !== undefined) this.settings = frame.settings
+    if (frame.proxyProfiles !== undefined) this.proxyProfiles = frame.proxyProfiles
+    if (frame.windows !== undefined) this.windows = frame.windows
+    if (frame.maintenance !== undefined) this.maintenance = frame.maintenance
+    if (frame.pairings !== undefined) {
+      this.pairings = frame.pairings
+      this._pairingIndexDirty = true
+    }
+    if (frame.grants !== undefined) {
+      this.grants = frame.grants
+      this.invalidateGrantsIndex()
+    }
+    if (frame.confirmations !== undefined) this.confirmations = frame.confirmations
+    if (frame.decisions !== undefined) this.decisions = frame.decisions
   }
 
   transaction<T>(fn: () => T): T {
-    const snapshot = this.snapshot()
+    const frame: TxFrame = {
+      domainVersions: {
+        settings: this.domainVersions.settings,
+        sessions: this.domainVersions.sessions,
+        downloads: this.domainVersions.downloads,
+        bookmarks: this.domainVersions.bookmarks,
+      },
+      historySeq: this.historySeq,
+    }
+    this.txStack.push(frame)
     try {
-      return fn()
+      const result = fn()
+      this.txStack.pop()
+      return result
     } catch (error) {
-      this.restore(snapshot)
+      this.txStack.pop()
+      this.restoreFrame(frame)
       throw error
     }
   }
@@ -321,7 +608,9 @@ export class MemoryBrowserStore implements BrowserStore {
         throw new GinkoError('INVALID_INPUT', `partitionKey 已存在：${session.partitionKey}`)
       }
     }
-    this.sessions.set(session.id, clone(session))
+    this.willMutate('sessions')
+    this.willMutate('lastActiveTabUrls')
+    this.sessions.set(session.id, cloneSession(session))
     this.lastActiveTabUrls.set(session.id, null)
     this.bumpDomain('sessions')
   }
@@ -331,25 +620,27 @@ export class MemoryBrowserStore implements BrowserStore {
       throw new GinkoError('NOT_FOUND', `会话不存在：${session.id}`)
     }
     // 与 SQL 实现一致：更新除 last_active_tab_url 外的全部列
-    this.sessions.set(session.id, clone(session))
+    this.willMutate('sessions')
+    this.sessions.set(session.id, cloneSession(session))
     this.bumpDomain('sessions')
   }
 
   getSession(sessionId: string): Session | null {
     const session = this.sessions.get(sessionId)
-    return session ? clone(session) : null
+    return session ? cloneSession(session) : null
   }
 
   listSessions(): Session[] {
     return [...this.sessions.values()]
       .sort((a, b) => a.createdAt - b.createdAt || compareText(a.id, b.id))
-      .map((session) => clone(session))
+      .map((session) => cloneSession(session))
   }
 
   touchSession(sessionId: string, lastUsedAt: number): void {
     const session = this.sessions.get(sessionId)
     if (!session) throw new GinkoError('NOT_FOUND', `会话不存在：${sessionId}`)
-    session.lastUsedAt = lastUsedAt
+    this.willMutate('sessions')
+    this.sessions.set(sessionId, { ...session, lastUsedAt })
     this.bumpDomain('sessions')
   }
 
@@ -357,6 +648,7 @@ export class MemoryBrowserStore implements BrowserStore {
     if (!this.sessions.has(sessionId)) {
       throw new GinkoError('NOT_FOUND', `会话不存在：${sessionId}`)
     }
+    this.willMutate('lastActiveTabUrls')
     this.lastActiveTabUrls.set(sessionId, url)
     this.bumpDomain('sessions')
   }
@@ -385,16 +677,33 @@ export class MemoryBrowserStore implements BrowserStore {
         }
       }
       // ON DELETE CASCADE：会话删除时清理 tabs_state / bookmarks / history；downloads 保留
+      this.willMutate('sessions')
+      this.willMutate('lastActiveTabUrls')
+      this.willMutate('tabsState')
+      this.willMutate('bookmarks')
+      this.willMutate('bookmarkNodes')
+      this.willMutate('siteFavicons')
+      this.willMutate('savedCredentials')
+      this.willMutate('history')
+      this.willMutate('windows')
+      this.willMutate('tombstones')
+
       this.sessions.delete(sessionId)
       this.lastActiveTabUrls.delete(sessionId)
       for (const [id, record] of this.tabsState) {
         if (record.sessionId === sessionId) this.tabsState.delete(id)
       }
       for (const [id, record] of this.bookmarks) {
-        if (record.sessionId === sessionId) this.bookmarks.delete(id)
+        if (record.sessionId === sessionId) {
+          this.bookmarks.delete(id)
+          this._urlIndexDirty = true
+        }
       }
       for (const [id, record] of this.bookmarkNodes) {
-        if (record.sessionId === sessionId) this.bookmarkNodes.delete(id)
+        if (record.sessionId === sessionId) {
+          this.bookmarkNodes.delete(id)
+          this._urlIndexDirty = true
+        }
       }
       for (const [key, record] of this.siteFavicons) {
         if (record.sessionId === sessionId) this.siteFavicons.delete(key)
@@ -402,11 +711,13 @@ export class MemoryBrowserStore implements BrowserStore {
       for (const [id, record] of this.savedCredentials) {
         if (record.sessionId === sessionId) this.savedCredentials.delete(id)
       }
+      const prevLen = this.history.length
       this.history = this.history.filter((entry) => entry.sessionId !== sessionId)
+      if (this.history.length !== prevLen) this._historyIndexDirty = true
       for (const [windowId, record] of this.windows) {
         if (record.sessionId === sessionId) this.windows.delete(windowId)
       }
-      this.tombstones.set(sessionId, clone(tombstone))
+      this.tombstones.set(sessionId, { ...tombstone })
       this.bumpDomain('sessions')
       this.bumpDomain('bookmarks')
     })
@@ -423,37 +734,40 @@ export class MemoryBrowserStore implements BrowserStore {
         throw new GinkoError('INVALID_INPUT', `墓碑 partitionKey 已存在：${tombstone.partitionKey}`)
       }
     }
-    this.tombstones.set(tombstone.sessionId, clone(tombstone))
+    this.willMutate('tombstones')
+    this.tombstones.set(tombstone.sessionId, { ...tombstone })
   }
 
   getTombstone(sessionId: string): SessionTombstone | null {
     const tombstone = this.tombstones.get(sessionId)
-    return tombstone ? clone(tombstone) : null
+    return tombstone ? { ...tombstone } : null
   }
 
   listPendingTombstones(): SessionTombstone[] {
     return [...this.tombstones.values()]
       .filter((tombstone) => tombstone.purgedAt === null)
       .sort((a, b) => a.deletedAt - b.deletedAt || compareText(a.sessionId, b.sessionId))
-      .map((tombstone) => clone(tombstone))
+      .map((tombstone) => ({ ...tombstone }))
   }
 
   listTombstones(): SessionTombstone[] {
     return [...this.tombstones.values()]
       .sort((a, b) => a.deletedAt - b.deletedAt || compareText(a.sessionId, b.sessionId))
-      .map((tombstone) => clone(tombstone))
+      .map((tombstone) => ({ ...tombstone }))
   }
 
   markTombstonePurged(sessionId: string, purgedAt: number): void {
     const tombstone = this.tombstones.get(sessionId)
     if (!tombstone) throw new GinkoError('NOT_FOUND', `墓碑不存在：${sessionId}`)
-    tombstone.purgedAt = purgedAt
+    this.willMutate('tombstones')
+    this.tombstones.set(sessionId, { ...tombstone, purgedAt })
   }
 
   // ── 标签栈 ───────────────────────────────────────────────────────────────
 
   replaceSessionTabsState(sessionId: string, records: readonly SessionTabStateRecord[]): void {
     this.transaction(() => {
+      this.willMutate('tabsState')
       for (const [id, record] of this.tabsState) {
         if (record.sessionId === sessionId) this.tabsState.delete(id)
       }
@@ -464,23 +778,28 @@ export class MemoryBrowserStore implements BrowserStore {
         if (this.tabsState.has(record.id)) {
           throw new GinkoError('INVALID_INPUT', `标签栈记录已存在：${record.id}`)
         }
-        this.tabsState.set(record.id, clone(record))
+        this.tabsState.set(record.id, { ...record })
       }
     })
   }
 
   listSessionTabsState(sessionId: string, state?: SessionTabState): SessionTabStateRecord[] {
-    return [...this.tabsState.values()]
-      .filter((record) => record.sessionId === sessionId && (state === undefined || record.state === state))
-      .sort((a, b) => a.position - b.position || compareText(a.id, b.id))
-      .map((record) => clone(record))
+    const out: SessionTabStateRecord[] = []
+    for (const record of this.tabsState.values()) {
+      if (record.sessionId === sessionId && (state === undefined || record.state === state)) {
+        out.push({ ...record })
+      }
+    }
+    return out.sort((a, b) => a.position - b.position || compareText(a.id, b.id))
   }
 
   upsertSessionTabState(record: SessionTabStateRecord): void {
-    this.tabsState.set(record.id, clone(record))
+    this.willMutate('tabsState')
+    this.tabsState.set(record.id, { ...record })
   }
 
   deleteSessionTabState(sessionId: string): void {
+    this.willMutate('tabsState')
     for (const [id, record] of this.tabsState) {
       if (record.sessionId === sessionId) this.tabsState.delete(id)
     }
@@ -492,19 +811,24 @@ export class MemoryBrowserStore implements BrowserStore {
     if (this.bookmarks.has(bookmark.id)) {
       throw new GinkoError('INVALID_INPUT', `书签已存在：${bookmark.id}`)
     }
-    this.bookmarks.set(bookmark.id, clone(bookmark))
+    this.willMutate('bookmarks')
+    this.bookmarks.set(bookmark.id, { ...bookmark })
+    this.addUrlToIndex(bookmark.sessionId, bookmark.url)
     this.bumpDomain('bookmarks')
   }
 
   getBookmark(bookmarkId: string): BookmarkRecord | null {
     const record = this.bookmarks.get(bookmarkId)
-    return record === undefined ? null : clone(record)
+    return record === undefined ? null : { ...record }
   }
 
   deleteBookmark(bookmarkId: string): boolean {
-    const deleted = this.bookmarks.delete(bookmarkId)
-    if (deleted) this.bumpDomain('bookmarks')
-    return deleted
+    if (!this.bookmarks.has(bookmarkId)) return false
+    this.willMutate('bookmarks')
+    this.bookmarks.delete(bookmarkId)
+    this._urlIndexDirty = true
+    this.bumpDomain('bookmarks')
+    return true
   }
 
   /** 树优先；树为空时回退旧扁平行（升级后未重导的过渡态；仅 session 作用域有旧表）。 */
@@ -521,7 +845,7 @@ export class MemoryBrowserStore implements BrowserStore {
           a.createdAt - b.createdAt ||
           compareText(a.id, b.id),
       )
-      .map((bookmark) => clone(bookmark))
+      .map((bookmark) => ({ ...bookmark }))
   }
 
   listBookmarkUrls(target: string | BookmarkTarget): string[] {
@@ -546,34 +870,40 @@ export class MemoryBrowserStore implements BrowserStore {
   }
 
   isUrlBookmarked(sessionId: string, url: string): boolean {
-    for (const bookmark of this.bookmarks.values()) {
-      if (bookmark.sessionId === sessionId && bookmark.url === url) return true
-    }
-    for (const node of this.bookmarkNodes.values()) {
-      if ((node.scope === 'global' || node.sessionId === sessionId) && node.kind === 'url' && node.url === url) {
-        return true
-      }
-    }
-    return false
+    this.ensureUrlIndex()
+    if (this._globalBookmarkUrls.has(url)) return true
+    const sessionSet = this._sessionBookmarkUrls.get(sessionId)
+    return sessionSet !== undefined && sessionSet.has(url)
   }
 
   clearBookmarks(target: string | BookmarkTarget): number {
     const resolved = normalizeBookmarkTarget(target)
     let deleted = 0
     if (resolved.scope === 'session') {
+      let dirtyLegacy = false
       for (const [id, bookmark] of this.bookmarks) {
         if (bookmark.sessionId === resolved.sessionId) {
+          if (!dirtyLegacy) {
+            this.willMutate('bookmarks')
+            dirtyLegacy = true
+          }
           this.bookmarks.delete(id)
           deleted += 1
         }
       }
     }
+    let dirtyNodes = false
     for (const [id, node] of this.bookmarkNodes) {
       if (matchesBookmarkTarget(node, resolved)) {
+        if (!dirtyNodes) {
+          this.willMutate('bookmarkNodes')
+          dirtyNodes = true
+        }
         this.bookmarkNodes.delete(id)
         deleted += 1
       }
     }
+    if (deleted > 0) this._urlIndexDirty = true
     this.bumpDomain('bookmarks')
     return deleted
   }
@@ -582,22 +912,25 @@ export class MemoryBrowserStore implements BrowserStore {
 
   listBookmarkTree(target: string | BookmarkTarget, root?: BookmarkRoot): BookmarkNode[] {
     const resolved = normalizeBookmarkTarget(target)
-    return [...this.bookmarkNodes.values()]
-      .filter((node) => matchesBookmarkTarget(node, resolved) && (root === undefined || node.root === root))
-      .sort(
-        (a, b) =>
-          compareText(a.root, b.root) ||
-          compareText(a.parentId, b.parentId) ||
-          a.position - b.position ||
-          a.createdAt - b.createdAt ||
-          compareText(a.id, b.id),
-      )
-      .map((node) => clone(node))
+    const out: BookmarkNode[] = []
+    for (const node of this.bookmarkNodes.values()) {
+      if (matchesBookmarkTarget(node, resolved) && (root === undefined || node.root === root)) {
+        out.push({ ...node })
+      }
+    }
+    return out.sort(
+      (a, b) =>
+        compareText(a.root, b.root) ||
+        compareText(a.parentId, b.parentId) ||
+        a.position - b.position ||
+        a.createdAt - b.createdAt ||
+        compareText(a.id, b.id),
+    )
   }
 
   getBookmarkNode(nodeId: string): BookmarkNode | null {
     const node = this.bookmarkNodes.get(nodeId)
-    return node === undefined ? null : clone(node)
+    return node === undefined ? null : { ...node }
   }
 
   createBookmarkFolder(input: NewBookmarkNode & { kind: 'folder' }): BookmarkNode {
@@ -629,31 +962,42 @@ export class MemoryBrowserStore implements BrowserStore {
       createdAt: now,
       updatedAt: input.updatedAt ?? now,
     }
+    this.willMutate('bookmarkNodes')
     this.bookmarkNodes.set(node.id, node)
     this.bumpDomain('bookmarks')
-    return clone(node)
+    return { ...node }
   }
 
   updateBookmarkNode(nodeId: string, patch: { title?: string; url?: string }, now: number): BookmarkNode {
-    const node = this.requireNode(nodeId)
-    if (patch.title !== undefined) node.title = requireTitle(patch.title)
+    const current = this.requireNode(nodeId)
+    let nextTitle = current.title
+    let nextUrl = current.url
+    if (patch.title !== undefined) nextTitle = requireTitle(patch.title)
     if (patch.url !== undefined) {
-      if (node.kind !== 'url') throw new GinkoError('INVALID_INPUT', '文件夹不能修改 URL')
+      if (current.kind !== 'url') throw new GinkoError('INVALID_INPUT', '文件夹不能修改 URL')
       const url = patch.url.trim()
       if (url === '') throw new GinkoError('INVALID_INPUT', '书签 URL 不能为空')
-      node.url = url
+      nextUrl = url
+      this._urlIndexDirty = true
     }
-    node.updatedAt = now
+    const next: BookmarkNode = {
+      ...current,
+      title: nextTitle,
+      url: nextUrl,
+      updatedAt: now,
+    }
+    this.willMutate('bookmarkNodes')
+    this.bookmarkNodes.set(nodeId, next)
     this.bumpDomain('bookmarks')
-    return clone(node)
+    return { ...next }
   }
 
   moveBookmarkNode(nodeId: string, target: BookmarkMoveTarget, now: number): BookmarkNode {
-    const node = this.requireNode(nodeId)
-    const previousScope = node.scope
-    const previousSessionId = node.sessionId
-    const previousParent = node.parentId
-    const previousRoot = node.root
+    const current = this.requireNode(nodeId)
+    const previousScope = current.scope
+    const previousSessionId = current.sessionId
+    const previousParent = current.parentId
+    const previousRoot = current.root
     const requestedScope = target.scope ?? previousScope
     const requestedSessionId =
       requestedScope === 'global'
@@ -689,26 +1033,40 @@ export class MemoryBrowserStore implements BrowserStore {
     if (targetDepth + height > BOOKMARK_MAX_NESTING) {
       throw new GinkoError('INVALID_INPUT', `书签文件夹嵌套不能超过 ${BOOKMARK_MAX_NESTING} 层`)
     }
-    node.scope = targetScope
-    node.sessionId = targetSessionId
-    node.parentId = target.parentId
-    node.root = target.root
+
+    this.willMutate('bookmarkNodes')
+    let moved: BookmarkNode = {
+      ...current,
+      scope: targetScope,
+      sessionId: targetSessionId,
+      parentId: target.parentId,
+      root: target.root,
+      updatedAt: now,
+    }
+    this.bookmarkNodes.set(nodeId, moved)
+
     if (previousRoot !== target.root || previousScope !== targetScope || previousSessionId !== targetSessionId) {
+      if (previousScope !== targetScope || previousSessionId !== targetSessionId) {
+        this._urlIndexDirty = true
+      }
       const stack = [nodeId]
       while (stack.length > 0) {
-        const current = stack.pop()
-        if (current === undefined) break
+        const parentCursor = stack.pop()
+        if (parentCursor === undefined) break
         for (const child of this.bookmarkNodes.values()) {
-          if (child.parentId !== current) continue
-          child.scope = targetScope
-          child.sessionId = targetSessionId
-          child.root = target.root
-          child.updatedAt = now
+          if (child.parentId !== parentCursor) continue
+          const updatedChild: BookmarkNode = {
+            ...child,
+            scope: targetScope,
+            sessionId: targetSessionId,
+            root: target.root,
+            updatedAt: now,
+          }
+          this.bookmarkNodes.set(child.id, updatedChild)
           stack.push(child.id)
         }
       }
     }
-    node.updatedAt = now
     this.normalizeSiblings(previousScope, previousSessionId, previousRoot, previousParent, now)
     if (target.position !== undefined) {
       const siblings = [...this.bookmarkNodes.values()]
@@ -722,21 +1080,26 @@ export class MemoryBrowserStore implements BrowserStore {
         )
         .sort((a, b) => a.position - b.position || a.createdAt - b.createdAt || compareText(a.id, b.id))
       const clamped = Math.max(0, Math.min(Math.trunc(target.position), siblings.length))
-      siblings.splice(clamped, 0, node)
+      siblings.splice(clamped, 0, moved)
       siblings.forEach((item, index) => {
-        item.position = index
-        item.updatedAt = now
+        const updated: BookmarkNode = { ...item, position: index, updatedAt: now }
+        this.bookmarkNodes.set(updated.id, updated)
+        if (updated.id === nodeId) moved = updated
       })
     } else {
-      node.position = this.nextPosition(targetScope, targetSessionId, target.root, target.parentId, nodeId)
+      const nextPos = this.nextPosition(targetScope, targetSessionId, target.root, target.parentId, nodeId)
+      moved = { ...moved, position: nextPos }
+      this.bookmarkNodes.set(nodeId, moved)
       this.normalizeSiblings(targetScope, targetSessionId, target.root, target.parentId, now)
+      moved = this.bookmarkNodes.get(nodeId) ?? moved
     }
     this.bumpDomain('bookmarks')
-    return clone(node)
+    return { ...moved }
   }
 
   removeBookmarkNode(nodeId: string): boolean {
     if (!this.bookmarkNodes.has(nodeId)) return false
+    this.willMutate('bookmarkNodes')
     const doomed = new Set<string>([nodeId])
     let changed = true
     while (changed) {
@@ -749,52 +1112,123 @@ export class MemoryBrowserStore implements BrowserStore {
       }
     }
     for (const id of doomed) this.bookmarkNodes.delete(id)
+    this._urlIndexDirty = true
     this.bumpDomain('bookmarks')
     return true
   }
 
   insertImportedTree(nodes: readonly NewBookmarkNode[]): number {
+    if (nodes.length === 0) return 0
     return this.transaction(() => {
+      // 预建同父 position 索引与文件夹深度缓存，使大树导入从 O(N²) 降为严格 O(N)
+      const posByParentId = new Map<string, Set<number>>()
+      const posByRootScope = new Map<string, Set<number>>()
+      for (const existing of this.bookmarkNodes.values()) {
+        if (existing.parentId !== '') {
+          let set = posByParentId.get(existing.parentId)
+          if (set === undefined) {
+            set = new Set<number>()
+            posByParentId.set(existing.parentId, set)
+          }
+          set.add(existing.position)
+        } else {
+          const rKey = `${existing.scope === 'global' ? '' : existing.sessionId}\u0000${existing.root}`
+          let set = posByRootScope.get(rKey)
+          if (set === undefined) {
+            set = new Set<number>()
+            posByRootScope.set(rKey, set)
+          }
+          set.add(existing.position)
+        }
+      }
+
+      const depthCache = new Map<string, number>([['', 0]])
+      const getParentDepth = (parentId: string): number => {
+        const cached = depthCache.get(parentId)
+        if (cached !== undefined) return cached
+        const d = this.ancestorDepth(parentId)
+        depthCache.set(parentId, d)
+        return d
+      }
+
+      let mutated = false
       let inserted = 0
-      for (const input of nodes) {
+      for (let i = 0; i < nodes.length; i += 1) {
+        const input = nodes[i]!
         if (input.id !== undefined && this.bookmarkNodes.has(input.id)) continue
         const { scope, sessionId } = resolveBookmarkScopeAndSession(input.scope, input.sessionId)
         if (sessionId !== null && !this.sessions.has(sessionId)) {
           throw new GinkoError('NOT_FOUND', `会话不存在：${sessionId}`)
         }
         this.requireParent(scope, sessionId, input.root, input.parentId)
-        if (this.ancestorDepth(input.parentId) + 1 > BOOKMARK_MAX_NESTING) {
+        const parentDepth = getParentDepth(input.parentId)
+        if (parentDepth + 1 > BOOKMARK_MAX_NESTING) {
           throw new GinkoError('INVALID_INPUT', `书签文件夹嵌套不能超过 ${BOOKMARK_MAX_NESTING} 层`)
         }
         const createdAt = input.createdAt ?? Date.now()
         const position = input.position ?? 0
-        for (const existing of this.bookmarkNodes.values()) {
-          if (
-            existing.scope === scope &&
-            existing.sessionId === sessionId &&
-            existing.root === input.root &&
-            existing.parentId === input.parentId &&
-            existing.position === position
-          ) {
+
+        let posSet: Set<number> | undefined
+        if (input.parentId !== '') {
+          posSet = posByParentId.get(input.parentId)
+          if (posSet === undefined) {
+            posSet = new Set<number>()
+            posByParentId.set(input.parentId, posSet)
+          } else if (posSet.has(position)) {
+            throw new GinkoError('INVALID_INPUT', `同父节点下书签 position=${position} 重复`)
+          }
+        } else {
+          const rKey = `${scope === 'global' ? '' : sessionId}\u0000${input.root}`
+          posSet = posByRootScope.get(rKey)
+          if (posSet === undefined) {
+            posSet = new Set<number>()
+            posByRootScope.set(rKey, posSet)
+          } else if (posSet.has(position)) {
             throw new GinkoError('INVALID_INPUT', `同父节点下书签 position=${position} 重复`)
           }
         }
+
+        const rawTitle = input.title
+        let title: string
+        if (input.kind === 'folder') {
+          title = requireTitle(rawTitle)
+        } else {
+          const trimmed =
+            rawTitle.length > 0 && (rawTitle.charCodeAt(0) <= 32 || rawTitle.charCodeAt(rawTitle.length - 1) <= 32)
+              ? rawTitle.trim()
+              : rawTitle
+          title = trimmed.length > MAX_BOOKMARK_TITLE_CHARS ? trimmed.slice(0, MAX_BOOKMARK_TITLE_CHARS) : trimmed
+        }
+
+        const url = input.kind === 'url' ? (input.url ?? null) : null
+        if (input.kind === 'url' && (url === null || url === '')) {
+          throw new GinkoError('INVALID_INPUT', '导入书签缺少 URL')
+        }
+
+        const id = input.id ?? newId('bm', createdAt)
         const node: BookmarkNode = {
-          id: input.id ?? newId('bm', createdAt),
+          id,
           scope,
           sessionId,
           parentId: input.parentId,
           root: input.root,
           kind: input.kind,
-          title:
-            input.kind === 'folder' ? requireTitle(input.title) : input.title.trim().slice(0, MAX_BOOKMARK_TITLE_CHARS),
-          url: input.kind === 'url' ? (input.url ?? null) : null,
+          title,
+          url,
           position,
           createdAt,
           updatedAt: input.updatedAt ?? createdAt,
         }
-        if (node.kind === 'url' && (node.url === null || node.url === '')) {
-          throw new GinkoError('INVALID_INPUT', '导入书签缺少 URL')
+
+        if (!mutated) {
+          this.willMutate('bookmarkNodes')
+          mutated = true
+        }
+        posSet.add(position)
+        if (node.kind === 'folder') {
+          depthCache.set(node.id, parentDepth + 1)
+        } else if (node.url !== null) {
+          this.addUrlToIndex(scope === 'global' ? null : sessionId, node.url)
         }
         this.bookmarkNodes.set(node.id, node)
         inserted += 1
@@ -805,15 +1239,23 @@ export class MemoryBrowserStore implements BrowserStore {
   }
 
   private ancestorDepth(parentId: string): number {
+    if (parentId === '') return 0
     let cursor = parentId
-    const seen = new Set<string>()
+    let seen: Set<string> | null = null
     let depth = 0
     while (cursor !== '') {
-      if (seen.has(cursor)) throw new GinkoError('INVALID_INPUT', '书签树存在环')
-      seen.add(cursor)
+      if (depth >= 8) {
+        if (seen === null) seen = new Set<string>()
+        if (seen.has(cursor)) throw new GinkoError('INVALID_INPUT', '书签树存在环')
+        seen.add(cursor)
+      }
       depth += 1
+      if (depth > BOOKMARK_MAX_NESTING + 2 && seen === null) {
+        seen = new Set<string>()
+      }
       const parent = this.bookmarkNodes.get(cursor)
       if (parent === undefined) break
+      if (parent.id === parent.parentId) throw new GinkoError('INVALID_INPUT', '书签树存在环')
       cursor = parent.parentId
     }
     return depth
@@ -900,8 +1342,7 @@ export class MemoryBrowserStore implements BrowserStore {
       .sort((a, b) => a.position - b.position || a.createdAt - b.createdAt || compareText(a.id, b.id))
     siblings.forEach((node, index) => {
       if (node.position !== index) {
-        node.position = index
-        node.updatedAt = now
+        this.bookmarkNodes.set(node.id, { ...node, position: index, updatedAt: now })
       }
     })
   }
@@ -918,7 +1359,8 @@ export class MemoryBrowserStore implements BrowserStore {
     const key = `${record.sessionId}\u0000${record.origin}`
     const existing = this.siteFavicons.get(key)
     const changed = existing === undefined || existing.dataUrl !== record.dataUrl
-    this.siteFavicons.set(key, clone(record))
+    this.willMutate('siteFavicons')
+    this.siteFavicons.set(key, { ...record })
 
     const sessionEntries = [...this.siteFavicons.entries()]
       .filter(([, item]) => item.sessionId === record.sessionId)
@@ -935,7 +1377,7 @@ export class MemoryBrowserStore implements BrowserStore {
 
   getSiteFavicon(sessionId: string, origin: string): SiteFaviconRecord | null {
     const found = this.siteFavicons.get(`${sessionId}\u0000${origin}`)
-    return found === undefined ? null : clone(found)
+    return found === undefined ? null : { ...found }
   }
 
   listSiteFavicons(sessionId: string, origins?: readonly string[]): Record<string, string> {
@@ -953,94 +1395,189 @@ export class MemoryBrowserStore implements BrowserStore {
   // ── 历史 ─────────────────────────────────────────────────────────────────
 
   insertHistoryEntry(entry: Omit<HistoryEntryRecord, 'id'>): number {
-    const duplicate = this.history.find(
-      (item) => item.sessionId === entry.sessionId && item.url === entry.url && item.visitedAt === entry.visitedAt,
-    )
-    if (duplicate !== undefined) {
+    this.ensureHistoryIndex()
+    const key = `${entry.sessionId}\u0000${entry.visitedAt}\u0000${entry.url}`
+    if (this._historyKeys.has(key)) {
       throw new GinkoError('INVALID_INPUT', '历史记录已存在相同的 (sessionId, url, visitedAt)')
     }
+    this.willMutate('history')
     this.historySeq += 1
-    this.history.push({ ...clone(entry), id: this.historySeq })
+    const internal = buildInternalHistoryEntry(
+      this.historySeq,
+      entry.sessionId,
+      entry.url,
+      entry.title,
+      entry.visitedAt,
+    )
+    this.history.push(internal)
+    this._historyKeys.add(key)
+    let bucket = this._historyBySession.get(entry.sessionId)
+    if (bucket === undefined) {
+      bucket = { items: [internal], ascSorted: true }
+      this._historyBySession.set(entry.sessionId, bucket)
+    } else {
+      if (bucket.ascSorted && bucket.items.length > 0) {
+        const prev = bucket.items[bucket.items.length - 1]!
+        if (internal.visitedAt < prev.visitedAt) bucket.ascSorted = false
+      }
+      bucket.items.push(internal)
+    }
     return this.historySeq
   }
 
   insertHistoryEntryIfAbsent(entry: Omit<HistoryEntryRecord, 'id'>): number {
-    const duplicate = this.history.find(
-      (item) => item.sessionId === entry.sessionId && item.url === entry.url && item.visitedAt === entry.visitedAt,
-    )
-    if (duplicate !== undefined) return 0
+    this.ensureHistoryIndex()
+    const key = `${entry.sessionId}\u0000${entry.visitedAt}\u0000${entry.url}`
+    if (this._historyKeys.has(key)) return 0
     return this.insertHistoryEntry(entry)
   }
 
   updateHistoryEntry(entryId: number, patch: { title?: string; visitedAt?: number }): boolean {
-    const entry = this.history.find((item) => item.id === entryId)
-    if (entry === undefined) return false
-    if (patch.title !== undefined) entry.title = patch.title
-    if (patch.visitedAt !== undefined) entry.visitedAt = patch.visitedAt
+    const index = this.history.findIndex((item) => item.id === entryId)
+    if (index < 0) return false
+    const current = this.history[index]!
+    const nextTitle = patch.title !== undefined ? patch.title : current.title
+    const nextVisitedAt = patch.visitedAt !== undefined ? patch.visitedAt : current.visitedAt
+    this.willMutate('history')
+    this.history[index] =
+      patch.title !== undefined
+        ? buildInternalHistoryEntry(current.id, current.sessionId, current.url, nextTitle, nextVisitedAt, current)
+        : {
+            ...current,
+            visitedAt: nextVisitedAt,
+          }
+    this._historyIndexDirty = true
     return true
   }
 
   searchHistory(query: HistorySearchQuery): HistoryEntryRecord[] {
+    this.ensureHistoryIndex()
+    const bucket = this._historyBySession.get(query.sessionId)
+    if (bucket === undefined || bucket.items.length === 0) return []
+
+    if (!bucket.ascSorted) {
+      bucket.items.sort((a, b) => a.visitedAt - b.visitedAt || a.id - b.id)
+      bucket.ascSorted = true
+    }
+
+    const items = bucket.items
     const limit = Math.min(Math.max(query.limit ?? 100, 1), 1_000)
     const needle = query.query?.trim().toLowerCase()
-    return this.history
-      .filter((entry) => entry.sessionId === query.sessionId)
-      .filter((entry) => query.fromTs === undefined || entry.visitedAt >= query.fromTs)
-      .filter((entry) => {
-        if (query.beforeTs === undefined) return true
-        if (entry.visitedAt < query.beforeTs) return true
-        return query.beforeId !== undefined && entry.visitedAt === query.beforeTs && entry.id < query.beforeId
-      })
-      .filter(
-        (entry) =>
-          needle === undefined ||
-          needle === '' ||
-          entry.url.toLowerCase().includes(needle) ||
-          entry.title.toLowerCase().includes(needle),
-      )
-      .sort((a, b) => b.visitedAt - a.visitedAt || b.id - a.id)
-      .slice(0, limit)
-      .map((entry) => clone(entry))
+    const hasNeedle = needle !== undefined && needle !== ''
+    let nChar = 0
+    let n0 = 0
+    let n1 = 0
+    let n2 = 0
+    let n3 = 0
+    if (hasNeedle) {
+      computeBloom128(needle)
+      nChar = _bChar
+      n0 = _b0
+      n1 = _b1
+      n2 = _b2
+      n3 = _b3
+    }
+    const fromTs = query.fromTs
+    const beforeTs = query.beforeTs
+    const beforeId = query.beforeId
+
+    let startIdx = items.length - 1
+    if (beforeTs !== undefined) {
+      // 二分定位到 visitedAt <= beforeTs 的最右位置
+      let lo = 0
+      let hi = startIdx
+      let pos = -1
+      while (lo <= hi) {
+        const mid = (lo + hi) >>> 1
+        if (items[mid]!.visitedAt <= beforeTs) {
+          pos = mid
+          lo = mid + 1
+        } else {
+          hi = mid - 1
+        }
+      }
+      if (pos < 0) return []
+      startIdx = pos
+    }
+
+    const out: HistoryEntryRecord[] = []
+    for (let i = startIdx; i >= 0; i -= 1) {
+      const entry = items[i]!
+      if (fromTs !== undefined && entry.visitedAt < fromTs) break
+      if (beforeTs !== undefined && entry.visitedAt === beforeTs) {
+        if (beforeId === undefined || entry.id >= beforeId) continue
+      }
+      if (hasNeedle) {
+        const urlHit =
+          (entry.uChar & nChar) === nChar &&
+          (entry.u0 & n0) === n0 &&
+          (entry.u1 & n1) === n1 &&
+          (entry.u2 & n2) === n2 &&
+          (entry.u3 & n3) === n3 &&
+          entry.urlLower.includes(needle)
+        if (!urlHit) {
+          const titleHit =
+            (entry.tChar & nChar) === nChar &&
+            (entry.t0 & n0) === n0 &&
+            (entry.t1 & n1) === n1 &&
+            (entry.t2 & n2) === n2 &&
+            (entry.t3 & n3) === n3 &&
+            entry.titleLower.includes(needle)
+          if (!titleHit) continue
+        }
+      }
+      out.push(toPublicHistoryEntry(entry))
+      if (out.length >= limit) break
+    }
+    return out
   }
 
   deleteHistoryEntry(entryId: number, sessionId: string): boolean {
     const index = this.history.findIndex((entry) => entry.id === entryId && entry.sessionId === sessionId)
     if (index < 0) return false
+    this.willMutate('history')
     this.history.splice(index, 1)
+    this._historyIndexDirty = true
     return true
   }
 
   clearHistory(sessionId: string, fromTs?: number): number {
     const before = this.history.length
+    if (before === 0) return 0
+    this.willMutate('history')
     this.history = this.history.filter(
       (entry) => entry.sessionId !== sessionId || (fromTs !== undefined && entry.visitedAt < fromTs),
     )
-    return before - this.history.length
+    const deleted = before - this.history.length
+    if (deleted > 0) this._historyIndexDirty = true
+    return deleted
   }
 
   // ── 下载 ─────────────────────────────────────────────────────────────────
 
   upsertDownload(record: DownloadRecord): void {
-    this.downloads.set(record.id, clone(record))
+    this.willMutate('downloads')
+    this.downloads.set(record.id, { ...record })
     this.bumpDomain('downloads')
   }
 
   getDownload(downloadId: string): DownloadRecord | null {
     const record = this.downloads.get(downloadId)
-    return record ? clone(record) : null
+    return record ? { ...record } : null
   }
 
   listDownloads(sessionId: string): DownloadRecord[] {
     return [...this.downloads.values()]
       .filter((record) => record.sessionId === sessionId)
       .sort((a, b) => b.startedAt - a.startedAt || compareText(a.id, b.id))
-      .map((record) => clone(record))
+      .map((record) => ({ ...record }))
   }
 
   clearDownloads(sessionId: string): number {
     let deleted = 0
     for (const [id, record] of this.downloads) {
       if (record.sessionId !== sessionId || record.state === 'progressing') continue
+      if (deleted === 0) this.willMutate('downloads')
       this.downloads.delete(id)
       deleted += 1
     }
@@ -1050,10 +1587,10 @@ export class MemoryBrowserStore implements BrowserStore {
 
   interruptStaleDownloads(now: number): number {
     let changed = 0
-    for (const record of this.downloads.values()) {
+    for (const [id, record] of this.downloads) {
       if (record.state !== 'progressing') continue
-      record.state = 'interrupted'
-      record.finishedAt = now
+      if (changed === 0) this.willMutate('downloads')
+      this.downloads.set(id, { ...record, state: 'interrupted', finishedAt: now })
       changed += 1
     }
     if (changed > 0) this.bumpDomain('downloads')
@@ -1071,18 +1608,23 @@ export class MemoryBrowserStore implements BrowserStore {
     if (value === undefined) {
       throw new GinkoError('INVALID_INPUT', '设置值不得为 undefined（用 null 表达空值）')
     }
+    this.willMutate('settings')
     this.settings.set(key, { key, value: clone(value), updatedAt: now })
     this.bumpDomain('settings')
   }
 
   deleteSetting(key: string): boolean {
-    const deleted = this.settings.delete(key)
-    if (deleted) this.bumpDomain('settings')
-    return deleted
+    if (!this.settings.has(key)) return false
+    this.willMutate('settings')
+    this.settings.delete(key)
+    this.bumpDomain('settings')
+    return true
   }
 
   listSettings(): AppSettingRecord[] {
-    return [...this.settings.values()].sort((a, b) => compareText(a.key, b.key)).map((record) => clone(record))
+    return [...this.settings.values()]
+      .sort((a, b) => compareText(a.key, b.key))
+      .map((record) => ({ key: record.key, value: clone(record.value), updatedAt: record.updatedAt }))
   }
 
   // ── 代理配置池 ───────────────────────────────────────────────────────────
@@ -1090,26 +1632,28 @@ export class MemoryBrowserStore implements BrowserStore {
   listProxyProfiles(): ProxyProfile[] {
     return [...this.proxyProfiles.values()]
       .sort((a, b) => a.createdAt - b.createdAt || compareText(a.id, b.id))
-      .map((record) => clone(record))
+      .map((record) => ({ ...record }))
   }
 
   getProxyProfile(id: string): ProxyProfile | null {
     const record = this.proxyProfiles.get(id)
-    return record ? clone(record) : null
+    return record ? { ...record } : null
   }
 
   createProxyProfile(input: ProxyProfileCreateInput, now: number): ProxyProfile {
     const profile = buildProxyProfile(input, newId('pxp', now), now, now)
+    this.willMutate('proxyProfiles')
     this.proxyProfiles.set(profile.id, profile)
-    return clone(profile)
+    return { ...profile }
   }
 
   updateProxyProfile(id: string, patch: ProxyProfilePatch, now: number): ProxyProfile {
     const current = this.proxyProfiles.get(id)
     if (current === undefined) throw new GinkoError('NOT_FOUND', `代理配置不存在：${id}`)
     const next = applyProxyProfilePatch(current, patch, now)
+    this.willMutate('proxyProfiles')
     this.proxyProfiles.set(id, next)
-    return clone(next)
+    return { ...next }
   }
 
   deleteProxyProfile(id: string): void {
@@ -1119,22 +1663,26 @@ export class MemoryBrowserStore implements BrowserStore {
       this.listSessions(),
       normalizeSoftwareProxy(this.getSetting(SOFTWARE_PROXY_SETTING_KEY)),
     )
+    this.willMutate('proxyProfiles')
     this.proxyProfiles.delete(id)
   }
 
   // ── 窗口恢复 ─────────────────────────────────────────────────────────────
 
   upsertWindowSession(record: WindowSessionRecord): void {
-    this.windows.set(record.windowId, clone(record))
+    this.willMutate('windows')
+    this.windows.set(record.windowId, { ...record })
   }
 
   listWindowSessions(): WindowSessionRecord[] {
     return [...this.windows.values()]
       .sort((a, b) => b.updatedAt - a.updatedAt || compareText(a.windowId, b.windowId))
-      .map((record) => clone(record))
+      .map((record) => ({ ...record }))
   }
 
   deleteWindowSession(windowId: string): boolean {
+    if (!this.windows.has(windowId)) return false
+    this.willMutate('windows')
     return this.windows.delete(windowId)
   }
 
@@ -1142,6 +1690,7 @@ export class MemoryBrowserStore implements BrowserStore {
     let deleted = 0
     for (const [windowId, record] of this.windows) {
       if (record.sessionId === sessionId) {
+        if (deleted === 0) this.willMutate('windows')
         this.windows.delete(windowId)
         deleted += 1
       }
@@ -1156,45 +1705,54 @@ export class MemoryBrowserStore implements BrowserStore {
     if (this.pairings.has(record.clientId)) {
       throw new GinkoError('INVALID_INPUT', `配对已存在：${record.clientId}`)
     }
-    for (const existing of this.pairings.values()) {
-      if (existing.tokenSha256 === record.tokenSha256) {
-        throw new GinkoError('INVALID_INPUT', `配对令牌哈希已存在：${record.clientId}`)
-      }
+    this.ensurePairingIndex()
+    if (this._pairingByToken.has(record.tokenSha256)) {
+      throw new GinkoError('INVALID_INPUT', `配对令牌哈希已存在：${record.clientId}`)
     }
-    this.pairings.set(record.clientId, clone(record))
+    this.willMutate('pairings')
+    const stored: PairingRecord = { ...record }
+    this.pairings.set(record.clientId, stored)
+    this._pairingByToken.set(stored.tokenSha256, stored)
   }
 
   getPairing(clientId: string): PairingRecord | null {
     const record = this.pairings.get(clientId)
-    return record ? clone(record) : null
+    return record ? { ...record } : null
   }
 
   /** 按令牌 sha256 查（握手鉴权唯一入口）；未命中返回 null。 */
   getPairingByTokenHash(tokenSha256: string): PairingRecord | null {
-    for (const record of this.pairings.values()) {
-      if (record.tokenSha256 === tokenSha256) return clone(record)
-    }
-    return null
+    this.ensurePairingIndex()
+    const record = this._pairingByToken.get(tokenSha256)
+    return record ? { ...record } : null
   }
 
   /** 顺序：`createdAt` 升序 → `clientId` 升序（与 SQL 实现一致）。 */
   listPairings(): PairingRecord[] {
     return [...this.pairings.values()]
       .sort((a, b) => a.createdAt - b.createdAt || compareText(a.clientId, b.clientId))
-      .map((record) => clone(record))
+      .map((record) => ({ ...record }))
   }
 
   markPairingSeen(clientId: string, lastSeenAt: number): void {
     const record = this.pairings.get(clientId)
     if (!record) throw new GinkoError('NOT_FOUND', `配对不存在：${clientId}`)
-    record.lastSeenAt = lastSeenAt
+    this.willMutate('pairings')
+    const next: PairingRecord = { ...record, lastSeenAt }
+    this.pairings.set(clientId, next)
+    if (!this._pairingIndexDirty) this._pairingByToken.set(next.tokenSha256, next)
   }
 
   /** 撤销配对；幂等——已撤销时保留首次 `revokedAt`，不覆盖也不抛错。 */
   revokePairing(clientId: string, revokedAt: number): void {
     const record = this.pairings.get(clientId)
     if (!record) throw new GinkoError('NOT_FOUND', `配对不存在：${clientId}`)
-    if (record.revokedAt === null) record.revokedAt = revokedAt
+    if (record.revokedAt === null) {
+      this.willMutate('pairings')
+      const next: PairingRecord = { ...record, revokedAt }
+      this.pairings.set(clientId, next)
+      if (!this._pairingIndexDirty) this._pairingByToken.set(next.tokenSha256, next)
+    }
   }
 
   /** 彻底删除已吊销配对（同事务清理其关联 grants；未吊销拒绝，防跳过断连/收权）。 */
@@ -1204,10 +1762,18 @@ export class MemoryBrowserStore implements BrowserStore {
     if (record.revokedAt === null) {
       throw new GinkoError('INVALID_INPUT', `请先吊销配对后再彻底删除：${clientId}`)
     }
+    let deletedGrants = 0
     for (const [grantId, grant] of this.grants) {
-      if (grant.clientId === clientId) this.grants.delete(grantId)
+      if (grant.clientId === clientId) {
+        if (deletedGrants === 0) this.willMutate('grants')
+        this.grants.delete(grantId)
+        deletedGrants += 1
+      }
     }
+    if (deletedGrants > 0) this.invalidateGrantsIndex()
+    this.willMutate('pairings')
     this.pairings.delete(clientId)
+    if (!this._pairingIndexDirty) this._pairingByToken.delete(record.tokenSha256)
   }
 
   // ── 控制面：授权 ─────────────────────────────────────────────────────────
@@ -1223,27 +1789,40 @@ export class MemoryBrowserStore implements BrowserStore {
     if (this.grants.has(record.id)) {
       throw new GinkoError('INVALID_INPUT', `授权已存在：${record.id}`)
     }
-    this.grants.set(record.id, clone(record))
+    this.willMutate('grants')
+    this.grants.set(record.id, { ...record })
+    this.invalidateGrantsIndex()
   }
 
   getGrant(grantId: string): GrantRecord | null {
     const record = this.grants.get(grantId)
-    return record ? clone(record) : null
+    return record ? { ...record } : null
   }
 
   /** 顺序：`createdAt` 升序 → `id` 升序；不传 `clientId` 返回全部客户端。 */
   listGrants(clientId?: string): GrantRecord[] {
-    return [...this.grants.values()]
-      .filter((record) => clientId === undefined || record.clientId === clientId)
-      .sort((a, b) => a.createdAt - b.createdAt || compareText(a.id, b.id))
-      .map((record) => clone(record))
+    this.ensureGrantsIndex()
+    if (clientId === undefined) {
+      return this._grantsAllSorted.map((record) => ({ ...record }))
+    }
+    const list = this._grantsByClient.get(clientId)
+    if (list === undefined) return []
+    const out = new Array<GrantRecord>(list.length)
+    for (let i = 0; i < list.length; i += 1) {
+      out[i] = { ...list[i]! }
+    }
+    return out
   }
 
   /** 撤销授权；幂等——已撤销时保留首次 `revokedAt`，不覆盖也不抛错。 */
   revokeGrant(grantId: string, revokedAt: number): void {
     const record = this.grants.get(grantId)
     if (!record) throw new GinkoError('NOT_FOUND', `授权不存在：${grantId}`)
-    if (record.revokedAt === null) record.revokedAt = revokedAt
+    if (record.revokedAt === null) {
+      this.willMutate('grants')
+      this.grants.set(grantId, { ...record, revokedAt })
+      this.invalidateGrantsIndex()
+    }
   }
 
   /** 会话删除后校验作用域用的全量授权（含已撤销，由调用方按 `revokedAt` 自行过滤）。 */
@@ -1257,12 +1836,13 @@ export class MemoryBrowserStore implements BrowserStore {
     if (this.confirmations.has(record.id)) {
       throw new GinkoError('INVALID_INPUT', `确认卡已存在：${record.id}`)
     }
-    this.confirmations.set(record.id, clone(record))
+    this.willMutate('confirmations')
+    this.confirmations.set(record.id, { ...record })
   }
 
   getConfirmation(confirmationId: string): ConfirmationRecord | null {
     const record = this.confirmations.get(confirmationId)
-    return record ? clone(record) : null
+    return record ? { ...record } : null
   }
 
   /**
@@ -1277,31 +1857,34 @@ export class MemoryBrowserStore implements BrowserStore {
           (clientId === undefined || record.clientId === clientId),
       )
       .sort((a, b) => a.createdAt - b.createdAt || compareText(a.id, b.id))
-      .map((record) => clone(record))
+      .map((record) => ({ ...record }))
   }
 
   updateConfirmation(record: ConfirmationRecord): void {
     if (!this.confirmations.has(record.id)) {
       throw new GinkoError('NOT_FOUND', `确认卡不存在：${record.id}`)
     }
-    this.confirmations.set(record.id, clone(record))
+    this.willMutate('confirmations')
+    this.confirmations.set(record.id, { ...record })
   }
 
   transitionConfirmationStatus(record: ConfirmationRecord, expectedStatus: ConfirmationRecord['status']): boolean {
     const current = this.confirmations.get(record.id)
     if (current === undefined || current.status !== expectedStatus) return false
-    this.confirmations.set(record.id, clone(record))
+    this.willMutate('confirmations')
+    this.confirmations.set(record.id, { ...record })
     return true
   }
 
   /**
-   * 重启恢复：只把 `pending` / `approved_once` 置 `expired` 并写 `resolvedAt = now`，
-   * 返回影响条数；其他状态（正在消费 / 已结束）不动。
+   * 重启恢复：只把 `consuming` 置 `expired` 并写 `resolvedAt = now`，
+   * 返回影响条数；其他状态不动。
    */
   expireConsumingConfirmations(now: number): number {
     let changed = 0
     for (const [id, record] of this.confirmations) {
       if (record.status !== 'consuming') continue
+      if (changed === 0) this.willMutate('confirmations')
       this.confirmations.set(id, { ...record, status: 'expired', resolvedAt: now })
       changed += 1
     }
@@ -1310,10 +1893,10 @@ export class MemoryBrowserStore implements BrowserStore {
 
   expireConfirmations(now: number): number {
     let affected = 0
-    for (const record of this.confirmations.values()) {
+    for (const [id, record] of this.confirmations) {
       if (record.status === 'pending' || record.status === 'approved_once') {
-        record.status = 'expired'
-        record.resolvedAt = now
+        if (affected === 0) this.willMutate('confirmations')
+        this.confirmations.set(id, { ...record, status: 'expired', resolvedAt: now })
         affected += 1
       }
     }
@@ -1327,11 +1910,13 @@ export class MemoryBrowserStore implements BrowserStore {
       throw new GinkoError('INVALID_INPUT', `决定已存在：${record.decisionId}`)
     }
     const normalized = normalizePersistedDecision(record)
+    this.willMutate('decisions')
     this.decisions.set(normalized.decisionId, normalized)
   }
 
   upsertDecision(record: PersistedDecisionRecord): void {
     const normalized = normalizePersistedDecision(record)
+    this.willMutate('decisions')
     this.decisions.set(normalized.decisionId, normalized)
   }
 
@@ -1340,6 +1925,7 @@ export class MemoryBrowserStore implements BrowserStore {
       throw new GinkoError('NOT_FOUND', `决定不存在：${record.decisionId}`)
     }
     const normalized = normalizePersistedDecision(record)
+    this.willMutate('decisions')
     this.decisions.set(normalized.decisionId, normalized)
   }
 
@@ -1347,6 +1933,7 @@ export class MemoryBrowserStore implements BrowserStore {
     const current = this.decisions.get(record.decisionId)
     if (current === undefined || current.state !== expectedState) return false
     const normalized = normalizePersistedDecision(record)
+    this.willMutate('decisions')
     this.decisions.set(normalized.decisionId, normalized)
     return true
   }
@@ -1393,6 +1980,7 @@ export class MemoryBrowserStore implements BrowserStore {
       )
     const overflow = terminals.length - cap
     if (overflow <= 0) return 0
+    this.willMutate('decisions')
     for (let index = 0; index < overflow; index += 1) {
       const victim = terminals[index]
       if (victim !== undefined) this.decisions.delete(victim.decisionId)
@@ -1436,7 +2024,7 @@ export class MemoryBrowserStore implements BrowserStore {
         const hayUser = record.username.toLowerCase()
         if (!hayOrigin.includes(query) && !hayUser.includes(query)) continue
       }
-      out.push(clone(record))
+      out.push({ ...record })
     }
     return out.sort(
       (a, b) =>
@@ -1449,15 +2037,15 @@ export class MemoryBrowserStore implements BrowserStore {
 
   getSavedCredential(id: string): SavedCredentialRecord | null {
     const record = this.savedCredentials.get(id)
-    return record === undefined ? null : clone(record)
+    return record === undefined ? null : { ...record }
   }
 
   findSavedCredentialByKey(key: SavedCredentialKey, origin: string, username: string): SavedCredentialRecord | null {
     for (const record of this.savedCredentials.values()) {
       if (record.origin !== origin || record.username !== username) continue
-      if (key.scope === 'global' && record.scope === 'global') return clone(record)
+      if (key.scope === 'global' && record.scope === 'global') return { ...record }
       if (key.scope === 'session' && record.scope === 'session' && record.sessionId === key.sessionId) {
-        return clone(record)
+        return { ...record }
       }
     }
     return null
@@ -1469,21 +2057,22 @@ export class MemoryBrowserStore implements BrowserStore {
       const key: SavedCredentialKey =
         record.scope === 'global' ? { scope: 'global' } : { scope: 'session', sessionId: record.sessionId! }
       const existing = this.findSavedCredentialByKey(key, record.origin, record.username)
+      this.willMutate('savedCredentials')
       if (existing !== null) {
         const next: SavedCredentialRecord = {
           ...existing,
           passwordCiphertext: record.passwordCiphertext,
           updatedAt: record.updatedAt,
         }
-        this.savedCredentials.set(next.id, clone(next))
-        return { record: clone(next), updated: true }
+        this.savedCredentials.set(next.id, next)
+        return { record: { ...next }, updated: true }
       }
       if (this.savedCredentials.has(record.id)) {
         throw new GinkoError('INVALID_INPUT', `凭据 ID 已存在：${record.id}`)
       }
-      const inserted = clone(record)
+      const inserted: SavedCredentialRecord = { ...record }
       this.savedCredentials.set(inserted.id, inserted)
-      return { record: clone(inserted), updated: false }
+      return { record: { ...inserted }, updated: false }
     })
   }
 
@@ -1517,12 +2106,15 @@ export class MemoryBrowserStore implements BrowserStore {
         passwordCiphertext: patch.passwordCiphertext ?? current.passwordCiphertext,
         updatedAt: patch.updatedAt,
       }
-      this.savedCredentials.set(id, clone(next))
-      return clone(next)
+      this.willMutate('savedCredentials')
+      this.savedCredentials.set(id, next)
+      return { ...next }
     })
   }
 
   deleteSavedCredential(id: string): boolean {
+    if (!this.savedCredentials.has(id)) return false
+    this.willMutate('savedCredentials')
     return this.savedCredentials.delete(id)
   }
 
@@ -1541,6 +2133,7 @@ export class MemoryBrowserStore implements BrowserStore {
     if (value === undefined) {
       throw new GinkoError('INVALID_INPUT', '维护游标值不得为 undefined（用 null 表达空值）')
     }
+    this.willMutate('maintenance')
     this.maintenance.set(key, { key, value: clone(value), updatedAt: now })
   }
 

@@ -180,19 +180,29 @@ export function stopFind(host: TabFeatureHost, clearSelection: boolean): void {
   host.findState = { open: false, query: host.findState.query, matches: 0, activeMatchOrdinal: 0 }
 }
 
-const persistedOpenFingerprints = new WeakMap<TabFeatureHost, Map<string, string>>()
+type CachedOpenTabField = {
+  tabId: string
+  rawUrl: string
+  retryUrl: string | null
+  persistedUrl: string
+  title: string
+  pinned: boolean
+  muted: boolean
+}
 
-function openFingerprintMapOf(host: TabFeatureHost): Map<string, string> {
-  let map = persistedOpenFingerprints.get(host)
+const persistedOpenSnapshots = new WeakMap<TabFeatureHost, Map<string, CachedOpenTabField[]>>()
+
+function openSnapshotMapOf(host: TabFeatureHost): Map<string, CachedOpenTabField[]> {
+  let map = persistedOpenSnapshots.get(host)
   if (map === undefined) {
     map = new Map()
-    persistedOpenFingerprints.set(host, map)
+    persistedOpenSnapshots.set(host, map)
   }
   return map
 }
 
 export function invalidatePersistedTabsFingerprint(host: TabFeatureHost, sessionId: string): void {
-  openFingerprintMapOf(host).delete(sessionId)
+  openSnapshotMapOf(host).delete(sessionId)
 }
 
 export function persistOpenTabs(
@@ -201,23 +211,82 @@ export function persistOpenTabs(
   ordered = host.listForSession(sessionId),
 ): void {
   if (host.disposed) return
-  const openRecords = ordered.map((entry, index) => ({
-    id: entry.tabId,
-    sessionId,
-    state: 'open' as const,
-    url: persistedUrlForTab(host.deps, entry.url, host.getRetryTargetUrl?.(entry.tabId)),
-    title: entry.title,
-    position: index,
-    pinned: entry.pinned,
-    muted: entry.muted,
-    closedAt: null,
-  }))
-  const fingerprint = JSON.stringify(openRecords)
-  const fingerprints = openFingerprintMapOf(host)
-  if (fingerprints.get(sessionId) === fingerprint) return
+  const count = ordered.length
+  const snapshots = openSnapshotMapOf(host)
+  const prev = snapshots.get(sessionId)
+  const hasRetryLookup = host.getRetryTargetUrl !== undefined
+
+  if (prev !== undefined && prev.length === count) {
+    let rawIdentical = true
+    for (let i = 0; i < count; i += 1) {
+      const p = prev[i]!
+      const e = ordered[i]!
+      const retryUrl = hasRetryLookup ? host.getRetryTargetUrl!(e.tabId) : null
+      if (
+        p.tabId !== e.tabId ||
+        p.title !== e.title ||
+        p.rawUrl !== e.url ||
+        p.pinned !== e.pinned ||
+        p.muted !== e.muted ||
+        p.retryUrl !== retryUrl
+      ) {
+        rawIdentical = false
+        break
+      }
+    }
+    if (rawIdentical) return
+  }
+
+  const nextSnap = new Array<CachedOpenTabField>(count)
+  let persistedIdentical = prev !== undefined && prev.length === count
+  for (let i = 0; i < count; i += 1) {
+    const entry = ordered[i]!
+    const retryUrl = hasRetryLookup ? host.getRetryTargetUrl!(entry.tabId) : null
+    const prevItem = prev?.[i]
+    const persistedUrl =
+      prevItem !== undefined && prevItem.rawUrl === entry.url && prevItem.retryUrl === retryUrl
+        ? prevItem.persistedUrl
+        : persistedUrlForTab(host.deps, entry.url, retryUrl)
+    if (
+      persistedIdentical &&
+      (prevItem!.tabId !== entry.tabId ||
+        prevItem!.persistedUrl !== persistedUrl ||
+        prevItem!.title !== entry.title ||
+        prevItem!.pinned !== entry.pinned ||
+        prevItem!.muted !== entry.muted)
+    ) {
+      persistedIdentical = false
+    }
+    nextSnap[i] = {
+      tabId: entry.tabId,
+      rawUrl: entry.url,
+      retryUrl,
+      persistedUrl,
+      title: entry.title,
+      pinned: entry.pinned,
+      muted: entry.muted,
+    }
+  }
+  snapshots.set(sessionId, nextSnap)
+  if (persistedIdentical) return
+
+  const openRecords = new Array(count)
+  for (let i = 0; i < count; i += 1) {
+    const snap = nextSnap[i]!
+    openRecords[i] = {
+      id: snap.tabId,
+      sessionId,
+      state: 'open' as const,
+      url: snap.persistedUrl,
+      title: snap.title,
+      position: i,
+      pinned: snap.pinned,
+      muted: snap.muted,
+      closedAt: null,
+    }
+  }
   const closed = host.deps.store.listSessionTabsState(sessionId, 'recently_closed')
-  host.deps.store.replaceSessionTabsState(sessionId, [...openRecords, ...closed])
-  fingerprints.set(sessionId, fingerprint)
+  host.deps.store.replaceSessionTabsState(sessionId, closed.length === 0 ? openRecords : [...openRecords, ...closed])
 }
 
 export function summaries(

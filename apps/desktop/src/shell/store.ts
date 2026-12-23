@@ -189,20 +189,22 @@ function pickStartedPackageId(startedPackageIds: readonly string[], current: str
 }
 
 function applyDataView(ui: UiState, panel: DataPanelId, startedPackageIds: readonly string[]): void {
-  ui.rightView = 'package'
-  ui.dataPanel = panel
-  ui.activePackageId = pickStartedPackageId(startedPackageIds, ui.activePackageId)
+  if (ui.rightView !== 'package') ui.rightView = 'package'
+  if (ui.dataPanel !== panel) ui.dataPanel = panel
+  const nextPkg = pickStartedPackageId(startedPackageIds, ui.activePackageId)
+  if (ui.activePackageId !== nextPkg) ui.activePackageId = nextPkg
 }
 
 function applyViewMode(ui: UiState, mode: WindowViewModeView, startedPackageIds: readonly string[] = []): void {
   if (mode.kind === 'browse' || mode.kind === 'theatre') {
-    ui.rightView = 'session'
+    if (ui.rightView !== 'session') ui.rightView = 'session'
     return
   }
   if (mode.kind === 'workspace') {
-    ui.rightView = 'package'
-    ui.activePackageId = mode.packageId
-    ui.dataPanel = mode.panel ?? DEFAULT_DATA_PANEL_ID
+    if (ui.rightView !== 'package') ui.rightView = 'package'
+    if (ui.activePackageId !== mode.packageId) ui.activePackageId = mode.packageId
+    const nextPanel = mode.panel ?? DEFAULT_DATA_PANEL_ID
+    if (ui.dataPanel !== nextPanel) ui.dataPanel = nextPanel
     return
   }
   if (mode.kind === 'data') {
@@ -214,15 +216,22 @@ function applyViewMode(ui: UiState, mode: WindowViewModeView, startedPackageIds:
       applyDataView(ui, DEFAULT_DATA_PANEL_ID, startedPackageIds)
       return
     }
-    ui.rightView = mode.route?.startsWith('pkg:')
+    const nextRight: RightViewMode = mode.route?.startsWith('pkg:')
       ? 'package'
       : mode.route?.startsWith('settings')
         ? 'settings'
         : 'session'
+    if (ui.rightView !== nextRight) ui.rightView = nextRight
     return
   }
-  ui.rightView = 'settings'
-  ui.settingsSection = mode.section
+  if (ui.rightView !== 'settings') ui.rightView = 'settings'
+  if (ui.settingsSection !== mode.section) ui.settingsSection = mode.section
+}
+
+function sameFocusOwner(a: FocusOwner, b: FocusOwner): boolean {
+  if (a === b) return true
+  if (typeof a === 'string' || typeof b === 'string') return false
+  return a.surface === b.surface
 }
 
 function deriveFocusOwner(surfaces: SurfaceSpec[], shieldActive: boolean, rightView: RightViewMode): FocusOwner {
@@ -237,78 +246,256 @@ function deriveFocusOwner(surfaces: SurfaceSpec[], shieldActive: boolean, rightV
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
   const proto: unknown = Object.getPrototypeOf(value)
-  return (
-    (proto === null || Object.getPrototypeOf(proto) === null) &&
-    Object.prototype.toString.call(value) === '[object Object]'
-  )
+  return (proto === Object.prototype || proto === null) && !(Symbol.toStringTag in value)
+}
+
+function sameValue(a: unknown, b: unknown): boolean {
+  return a === b ? a !== 0 || 1 / (a as number) === 1 / (b as number) : a !== a && b !== b
 }
 
 function shallowEqualFlatRecord(a: Record<string, unknown>, b: Record<string, unknown>): boolean {
   if (a === b) return true
-  const keysA = Object.keys(a)
-  const keysB = Object.keys(b)
-  if (keysA.length !== keysB.length) return false
-  for (const key of keysA) {
-    if (!Object.hasOwn(b, key) || !Object.is(a[key], b[key])) return false
+  let countA = 0
+  for (const key in a) {
+    if (!Object.hasOwn(a, key)) continue
+    countA += 1
+    if (!Object.hasOwn(b, key) || !sameValue(a[key], b[key])) return false
   }
-  return true
+  let countB = 0
+  for (const key in b) {
+    if (Object.hasOwn(b, key)) countB += 1
+  }
+  return countA === countB
 }
 
 export function shallowEqualRecord(a: Record<string, unknown>, b: Record<string, unknown>): boolean {
   if (a === b) return true
-  const keysA = Object.keys(a)
-  const keysB = Object.keys(b)
-  if (keysA.length !== keysB.length) return false
-  for (const key of keysA) {
+  let countA = 0
+  for (const key in a) {
+    if (!Object.hasOwn(a, key)) continue
+    countA += 1
     if (!Object.hasOwn(b, key)) return false
     const valA = a[key]
     const valB = b[key]
-    if (Object.is(valA, valB)) continue
+    if (sameValue(valA, valB)) continue
     if (isPlainObject(valA) && isPlainObject(valB) && shallowEqualFlatRecord(valA, valB)) continue
     return false
+  }
+  let countB = 0
+  for (const key in b) {
+    if (Object.hasOwn(b, key)) countB += 1
+  }
+  return countA === countB
+}
+
+const sessionSeenOnce = new WeakSet<readonly SessionSummary[]>()
+const sessionLookupCache = new WeakMap<readonly SessionSummary[], Map<string, SessionSummary>>()
+const tabSeenOnce = new WeakSet<readonly TabSummary[]>()
+const tabLookupCache = new WeakMap<readonly TabSummary[], Map<string, TabSummary>>()
+
+function lookupSessionById(sessions: readonly SessionSummary[], id: string | null | undefined): SessionSummary | null {
+  if (id === null || id === undefined) return null
+  const len = sessions.length
+  if (len === 0) return null
+  if (len < 32) {
+    for (let i = 0; i < len; i += 1) {
+      const s = sessions[i]!
+      if (s.id === id) return s
+    }
+    return null
+  }
+  let map = sessionLookupCache.get(sessions)
+  if (map !== undefined) return map.get(id) ?? null
+  if (!sessionSeenOnce.has(sessions)) {
+    sessionSeenOnce.add(sessions)
+    for (let i = 0; i < len; i += 1) {
+      const s = sessions[i]!
+      if (s.id === id) return s
+    }
+    return null
+  }
+  map = new Map()
+  for (let i = 0; i < len; i += 1) {
+    const s = sessions[i]!
+    map.set(s.id, s)
+  }
+  sessionLookupCache.set(sessions, map)
+  return map.get(id) ?? null
+}
+
+function lookupTabById(tabs: readonly TabSummary[], tabId: string | null | undefined): TabSummary | null {
+  if (tabId === null || tabId === undefined) return null
+  const len = tabs.length
+  if (len === 0) return null
+  if (len < 32) {
+    for (let i = 0; i < len; i += 1) {
+      const t = tabs[i]!
+      if (t.tabId === tabId) return t
+    }
+    return null
+  }
+  let map = tabLookupCache.get(tabs)
+  if (map !== undefined) return map.get(tabId) ?? null
+  if (!tabSeenOnce.has(tabs)) {
+    tabSeenOnce.add(tabs)
+    for (let i = 0; i < len; i += 1) {
+      const t = tabs[i]!
+      if (t.tabId === tabId) return t
+    }
+    return null
+  }
+  map = new Map()
+  for (let i = 0; i < len; i += 1) {
+    const t = tabs[i]!
+    map.set(t.tabId, t)
+  }
+  tabLookupCache.set(tabs, map)
+  return map.get(tabId) ?? null
+}
+
+function sameStringList(a: readonly string[], b: readonly string[]): boolean {
+  if (a === b) return true
+  if (a.length !== b.length) return false
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false
   }
   return true
 }
 
-function shareKeyedList<T extends Record<string, unknown>>(
+function equalProxyInput(a: SessionSummary['proxy'], b: SessionSummary['proxy']): boolean {
+  if (a === b) return true
+  if (a === undefined || b === undefined) return false
+  if (a.mode !== b.mode) return false
+  if (a.mode === 'profile' && b.mode === 'profile') return a.profileId === b.profileId
+  if (a.mode === 'fixed_servers' && b.mode === 'fixed_servers') {
+    return a.rules === b.rules && a.bypassList === b.bypassList
+  }
+  return true
+}
+
+function equalSessionSummary(a: SessionSummary, b: SessionSummary): boolean {
+  if (a === b) return true
+  return (
+    a.id === b.id &&
+    a.lastUsedAt === b.lastUsedAt &&
+    a.pendingCount === b.pendingCount &&
+    a.name === b.name &&
+    a.color === b.color &&
+    a.platform === b.platform &&
+    a.health === b.health &&
+    a.pinned === b.pinned &&
+    a.accountHint === b.accountHint &&
+    a.boundPackageId === b.boundPackageId &&
+    a.proxySource === b.proxySource &&
+    a.proxyLabel === b.proxyLabel &&
+    a.proxyBlocked === b.proxyBlocked &&
+    a.userAgent === b.userAgent &&
+    equalProxyInput(a.proxy, b.proxy)
+  )
+}
+
+function equalLastReadBy(a: TabSummary['lastReadBy'], b: TabSummary['lastReadBy']): boolean {
+  if (a === b) return true
+  if (a === undefined || b === undefined) return false
+  return a.clientId === b.clientId && a.clientName === b.clientName && a.at === b.at
+}
+
+function equalTabSummary(a: TabSummary, b: TabSummary): boolean {
+  if (a === b) return true
+  return (
+    a.title === b.title &&
+    a.loading === b.loading &&
+    a.active === b.active &&
+    a.url === b.url &&
+    a.tabId === b.tabId &&
+    a.sessionId === b.sessionId &&
+    a.pinned === b.pinned &&
+    a.muted === b.muted &&
+    a.audible === b.audible &&
+    a.crashed === b.crashed &&
+    a.zoomFactor === b.zoomFactor &&
+    a.faviconUrl === b.faviconUrl &&
+    a.agentAction === b.agentAction &&
+    a.lendStatus === b.lendStatus &&
+    a.lendClientId === b.lendClientId &&
+    a.lendClientName === b.lendClientName &&
+    equalLastReadBy(a.lastReadBy, b.lastReadBy)
+  )
+}
+
+function equalAgentTabSummary(a: AgentTabSummary, b: AgentTabSummary): boolean {
+  if (a === b) return true
+  return (
+    a.title === b.title &&
+    a.loading === b.loading &&
+    a.active === b.active &&
+    a.url === b.url &&
+    a.tabId === b.tabId &&
+    a.sessionId === b.sessionId &&
+    a.clientId === b.clientId &&
+    a.clientName === b.clientName &&
+    a.render === b.render &&
+    a.needsHuman === b.needsHuman &&
+    a.agentAction === b.agentAction
+  )
+}
+
+function shareKeyedList<T extends object>(
   previous: readonly T[],
   incoming: readonly T[],
   keyOf: (item: T) => string,
+  equalOf: (a: T, b: T) => boolean = shallowEqualRecord as unknown as (a: T, b: T) => boolean,
 ): T[] {
-  if (incoming.length === 0) return previous.length === 0 ? (previous as T[]) : []
-  if (previous.length === 0) return incoming.map((item) => markRaw(item))
-  const prevByKey = new Map<string, T>()
-  for (const item of previous) prevByKey.set(keyOf(item), item)
-  let allSame = previous.length === incoming.length
-  const next = incoming.map((item, idx) => {
-    const key = keyOf(item)
-    const prev = prevByKey.get(key)
-    if (prev !== undefined && shallowEqualRecord(prev, item)) {
-      if (previous[idx] !== prev) allSame = false
-      return prev
+  const inLen = incoming.length
+  const prevLen = previous.length
+  if (inLen === 0) return prevLen === 0 ? (previous as T[]) : markRaw([])
+  if (prevLen === 0) {
+    const out = new Array<T>(inLen)
+    for (let i = 0; i < inLen; i += 1) out[i] = markRaw(incoming[i]!)
+    return markRaw(out)
+  }
+  let prevByKey: Map<string, T> | null = null
+  const lookupPrev = (key: string, idx: number): T | undefined => {
+    if (idx < prevLen) {
+      const candidate = previous[idx]!
+      if (keyOf(candidate) === key) return candidate
     }
-    allSame = false
-    return markRaw(item)
-  })
-  return allSame ? (previous as T[]) : next
+    if (prevByKey === null) {
+      prevByKey = new Map<string, T>()
+      for (let i = 0; i < prevLen; i += 1) {
+        const p = previous[i]!
+        prevByKey.set(keyOf(p), p)
+      }
+    }
+    return prevByKey.get(key)
+  }
+
+  let allSame = prevLen === inLen
+  const next = new Array<T>(inLen)
+  for (let idx = 0; idx < inLen; idx += 1) {
+    const item = incoming[idx]!
+    const key = keyOf(item)
+    const prev = lookupPrev(key, idx)
+    if (prev !== undefined && equalOf(prev, item)) {
+      if (previous[idx] !== prev) allSame = false
+      next[idx] = prev
+    } else {
+      allSame = false
+      next[idx] = markRaw(item)
+    }
+  }
+  return allSame ? (previous as T[]) : markRaw(next)
 }
 
 function shareSnapshot(previous: ShellSnapshot | null, incoming: ShellSnapshot): ShellSnapshot {
-  const sessions = shareKeyedList(
-    (previous?.sessions ?? []) as unknown as Array<Record<string, unknown>>,
-    incoming.sessions as unknown as Array<Record<string, unknown>>,
-    (item) => String(item['id'] ?? ''),
-  ) as unknown as SessionSummary[]
-  const tabs = shareKeyedList(
-    (previous?.window.tabs ?? []) as unknown as Array<Record<string, unknown>>,
-    incoming.window.tabs as unknown as Array<Record<string, unknown>>,
-    (item) => String(item['tabId'] ?? ''),
-  ) as unknown as TabSummary[]
+  const sessions = shareKeyedList(previous?.sessions ?? [], incoming.sessions, (item) => item.id, equalSessionSummary)
+  const tabs = shareKeyedList(previous?.window.tabs ?? [], incoming.window.tabs, (item) => item.tabId, equalTabSummary)
   const agentTabs = shareKeyedList(
-    (previous?.window.agentTabs ?? []) as unknown as Array<Record<string, unknown>>,
-    incoming.window.agentTabs as unknown as Array<Record<string, unknown>>,
-    (item) => String(item['tabId'] ?? ''),
-  ) as unknown as AgentTabSummary[]
+    previous?.window.agentTabs ?? [],
+    incoming.window.agentTabs,
+    (item) => item.tabId,
+    equalAgentTabSummary,
+  )
   return markRaw({
     ...incoming,
     sessions,
@@ -320,42 +507,248 @@ function shareSnapshot(previous: ShellSnapshot | null, incoming: ShellSnapshot):
   })
 }
 
+type ShellStoreState = {
+  snapshot: ShellSnapshot | null
+  connected: boolean
+  projectionRevision: number
+  ui: UiState
+  mirrorFrame: MirrorFrame | null
+  notices: NoticeSpec[]
+  seenEventIds: Set<string>
+  overlayRect: ViewportRect | null
+  overlayUiScale: number
+  catcher: ViewportRect | null
+  decisions: DecisionView[]
+  focusOwner: FocusOwner
+  sessionColor: string | null
+  overlaySessions: SessionSummary[]
+  overlayActiveSessionId: string | null
+  overlayActiveTab: TabSummary | null
+  overlayTabs: TabSummary[]
+  overlayStartedPackageIds: string[]
+  overlayInstalledPackages: InstalledPackageView[]
+  overlayPlatform: 'macos' | 'windows' | 'linux'
+  overlayMcpSocketPath: string
+  overlayMcpBridgePath: string
+  overlayMcpHttpUrl: string
+  overlayBookmarksRevision: number
+  overlayDefaultBookmarkScope: BookmarkScope
+  overlayInboxCount: number
+  overlayAgentTabs: AgentTabSummary[]
+  overlayMirroringTabId: string | null
+  overlayFind: FindStateView
+}
+
+const createInitialShellState = (): ShellStoreState => ({
+  snapshot: null,
+  connected: false,
+  projectionRevision: 0,
+  ui: initialUiState(),
+  mirrorFrame: null,
+  /** 通知平面镜像（仅 notice 渲染器使用；其他渲染器保持空数组）。 */
+  notices: [],
+  /** 已消费事件 id 有界 LRU 去重集（防重连回放重复执行副作用）。 */
+  seenEventIds: markRaw(new Set<string>()),
+  overlayRect: null,
+  /** 浮层视图已应用的整体缩放；DIP→文档内 CSS px 的唯一换算因子（见 `overlay-geometry.ts`）。 */
+  overlayUiScale: 1,
+  catcher: null,
+  decisions: [],
+  focusOwner: 'page',
+  sessionColor: null,
+  /** 浮层投影的最小切片（overlay 渲染器拿不到 chrome 快照）。 */
+  overlaySessions: [],
+  overlayActiveSessionId: null,
+  overlayActiveTab: null,
+  overlayTabs: [],
+  overlayStartedPackageIds: [],
+  overlayInstalledPackages: [],
+  overlayPlatform: 'macos',
+  overlayMcpSocketPath: '',
+  overlayMcpBridgePath: '',
+  overlayMcpHttpUrl: '',
+  overlayBookmarksRevision: 0,
+  overlayDefaultBookmarkScope: 'global',
+  overlayInboxCount: 0,
+  overlayAgentTabs: [],
+  overlayMirroringTabId: null,
+  overlayFind: { open: false, query: '', matches: 0, activeMatchOrdinal: 0 },
+})
+
+function applySnapshotState(state: ShellStoreState, snapshot: ShellSnapshot): void {
+  if (!state.connected) state.connected = true
+  const shared = shareSnapshot(state.snapshot, snapshot)
+  state.snapshot = shared
+  if (state.projectionRevision !== shared.revision) state.projectionRevision = shared.revision
+  const ui = state.ui
+  if (ui.themePreference !== shared.app.preferences.themePreference) {
+    ui.themePreference = shared.app.preferences.themePreference
+  }
+  if (ui.theme !== shared.app.effectiveTheme) {
+    ui.theme = shared.app.effectiveTheme
+  }
+  applyViewMode(ui, shared.window.viewMode, shared.app.startedPackageIds)
+  const incomingSurfaces = shared.window.surfaces ?? []
+  if (incomingSurfaces.length > 0 || ui.surfaces.length > 0) {
+    const nextSurfaces = shareKeyedList(
+      ui.surfaces as unknown as Array<Record<string, unknown>>,
+      incomingSurfaces as unknown as Array<Record<string, unknown>>,
+      (item) => String(item['surfaceId'] ?? ''),
+    ) as unknown as SurfaceSpec[]
+    if (ui.surfaces !== nextSurfaces) ui.surfaces = nextSurfaces
+  }
+  const incomingDecisions = shared.window.decisions ?? []
+  if (incomingDecisions.length > 0 || state.decisions.length > 0) {
+    const nextDecisions = shareKeyedList(
+      state.decisions as unknown as Array<Record<string, unknown>>,
+      incomingDecisions as unknown as Array<Record<string, unknown>>,
+      (item) => String(item['decisionId'] ?? ''),
+    ) as unknown as DecisionView[]
+    if (state.decisions !== nextDecisions) state.decisions = nextDecisions
+  }
+  const nextFocus = deriveFocusOwner(ui.surfaces, false, ui.rightView)
+  if (!sameFocusOwner(state.focusOwner, nextFocus)) {
+    state.focusOwner = nextFocus
+  }
+  if (shared.window.mirroringTabId === null && state.mirrorFrame !== null) state.mirrorFrame = null
+}
+
+function applyProjectionState(state: ShellStoreState, projection: WindowProjection, force = false): void {
+  if (!force && projection.revision <= state.projectionRevision && state.connected) return
+  if (projection.viewKind === 'chrome') {
+    applySnapshotState(state, {
+      revision: projection.revision,
+      app: projection.app,
+      sessions: projection.sessions,
+      windows: projection.windows,
+      window: projection.window,
+    })
+    return
+  }
+  if (projection.viewKind === 'overlay') {
+    if (!state.connected) state.connected = true
+    if (state.projectionRevision !== projection.revision) state.projectionRevision = projection.revision
+    const ui = state.ui
+    if (ui.theme !== projection.effectiveTheme) ui.theme = projection.effectiveTheme
+    const rect = state.overlayRect
+    if (
+      rect === null ||
+      rect.x !== projection.overlayRect.x ||
+      rect.y !== projection.overlayRect.y ||
+      rect.width !== projection.overlayRect.width ||
+      rect.height !== projection.overlayRect.height
+    ) {
+      state.overlayRect = projection.overlayRect
+    }
+    if (state.overlayUiScale !== projection.uiScale) state.overlayUiScale = projection.uiScale
+    if (state.catcher !== projection.catcher) state.catcher = projection.catcher
+    if (projection.decisions.length > 0 || state.decisions.length > 0) {
+      const nextDecisions = shareKeyedList(
+        state.decisions as unknown as Array<Record<string, unknown>>,
+        projection.decisions as unknown as Array<Record<string, unknown>>,
+        (item) => String(item['decisionId'] ?? ''),
+      ) as unknown as DecisionView[]
+      if (state.decisions !== nextDecisions) state.decisions = nextDecisions
+    }
+    if (projection.surfaces.length > 0 || ui.surfaces.length > 0) {
+      const nextSurfaces = shareKeyedList(
+        ui.surfaces as unknown as Array<Record<string, unknown>>,
+        projection.surfaces as unknown as Array<Record<string, unknown>>,
+        (item) => String(item['surfaceId'] ?? ''),
+      ) as unknown as SurfaceSpec[]
+      if (ui.surfaces !== nextSurfaces) ui.surfaces = nextSurfaces
+    }
+    if (!sameFocusOwner(state.focusOwner, projection.focusOwner)) state.focusOwner = projection.focusOwner
+    const nextColor = projection.sessionColor ?? null
+    if (state.sessionColor !== nextColor) state.sessionColor = nextColor
+    const nextSessions = shareKeyedList(
+      state.overlaySessions,
+      projection.sessions,
+      (item) => item.id,
+      equalSessionSummary,
+    )
+    if (state.overlaySessions !== nextSessions) state.overlaySessions = nextSessions
+    if (state.overlayActiveSessionId !== projection.activeSessionId) {
+      state.overlayActiveSessionId = projection.activeSessionId
+    }
+    const nextTabs = shareKeyedList(state.overlayTabs, projection.tabs ?? [], (item) => item.tabId, equalTabSummary)
+    if (state.overlayTabs !== nextTabs) state.overlayTabs = nextTabs
+    const nextStarted = projection.startedPackageIds ?? []
+    if (!sameStringList(state.overlayStartedPackageIds, nextStarted)) {
+      state.overlayStartedPackageIds = [...nextStarted]
+    }
+    const nextInstalled = projection.installedPackages ?? []
+    if (nextInstalled.length > 0 || state.overlayInstalledPackages.length > 0) {
+      state.overlayInstalledPackages = [...nextInstalled]
+    }
+    const nextActiveTab =
+      projection.activeTab !== null
+        ? state.overlayActiveTab !== null && equalTabSummary(state.overlayActiveTab, projection.activeTab)
+          ? state.overlayActiveTab
+          : markRaw(projection.activeTab)
+        : null
+    if (state.overlayActiveTab !== nextActiveTab) state.overlayActiveTab = nextActiveTab
+    if (state.overlayPlatform !== projection.platform) state.overlayPlatform = projection.platform
+    if (state.overlayMcpSocketPath !== projection.mcpSocketPath) {
+      state.overlayMcpSocketPath = projection.mcpSocketPath
+    }
+    if (state.overlayMcpBridgePath !== projection.mcpBridgePath) {
+      state.overlayMcpBridgePath = projection.mcpBridgePath
+    }
+    const nextHttpUrl = projection.mcpHttpUrl ?? ''
+    if (state.overlayMcpHttpUrl !== nextHttpUrl) state.overlayMcpHttpUrl = nextHttpUrl
+    if (state.overlayBookmarksRevision !== projection.bookmarksRevision) {
+      state.overlayBookmarksRevision = projection.bookmarksRevision
+    }
+    if (
+      projection.defaultBookmarkScope !== undefined &&
+      state.overlayDefaultBookmarkScope !== projection.defaultBookmarkScope
+    ) {
+      state.overlayDefaultBookmarkScope = projection.defaultBookmarkScope
+    }
+    if (state.overlayInboxCount !== projection.inboxCount) state.overlayInboxCount = projection.inboxCount
+    const nextAgentTabs = shareKeyedList(
+      state.overlayAgentTabs,
+      projection.agentTabs,
+      (item) => item.tabId,
+      equalAgentTabSummary,
+    )
+    if (state.overlayAgentTabs !== nextAgentTabs) state.overlayAgentTabs = nextAgentTabs
+    if (state.overlayMirroringTabId !== projection.mirroringTabId) {
+      state.overlayMirroringTabId = projection.mirroringTabId
+    }
+    const find = state.overlayFind
+    if (
+      find.open !== projection.find.open ||
+      find.query !== projection.find.query ||
+      find.matches !== projection.find.matches ||
+      find.activeMatchOrdinal !== projection.find.activeMatchOrdinal
+    ) {
+      state.overlayFind = projection.find
+    }
+    return
+  }
+  if (!state.connected) state.connected = true
+  state.projectionRevision = projection.revision
+  if (state.ui.theme !== projection.effectiveTheme) state.ui.theme = projection.effectiveTheme
+  state.notices = projection.notices
+}
+
+function applyNoticeEventState(state: ShellStoreState, event: NoticeEvent): void {
+  if (event.v !== 1) return
+  if (event.type === 'notice.show') {
+    const index = state.notices.findIndex((notice) => notice.noticeId === event.notice.noticeId)
+    if (index >= 0) state.notices.splice(index, 1, event.notice)
+    else state.notices.push(event.notice)
+    return
+  }
+  if (event.type === 'notice.hide') {
+    state.notices = state.notices.filter((notice) => notice.noticeId !== event.noticeId)
+  }
+}
+
 export const useShellStore = defineStore('shell', {
-  state: () => ({
-    snapshot: null as ShellSnapshot | null,
-    connected: false,
-    projectionRevision: 0,
-    ui: initialUiState(),
-    mirrorFrame: null as MirrorFrame | null,
-    /** 通知平面镜像（仅 notice 渲染器使用；其他渲染器保持空数组）。 */
-    notices: [] as NoticeSpec[],
-    /** 已消费事件 id 有界 LRU 去重集（防重连回放重复执行副作用）。 */
-    seenEventIds: markRaw(new Set<string>()),
-    overlayRect: null as ViewportRect | null,
-    /** 浮层视图已应用的整体缩放；DIP→文档内 CSS px 的唯一换算因子（见 `overlay-geometry.ts`）。 */
-    overlayUiScale: 1 as number,
-    catcher: null as ViewportRect | null,
-    decisions: [] as DecisionView[],
-    focusOwner: 'page' as FocusOwner,
-    sessionColor: null as string | null,
-    /** 浮层投影的最小切片（overlay 渲染器拿不到 chrome 快照）。 */
-    overlaySessions: [] as SessionSummary[],
-    overlayActiveSessionId: null as string | null,
-    overlayActiveTab: null as TabSummary | null,
-    overlayTabs: [] as TabSummary[],
-    overlayStartedPackageIds: [] as string[],
-    overlayInstalledPackages: [] as InstalledPackageView[],
-    overlayPlatform: 'macos' as 'macos' | 'windows' | 'linux',
-    overlayMcpSocketPath: '',
-    overlayMcpBridgePath: '',
-    overlayMcpHttpUrl: '',
-    overlayBookmarksRevision: 0,
-    overlayDefaultBookmarkScope: 'global' as BookmarkScope,
-    overlayInboxCount: 0,
-    overlayAgentTabs: [] as AgentTabSummary[],
-    overlayMirroringTabId: null as string | null,
-    overlayFind: { open: false, query: '', matches: 0, activeMatchOrdinal: 0 } as FindStateView,
-  }),
+  state: createInitialShellState,
   getters: {
     sessions(state) {
       return state.snapshot?.sessions ?? state.overlaySessions
@@ -363,15 +756,14 @@ export const useShellStore = defineStore('shell', {
     activeSession(state) {
       const id = state.snapshot?.window.activeSessionId ?? state.overlayActiveSessionId
       const sessions = state.snapshot?.sessions ?? state.overlaySessions
-      return sessions.find((session) => session.id === id) ?? null
+      return lookupSessionById(sessions, id)
     },
     tabs(state) {
       return state.snapshot?.window.tabs ?? state.overlayTabs
     },
     activeTab(state) {
       if (state.snapshot === null) return state.overlayActiveTab
-      const id = state.snapshot.window.activeTabId
-      return state.snapshot.window.tabs.find((tab) => tab.tabId === id) ?? null
+      return lookupTabById(state.snapshot.window.tabs, state.snapshot.window.activeTabId)
     },
     maxVisibleTabsPerSession(state) {
       return state.snapshot?.window.maxVisibleTabsPerSession ?? 50
@@ -427,105 +819,31 @@ export const useShellStore = defineStore('shell', {
   },
   actions: {
     applySnapshot(snapshot: ShellSnapshot) {
-      this.connected = true
-      const shared = shareSnapshot(this.snapshot, snapshot)
-      this.snapshot = shared
-      this.projectionRevision = shared.revision
-      this.ui.themePreference = shared.app.preferences.themePreference
-      this.ui.theme = shared.app.effectiveTheme
-      applyViewMode(this.ui, shared.window.viewMode, shared.app.startedPackageIds)
-      this.ui.surfaces = (shared.window.surfaces ?? []).map((item) => markRaw(item))
-      this.decisions = (shared.window.decisions ?? []).map((item) => markRaw(item))
-      this.focusOwner = deriveFocusOwner(this.ui.surfaces, false, this.ui.rightView)
-      if (shared.window.mirroringTabId === null) this.mirrorFrame = null
+      applySnapshotState(this.$state, snapshot)
     },
     applyProjection(projection: WindowProjection, force = false) {
-      if (!force && projection.revision <= this.projectionRevision && this.connected) return
-      if (projection.viewKind === 'chrome') {
-        this.applySnapshot({
-          revision: projection.revision,
-          app: projection.app,
-          sessions: projection.sessions,
-          windows: projection.windows,
-          window: projection.window,
-        })
-        return
-      }
-      if (projection.viewKind === 'overlay') {
-        this.connected = true
-        this.projectionRevision = projection.revision
-        this.ui.theme = projection.effectiveTheme
-        this.overlayRect = projection.overlayRect
-        this.overlayUiScale = projection.uiScale
-        this.catcher = projection.catcher
-        this.decisions = projection.decisions.map((item) => markRaw(item))
-        this.ui.surfaces = projection.surfaces.map((item) => markRaw(item))
-        this.focusOwner = projection.focusOwner
-        this.sessionColor = projection.sessionColor ?? null
-        this.overlaySessions = shareKeyedList(
-          this.overlaySessions as unknown as Array<Record<string, unknown>>,
-          projection.sessions as unknown as Array<Record<string, unknown>>,
-          (item) => String(item['id'] ?? ''),
-        ) as unknown as SessionSummary[]
-        this.overlayActiveSessionId = projection.activeSessionId
-        this.overlayTabs = shareKeyedList(
-          this.overlayTabs as unknown as Array<Record<string, unknown>>,
-          (projection.tabs ?? []) as unknown as Array<Record<string, unknown>>,
-          (item) => String(item['tabId'] ?? ''),
-        ) as unknown as TabSummary[]
-        this.overlayStartedPackageIds = [...(projection.startedPackageIds ?? [])]
-        this.overlayInstalledPackages = [...(projection.installedPackages ?? [])]
-        this.overlayActiveTab =
-          projection.activeTab !== null
-            ? this.overlayActiveTab !== null &&
-              this.overlayActiveTab.tabId === projection.activeTab.tabId &&
-              shallowEqualRecord(
-                this.overlayActiveTab as unknown as Record<string, unknown>,
-                projection.activeTab as unknown as Record<string, unknown>,
-              )
-              ? this.overlayActiveTab
-              : markRaw(projection.activeTab)
-            : null
-        this.overlayPlatform = projection.platform
-        this.overlayMcpSocketPath = projection.mcpSocketPath
-        this.overlayMcpBridgePath = projection.mcpBridgePath
-        this.overlayMcpHttpUrl = projection.mcpHttpUrl ?? ''
-        this.overlayBookmarksRevision = projection.bookmarksRevision
-        if (projection.defaultBookmarkScope !== undefined) {
-          this.overlayDefaultBookmarkScope = projection.defaultBookmarkScope
-        }
-        this.overlayInboxCount = projection.inboxCount
-        this.overlayAgentTabs = shareKeyedList(
-          this.overlayAgentTabs as unknown as Array<Record<string, unknown>>,
-          projection.agentTabs as unknown as Array<Record<string, unknown>>,
-          (item) => String(item['tabId'] ?? ''),
-        ) as unknown as AgentTabSummary[]
-        this.overlayMirroringTabId = projection.mirroringTabId
-        this.overlayFind = projection.find
-        return
-      }
-      this.connected = true
-      this.projectionRevision = projection.revision
-      this.ui.theme = projection.effectiveTheme
-      this.notices = projection.notices
+      applyProjectionState(this.$state, projection, force)
     },
     applyOutbound(outbound: Outbound) {
+      const state = this.$state
       if (outbound.t === 'welcome' || outbound.t === 'reset') {
-        this.projectionRevision = -1
-        this.applyProjection(outbound.projection, true)
+        state.projectionRevision = -1
+        applyProjectionState(state, outbound.projection, true)
         return
       }
       if (outbound.t === 'projection') {
-        this.applyProjection(outbound.projection)
+        applyProjectionState(state, outbound.projection)
         return
       }
       if (outbound.t === 'event') {
         if (!isKnownDomainEventType(outbound.event.type)) return
         const eventId = outbound.event.id
-        if (typeof eventId === 'string' && eventId !== '' && !rememberSeenEventId(this.seenEventIds, eventId)) return
+        if (typeof eventId === 'string' && eventId !== '' && !rememberSeenEventId(state.seenEventIds, eventId)) return
         if (outbound.event.type.startsWith('notice.')) {
           const payload = outbound.event.payload as NoticeEvent | null
-          if (payload !== null && typeof payload === 'object' && 'type' in payload) this.applyNoticeEvent(payload)
+          if (payload !== null && typeof payload === 'object' && 'type' in payload) {
+            applyNoticeEventState(state, payload)
+          }
         }
         return
       }
@@ -533,7 +851,7 @@ export const useShellStore = defineStore('shell', {
         void this.handleUiCommand(outbound.command)
         return
       }
-      if (outbound.t === 'latest' && outbound.channel === 'mirror') this.mirrorFrame = markRaw(outbound.frame)
+      if (outbound.t === 'latest' && outbound.channel === 'mirror') state.mirrorFrame = markRaw(outbound.frame)
     },
     /** 兼容旧代码的提示入口：统一交给 main 持有与投递（几何才准确）。 */
     pushNotice(kind: 'error' | 'info', message: string, dedupeKey?: string) {
@@ -561,16 +879,7 @@ export const useShellStore = defineStore('shell', {
         .catch(() => {})
     },
     applyNoticeEvent(event: NoticeEvent) {
-      if (event.v !== 1) return
-      if (event.type === 'notice.show') {
-        const index = this.notices.findIndex((notice) => notice.noticeId === event.notice.noticeId)
-        if (index >= 0) this.notices.splice(index, 1, event.notice)
-        else this.notices.push(event.notice)
-        return
-      }
-      if (event.type === 'notice.hide') {
-        this.notices = this.notices.filter((notice) => notice.noticeId !== event.noticeId)
-      }
+      applyNoticeEventState(this.$state, event)
     },
     /**
      * 数据视图专用：返回完整信封（含错误码），供导入向导区分 `NEEDS_HUMAN(file_dialog_required)`

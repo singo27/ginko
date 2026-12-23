@@ -25,9 +25,10 @@ import type { Cause, ConfirmationSixElements, ConfirmationSummary } from '@ginko
 import { endOfLocalDay, type GrantService } from './grants'
 import { isWriteTierCapability, type PolicyTier } from './policy'
 import { canonicalJson, type AuditLog, type AuditTier } from './audit-log'
-import { isRedactedAuditField, projectAuditParams } from './audit-fields'
+import { REDACTED_AUDIT_FIELDS, isRedactedAuditField, projectAuditParams } from './audit-fields'
 import { getCurrentCause, newRootCause } from './cause'
-import { createHmac, createHash, randomBytes } from 'node:crypto'
+import { fastDomainHmacSha256Hex, fastSha256Hex } from './fast-sha256'
+import { randomBytes } from 'node:crypto'
 
 export type ConfirmationTarget = {
   sessionId?: string | null
@@ -127,17 +128,30 @@ export type ConfirmationServiceOptions = {
 const WRITE_TIERS: ReadonlySet<PolicyTier> = new Set(['platform.write', 'data.write'])
 const SENSITIVE_PARAM_DOMAIN = 'ginko:sensitive-param:v1\0'
 const PARAMS_HASH_DOMAIN = 'ginko:params-hash:v1\0'
+const SENSITIVE_PARAM_DOMAIN_BYTES = Uint8Array.from(Buffer.from(SENSITIVE_PARAM_DOMAIN, 'utf8'))
+const PARAMS_HASH_DOMAIN_BYTES = Uint8Array.from(Buffer.from(PARAMS_HASH_DOMAIN, 'utf8'))
 
 export function sha256HexOf(value: string): string {
-  return createHash('sha256').update(value, 'utf8').digest('hex')
+  return fastSha256Hex(value)
 }
 
 /** 敏感字段不可逆摘要：域分隔 HMAC-SHA256，输出 64 位 hex。 */
 export function hmacSensitiveParam(hmacKey: Buffer | string, value: unknown): string {
-  return createHmac('sha256', hmacKey)
-    .update(SENSITIVE_PARAM_DOMAIN, 'utf8')
-    .update(String(value), 'utf8')
-    .digest('hex')
+  return fastDomainHmacSha256Hex(
+    hmacKey,
+    SENSITIVE_PARAM_DOMAIN_BYTES,
+    SENSITIVE_PARAM_DOMAIN,
+    typeof value === 'string' ? value : String(value),
+  )
+}
+
+function stripConfirmationIdField(args: Record<string, unknown>): Record<string, unknown> {
+  const rest: Record<string, unknown> = {}
+  for (const key in args) {
+    if (key === 'confirmationId' || !Object.hasOwn(args, key)) continue
+    rest[key] = args[key]
+  }
+  return rest
 }
 
 /** 确认卡 `params_hash`：每安装 HMAC，消除无盐 SHA-256 离线字典攻击面。 */
@@ -147,12 +161,11 @@ export function paramsHashOf(
   target: ConfirmationTarget,
   hmacKey: Buffer | string,
 ): string {
-  const { confirmationId, ...rest } = args as { confirmationId?: unknown }
-  void confirmationId
-  return createHmac('sha256', hmacKey)
-    .update(PARAMS_HASH_DOMAIN, 'utf8')
-    .update(canonicalJson({ capability, args: rest, target }), 'utf8')
-    .digest('hex')
+  const cleanArgs =
+    args.confirmationId !== undefined || Object.hasOwn(args, 'confirmationId') ? stripConfirmationIdField(args) : args
+  // { capability, args, target } 排序后键序恒为 args, capability, target
+  const payload = `{"args":${canonicalJson(cleanArgs)},"capability":${JSON.stringify(capability)},"target":${canonicalJson(target)}}`
+  return fastDomainHmacSha256Hex(hmacKey, PARAMS_HASH_DOMAIN_BYTES, PARAMS_HASH_DOMAIN, payload)
 }
 
 function resolveHmacKey(key: Buffer | string | undefined): Buffer {
@@ -166,9 +179,12 @@ export function projectFrozenParams(
   redacted: Record<string, unknown>,
   hmacKey: Buffer | string,
 ): Record<string, unknown> {
-  const frozen = { ...redacted }
-  for (const [field, rawValue] of Object.entries(rawArgs)) {
-    if (!isRedactedAuditField(field) || rawValue === undefined) continue
+  void isRedactedAuditField
+  const frozen: Record<string, unknown> = { ...redacted }
+  for (let i = 0; i < REDACTED_AUDIT_FIELDS.length; i += 1) {
+    const field = REDACTED_AUDIT_FIELDS[i]!
+    const rawValue = rawArgs[field]
+    if (rawValue === undefined || !Object.hasOwn(rawArgs, field)) continue
     frozen[field] = {
       redacted: '[REDACTED]',
       hmac: hmacSensitiveParam(hmacKey, rawValue),

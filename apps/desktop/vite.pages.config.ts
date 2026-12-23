@@ -14,7 +14,8 @@ export default defineConfig({
     outDir: fileURLToPath(new URL('./dist/pages', import.meta.url)),
     emptyOutDir: true,
     target: 'chrome130',
-    sourcemap: true,
+    sourcemap: process.env.GINKO_SOURCEMAP === '1',
+    reportCompressedSize: false,
     assetsInlineLimit: 0,
     modulePreload: { polyfill: false },
     rollupOptions: {

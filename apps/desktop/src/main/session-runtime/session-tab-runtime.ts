@@ -122,6 +122,7 @@ export class SessionTabRuntime {
 
   rememberEntry(entry: TabViewEntry): void {
     this.entries.set(entry.tabId, entry)
+    this.deps.onTabRegistered?.(entry.tabId)
   }
 
   getActiveEntry(): TabViewEntry | null {
@@ -205,6 +206,7 @@ export class SessionTabRuntime {
     entry.lastActiveAt = entry.createdAt
     applyResolvedSessionUserAgent(this.deps, sessionId, this.webContentsOf(entry))
     this.entries.set(entry.tabId, entry)
+    this.deps.onTabRegistered?.(entry.tabId)
     this.registerOrder(sessionId, entry.tabId)
     this.wirePageEvents(entry, session.name)
     const requestedUrl = url === '' || url === 'about:blank' ? null : url
@@ -288,6 +290,7 @@ export class SessionTabRuntime {
     )
     entry.lastActiveAt = entry.createdAt
     this.entries.set(entry.tabId, entry)
+    this.deps.onTabRegistered?.(entry.tabId)
     this.wirePageEvents(entry, clientId)
     if (input.render === 'visible' && input.activate === true) this.activateTab(entry.tabId)
     const targetUrl = input.url ?? ''
@@ -319,6 +322,7 @@ export class SessionTabRuntime {
     this.deps.tabs.closeTab(tabId, { pinned: entry.pinned, muted: entry.muted })
     invalidatePersistedTabsFingerprint(this, entry.sessionId)
     this.entries.delete(tabId)
+    this.deps.onTabUnregistered?.(tabId)
     this.cancelOsrIdleSuspend(tabId)
     this.internalNavigationUrls.delete(tabId)
     this.retryTargetUrls.delete(tabId)
@@ -359,6 +363,7 @@ export class SessionTabRuntime {
     // 先从 entries 移除再静默解绑镜像监听：避免 TabRegistry 已删而 entries 仍在时，
     // stopMirror 同步重入 onChanged -> broadcast -> listLendRequests 抛出 NOT_FOUND 中断后续 OSR 销毁。
     this.entries.delete(tabId)
+    this.deps.onTabUnregistered?.(tabId)
     this.cancelOsrIdleSuspend(tabId)
     this.internalNavigationUrls.delete(tabId)
     this.retryTargetUrls.delete(tabId)
@@ -539,6 +544,9 @@ export class SessionTabRuntime {
       } catch {
         // ignore
       }
+    }
+    for (const tabId of this.entries.keys()) {
+      this.deps.onTabUnregistered?.(tabId)
     }
     this.entries.clear()
     this.tabOrder.clear()

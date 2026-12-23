@@ -174,11 +174,13 @@ export async function createWindow(
     ),
   )
   windowHost.setRevealGate(() => isWindowReadyForReveal(wm, state))
-  await wm.activateSession(state, resolvedSessionId)
-  wm.applyPlan(windowHost.windowId)
   armWindowRevealDeadline(wm, ctx, windowHost)
+  await wm.activateSession(state, resolvedSessionId)
+  const wasVisible = windowHost.window.isVisible()
   windowHost.reveal()
-  wm.broadcast(windowHost.windowId)
+  if (windowHost.window.isVisible() !== wasVisible) {
+    wm.broadcast(windowHost.windowId)
+  }
   persistWindowState(wm, ctx, windowHost.windowId)
   ctx.emit('ginko:window/created', windowHost.windowId)
   return windowHost.windowId

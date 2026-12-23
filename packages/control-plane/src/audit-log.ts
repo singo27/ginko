@@ -13,7 +13,7 @@
  * - **敏感数据零落盘**：本模块只写调用方给的脱敏参数（`paramsRedacted`），
  *   绝不接受明文密码 / OTP / 支付信息（由注册表 `sensitiveParams` 在生卡前脱敏）。
  */
-import { createHash } from 'node:crypto'
+import { fastSha256Hex } from './fast-sha256'
 import {
   closeSync,
   existsSync,
@@ -388,43 +388,150 @@ function isJsonUnserializable(value: unknown): boolean {
   return value === undefined || typeof value === 'function' || typeof value === 'symbol'
 }
 
+function fastJsonString(value: string): string {
+  const len = value.length
+  if (len <= 128) {
+    let clean = true
+    for (let i = 0; i < len; i += 1) {
+      const c = value.charCodeAt(i)
+      if (c < 0x20 || c >= 0x7f || c === 34 || c === 92) {
+        clean = false
+        break
+      }
+    }
+    if (clean) return `"${value}"`
+  }
+  return JSON.stringify(value)
+}
+
+function fastJsonNullableString(value: string | null): string {
+  return value === null ? 'null' : fastJsonString(value)
+}
+
+const ESCAPED_KEY_COLON_CACHE = new Map<string, string>()
+
+function escapedKeyColon(key: string): string {
+  let cached = ESCAPED_KEY_COLON_CACHE.get(key)
+  if (cached === undefined) {
+    if (ESCAPED_KEY_COLON_CACHE.size >= 4_096) ESCAPED_KEY_COLON_CACHE.clear()
+    cached = `${fastJsonString(key)}:`
+    ESCAPED_KEY_COLON_CACHE.set(key, cached)
+  }
+  return cached
+}
+
 /** 规范化 JSON（键排序、数组保序、与 JSON.stringify/JSON.parse 往返语义一致），用于稳定求哈希。 */
 export function canonicalJson(value: unknown): string {
-  if (value !== null && typeof value === 'object' && typeof (value as { toJSON?: unknown }).toJSON === 'function') {
-    return canonicalJson((value as { toJSON: () => unknown }).toJSON())
+  if (value === null) return 'null'
+  const t = typeof value
+  if (t === 'string') return fastJsonString(value as string)
+  if (t === 'number') return Number.isFinite(value as number) ? String(value) : 'null'
+  if (t === 'boolean') return (value as boolean) ? 'true' : 'false'
+  if (t !== 'object') return 'null'
+
+  const maybeToJson = (value as { toJSON?: unknown }).toJSON
+  if (maybeToJson !== undefined && typeof maybeToJson === 'function') {
+    return canonicalJson((maybeToJson as () => unknown).call(value))
   }
-  if (value === null || typeof value !== 'object') {
-    return isJsonUnserializable(value) ? 'null' : JSON.stringify(value)
-  }
-  if (Array.isArray(value)) return `[${value.map((item) => canonicalJson(item)).join(',')}]`
-  const record = value as Record<string, unknown>
-  const keys = Object.keys(record).sort()
-  const parts: string[] = []
-  for (const key of keys) {
-    let propValue = record[key]
-    if (
-      propValue !== null &&
-      typeof propValue === 'object' &&
-      typeof (propValue as { toJSON?: unknown }).toJSON === 'function'
-    ) {
-      propValue = (propValue as { toJSON: () => unknown }).toJSON()
+
+  if (Array.isArray(value)) {
+    const len = value.length
+    if (len === 0) return '[]'
+    let out = `[${canonicalJson(value[0])}`
+    for (let i = 1; i < len; i += 1) {
+      out += `,${canonicalJson(value[i])}`
     }
-    if (isJsonUnserializable(propValue)) continue
-    parts.push(`${JSON.stringify(key)}:${canonicalJson(propValue)}`)
+    return `${out}]`
   }
-  return `{${parts.join(',')}}`
+
+  const record = value as Record<string, unknown>
+  const keys = Object.keys(record)
+  const keyLen = keys.length
+  if (keyLen === 0) return '{}'
+  if (keyLen === 2) {
+    const k0 = keys[0]!
+    const k1 = keys[1]!
+    if (k0 > k1) {
+      keys[0] = k1
+      keys[1] = k0
+    }
+  } else if (keyLen > 2 && keyLen <= 16) {
+    for (let i = 1; i < keyLen; i += 1) {
+      const cur = keys[i]!
+      let j = i - 1
+      while (j >= 0 && keys[j]! > cur) {
+        keys[j + 1] = keys[j]!
+        j -= 1
+      }
+      keys[j + 1] = cur
+    }
+  } else if (keyLen > 16) {
+    keys.sort()
+  }
+
+  let out = '{'
+  let first = true
+  for (let i = 0; i < keyLen; i += 1) {
+    const key = keys[i]!
+    let propValue = record[key]
+    if (propValue === undefined) continue
+    let valJson: string
+    if (propValue === null) {
+      valJson = 'null'
+    } else {
+      const pt = typeof propValue
+      if (pt === 'string') {
+        valJson = fastJsonString(propValue as string)
+      } else if (pt === 'number') {
+        valJson = Number.isFinite(propValue as number) ? String(propValue) : 'null'
+      } else if (pt === 'boolean') {
+        valJson = (propValue as boolean) ? 'true' : 'false'
+      } else if (pt === 'object') {
+        const propToJson = (propValue as { toJSON?: unknown }).toJSON
+        if (propToJson !== undefined && typeof propToJson === 'function') {
+          propValue = (propToJson as () => unknown).call(propValue)
+          if (isJsonUnserializable(propValue)) continue
+        }
+        valJson = canonicalJson(propValue)
+      } else {
+        continue
+      }
+    }
+    if (first) {
+      out += `${escapedKeyColon(key)}${valJson}`
+      first = false
+    } else {
+      out += `,${escapedKeyColon(key)}${valJson}`
+    }
+  }
+  return `${out}}`
 }
 
 function hashOf(lineWithoutHash: Record<string, unknown>): string {
-  return createHash('sha256').update(canonicalJson(lineWithoutHash)).digest('hex')
+  return fastSha256Hex(canonicalJson(lineWithoutHash))
 }
+
+let cachedMonthStartMs = 0
+let cachedMonthEndMs = 0
+let cachedMonthKey = ''
 
 /** 审计月份键（UTC，`audit-YYYY-MM.jsonl`）。 */
 export function auditMonthKey(timestamp: number): string {
+  if (cachedMonthKey !== '' && timestamp >= cachedMonthStartMs && timestamp < cachedMonthEndMs) {
+    return cachedMonthKey
+  }
   const date = new Date(timestamp)
   const year = date.getUTCFullYear()
-  const month = String(date.getUTCMonth() + 1).padStart(2, '0')
-  return `${year}-${month}`
+  const monthIdx = date.getUTCMonth()
+  const key = `${year}-${String(monthIdx + 1).padStart(2, '0')}`
+  const startMs = Date.UTC(year, monthIdx, 1)
+  const endMs = Date.UTC(year, monthIdx + 1, 1)
+  if (Number.isFinite(startMs) && Number.isFinite(endMs)) {
+    cachedMonthStartMs = startMs
+    cachedMonthEndMs = endMs
+    cachedMonthKey = key
+  }
+  return key
 }
 
 const AUDIT_FILE_PATTERN = /^audit-(\d{4})-(\d{2})\.jsonl$/
@@ -455,9 +562,12 @@ export class AuditLog {
   private seq = 0
   private headHash = GENESIS_HASH
   private lastFile: string | null = null
+  private cachedJoinedFile: string | null = null
+  private cachedJoinedPath = ''
   private readonly listeners = new Set<(line: AuditLine) => void>()
-  /** 最近落盘行的环形尾部缓存（`recentComplete` 为 true 表示内存中已持有全量或足够最近历史）。 */
-  private recentLines: AuditLine[] = []
+  /** 最近落盘行的头指针环形尾部缓存（避免满容后每次 shift 搬移 2,000 个元素）。 */
+  private recentBuf: AuditLine[] = []
+  private recentStart = 0
   private recentComplete = false
   /** 同 tick 并发 intent Group Commit 队列（见 `docs/design/02-control/control-plane.md` §7）。 */
   private pendingIntentBatch: Array<{
@@ -467,6 +577,7 @@ export class AuditLog {
     reject: (error: unknown) => void
   }> = []
   private intentFlushScheduled = false
+  private intentFlushActive = false
   private intentFlushTail: Promise<void> = Promise.resolve()
   private closed = false
   private inFlightIntentSyncs = 0
@@ -533,8 +644,12 @@ export class AuditLog {
           this.intentFlushScheduled = false
           const batch = this.pendingIntentBatch.splice(0)
           if (batch.length === 0) return
-          const runFlush = () => this.flushIntentBatch(batch)
-          this.intentFlushTail = this.intentFlushTail.then(runFlush, runFlush)
+          if (!this.intentFlushActive) {
+            this.intentFlushTail = this.runTrackedFlush(batch)
+          } else {
+            const runFlush = () => this.runTrackedFlush(batch)
+            this.intentFlushTail = this.intentFlushTail.then(runFlush, runFlush)
+          }
         })
       }
     })
@@ -635,18 +750,34 @@ export class AuditLog {
       }
     }
 
-    if (this.recentComplete) {
-      return finalize(this.recentLines.filter(matches))
+    const activeLen = this.recentBuf.length - this.recentStart
+
+    // 无过滤快速路径：直接从环形尾部切片，避免对整段缓存做 .filter()
+    if (beforeSeq === undefined && tier === undefined && (this.recentComplete || activeLen >= clamped + 1)) {
+      const end = this.recentBuf.length
+      const hasMore = activeLen > clamped
+      const page = this.recentBuf.slice(hasMore ? end - clamped : this.recentStart, end)
+      const first = page[0]
+      return {
+        lines: page,
+        hasMore,
+        ...(hasMore && first !== undefined ? { nextBeforeSeq: first.auditSeq } : {}),
+      }
     }
 
-    // 快速路径：无过滤且内存环形缓冲足以覆盖 limit + 1 条
-    if (beforeSeq === undefined && tier === undefined && this.recentLines.length >= clamped + 1) {
-      return finalize(this.recentLines.slice(-(clamped + 1)))
+    if (this.recentComplete) {
+      const matched: AuditLine[] = []
+      for (let i = this.recentStart; i < this.recentBuf.length; i += 1) {
+        const item = this.recentBuf[i]!
+        if (matches(item)) matched.push(item)
+      }
+      return finalize(matched)
     }
 
     if (typeof this.writer.readTailLines !== 'function') {
       const all = this.readAll()
-      this.recentLines = all.slice(-RECENT_RING_CAPACITY)
+      this.recentBuf = all.slice(-RECENT_RING_CAPACITY)
+      this.recentStart = 0
       this.recentComplete = all.length <= RECENT_RING_CAPACITY
       return finalize(all.filter(matches))
     }
@@ -656,7 +787,7 @@ export class AuditLog {
     let remaining = clamped + 1
     for (let index = files.length - 1; index >= 0 && remaining > 0; index -= 1) {
       const file = files[index]!
-      const filePath = join(this.dir, file)
+      const filePath = this.resolveFilePath(file)
       const parsed: AuditLine[] = []
       if (beforeSeq === undefined && tier === undefined) {
         const rawLines = this.writer.readTailLines(filePath, remaining)
@@ -685,8 +816,9 @@ export class AuditLog {
     }
     chunksReversed.reverse()
     const combined = chunksReversed.flat()
-    if (beforeSeq === undefined && tier === undefined && combined.length > this.recentLines.length) {
-      this.recentLines = combined.slice(-RECENT_RING_CAPACITY)
+    if (beforeSeq === undefined && tier === undefined && combined.length > activeLen) {
+      this.recentBuf = combined.slice(-RECENT_RING_CAPACITY)
+      this.recentStart = 0
       if (remaining > 0) this.recentComplete = true
     }
     return finalize(combined)
@@ -820,6 +952,14 @@ export class AuditLog {
     this.recentComplete = true
   }
 
+  private resolveFilePath(file: string): string {
+    if (file === this.cachedJoinedFile) return this.cachedJoinedPath
+    const full = join(this.dir, file)
+    this.cachedJoinedFile = file
+    this.cachedJoinedPath = full
+    return full
+  }
+
   /** 返回保证月度文件名单调不倒退的目标文件，防止异步跨月交错或时钟回拨打乱字典序链。 */
   private targetFileFor(timestamp: number): string {
     const candidate = `audit-${auditMonthKey(timestamp)}.jsonl`
@@ -845,33 +985,97 @@ export class AuditLog {
   ): { file: string; line: AuditLine; serialized: string } {
     const now = nowOverride ?? this.clock.now()
     const file = fileOverride ?? this.targetFileFor(now)
+    const auditId = this.idGenerator(now)
+    const input = options.input
+    const hasInputExtra = input.extra !== undefined
+    const hasOptionsExtra = options.extra !== undefined
+
+    // 快速单态路径（无动态 extra 扩展字段时，按固定字典序直拼 canonicalJson 与落盘行，避免 Object.keys.sort + delete 字典降级 + 二次 JSON.stringify）
+    if (!hasInputExtra && !hasOptionsExtra) {
+      const authBasis = input.authBasis ?? 'policy'
+      const callId = input.callId
+      const capability = input.capability
+      const clientId = input.clientId
+      const decisionId = input.decisionId
+      const entityRef = input.entityRef ?? null
+      const installId = this.installId
+      const originAuditId = options.originAuditId
+      const rawParamsRedacted = input.paramsRedacted
+      const paramsRedacted = rawParamsRedacted ?? {}
+      const paramsJson = rawParamsRedacted === undefined ? '{}' : canonicalJson(rawParamsRedacted)
+      const phase = options.phase
+      const resultCode = options.resultCode
+      const resultState = options.resultState
+      const sessionId = input.sessionId ?? null
+      const tabId = input.tabId ?? null
+      const tier = input.tier
+      const traceId = input.traceId
+
+      let body = `"auditId":${fastJsonString(auditId)},"auditSeq":${seq},"authBasis":${fastJsonString(authBasis)}`
+      if (callId !== undefined) body += `,"callId":${fastJsonNullableString(callId)}`
+      body += `,"capability":${fastJsonString(capability)},"clientId":${fastJsonString(clientId)}`
+      if (decisionId !== undefined) body += `,"decisionId":${fastJsonNullableString(decisionId)}`
+      body += `,"entityRef":${fastJsonNullableString(entityRef)}`
+      if (installId !== undefined) body += `,"installId":${fastJsonString(installId)}`
+      if (originAuditId !== undefined) body += `,"originAuditId":${fastJsonString(originAuditId)}`
+      body += `,"paramsRedacted":${paramsJson},"phase":${fastJsonString(phase)},"prevHash":"${prevHash}","resultCode":${fastJsonNullableString(resultCode)},"resultState":${fastJsonString(resultState)},"sessionId":${fastJsonNullableString(sessionId)},"tabId":${fastJsonNullableString(tabId)},"tier":${fastJsonString(tier)}`
+      if (traceId !== undefined) body += `,"traceId":${fastJsonNullableString(traceId)}`
+      body += `,"ts":${now}`
+
+      const hash = fastSha256Hex(`{${body}}`)
+      const line: AuditLine = {
+        auditId,
+        auditSeq: seq,
+        phase,
+        ...(originAuditId !== undefined ? { originAuditId } : {}),
+        prevHash,
+        hash,
+        ts: now,
+        clientId,
+        capability,
+        tier,
+        sessionId,
+        tabId,
+        entityRef,
+        paramsRedacted,
+        authBasis,
+        resultCode,
+        resultState,
+        ...(traceId !== undefined ? { traceId } : {}),
+        ...(callId !== undefined ? { callId } : {}),
+        ...(decisionId !== undefined ? { decisionId } : {}),
+        ...(installId !== undefined ? { installId } : {}),
+      }
+      return { file, line, serialized: `{${body},"hash":"${hash}"}\n` }
+    }
+
     const base: Record<string, unknown> = {
-      auditId: this.idGenerator(now),
+      auditId,
       auditSeq: seq,
       phase: options.phase,
       ...(options.originAuditId !== undefined ? { originAuditId: options.originAuditId } : {}),
       prevHash,
       ts: now,
-      clientId: options.input.clientId,
-      capability: options.input.capability,
-      tier: options.input.tier,
-      sessionId: options.input.sessionId ?? null,
-      tabId: options.input.tabId ?? null,
-      entityRef: options.input.entityRef ?? null,
-      paramsRedacted: options.input.paramsRedacted ?? {},
-      authBasis: options.input.authBasis ?? 'policy',
+      clientId: input.clientId,
+      capability: input.capability,
+      tier: input.tier,
+      sessionId: input.sessionId ?? null,
+      tabId: input.tabId ?? null,
+      entityRef: input.entityRef ?? null,
+      paramsRedacted: input.paramsRedacted ?? {},
+      authBasis: input.authBasis ?? 'policy',
       resultCode: options.resultCode,
       resultState: options.resultState,
-      ...(options.input.traceId !== undefined ? { traceId: options.input.traceId } : {}),
-      ...(options.input.callId !== undefined ? { callId: options.input.callId } : {}),
-      ...(options.input.decisionId !== undefined ? { decisionId: options.input.decisionId } : {}),
+      ...(input.traceId !== undefined ? { traceId: input.traceId } : {}),
+      ...(input.callId !== undefined ? { callId: input.callId } : {}),
+      ...(input.decisionId !== undefined ? { decisionId: input.decisionId } : {}),
       ...(this.installId !== undefined ? { installId: this.installId } : {}),
       // intent 的 `extra`（如决定终态关联的 originAuditId）与 result 的 extra 同口径展开
-      ...(options.input.extra ?? {}),
+      ...(input.extra ?? {}),
       ...(options.extra ?? {}),
     }
     // 禁止 extra 注入保留字段 hash 污染链哈希计算。
-    delete base.hash
+    if ('hash' in base) delete base.hash
     const hash = hashOf(base)
     const line = { ...base, hash } as AuditLine
     return { file, line, serialized: `${JSON.stringify(line)}\n` }
@@ -901,33 +1105,59 @@ export class AuditLog {
   }
 
   private commitInMemory(line: AuditLine): void {
-    const last = this.recentLines[this.recentLines.length - 1]
+    const end = this.recentBuf.length
+    const activeLen = end - this.recentStart
+    const last = activeLen > 0 ? this.recentBuf[end - 1] : undefined
+
     if (last === undefined || line.auditSeq > last.auditSeq) {
-      this.recentLines.push(line)
+      this.recentBuf.push(line)
     } else if (line.auditSeq === last.auditSeq) {
-      this.recentLines[this.recentLines.length - 1] = line
+      this.recentBuf[end - 1] = line
     } else {
-      let insertAt = this.recentLines.length - 1
-      while (insertAt > 0 && this.recentLines[insertAt - 1]!.auditSeq > line.auditSeq) {
+      let insertAt = end - 1
+      while (insertAt > this.recentStart && this.recentBuf[insertAt - 1]!.auditSeq > line.auditSeq) {
         insertAt -= 1
       }
-      if (insertAt > 0 && this.recentLines[insertAt - 1]!.auditSeq === line.auditSeq) {
-        this.recentLines[insertAt - 1] = line
-      } else if (this.recentLines[insertAt]?.auditSeq === line.auditSeq) {
-        this.recentLines[insertAt] = line
+      if (insertAt > this.recentStart && this.recentBuf[insertAt - 1]!.auditSeq === line.auditSeq) {
+        this.recentBuf[insertAt - 1] = line
+      } else if (this.recentBuf[insertAt]?.auditSeq === line.auditSeq) {
+        this.recentBuf[insertAt] = line
       } else {
-        this.recentLines.splice(insertAt, 0, line)
+        this.recentBuf.splice(insertAt, 0, line)
       }
     }
-    if (this.recentLines.length > RECENT_RING_CAPACITY) {
-      this.recentLines.shift()
+
+    if (this.recentBuf.length - this.recentStart > RECENT_RING_CAPACITY) {
+      this.recentBuf[this.recentStart] = undefined as unknown as AuditLine
+      this.recentStart += 1
       this.recentComplete = false
+      if (this.recentStart >= RECENT_RING_CAPACITY) {
+        this.recentBuf = this.recentBuf.slice(this.recentStart)
+        this.recentStart = 0
+      }
     }
+
     if (this.inFlightIntentSyncs > 0) {
       this.deferredListenerLines.push(line)
       return
     }
-    this.notifyListeners(line)
+    if (this.listeners.size > 0) {
+      this.notifyListeners(line)
+    }
+  }
+
+  private runTrackedFlush(
+    batch: Array<{
+      input: AuditRecordInput
+      ts: number
+      resolve: (line: AuditLine) => void
+      reject: (error: unknown) => void
+    }>,
+  ): Promise<void> {
+    this.intentFlushActive = true
+    return this.flushIntentBatch(batch).finally(() => {
+      this.intentFlushActive = false
+    })
   }
 
   private async flushIntentBatch(
@@ -947,6 +1177,70 @@ export class AuditLog {
           item.reject(error)
         }
       }
+      return
+    }
+
+    // 单条 intent 快速通道（免除分组与数组映射开销）
+    if (batch.length === 1) {
+      const entry = batch[0]!
+      if (this.closed) {
+        entry.reject(this.closedError('intent'))
+        return
+      }
+      const candidate = `audit-${auditMonthKey(entry.ts)}.jsonl`
+      const targetFile = this.lastFile !== null && candidate < this.lastFile ? this.lastFile : candidate
+      const prevSeq = this.seq
+      const prevHash = this.headHash
+      const prevFile = this.lastFile
+      const nextSeq = prevSeq + 1
+      const built = this.buildLine(
+        { phase: 'intent', input: entry.input, resultCode: null, resultState: 'intent' },
+        nextSeq,
+        prevHash,
+        entry.ts,
+        targetFile,
+      )
+      let pendingSync: Promise<void>
+      try {
+        pendingSync = appendLinesDurably(this.resolveFilePath(targetFile), [built.serialized])
+        this.seq = nextSeq
+        this.headHash = built.line.hash
+        this.lastFile = targetFile
+      } catch (error) {
+        this.seq = prevSeq
+        this.headHash = prevHash
+        this.lastFile = prevFile
+        entry.reject(
+          new GinkoError('STAGE_UNAVAILABLE', '审计写入失败（已拒绝执行 / 需标记 result_unknown）', {
+            reason: 'audit_write_failed',
+            phase: 'intent',
+            cause: error instanceof Error ? error.message : String(error),
+          }),
+        )
+        return
+      }
+      this.inFlightIntentSyncs += 1
+      try {
+        await pendingSync
+      } catch (error) {
+        this.inFlightIntentSyncs -= 1
+        this.recentBuf = []
+        this.recentStart = 0
+        this.recentComplete = false
+        this.flushDeferredListeners()
+        entry.reject(
+          new GinkoError('STAGE_UNAVAILABLE', '审计写入失败（已拒绝执行 / 需标记 result_unknown）', {
+            reason: 'audit_write_failed',
+            phase: 'intent',
+            cause: error instanceof Error ? error.message : String(error),
+          }),
+        )
+        return
+      }
+      this.inFlightIntentSyncs -= 1
+      this.commitInMemory(built.line)
+      entry.resolve(built.line)
+      this.flushDeferredListeners()
       return
     }
     // 先按月度目标文件顺序分组，但不预先固化 auditSeq/prevHash；
@@ -1004,7 +1298,7 @@ export class AuditLog {
         // appendLinesDurably 的同步写页缓存段在返回 Promise 前完成；先行推进链头，
         // 保证并发同步 appendResult 写入同一文件时顺序与哈希链严格一致。
         pendingSync = appendLinesDurably(
-          join(this.dir, targetFile),
+          this.resolveFilePath(targetFile),
           builtItems.map((item) => item.serialized),
         )
         this.seq = lastItem.line.auditSeq
@@ -1031,7 +1325,8 @@ export class AuditLog {
         this.inFlightIntentSyncs -= 1
         // 严守 I19：fdatasync 失败时拒绝全部等待中的 intent，绝不放行任何动作；
         // 清空内存尾部缓存避免链头已前移但 recentLines 缺口导致后续 readRecent/readPage 返回陈旧视图。
-        this.recentLines = []
+        this.recentBuf = []
+        this.recentStart = 0
         this.recentComplete = false
         this.flushDeferredListeners()
         const wrapped = new GinkoError('STAGE_UNAVAILABLE', '审计写入失败（已拒绝执行 / 需标记 result_unknown）', {
@@ -1067,7 +1362,7 @@ export class AuditLog {
     const seq = this.seq + 1
     const { file, line, serialized } = this.buildLine(options, seq, this.headHash)
     try {
-      this.writer.appendLine(join(this.dir, file), serialized, {
+      this.writer.appendLine(this.resolveFilePath(file), serialized, {
         sync: options.phase === 'intent',
       })
     } catch (error) {

@@ -20,8 +20,14 @@ import { sanitizeFaviconDataUrl } from '../favicon'
 import { newId } from '../ids'
 import { BOOKMARK_MAX_NESTING } from '../limits'
 import type { BookmarkRecord } from '../store/types'
-import { isAllowedNavigationUrl, normalizeUrlForCompare, tryNormalizeOrigin } from '../url'
+import { isAllowedNavigationUrl, normalizeUrlForCompare, tryFastCanonicalHttpUrl, tryNormalizeOrigin } from '../url'
 import { chromeTimeToUnixMs } from './history'
+
+/**
+ * 记录已由 `parseChromeBookmarksJson` 单趟验证为 `normalizeUrlForCompare(entry.url) === entry.url`
+ * 的前 N 项前缀长度，供紧随其后的 `planBookmarkTreeImport` / `planBookmarkImport` 免除二次全串扫描。
+ */
+const VERIFIED_CANONICAL_PREFIX = new WeakMap<readonly ParsedBookmarkEntry[], number>()
 
 /** 解析后的单条书签（无 id / sessionId / position，落库前由 planBookmarkImport 补全）。 */
 export type ParsedBookmarkEntry = {
@@ -81,6 +87,8 @@ const HTML_ENTITY_PATTERN = /&(#x[0-9a-fA-F]+|#[0-9]+|[a-zA-Z][a-zA-Z0-9]*);/g
  * 单趟替换，因此 `&amp;lt;` 只解成 `&lt;`（不会二次解码）。
  */
 function decodeHtmlEntities(raw: string): string {
+  const amp = raw.indexOf('&')
+  if (amp < 0 || raw.indexOf(';', amp + 2) < 0) return raw
   return raw.replace(HTML_ENTITY_PATTERN, (match: string, body: string): string => {
     if (body.startsWith('#')) {
       const isHex = body.startsWith('#x') || body.startsWith('#X')
@@ -94,9 +102,49 @@ function decodeHtmlEntities(raw: string): string {
   })
 }
 
-/** 解实体 + 按 HTML 渲染语义压缩空白（标签间换行 / 缩进不算标题内容）。 */
+/** 解实体 + 按 HTML 渲染语义压缩空白（标签间换行 / 缩进不算标题内容）。单趟快速路径同时检测实体与多空白。 */
 function normalizeText(raw: string): string {
-  return decodeHtmlEntities(raw).replace(/\s+/g, ' ').trim()
+  const rawLen = raw.length
+  if (rawLen === 0) return ''
+
+  let seenAmp = false
+  let maybeEntity = false
+  let needsCollapse = false
+  let prevSpace = true
+  for (let i = 0; i < rawLen; i += 1) {
+    const c = raw.charCodeAt(i)
+    if (c > 32 && c < 127) {
+      if (c === 38) seenAmp = true
+      else if (c === 59 && seenAmp) maybeEntity = true
+      prevSpace = false
+    } else if (c === 32) {
+      if (prevSpace) {
+        needsCollapse = true
+      }
+      prevSpace = true
+    } else if (
+      c <= 32 ||
+      c === 0x00a0 ||
+      (c >= 0x1680 &&
+        (c === 0x1680 ||
+          (c >= 0x2000 && c <= 0x200a) ||
+          c === 0x2028 ||
+          c === 0x2029 ||
+          c === 0x202f ||
+          c === 0x205f ||
+          c === 0x3000 ||
+          c === 0xfeff))
+    ) {
+      needsCollapse = true
+      prevSpace = true
+    } else {
+      prevSpace = false
+    }
+  }
+
+  if (!maybeEntity && !needsCollapse && !prevSpace) return raw
+  const decoded = maybeEntity ? decodeHtmlEntities(raw) : raw
+  return decoded.replace(/\s+/g, ' ').trim()
 }
 
 // ── 极简 HTML 标签扫描（只够 Netscape 书签格式使用） ─────────────────────
@@ -214,6 +262,7 @@ export function parseChromeBookmarksHtml(html: string): ParsedBookmarks {
   const rootStack: Array<import('../store/types').BookmarkRoot> = []
   let pendingRoot: import('../store/types').BookmarkRoot | null = null
   let depthOverflowReported = false
+  let allUrlsAlreadyCanonical = true
 
   const finalizeAnchor = (rawText: string): void => {
     const anchor = pendingAnchor
@@ -226,10 +275,16 @@ export function parseChromeBookmarksHtml(html: string): ParsedBookmarks {
       pushError('书签缺少 HREF 属性，已跳过', title === '' ? undefined : truncateForContext(title))
       return
     }
-    if (!isAllowedNavigationUrl(href)) {
-      // 非 http(s)（javascript: / chrome: / file: / place: 等）属于预期内忽略，不算错误。
-      ignoredCount += 1
-      return
+    const fastCanonical = tryFastCanonicalHttpUrl(href)
+    if (fastCanonical === null) {
+      if (!isAllowedNavigationUrl(href)) {
+        // 非 http(s)（javascript: / chrome: / file: / place: 等）属于预期内忽略，不算错误。
+        ignoredCount += 1
+        return
+      }
+      allUrlsAlreadyCanonical = false
+    } else if (fastCanonical !== href) {
+      allUrlsAlreadyCanonical = false
     }
     entries.push({
       url: href,
@@ -384,6 +439,9 @@ export function parseChromeBookmarksHtml(html: string): ParsedBookmarks {
   if (dlDepth > 0) {
     pushError('书签 HTML 存在未闭合的 <DL> 标签（已按容错处理，已解析条目仍然有效）')
   }
+  if (allUrlsAlreadyCanonical && entries.length > 0) {
+    VERIFIED_CANONICAL_PREFIX.set(entries, entries.length)
+  }
   return { entries, ignoredCount, errors }
 }
 
@@ -400,21 +458,39 @@ function isJsonRecord(value: unknown): value is JsonRecord {
 
 /** `date_added`：Chrome 以「1601 起的微秒」字符串（老版本可能是 number）记录。 */
 function parseChromeDateAdded(value: unknown): number | null {
-  let micros: number | bigint
-  if (typeof value === 'bigint') {
-    micros = value
-  } else if (typeof value === 'number') {
-    micros = value
-  } else if (typeof value === 'string') {
-    const text = value.trim()
-    // 正常值 17 位左右，超长数字串直接判非法（防御畸形输入拖慢 BigInt 解析）。
-    if (!/^\d+$/.test(text) || text.length > 20) return null
-    micros = BigInt(text)
-  } else {
-    return null
+  if (typeof value === 'string') {
+    const rawLen = value.length
+    if (rawLen === 0) return null
+    const text = value.charCodeAt(0) > 32 && value.charCodeAt(rawLen - 1) > 32 ? value : value.trim()
+    const len = text.length
+    if (len <= 3 || len > 20) return null
+    if (len <= 18) {
+      const msEnd = len - 3
+      let chromeMs = 0
+      for (let i = 0; i < msEnd; i += 1) {
+        const d = text.charCodeAt(i) - 48
+        if (d < 0 || d > 9) return null
+        chromeMs = chromeMs * 10 + d
+      }
+      for (let i = msEnd; i < len; i += 1) {
+        const d = text.charCodeAt(i) - 48
+        if (d < 0 || d > 9) return null
+      }
+      const unixMs = chromeMs - 11_644_473_600_000
+      return unixMs > 0 && Number.isSafeInteger(unixMs) ? unixMs : null
+    }
+    for (let i = 0; i < len; i += 1) {
+      const d = text.charCodeAt(i) - 48
+      if (d < 0 || d > 9) return null
+    }
+    const millis = chromeTimeToUnixMs(BigInt(text))
+    return millis > 0 ? millis : null
   }
-  const millis = chromeTimeToUnixMs(micros)
-  return millis > 0 ? millis : null
+  if (typeof value === 'number' || typeof value === 'bigint') {
+    const millis = chromeTimeToUnixMs(value)
+    return millis > 0 ? millis : null
+  }
+  return null
 }
 
 function rootForChromeKey(key: string): import('../store/types').BookmarkRoot {
@@ -449,6 +525,7 @@ export function parseChromeBookmarksJson(json: string | unknown): ParsedBookmark
   const errors: ParsedBookmarkError[] = []
   let ignoredCount = 0
   let depthOverflowReported = false
+  let allUrlsAlreadyCanonical = true
 
   const pushError = (message: string, context?: string): void => {
     errors.push(context === undefined ? { message } : { message, context })
@@ -474,21 +551,31 @@ export function parseChromeBookmarksJson(json: string | unknown): ParsedBookmark
   }
 
   const walkVisited = new WeakSet<object>()
+  const indexStack: number[] = []
+
+  const formatContext = (rootContext: string, extraIndex?: number): string => {
+    let ctx = rootContext
+    for (let i = 0; i < indexStack.length; i += 1) {
+      ctx += `.children[${indexStack[i]!}]`
+    }
+    if (extraIndex !== undefined) ctx += `.children[${extraIndex}]`
+    return ctx
+  }
 
   const walkNode = (
     node: JsonRecord,
     parentPath: string[],
-    context: string,
+    rootContext: string,
     isRoot: boolean,
     root: import('../store/types').BookmarkRoot,
     depth: number,
   ): void => {
-    if (walkVisited.has(node)) return
-    walkVisited.add(node)
     const type = typeof node.type === 'string' ? node.type : ''
     const children = Array.isArray(node.children) ? node.children : null
     const looksLikeFolder = type === 'folder' || (type !== 'url' && children !== null)
     if (looksLikeFolder) {
+      if (walkVisited.has(node)) return
+      walkVisited.add(node)
       const rawName = typeof node.name === 'string' ? normalizeText(node.name) : ''
       const nextDepth = isRoot ? depth : depth + 1
       const folderPath = isRoot || rawName === '' ? parentPath : [...parentPath, rawName]
@@ -501,31 +588,46 @@ export function parseChromeBookmarksJson(json: string | unknown): ParsedBookmark
         return
       }
       if (children === null) return
-      children.forEach((child, index) => {
-        const childContext = `${context}.children[${index}]`
+      for (let index = 0; index < children.length; index += 1) {
+        const child = children[index]
         if (!isJsonRecord(child)) {
-          pushError('书签节点不是对象，已跳过', childContext)
-          return
+          pushError('书签节点不是对象，已跳过', formatContext(rootContext, index))
+          continue
         }
-        walkNode(child, folderPath, childContext, false, root, nextDepth)
-      })
+        indexStack.push(index)
+        walkNode(child, folderPath, rootContext, false, root, nextDepth)
+        indexStack.pop()
+      }
       return
     }
 
-    const url = typeof node.url === 'string' ? node.url.trim() : ''
+    const rawUrl = typeof node.url === 'string' ? node.url : ''
+    const url =
+      rawUrl.length > 0 && (rawUrl.charCodeAt(0) <= 32 || rawUrl.charCodeAt(rawUrl.length - 1) <= 32)
+        ? rawUrl.trim()
+        : rawUrl
     const title = typeof node.name === 'string' ? normalizeText(node.name) : ''
     if (url === '') {
       if (type === 'url') {
         ignoredCount += 1
-        pushError('url 节点缺少 url 字段，已跳过', title === '' ? context : truncateForContext(title))
+        pushError(
+          'url 节点缺少 url 字段，已跳过',
+          title === '' ? formatContext(rootContext) : truncateForContext(title),
+        )
       } else {
-        pushError('无法识别的书签节点（既无 url 也无 children），已跳过', context)
+        pushError('无法识别的书签节点（既无 url 也无 children），已跳过', formatContext(rootContext))
       }
       return
     }
-    if (!isAllowedNavigationUrl(url)) {
-      ignoredCount += 1
-      return
+    const fastCanonical = tryFastCanonicalHttpUrl(url)
+    if (fastCanonical === null) {
+      if (!isAllowedNavigationUrl(url)) {
+        ignoredCount += 1
+        return
+      }
+      allUrlsAlreadyCanonical = false
+    } else if (fastCanonical !== url) {
+      allUrlsAlreadyCanonical = false
     }
     entries.push({
       url,
@@ -567,6 +669,9 @@ export function parseChromeBookmarksJson(json: string | unknown): ParsedBookmark
     pushError('未找到 roots 结构，也没有可解析的书签节点', '$')
   }
 
+  if (allUrlsAlreadyCanonical && entries.length > 0) {
+    VERIFIED_CANONICAL_PREFIX.set(entries, entries.length)
+  }
   return { entries, ignoredCount, errors }
 }
 
@@ -687,46 +792,146 @@ export function planBookmarkTreeImport(options: BookmarkTreeImportPlanOptions): 
   const generateId = options.idGenerator ?? defaultBookmarkIdGenerator
   const existing = options.existingNodes ?? []
 
-  const folderKey = (root: string, path: readonly string[]): string => `${root}\u0000${path.join('\u0000')}`
-  const urlKey = (root: string, path: readonly string[], url: string): string =>
-    `${root}\u0000${path.join('\u0000')}\u0000${normalizeUrlForCompare(url)}`
+  type FolderSlot = {
+    id: string
+    nextPos: number
+    smallUrls: string[] | null
+    urlSet: Set<string> | null
+  }
 
-  const folderIds = new Map<string, string>()
-  const existingUrls = new Set<string>()
-  const nextPosition = new Map<string, number>()
+  const SMALL_URL_CAP = 48
+  const folderKey = (root: string, path: readonly string[]): string =>
+    path.length === 0 ? `${root}\x00` : `${root}\x00${path.join('\x00')}`
+
+  const makeSlot = (id = ''): FolderSlot => ({ id, nextPos: 0, smallUrls: null, urlSet: null })
+  const toolbarRootSlot: FolderSlot = makeSlot('')
+  const otherRootSlot: FolderSlot = makeSlot('')
+  const folderSlots = new Map<string, FolderSlot>([
+    ['toolbar\x00', toolbarRootSlot],
+    ['other\x00', otherRootSlot],
+  ])
+
+  const addSlotUrl = (slot: FolderSlot, normalizedUrl: string): boolean => {
+    const set = slot.urlSet
+    if (set !== null) {
+      const prevSize = set.size
+      set.add(normalizedUrl)
+      return set.size !== prevSize
+    }
+    const list = slot.smallUrls
+    if (list === null) {
+      slot.smallUrls = [normalizedUrl]
+      return true
+    }
+    const nLen = list.length
+    const uLen = normalizedUrl.length
+    const lastCh = uLen > 0 ? normalizedUrl.charCodeAt(uLen - 1) : -1
+    for (let i = 0; i < nLen; i += 1) {
+      const item = list[i]!
+      if (item.length === uLen && (uLen === 0 || item.charCodeAt(uLen - 1) === lastCh) && item === normalizedUrl) {
+        return false
+      }
+    }
+    if (nLen < SMALL_URL_CAP) {
+      list.push(normalizedUrl)
+    } else {
+      const upgraded = new Set<string>(list)
+      upgraded.add(normalizedUrl)
+      slot.urlSet = upgraded
+      slot.smallUrls = null
+    }
+    return true
+  }
+
+  const getOrCreateSlot = (key: string, id = ''): FolderSlot => {
+    let slot = folderSlots.get(key)
+    if (slot === undefined) {
+      slot = makeSlot(id)
+      folderSlots.set(key, slot)
+    } else if (id !== '' && slot.id === '') {
+      slot.id = id
+    }
+    return slot
+  }
+
   const nodes: import('../store/types').NewBookmarkNode[] = []
   const faviconsByOrigin = new Map<string, string>()
   let duplicateCount = 0
+  let folderCount = 0
+  let urlCount = 0
 
-  const existingById = new Map(existing.map((node) => [node.id, node]))
-  for (const node of existing) {
-    const path = pathOfNode(node, existingById).map((item) => item.title)
-    const parentPath = node.kind === 'folder' ? path.slice(0, -1) : path
-    const parentKey = `${node.root}\u0000${parentPath.join('\u0000')}`
-    nextPosition.set(parentKey, Math.max(nextPosition.get(parentKey) ?? 0, node.position + 1))
-    if (node.kind === 'folder') {
-      folderIds.set(folderKey(node.root, path), node.id)
-    } else if (node.url !== null) {
-      existingUrls.add(urlKey(node.root, path, node.url))
+  if (existing.length > 0) {
+    const existingById = new Map<string, import('../store/types').BookmarkNode>()
+    for (let i = 0; i < existing.length; i += 1) {
+      const n = existing[i]!
+      if (n.kind === 'folder') existingById.set(n.id, n)
+    }
+    const existingFolderPathCache = new Map<string, string[]>()
+    const existingSlotByNodeId = new Map<string, FolderSlot>()
+
+    const getExistingFolderPath = (folderId: string): string[] => {
+      if (folderId === '') return []
+      const hit = existingFolderPathCache.get(folderId)
+      if (hit !== undefined) return hit
+      const folderNode = existingById.get(folderId)
+      if (folderNode === undefined) return []
+      const titles = pathOfNode(folderNode, existingById)
+      existingFolderPathCache.set(folderId, titles)
+      return titles
+    }
+
+    const resolveParentSlot = (root: import('../store/types').BookmarkRoot, parentId: string): FolderSlot => {
+      if (parentId === '') return root === 'other' ? otherRootSlot : toolbarRootSlot
+      const cached = existingSlotByNodeId.get(parentId)
+      if (cached !== undefined) return cached
+      const parentPath = getExistingFolderPath(parentId)
+      const slot = getOrCreateSlot(folderKey(root, parentPath), parentId)
+      existingSlotByNodeId.set(parentId, slot)
+      return slot
+    }
+
+    for (let i = 0; i < existing.length; i += 1) {
+      const node = existing[i]!
+      const parentSlot = resolveParentSlot(node.root, node.parentId)
+      if (node.position + 1 > parentSlot.nextPos) parentSlot.nextPos = node.position + 1
+      if (node.kind === 'folder') {
+        const selfPath = getExistingFolderPath(node.id)
+        const selfSlot = getOrCreateSlot(folderKey(node.root, selfPath), node.id)
+        existingSlotByNodeId.set(node.id, selfSlot)
+      } else if (node.url !== null) {
+        addSlotUrl(parentSlot, tryFastCanonicalHttpUrl(node.url) ?? normalizeUrlForCompare(node.url))
+      }
     }
   }
 
-  const ensureFolder = (root: import('../store/types').BookmarkRoot, path: readonly string[]): string => {
-    const key = folderKey(root, path)
-    const existingId = folderIds.get(key)
-    if (existingId !== undefined) return existingId
+  const folderRefCache = new WeakMap<readonly string[], { toolbar?: FolderSlot; other?: FolderSlot }>()
+
+  const ensureFolderSlot = (
+    root: import('../store/types').BookmarkRoot,
+    path: readonly string[],
+    key: string,
+  ): FolderSlot => {
+    const existingSlot = folderSlots.get(key)
+    if (existingSlot !== undefined && existingSlot.id !== '') return existingSlot
     const parentPath = path.slice(0, -1)
-    const parentId = parentPath.length === 0 ? '' : ensureFolder(root, parentPath)
-    const parentKey = `${root}\u0000${parentPath.join('\u0000')}`
-    const position = nextPosition.get(parentKey) ?? 0
-    nextPosition.set(parentKey, position + 1)
+    const parentSlot =
+      parentPath.length === 0
+        ? root === 'other'
+          ? otherRootSlot
+          : toolbarRootSlot
+        : ensureFolderSlot(root, parentPath, folderKey(root, parentPath))
+    const position = parentSlot.nextPos
+    parentSlot.nextPos = position + 1
     const id = generateId(now)
-    folderIds.set(key, id)
+    const slot = existingSlot ?? makeSlot(id)
+    slot.id = id
+    if (existingSlot === undefined) folderSlots.set(key, slot)
+    folderCount += 1
     nodes.push({
       id,
       scope,
       sessionId,
-      parentId,
+      parentId: parentSlot.id,
       root,
       kind: 'folder',
       title: path[path.length - 1] ?? '',
@@ -735,10 +940,41 @@ export function planBookmarkTreeImport(options: BookmarkTreeImportPlanOptions): 
       createdAt: now,
       updatedAt: now,
     })
-    return id
+    return slot
   }
 
-  for (const entry of parsed.entries) {
+  let lastFolderPath: readonly string[] | null = null
+  let lastRoot: import('../store/types').BookmarkRoot | null = null
+  let lastSlot: FolderSlot = toolbarRootSlot
+
+  const resolveEntryFolderSlot = (
+    root: import('../store/types').BookmarkRoot,
+    folderPath: readonly string[],
+  ): FolderSlot => {
+    if (folderPath.length === 0) return root === 'other' ? otherRootSlot : toolbarRootSlot
+    if (folderPath === lastFolderPath && root === lastRoot) return lastSlot
+    let byRoot = folderRefCache.get(folderPath)
+    let slot = byRoot?.[root]
+    if (slot === undefined) {
+      const key = folderKey(root, folderPath)
+      slot = ensureFolderSlot(root, folderPath, key)
+      if (byRoot === undefined) {
+        byRoot = {}
+        folderRefCache.set(folderPath, byRoot)
+      }
+      byRoot[root] = slot
+    }
+    lastFolderPath = folderPath
+    lastRoot = root
+    lastSlot = slot
+    return slot
+  }
+
+  const parsedEntries = parsed.entries
+  const verifiedPrefix = VERIFIED_CANONICAL_PREFIX.get(parsedEntries) ?? 0
+
+  for (let i = 0; i < parsedEntries.length; i += 1) {
+    const entry = parsedEntries[i]!
     if (entry.iconDataUrl !== undefined) {
       const origin = tryNormalizeOrigin(entry.url)
       if (origin !== null && !faviconsByOrigin.has(origin)) {
@@ -748,23 +984,22 @@ export function planBookmarkTreeImport(options: BookmarkTreeImportPlanOptions): 
     const sourceRoot = entry.root ?? (isOtherRootName(entry.folderPath[0]) ? 'other' : 'toolbar')
     const folderPath =
       sourceRoot === 'other' && isOtherRootName(entry.folderPath[0]) ? entry.folderPath.slice(1) : entry.folderPath
-    const root = sourceRoot
-    const parentId = folderPath.length === 0 ? '' : ensureFolder(root, folderPath)
-    const key = urlKey(root, folderPath, entry.url)
-    if (existingUrls.has(key)) {
+    const slot = resolveEntryFolderSlot(sourceRoot, folderPath)
+    const normalizedUrl =
+      i < verifiedPrefix ? entry.url : (tryFastCanonicalHttpUrl(entry.url) ?? normalizeUrlForCompare(entry.url))
+    if (!addSlotUrl(slot, normalizedUrl)) {
       duplicateCount += 1
       continue
     }
-    existingUrls.add(key)
-    const parentKey = `${root}\u0000${folderPath.join('\u0000')}`
-    const position = nextPosition.get(parentKey) ?? 0
-    nextPosition.set(parentKey, position + 1)
+    const position = slot.nextPos
+    slot.nextPos = position + 1
+    urlCount += 1
     nodes.push({
       id: generateId(now),
       scope,
       sessionId,
-      parentId,
-      root,
+      parentId: slot.id,
+      root: sourceRoot,
       kind: 'url',
       title: entry.title,
       url: entry.url,
@@ -778,8 +1013,8 @@ export function planBookmarkTreeImport(options: BookmarkTreeImportPlanOptions): 
     nodes,
     duplicates: duplicateCount,
     errorCount: parsed.errors.length,
-    folderCount: nodes.filter((node) => node.kind === 'folder').length,
-    urlCount: nodes.filter((node) => node.kind === 'url').length,
+    folderCount,
+    urlCount,
     favicons: [...faviconsByOrigin.entries()].map(([origin, dataUrl]) => ({ origin, dataUrl })),
   }
 }
@@ -788,14 +1023,15 @@ export function planBookmarkTreeImport(options: BookmarkTreeImportPlanOptions): 
 function pathOfNode(
   node: import('../store/types').BookmarkNode,
   byId: ReadonlyMap<string, import('../store/types').BookmarkNode>,
-): Array<{ title: string }> {
-  const path: Array<{ title: string }> = []
+): string[] {
+  const path: string[] = []
   let current: import('../store/types').BookmarkNode | undefined = node
   const seen = new Set<string>()
   while (current !== undefined && !seen.has(current.id)) {
     seen.add(current.id)
-    path.unshift({ title: current.kind === 'folder' ? current.title : '' })
+    if (current.kind === 'folder' && current.title !== '') path.push(current.title)
     current = current.parentId === '' ? undefined : byId.get(current.parentId)
   }
-  return path.filter((item) => item.title !== '')
+  path.reverse()
+  return path
 }

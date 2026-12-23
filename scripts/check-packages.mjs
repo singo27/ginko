@@ -48,14 +48,14 @@ function checkTreeNoSymlinks(dir, relPrefix) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const full = join(dir, entry.name)
     const rel = `${relPrefix}/${entry.name}`
-    const st = lstatSync(full)
-    if (st.isSymbolicLink()) {
+    const kind = entry.isSymbolicLink() || entry.isDirectory() || entry.isFile() ? entry : lstatSync(full)
+    if (kind.isSymbolicLink()) {
       fail(`${rel}：官方插件源码禁止包含符号链接`)
       continue
     }
-    if (st.isDirectory()) {
+    if (kind.isDirectory()) {
       checkTreeNoSymlinks(full, rel)
-    } else if (!st.isFile()) {
+    } else if (!kind.isFile()) {
       fail(`${rel}：官方插件源码只允许普通文件与目录`)
     }
   }

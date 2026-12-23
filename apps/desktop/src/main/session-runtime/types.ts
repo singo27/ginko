@@ -131,6 +131,9 @@ export type SessionTabRuntimeDeps = {
   onTabOriginChanged?: (webContentsId: number, nextOrigin: string) => void
   /** 标签底层 WebContents 关闭或休眠销毁通知（释放控制台与网络观测缓冲）。 */
   onTabWebContentsDisposed?: (webContentsId: number, tabId: string) => void
+  /** 标签登记 / 移除钩子（维护跨身份 O(1) tabId -> runtime 全局反查索引）。 */
+  onTabRegistered?: (tabId: string) => void
+  onTabUnregistered?: (tabId: string) => void
 }
 
 export type PersistedTabState = {

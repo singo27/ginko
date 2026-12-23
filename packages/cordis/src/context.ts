@@ -4,7 +4,7 @@
  * MIT License. Vendored from cordisjs/cordis 4.x; see ../UPSTREAM.md.
  */
 
-import type { Dict } from './shim'
+import { defineProperty, type Dict } from './shim'
 import { EventsService } from './events'
 import { LoggerService } from './logger'
 import { ReflectService } from './reflect'
@@ -84,6 +84,7 @@ export class Context {
 
   /** Create the root context and install the built-in services. */
   constructor() {
+    defineProperty(this, symbols.original, this)
     this[symbols.isolate] = Object.create(null)
     this[symbols.intercept] = Object.create(null)
     const self = new Proxy<this>(this, ReflectService.handler)

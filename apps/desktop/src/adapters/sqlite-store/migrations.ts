@@ -185,7 +185,8 @@ export function ensureSchema(core: SqliteStoreCore): void {
   const pending = [...core.migrations]
     .sort((left, right) => left.version - right.version)
     .filter((migration) => migration.version > current)
-  for (const migration of pending) {
+
+  const applyOneMigration = (migration: SchemaMigration): void => {
     assertSafeVersion(migration.version)
     if (core.destructiveCheck(core.currentSchemaVersion, migration.version)) {
       backupBeforeDestructiveMigration(core, core.currentSchemaVersion, migration.version)
@@ -207,8 +208,33 @@ export function ensureSchema(core: SqliteStoreCore): void {
     core.currentSchemaVersion = migration.version
     core.onMigration?.({ from: current, to: migration.version })
   }
+
+  // 全新空库（current === 0）无既有数据需 checkpoint 备份时，合并为单次外层事务落盘（内层自动走 SAVEPOINT），避免 11 次独立 WAL 提交。
+  if (current === 0 && pending.length > 1) {
+    let probeVersion = 0
+    let anyDestructive = false
+    for (const migration of pending) {
+      if (core.destructiveCheck(probeVersion, migration.version)) {
+        anyDestructive = true
+        break
+      }
+      probeVersion = migration.version
+    }
+    if (!anyDestructive) {
+      core.transaction(() => {
+        for (const migration of pending) applyOneMigration(migration)
+      })
+    } else {
+      for (const migration of pending) applyOneMigration(migration)
+    }
+  } else {
+    for (const migration of pending) applyOneMigration(migration)
+  }
+
   reconcileAddedColumns(core)
-  reconcileLegacyCapabilityIds(core)
+  if (current > 0) {
+    reconcileLegacyCapabilityIds(core)
+  }
   core.statementCache.clear()
 }
 

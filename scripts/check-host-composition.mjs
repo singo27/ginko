@@ -12,7 +12,7 @@
  * 用法：node scripts/check-host-composition.mjs
  * 退出码：0 通过；1 任一不一致或解析异常。
  */
-import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs'
+import { readFileSync, readdirSync, existsSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -91,14 +91,36 @@ function listDirOrEmpty(dir) {
 
 function walkTs(dir, out = []) {
   if (!existsSync(dir)) return out
-  for (const name of readdirSync(dir)) {
-    const full = join(dir, name)
-    const st = statSync(full)
-    if (st.isDirectory()) walkTs(full, out)
-    else if (name.endsWith('.ts')) out.push(full)
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name)
+    if (entry.isDirectory()) walkTs(full, out)
+    else if (entry.isFile() && entry.name.endsWith('.ts')) out.push(full)
   }
   return out
 }
+
+const tsSourceCache = new Map()
+function readTsCached(absFile) {
+  let cached = tsSourceCache.get(absFile)
+  if (cached === undefined) {
+    cached = readFileSync(absFile, 'utf8')
+    tsSourceCache.set(absFile, cached)
+  }
+  return cached
+}
+
+function countLines(text) {
+  let lines = 1
+  for (let i = 0; i < text.length; i += 1) {
+    if (text.charCodeAt(i) === 10) lines += 1
+  }
+  return lines
+}
+
+const desktopSrcFiles = walkTs(join(ROOT, 'apps/desktop/src'))
+const mainPrefix = `${join(ROOT, MAIN_SRC)}/`
+const bedrockPrefix = `${join(ROOT, 'apps/desktop/src/main/bedrock')}/`
+const pluginsPrefix = `${join(ROOT, 'apps/desktop/src/main/plugins')}/`
 
 // ---- 1. 已声明事件 ----
 const eventsSource = read(EVENTS_FILE)
@@ -109,8 +131,10 @@ if (declared.size < 15) fail(EVENTS_FILE, `解到 ${declared.size} 个事件（�
 
 // ---- 2. 代码使用点必须已声明或属 IPC 白名单 ----
 const used = new Set()
-for (const file of walkTs(join(ROOT, MAIN_SRC))) {
-  const source = readFileSync(file, 'utf8')
+for (const file of desktopSrcFiles) {
+  if (!file.startsWith(mainPrefix)) continue
+  const source = readTsCached(file)
+  if (!source.includes("'ginko:")) continue
   for (const match of source.matchAll(/\b(?:emit|serial|parallel|bail|waterfall|on|once)\(\s*'(ginko:[^']+)'/g)) {
     used.add(match[1])
     const name = match[1]
@@ -159,14 +183,15 @@ for (const docEvent of docEvents) {
 }
 
 // ---- 4. 行数门禁 ----
-function checkLineBudget(dirRel, maxLines) {
-  for (const file of walkTs(join(ROOT, dirRel))) {
-    const lines = readFileSync(file, 'utf8').split('\n').length
+function checkLineBudget(prefix, maxLines) {
+  for (const file of desktopSrcFiles) {
+    if (!file.startsWith(prefix)) continue
+    const lines = countLines(readTsCached(file))
     if (lines > maxLines) errors.push(`文件超行数上限：${relative(ROOT, file)} ${lines} > ${maxLines}`)
   }
 }
-checkLineBudget('apps/desktop/src/main/bedrock', BEDROCK_MAX_LINES)
-checkLineBudget('apps/desktop/src/main/plugins', PLUGIN_MAX_LINES)
+checkLineBudget(bedrockPrefix, BEDROCK_MAX_LINES)
+checkLineBudget(pluginsPrefix, PLUGIN_MAX_LINES)
 
 function relative(from, abs) {
   return abs.startsWith(from + '/') ? abs.slice(from.length + 1) : abs
@@ -182,13 +207,14 @@ function relative(from, abs) {
 const I1_FROM_PARTITION_EXEMPT_FILES = new Set(['apps/desktop/src/adapters/electron/plugin-protocol.ts'])
 
 let fromPartitionHits = 0
-for (const dirRel of [
-  'apps/desktop/src',
-  ...listDirOrEmpty(join(ROOT, 'packages')).map((pkg) => `packages/${pkg}/src`),
-]) {
-  for (const file of walkTs(join(ROOT, dirRel))) {
-    const relFile = relative(ROOT, file)
-    const source = readFileSync(file, 'utf8')
+const allRuntimeTsFiles = [
+  ...desktopSrcFiles,
+  ...listDirOrEmpty(join(ROOT, 'packages')).flatMap((pkg) => walkTs(join(ROOT, `packages/${pkg}/src`))),
+]
+for (const file of allRuntimeTsFiles) {
+  const relFile = relative(ROOT, file)
+  const source = readTsCached(file)
+  if (source.includes('fromPartition') || source.includes('persist:')) {
     const codeOnly = source.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '')
     const i1Pattern = I1_FROM_PARTITION_EXEMPT_FILES.has(relFile)
       ? /['"`]persist:/g
@@ -198,9 +224,9 @@ for (const dirRel of [
       fromPartitionHits += hits.length
       errors.push(`I1：禁止使用 session.fromPartition 或 persist: 分区字面量（${relFile}）`)
     }
-    if (FORBIDDEN_MODEL_HOST_PATTERN.test(source)) {
-      errors.push(`I14：源码出现模型服务域名（${relFile}）`)
-    }
+  }
+  if (FORBIDDEN_MODEL_HOST_PATTERN.test(source)) {
+    errors.push(`I14：源码出现模型服务域名（${relFile}）`)
   }
 }
 const packageFiles = [
