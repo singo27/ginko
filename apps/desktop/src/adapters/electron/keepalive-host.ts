@@ -23,6 +23,7 @@ export class KeepaliveHost {
   park(view: WebContentsView): void {
     this.window.contentView.addChildView(view)
     view.setBounds({ x: 0, y: 0, width: OSR_VIEWPORT.width, height: OSR_VIEWPORT.height })
+    if (typeof view.setVisible === 'function') view.setVisible(true)
     view.webContents.setBackgroundThrottling(false)
   }
 

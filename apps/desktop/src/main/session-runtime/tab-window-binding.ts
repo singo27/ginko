@@ -61,6 +61,16 @@ export function assertCanActivateTab(render: TabRender): void {
   }
 }
 
+const mirrorNudgeTimers = new WeakMap<TabBindingHost, ReturnType<typeof setInterval>>()
+
+function clearMirrorNudgeTimer(host: TabBindingHost): void {
+  const timer = mirrorNudgeTimers.get(host)
+  if (timer !== undefined) {
+    clearInterval(timer)
+    mirrorNudgeTimers.delete(host)
+  }
+}
+
 export function startMirror(host: TabBindingHost, tabId: string): void {
   const entry = host.getEntry(tabId)
   if (entry.render !== 'background' || entry.osrWindow === null) {
@@ -71,19 +81,56 @@ export function startMirror(host: TabBindingHost, tabId: string): void {
   host.mirrorTabId = tabId
   host.cancelOsrIdleSuspend?.(tabId)
   const webContents = entry.osrWindow.webContents
-  ensureWebContentsPainting(webContents)
-  webContents.setFrameRate(AUTOMATION_WATCH_FPS)
-  webContents.invalidate()
-  const listener = (_event: Electron.Event, _dirty: Electron.Rectangle, image: Electron.NativeImage): void => {
+  let captureInFlight = false
+  const deliverFrame = (image: Electron.NativeImage): void => {
     const now = Date.now()
     // 28ms 节流以消除 24fps（41.7ms 理论周期）下的合成器抖动拍频丢帧。
     if ((host.mirrorLastFrameAt.get(tabId) ?? 0) + 28 > now) return
-    host.mirrorLastFrameAt.set(tabId, now)
     if (host.mirrorTabId !== tabId || image.isEmpty()) return
+    host.mirrorLastFrameAt.set(tabId, now)
     host.deps.onMirrorFrame?.(tabId, image)
+  }
+  const fallbackCapture = (): void => {
+    if (captureInFlight || host.mirrorTabId !== tabId || webContents.isDestroyed()) return
+    if (typeof webContents.capturePage !== 'function') return
+    captureInFlight = true
+    void webContents
+      .capturePage()
+      .then((captured) => {
+        captureInFlight = false
+        if (!captured.isEmpty()) deliverFrame(captured)
+      })
+      .catch(() => {
+        captureInFlight = false
+      })
+  }
+  const listener = (_event: Electron.Event, _dirty: Electron.Rectangle, image: Electron.NativeImage): void => {
+    if (host.mirrorTabId !== tabId) return
+    if (image.isEmpty()) {
+      // 无硬件 GPU 的 Linux X11 / 云容器软渲染下 OSR paint 可能回传空共享纹理，自动降级单飞 capturePage 取帧。
+      fallbackCapture()
+      return
+    }
+    deliverFrame(image)
   }
   webContents.on('paint', listener)
   host.mirrorListeners.set(tabId, listener)
+  ensureWebContentsPainting(webContents)
+  webContents.setFrameRate(AUTOMATION_WATCH_FPS)
+  webContents.invalidate()
+  const nudgeTimer = setInterval(() => {
+    if (host.mirrorTabId !== tabId || webContents.isDestroyed()) {
+      clearMirrorNudgeTimer(host)
+      return
+    }
+    if (Date.now() - (host.mirrorLastFrameAt.get(tabId) ?? 0) >= 80) {
+      ensureWebContentsPainting(webContents)
+      webContents.invalidate()
+      fallbackCapture()
+    }
+  }, 80)
+  nudgeTimer.unref?.()
+  mirrorNudgeTimers.set(host, nudgeTimer)
   host.deps.onChanged()
 }
 
@@ -91,6 +138,7 @@ export function stopMirror(
   host: TabBindingHost,
   options: { silent?: boolean; closingEntry?: TabViewEntry } = {},
 ): void {
+  clearMirrorNudgeTimer(host)
   if (host.mirrorTabId === null) return
   const tabId = host.mirrorTabId
   host.mirrorTabId = null

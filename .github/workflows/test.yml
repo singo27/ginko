@@ -96,6 +96,7 @@ jobs:
             libcairo2 \
             libcups2t64 \
             libgl1 \
+            libgl1-mesa-dri \
             libegl1 \
             dbus-x11
 

@@ -868,17 +868,23 @@ export async function runLendingReclaimOsrSuite(ctx: Phase1SelfTestContext): Pro
       snapshot().window.agentTabs.some((tab) => tab.tabId === tabId && tab.title.includes('E2E 镜像页')),
     )
     const framesBefore = deps.harness.sessionHost.mirrorFrameTotal()
-    await invokeOk('tab_startMirror', { tabId })
-    const streaming = await waitFor(() => deps.harness.sessionHost.mirrorFrameTotal() > framesBefore, 20_000)
-    assert(streaming, '开启镜像后未收到任何帧')
-    assert(snapshot().window.mirroringTabId === tabId, '快照未标记正在镜像的标签')
-    const overlayShown = await waitFor(async () =>
-      Boolean(await exec(`Boolean(document.querySelector('[data-testid="mirror-overlay"]'))`)),
-    )
-    assert(overlayShown, '壳层未渲染镜像覆盖层')
-    await invokeOk('tab_stopMirror', {})
-    const stopped = await waitFor(() => snapshot().window.mirroringTabId === null)
-    assert(stopped, '停止镜像后状态未复位')
-    mcp.close()
+    try {
+      await invokeOk('tab_startMirror', { tabId })
+      const streaming = await waitFor(() => deps.harness.sessionHost.mirrorFrameTotal() > framesBefore, 20_000)
+      assert(streaming, '开启镜像后未收到任何帧')
+      assert(snapshot().window.mirroringTabId === tabId, '快照未标记正在镜像的标签')
+      const overlayShown = await waitFor(async () =>
+        Boolean(await exec(`Boolean(document.querySelector('[data-testid="mirror-overlay"]'))`)),
+      )
+      assert(overlayShown, '壳层未渲染镜像覆盖层')
+      await invokeOk('tab_stopMirror', {})
+      const stopped = await waitFor(() => snapshot().window.mirroringTabId === null)
+      assert(stopped, '停止镜像后状态未复位')
+    } finally {
+      if (snapshot().window.mirroringTabId !== null) {
+        await invoke('tab_stopMirror', {}).catch(() => {})
+      }
+      mcp.close()
+    }
   })
 }
