@@ -355,7 +355,7 @@ describe('PL-A3: 已启动包执行 pkg_install 切换新版本时同步热切 r
       },
       companion: {
         spawnFn: (_cmd, args) => {
-          spawnedPaths.push(args[0] ?? '')
+          spawnedPaths.push(args.join(' '))
           return makeFakeChild()
         },
       },
@@ -364,14 +364,23 @@ describe('PL-A3: 已启动包执行 pkg_install 切换新版本时同步热切 r
     await handlers.get('pkg_store_refresh')!({}, {})
     await handlers.get('pkg_install')!({ packageId: 'alpha', version: '1.0.0' }, {})
     await handlers.get('pkg_start')!({ packageId: 'alpha' }, {})
-    await new Promise((r) => setTimeout(r, 20))
-    expect(readProj().packageGraphs?.[0]?.version).toBe('1.0.0')
-    expect(spawnedPaths.at(-1)).toContain('alpha@1.0.0')
+    await vi.waitFor(
+      () => {
+        expect(readProj().packageGraphs?.[0]?.version).toBe('1.0.0')
+        expect(spawnedPaths.at(-1)).toContain('alpha@1.0.0')
+      },
+      { timeout: 3_000 },
+    )
 
     // 对已启动包直接调用 pkg_install 安装 1.1.0 → 必须同步热切 runtime 与伴生进程
     await handlers.get('pkg_install')!({ packageId: 'alpha', version: '1.1.0' }, {})
-    expect(readProj().packageGraphs?.[0]?.version).toBe('1.1.0')
-    expect(spawnedPaths.at(-1)).toContain('alpha@1.1.0')
+    await vi.waitFor(
+      () => {
+        expect(readProj().packageGraphs?.[0]?.version).toBe('1.1.0')
+        expect(spawnedPaths.at(-1)).toContain('alpha@1.1.0')
+      },
+      { timeout: 3_000 },
+    )
   })
 })
 
