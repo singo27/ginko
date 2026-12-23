@@ -265,7 +265,7 @@ jobs:
           name: ${{ matrix.artifact_name }}
           path: ${{ matrix.files }}
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 3
 
   release:
     name: 发布 GitHub Release
