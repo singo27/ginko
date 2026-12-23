@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | **L0** | `AGENTS.md` | 常驻；≤ 2.8KB |
 | **L1** | `overview.md`、地图、`product/`、`design/` | overview → 地图 §3 → 目标 §0 → 节；从严按 `doc-budgets.json` 控体积 |
-| **L2** | `decisions/`（索引+5 主题合集）、`research/README.md`、`archive/README.md` | 按主题/编号查阅；完整历史过程稿存 git，工作树不留冗余副本 |
+| **L2** | `code-map.md`、`decisions/`、`research/README.md`、`archive/README.md` | 按需检索；`code-map.md` 由 `scripts/gen-code-map.mjs` 派生（免手写预算）；历史稿存 git |
 | **L3** | `specs/`、`state/status.md`、`temp/` | 规格验收即移出并登 `archive/README.md`；`temp/` 不入库且正式文档禁引用 |
 
 `product/` 与 `design/`（除 `README.md`）须带 `## 0. 速览`（400–1600B，含 `§` 路由）；代码已承载的 DDL/TS/CSS 不手抄。
@@ -21,7 +21,8 @@
 
 | 执行者 | 校验项与失败条件 |
 | --- | --- |
-| `check:docs` | 主地图/决策索引唯一覆盖与篇数一致；相对链接/`§N`/反引号引用/源码注释可解析；元信息/状态/§0/集合预算/任务路由合规；`specs/` 禁 `已完成`；禁 `temp/` 与主机路径；字节预算零超限（**禁调大预算过关**） |
+| `check:docs` | 索引唯一覆盖与篇数一致；文档链接/`§N`/代码路径与源码注释双向可解析；元信息/状态/§0/预算合规；`specs/` 禁 `已完成`；禁 `temp/` 与主机路径（**禁调大预算过关**） |
+| `check:code-map` | 校验 `docs/code-map.md` 与当前源码派生结果逐字节一致（`pnpm run docs:code-map` 刷新） |
 | `check:caps` | `capability-catalog.ts` / `tool-schemas.ts` ↔ `mcp-protocol.md` §3.1 ↔ `status.md` 数字及 16+1 插件能力归属一致 |
 | `check:host` | `bedrock/types.ts` ↔ `host-composition.md` §5.2 事件双向一致；Bedrock ≤400 / 插件 ≤350 行；I1/I14 零违规 |
 

@@ -70,7 +70,7 @@
 
 ## 接入你的 AI（MCP）
 
-Ginko 内置 **43 个外部可见 MCP 工具**（另含 5 个伴生专用只读原语，启用签名插件后热注册 `<pkg>_*` 动态工具，并原生支持 MCP `prompts/*`、`resources/*` 与 Tasks），默认提供本机回环 **Streamable HTTP**（`127.0.0.1:47821/mcp`）与零 Node 依赖 **stdio 兼容桥**（`ginko mcp`）。
+Ginko 内置 **45 个外部可见 MCP 工具**（另含 5 个伴生专用只读原语，启用签名插件后热注册 `<pkg>_*` 动态工具，并原生支持 MCP `prompts/*`、`resources/*` 与 Tasks），默认提供本机回环 **Streamable HTTP**（`127.0.0.1:47821/mcp`）与零 Node 依赖 **stdio 兼容桥**（`ginko mcp`）。
 
 ### 1. 30 秒完成配对（Streamable HTTP）
 

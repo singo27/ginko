@@ -70,7 +70,7 @@ Pre-built desktop installers are published on [GitHub Releases](https://github.c
 
 ## Connect Your AI (MCP)
 
-Ginko exposes **43 external MCP tools** (plus 5 companion-only primitives, dynamic `<pkg>_*` plugin tools, MCP `prompts/*`, `resources/*`, and Tasks) over local loopback **Streamable HTTP** (`127.0.0.1:47821/mcp`) and a zero-Node-dependency **stdio bridge** (`ginko mcp`).
+Ginko exposes **45 external MCP tools** (plus 5 companion-only primitives, dynamic `<pkg>_*` plugin tools, MCP `prompts/*`, `resources/*`, and Tasks) over local loopback **Streamable HTTP** (`127.0.0.1:47821/mcp`) and a zero-Node-dependency **stdio bridge** (`ginko mcp`).
 
 ### 1. Pair in 30 Seconds (Streamable HTTP)
 

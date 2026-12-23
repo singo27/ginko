@@ -30,6 +30,8 @@
     "check": "node scripts/check.mjs",
     "check:all": "node scripts/build-contracts.mjs && node scripts/check.mjs && node apps/desktop/scripts/build.mjs && node apps/desktop/scripts/m1-check.mjs",
     "check:docs": "node scripts/check-docs.mjs",
+    "check:code-map": "node scripts/gen-code-map.mjs --check",
+    "docs:code-map": "node scripts/gen-code-map.mjs",
     "check:caps": "node scripts/check-capabilities.mjs",
     "check:packages": "node scripts/check-packages.mjs --require-assets",
     "check:host": "node scripts/check-host-composition.mjs",

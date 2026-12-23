@@ -2,24 +2,27 @@
 
 > **定位**：`docs/` 唯一地图与任务节级路由。**不管**：规则（`governance.md`）、契约（`design/`）、决策（`decisions/`）、进度（`state/status.md`）。**下游**：`check:docs`、`docs:report`。
 
-读法：§3 路由 → 目标 §0 → 所指 `§`。
+读法：§3 路由（契约+代码）→ 目标 §0 → `§`；查符号/插件/事件明细见 `docs/code-map.md`。
 
 ## 1. 全仓文档地图
 
-### 1.0 入口、产品（`product/` 共 2 篇）与状态/索引
+### 1.0 入口、代码地图、产品（`product/` 共 2 篇）与状态/索引
 
 | 路径 | 职责 |
 | --- | --- |
 | `docs/overview.md` | 全局一页纸（九条稳定事实） |
+| `docs/code-map.md` | 自动生成代码地图（包/16+1 插件/50 工具/事件） |
 | `docs/governance.md` | L0–L3 治理、生命周期与门禁矩阵 |
 | `docs/product/product-design.md` | 定位、七原则、里程碑、验收 S1–S17、非目标 N1–N9 |
 | `docs/product/glossary.md` | UI/内部术语权威与禁用混称 |
 | `docs/specs/README.md` | 施工规格规则（`specs/` 共 2 篇，含 1 篇在建） |
-| `docs/specs/0032-mcp-activation-and-skills.md` | MCP 冷启动激活、工具面净化与协议化 Skill 体系施工规格 |
-| `docs/state/status.md` | 活进度、路线图、门禁数字、缺口、P1–P6 与待测 V |
+| `docs/specs/0032-mcp-activation-and-skills.md` | MCP 冷启动激活、工具面净化与协议化 Skill 体系规格 |
+| `docs/state/status.md` | 活进度、路线图、门禁数字、缺口、P1–P5 与待测 V |
 | `docs/decisions/README.md` | 决策总索引与 5 篇主题合集入口 |
 | `docs/research/README.md` | 外部研究提炼索引 |
 | `docs/archive/README.md` | 已退役底座规格台账 |
+
+> 模块卡片：[desktop](../apps/desktop/README.md) · [store-web](../apps/store-web/README.md) · [contracts](../packages/contracts/README.md) · [cordis](../packages/cordis/README.md) · [browser-core](../packages/browser-core/README.md) · [control-plane](../packages/control-plane/README.md)
 
 ### 1.1 `design/`（共 13 篇：顶层 4 + 三层 9）
 
@@ -41,22 +44,22 @@
 
 ## 2. 新增或修订
 
-定层（`../AGENTS.md` §1）→ 元信息+状态+§0 → 登记本页 → `pnpm run check:docs`（动能力/宿主加 `check:caps`/`check:host`）。
+定层（`../AGENTS.md` §1）→ 元信息+状态+§0 → 登记本页 → `check:docs`（改源码跑 `docs:code-map`，动能力/宿主加 `check:caps`/`check:host`）。
 
 ## 3. 任务路由
 
-| 任务 / 触发词 | 必读（文件 §节） | 增量上限 |
-| --- | --- | --- |
-| MCP 传输、工具、Tasks、错误码 | `02-control/mcp-protocol.md` §1、§2、§3.1、§5、§7 | 7KB |
-| Grant、四层预设、确认卡 | `02-control/control-plane.md` §2、§3、§5 | 6KB |
-| 写端点闸门、两阶段审计、脱敏 | `02-control/control-plane.md` §6、§7、§8 | 4KB |
-| 安全边界、威胁模型 S1–S8 | `02-control/security.md` §1、§2；`invariants.md` §2 | 6KB |
-| 会话表、分区代理、墓碑、并发常量 | `01-browser/session-model.md` §2、§3、§5 | 5KB |
-| 标签借出、两段收回、保活、OSR | `01-browser/tab-model.md` §1、§3、§4、§5 | 5KB |
-| 窗口、槽位、浮层、决定、通知、焦点 | `01-browser/window-and-surface.md` §4、§5、§6、§7、§8 | 6KB |
-| 壳层三渲染器契约与 R1–R6 | `01-browser/window-and-surface.md` §9 | 2KB |
-| 壳层布局、视觉护栏、浏览、防错号、配对 | `01-browser/browser-shell.md` §1、§2、§3、§4、§5 | 7KB |
-| 宿主、Bedrock、Seam、`ginko:*`、事件平面 | `host-composition.md` §1、§2、§4、§5；`event-plane.md` §4、§6 | 6KB |
-| 插件商店、组件图、脚本运行时 | `03-packages/packages.md` §4、§6、§7、§10 | 5KB |
-| 伴生托管、三原语、动态网关 | `03-packages/companion-rpa.md` §2、§3、§4、§5 | 4KB |
-| 查进度、缺口与治理 | `state/status.md` §1、§3；`governance.md` §1、§2 | 5KB |
+| 任务 / 触发词 | 必读（文件 §节） | 代码落点 | 上限 |
+| --- | --- | --- | --- |
+| MCP 传输、工具、Tasks、错误码 | `02-control/mcp-protocol.md` §1、§2、§3.1、§5、§7 | `apps/desktop/src/adapters/mcp/` | 7KB |
+| Grant、四层预设、确认卡 | `02-control/control-plane.md` §2、§3、§5 | `packages/control-plane/src/` | 6KB |
+| 写端点闸门、两阶段审计、脱敏 | `02-control/control-plane.md` §6、§7、§8 | `packages/control-plane/src/write-gate.ts` | 4KB |
+| 安全边界、威胁模型 S1–S8 | `02-control/security.md` §1、§2；`invariants.md` §2 | `apps/desktop/src/probe/` | 7KB |
+| 会话表、分区代理、墓碑、并发常量 | `01-browser/session-model.md` §2、§3、§5 | `packages/browser-core/src/session/` | 5KB |
+| 标签借出、两段收回、保活、OSR | `01-browser/tab-model.md` §1、§3、§4、§5 | `packages/browser-core/src/tab/` | 5KB |
+| 窗口、槽位、浮层、决定、通知、焦点 | `01-browser/window-and-surface.md` §4、§5、§6、§7、§8 | `apps/desktop/src/main/window-runtime/` | 6KB |
+| 壳层三渲染器契约与 R1–R6 | `01-browser/window-and-surface.md` §9 | `apps/desktop/src/shell/` | 2KB |
+| 壳层布局、视觉护栏、浏览、防错号、配对 | `01-browser/browser-shell.md` §1、§2、§3、§4、§5 | `apps/desktop/src/shell/components/` | 7KB |
+| 宿主、Bedrock、Seam、`ginko:*`、事件平面 | `host-composition.md` §1、§2、§4、§5；`event-plane.md` §4、§6 | `apps/desktop/src/main/bedrock/` | 6KB |
+| 插件商店、组件图、脚本运行时 | `03-packages/packages.md` §4、§6、§7、§10 | `apps/desktop/src/main/plugins/packages/` | 5KB |
+| 伴生托管、三原语、动态网关 | `03-packages/companion-rpa.md` §2、§3、§4、§5 | `packages/contracts/src/companion-rpa.ts` | 4KB |
+| 查进度、缺口与治理 | `state/status.md` §1、§3；`governance.md` §1、§2 | `scripts/check-docs.mjs` | 5KB |

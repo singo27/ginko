@@ -415,7 +415,24 @@ function buildStaticTasks(cacheBaseDir) {
         rel.startsWith('docs/') ||
         rel.startsWith('scripts/') ||
         rel.startsWith('apps/') ||
-        rel.startsWith('packages/'),
+        rel.startsWith('packages/') ||
+        rel.startsWith('examples/'),
+    },
+    {
+      id: 'check:code-map',
+      group: 'static',
+      kind: 'script-worker',
+      weight: 1,
+      priority: 87,
+      cwd: '.',
+      scriptRel: 'scripts/gen-code-map.mjs',
+      args: ['--check'],
+      cacheMatch: (rel) =>
+        rel === 'scripts/gen-code-map.mjs' ||
+        rel === 'docs/code-map.md' ||
+        rel.startsWith('apps/') ||
+        rel.startsWith('packages/') ||
+        rel.startsWith('examples/'),
     },
     {
       id: 'check:caps',

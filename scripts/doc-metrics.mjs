@@ -211,7 +211,7 @@ function parseRoutes() {
         if (nums.length > 0) refs.push({ target: 'docs/README.md', abs: mapPath, nums })
       }
     }
-    const capMatch = /≤?\s*([\d.]+)\s*(KB|B)/i.exec(cells[2] ?? '')
+    const capMatch = /≤?\s*([\d.]+)\s*(KB|B)/i.exec(cells.at(-1) ?? '')
     const cap =
       capMatch === null ? null : Math.round(Number(capMatch[1]) * (capMatch[2].toUpperCase() === 'KB' ? 1024 : 1))
     let bytes = 0

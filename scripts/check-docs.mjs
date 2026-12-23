@@ -13,6 +13,7 @@
  *   8. 生命周期：docs/specs/ 内出现 `状态：已完成` 即失败（必须移入 docs/archive/specs/）。
  *   9. 交付材料纪律：正式文档（除 research/、archive/）禁止引用 `temp/` 与主机绝对路径（/Users/、/home/）。
  *  10. 文档即代码：`apps` / `packages` 源码注释里引用的 `docs/**.md` 必须存在。
+ *  11. 双向可解析（文档 → 代码）：活跃文档与模块 `README.md` 引用的仓库源码路径必须真实存在。
  *
  * 用法：node scripts/check-docs.mjs
  * 退出码：0 通过；1 有问题。
@@ -192,8 +193,23 @@ for (const [index, counts] of indexCounts) {
 }
 
 // ---- 2. 相对链接存在 ----
-const rootReadmes = ['README.md', 'README.zh-CN.md'].filter((name) => existsSync(join(ROOT, name)))
-for (const doc of [...docs, ...rootReadmes]) {
+function collectModuleReadmes() {
+  const out = []
+  for (const parent of ['apps', 'packages']) {
+    const base = join(ROOT, parent)
+    if (!existsSync(base)) continue
+    for (const entry of readdirSync(base, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue
+      const rel = `${parent}/${entry.name}/README.md`
+      if (existsSync(join(ROOT, rel))) out.push(rel)
+    }
+  }
+  if (existsSync(join(ROOT, 'examples/README.md'))) out.push('examples/README.md')
+  return out.sort()
+}
+const moduleReadmes = collectModuleReadmes()
+const rootReadmes = ['AGENTS.md', 'README.md', 'README.zh-CN.md'].filter((name) => existsSync(join(ROOT, name)))
+for (const doc of [...docs, ...rootReadmes, ...moduleReadmes]) {
   const text = texts.get(doc) ?? read(doc)
   for (const target of linksOf(text)) {
     const full = resolve(dirname(join(ROOT, doc)), target)
@@ -522,7 +538,7 @@ if (!existsSync(budgetPath)) {
     limit,
     re: globToRegExp(pattern),
   }))
-  const budgeted = [...docs, 'AGENTS.md'].filter((d) => !d.startsWith('docs/archive/'))
+  const budgeted = [...docs, 'AGENTS.md'].filter((d) => !d.startsWith('docs/archive/') && d !== 'docs/code-map.md')
   for (const doc of budgeted) {
     if (overrides[doc] !== undefined) continue
     const size = budgetBytes(doc)
@@ -656,6 +672,41 @@ for (const file of [...codeRoots.flatMap((root) => walkCode(root)), ...rootConfi
         const ok = set.has(sectionMatch[1]) || [...set].some((x) => x.startsWith(sectionMatch[1] + '.'))
         if (!ok) errors.push(`代码注释 § 章节不存在：${toRel(file)} → ${token} §${sectionMatch[1]}`)
       }
+    }
+  }
+}
+
+// ---- 11. 双向可解析：活跃文档与模块卡片引用的仓库代码路径必须存在 ----
+function stripFencedBlocks(md) {
+  return md.replace(/^```[\s\S]*?^```/gm, '')
+}
+const CODE_PATH_PREFIX_RE = /^(?:apps|packages|scripts|examples)\//
+const IGNORED_CODE_PATH_RE = /(?:^|\/)(?:dist|out|node_modules|test-results|release|coverage)(?:\/|$)/
+const NON_PATH_TOKENS = new Set(['packages/changed', 'packages/bindings-changed'])
+const codePathDocs = [
+  ...docs.filter(
+    (d) => !d.startsWith('docs/archive/') && !d.startsWith('docs/research/') && !d.startsWith('docs/decisions/'),
+  ),
+  'AGENTS.md',
+  ...moduleReadmes,
+]
+for (const doc of codePathDocs) {
+  const body = stripFencedBlocks(texts.get(doc) ?? read(doc))
+  const docDir = dirname(join(ROOT, doc))
+  const seen = new Set()
+  for (const match of body.matchAll(/`([^`\n]+)`/g)) {
+    const token = match[1].trim()
+    if (!CODE_PATH_PREFIX_RE.test(token)) continue
+    if (/[\s*<>{}?|]/.test(token) || token.includes('...')) continue
+    if (IGNORED_CODE_PATH_RE.test(token) || token.startsWith('apps/desktop/packages/')) continue
+    const cleaned = token
+      .split('#')[0]
+      .replace(/:\d+(?:-\d+)?$/, '')
+      .replace(/\/+$/, '')
+    if (cleaned === '' || NON_PATH_TOKENS.has(cleaned) || seen.has(cleaned)) continue
+    seen.add(cleaned)
+    if (!existsSync(join(ROOT, cleaned)) && !existsSync(resolve(docDir, cleaned))) {
+      errors.push(`文档引用的代码路径不存在：${doc} → \`${token}\``)
     }
   }
 }
