@@ -1,6 +1,6 @@
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
@@ -20,6 +20,8 @@ import {
 import {
   MAC_HARDENED_RUNTIME_ENTITLEMENTS_PLIST,
   buildNotarytoolSubmitArgs,
+  ensureElectronDist,
+  resolveElectronBuilderCli,
   resolveMacSigningConfig,
   resolveTargetArch,
   resolveWindowsSigningConfig,
@@ -452,6 +454,30 @@ describe('多架构打包参数、macOS Developer ID / 公证回退与 Windows A
     expect(signed.signtoolOptions).toEqual({ signingHashAlgorithms: ['sha256'] })
     expect(signed.builderEnv.CSC_LINK).toBe('base64-pfx-payload')
     expect(signed.builderEnv.CSC_KEY_PASSWORD).toBe('pfx-secret')
+  })
+
+  it('resolveElectronBuilderCli 与 ensureElectronDist 接受相对路径 desktopRoot（防 CI createRequire 抛 ERR_INVALID_ARG_VALUE）', () => {
+    const relDesktopRoot = relative(process.cwd(), desktopRoot) || '.'
+    expect(resolveElectronBuilderCli(relDesktopRoot)).toContain('electron-builder')
+
+    // 构造隔离的模拟 electron/install.js，验证传入相对路径 desktopRoot 时 createRequire + install.js 全链路通过
+    const fakeDesktop = makeTempDir()
+    const fakeElectronPkgDir = join(fakeDesktop, 'node_modules', 'electron')
+    mkdirSync(fakeElectronPkgDir, { recursive: true })
+    writeFileSync(join(fakeDesktop, 'package.json'), '{"name":"fake-desktop"}\n', 'utf8')
+    writeFileSync(join(fakeElectronPkgDir, 'package.json'), '{"name":"electron","version":"45.3.3"}\n', 'utf8')
+    writeFileSync(
+      join(fakeElectronPkgDir, 'install.js'),
+      "const fs=require('node:fs'),p=require('node:path');const d=p.join(__dirname,'dist');fs.mkdirSync(d,{recursive:true});fs.writeFileSync(p.join(d,'electron'),'stub');\n",
+      'utf8',
+    )
+    const relFake = relative(process.cwd(), fakeDesktop)
+    const resolvedDist = ensureElectronDist({
+      desktopRoot: relFake,
+      executableRelativePath: 'electron',
+      log: () => {},
+    })
+    expect(resolvedDist).toBe(join(fakeDesktop, 'node_modules', 'electron', 'dist'))
   })
 
   it('开源仓全部 workspace 包版本与 APP_VERSION_FALLBACK 统一对齐为 0.4.0', () => {

@@ -14,9 +14,9 @@ jobs:
     env:
       ELECTRON_OVERRIDE_DIST_PATH: /tmp/ginko-electron-ci-stub
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v6
         with:
           node-version-file: .nvmrc
           cache: pnpm
@@ -63,9 +63,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v6
         with:
           node-version-file: .nvmrc
           cache: pnpm
@@ -94,7 +94,10 @@ jobs:
             libxkbcommon0 \
             libpango-1.0-0 \
             libcairo2 \
-            libcups2t64
+            libcups2t64 \
+            libgl1 \
+            libegl1 \
+            dbus-x11
 
       - name: 安装依赖
         shell: bash
@@ -106,7 +109,7 @@ jobs:
         shell: bash
         run: |
           unset ELECTRON_OVERRIDE_DIST_PATH
-          node --input-type=module -e "import { ensureElectronDist } from './apps/desktop/scripts/package-staging.mjs'; ensureElectronDist({ desktopRoot: './apps/desktop', executableRelativePath: 'electron' })"
+          node --input-type=module -e "import { resolve } from 'node:path'; import { ensureElectronDist } from './apps/desktop/scripts/package-staging.mjs'; ensureElectronDist({ desktopRoot: resolve('apps/desktop'), executableRelativePath: 'electron' })"
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
           if [ -f apps/desktop/node_modules/electron/dist/chrome-sandbox ]; then
             sudo chown root:root apps/desktop/node_modules/electron/dist/chrome-sandbox

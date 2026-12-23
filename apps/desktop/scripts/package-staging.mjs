@@ -286,7 +286,8 @@ export function resolveWindowsSigningConfig(env = process.env) {
  * @returns {string}
  */
 export function resolveElectronBuilderCli(desktopRoot) {
-  const require = createRequire(join(desktopRoot, 'package.json'))
+  const resolvedRoot = resolve(desktopRoot)
+  const require = createRequire(join(resolvedRoot, 'package.json'))
   try {
     return require.resolve('electron-builder/cli.js')
   } catch {
@@ -302,11 +303,12 @@ export function resolveElectronBuilderCli(desktopRoot) {
  * @returns {string}
  */
 export function ensureElectronDist({ desktopRoot, executableRelativePath, log = defaultLog }) {
-  const electronDist = join(desktopRoot, 'node_modules', 'electron', 'dist')
+  const resolvedRoot = resolve(desktopRoot)
+  const electronDist = join(resolvedRoot, 'node_modules', 'electron', 'dist')
   const executablePath = join(electronDist, executableRelativePath)
   if (existsSync(executablePath)) return electronDist
 
-  const require = createRequire(join(desktopRoot, 'package.json'))
+  const require = createRequire(join(resolvedRoot, 'package.json'))
   let installScript
   try {
     installScript = require.resolve('electron/install.js')
@@ -318,7 +320,7 @@ export function ensureElectronDist({ desktopRoot, executableRelativePath, log = 
   const installEnv = { ...process.env }
   delete installEnv.ELECTRON_OVERRIDE_DIST_PATH
   const installed = spawnSync(process.execPath, [installScript], {
-    cwd: desktopRoot,
+    cwd: resolvedRoot,
     stdio: 'inherit',
     env: installEnv,
   })
@@ -351,7 +353,7 @@ export function stageLegalFiles({ desktopRoot, stageDir }) {
  * @returns {Array<{ from: string; to: string }>}
  */
 export function officialPackagesExtraResources({ desktopRoot, log = defaultLog }) {
-  const source = join(desktopRoot, 'packages')
+  const source = join(resolve(desktopRoot), 'packages')
   if (existsSync(source)) {
     throw new Error('apps/desktop/packages 不得存在（0064 纯净底座零内置，插件须通过签名商店按需分发）')
   }
@@ -361,7 +363,7 @@ export function officialPackagesExtraResources({ desktopRoot, log = defaultLog }
 
 /** 托盘图标必须走 extraResources：asar 内 nativeImage 读不到。 */
 export function trayIconExtraResource(desktopRoot) {
-  return { from: join(desktopRoot, 'build', 'tray-icon.png'), to: 'tray-icon.png' }
+  return { from: join(resolve(desktopRoot), 'build', 'tray-icon.png'), to: 'tray-icon.png' }
 }
 
 /**
@@ -500,7 +502,7 @@ function resolvePackageDir(parentPackageJson, packageName) {
  * 解析 electron-builder 依赖树里的 @electron/asar（打包脚本不额外声明依赖）。
  */
 function loadAsarApi(desktopRoot) {
-  const electronBuilderDir = join(desktopRoot, 'node_modules', 'electron-builder')
+  const electronBuilderDir = join(resolve(desktopRoot), 'node_modules', 'electron-builder')
   if (!existsSync(electronBuilderDir)) {
     throw new Error('缺少 electron-builder：无法校验 asar 内容（先在 apps/desktop 装好 electron-builder）')
   }
