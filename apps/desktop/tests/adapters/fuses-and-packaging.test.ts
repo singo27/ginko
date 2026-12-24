@@ -480,8 +480,8 @@ describe('多架构打包参数、macOS Developer ID / 公证回退与 Windows A
     expect(resolvedDist).toBe(join(fakeDesktop, 'node_modules', 'electron', 'dist'))
   })
 
-  it('开源仓全部 workspace 包版本与 APP_VERSION_FALLBACK 统一对齐为 0.4.2', () => {
-    expect(APP_VERSION_FALLBACK).toBe('0.4.2')
+  it('开源仓全部 workspace 包版本与 APP_VERSION_FALLBACK 统一对齐为 0.4.3', () => {
+    expect(APP_VERSION_FALLBACK).toBe('0.4.3')
     const manifests = [
       'package.json',
       'apps/desktop/package.json',
@@ -492,7 +492,7 @@ describe('多架构打包参数、macOS Developer ID / 公证回退与 Windows A
     ]
     for (const rel of manifests) {
       const parsed = JSON.parse(readFileSync(join(repoRoot, rel), 'utf8')) as { version?: string }
-      expect(parsed.version, `${rel} version`).toBe('0.4.2')
+      expect(parsed.version, `${rel} version`).toBe('0.4.3')
     }
   })
 })
