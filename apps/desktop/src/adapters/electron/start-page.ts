@@ -34,7 +34,14 @@ export type StartPageServer = {
   /** 本地网络错误页 URL（走 127.0.0.1 的 http，不破坏导航白名单，也不会递归触发 data: 拦截）。 */
   errorPageUrl(input: { code: number; description: string; url: string }): string
   /** 本地代理安全阻断专页 URL（会话代理黑洞 / 代理不可达时展示）。 */
-  proxyBlockedPageUrl(input: { code: number; description: string; url: string; sessionId?: string }): string
+  proxyBlockedPageUrl(input: {
+    code: number
+    description: string
+    url: string
+    sessionId?: string
+    identity?: string
+    blocked?: boolean
+  }): string
   /** 本地标签渲染进程崩溃恢复页 URL。 */
   crashPageUrl(input: { reason: string; url: string }): string
   close(): Promise<void>
@@ -292,11 +299,19 @@ export async function startStartPageServer(deps: StartPageDeps): Promise<StartPa
       })
       return `${baseUrl}/error?${params.toString()}`
     },
-    proxyBlockedPageUrl: ({ code, description, url }) => {
+    proxyBlockedPageUrl: ({ code, description, url, sessionId, identity, blocked }) => {
+      const resolvedIdentity =
+        typeof identity === 'string' && identity.trim() !== ''
+          ? identity.trim().slice(0, 80)
+          : typeof sessionId === 'string' && sessionId !== ''
+            ? (deps.store.getSession(sessionId)?.name ?? '').trim().slice(0, 80)
+            : ''
       const params = new URLSearchParams({
         code: String(code),
         description,
         url: url.slice(0, 2000),
+        ...(resolvedIdentity !== '' ? { identity: resolvedIdentity } : {}),
+        ...(blocked === true ? { blocked: '1' } : {}),
       })
       return `${baseUrl}/proxy-blocked?${params.toString()}`
     },

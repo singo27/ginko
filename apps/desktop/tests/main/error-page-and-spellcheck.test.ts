@@ -277,8 +277,16 @@ function buildRuntimeHarness(
       ? {
           errorPageUrl: ({ code, description, url }) =>
             `${baseUrl}/error?code=${code}&description=${encodeURIComponent(description)}&url=${encodeURIComponent(url)}`,
-          proxyBlockedPageUrl: ({ code, description, url, sessionId }) =>
-            `${baseUrl}/proxy-blocked?code=${code}&description=${encodeURIComponent(description)}&url=${encodeURIComponent(url)}&session=${encodeURIComponent(sessionId ?? '')}`,
+          proxyBlockedPageUrl: ({ code, description, url, identity, blocked }) => {
+            const p = new URLSearchParams({
+              code: String(code),
+              description,
+              url,
+              ...(identity !== undefined && identity !== '' ? { identity } : {}),
+              ...(blocked === true ? { blocked: '1' } : {}),
+            })
+            return `${baseUrl}/proxy-blocked?${p.toString()}`
+          },
           crashPageUrl: ({ reason, url }) =>
             `${baseUrl}/crash?reason=${encodeURIComponent(reason)}&url=${encodeURIComponent(url)}`,
         }
@@ -390,6 +398,21 @@ describe('内置加载错误页、身份代理诊断与零临时 URL 落库', ()
     expect(h2.audits.some((a) => a.type === 'error_page_suppressed' && a.tabId === entry2.tabId)).toBe(true)
 
     h2.runtime.destroy()
+
+    // 3. 本地内置页服务模式 + proxyBlocked=true：HTTP 路径必须透传 identity 与 blocked=1
+    const h3 = buildRuntimeHarness({ useLocalPageServer: true, proxyBlocked: true })
+    h3.runtime.openHumanTab(h3.sessionId, 'https://guarded-http.example.com/orders')
+    const wc3 = createdFakeWebContents[createdFakeWebContents.length - 1]!
+    wc3.loadURL.mockClear()
+
+    wc3.emit('did-fail-load', {}, -130, 'ERR_PROXY_CONNECTION_FAILED', 'https://guarded-http.example.com/orders', true)
+    expect(wc3.loadURL).toHaveBeenCalledTimes(1)
+    const proxyHttpUrl = new URL(String(wc3.loadURL.mock.calls[0]?.[0]))
+    expect(proxyHttpUrl.pathname).toBe('/proxy-blocked')
+    expect(proxyHttpUrl.searchParams.get('identity')).toBe('跨境身份 A')
+    expect(proxyHttpUrl.searchParams.get('blocked')).toBe('1')
+    expect(proxyHttpUrl.searchParams.has('session')).toBe(false)
+    h3.runtime.destroy()
   })
 })
 

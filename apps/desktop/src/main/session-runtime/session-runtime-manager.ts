@@ -34,7 +34,14 @@ export type SessionRuntimeHost = {
   isInternalPageUrl?: (url: string) => boolean
   isSessionProxyBlocked?: (sessionId: string) => boolean
   errorPageUrl?: (input: { code: number; description: string; url: string }) => string | null
-  proxyBlockedPageUrl?: (input: { code: number; description: string; url: string; sessionId?: string }) => string | null
+  proxyBlockedPageUrl?: (input: {
+    code: number
+    description: string
+    url: string
+    sessionId?: string
+    identity?: string
+    blocked?: boolean
+  }) => string | null
   crashPageUrl?: (input: { reason: string; url: string }) => string | null
   /** 新空白标签建立后聚焦地址栏（壳层焦点指令）。 */
   focusAddressBar?: (sessionId: string) => void

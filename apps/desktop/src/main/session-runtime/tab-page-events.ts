@@ -442,6 +442,8 @@ function showErrorPage(
       description: errorDescription,
       url: failedUrl,
       sessionId: entry.sessionId,
+      ...(sessionName !== '' ? { identity: sessionName } : {}),
+      ...(sessionBlocked ? { blocked: true } : {}),
     })
     loadInternalPageOrDataFallback(host, entry, failedUrl, localProxyUrl, () =>
       renderProxyBlockedPage(

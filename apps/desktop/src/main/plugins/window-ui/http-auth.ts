@@ -112,6 +112,17 @@ export function bindHttpAuth(ctx: Context): void {
     }
   }, 'window-ui:http-auth')
 
+  ctx.on('ginko:window/session-switched', (windowId, sessionId) => {
+    manager.onWindowSessionSwitched(windowId, sessionId ?? null)
+  })
+  ctx.on('ginko:tab/changed', (sessionId) => {
+    for (const tab of ctx.sessionHost.tabs.listBySession(sessionId)) {
+      const controlled = tab.owner !== 'human' || tab.lend?.status === 'active' || tab.lend?.status === 'reclaiming'
+      if (controlled) {
+        manager.invalidateTab(tab.tabId, 'controlled_tab')
+      }
+    }
+  })
   ctx.on('ginko:window/closed', (windowId) => {
     manager.onWindowClosed(windowId)
   })

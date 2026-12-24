@@ -286,4 +286,49 @@ describe('HttpAuthManager', () => {
     h2.manager.dispose()
     expect(cbWin).toHaveBeenCalledTimes(1)
   })
+
+  it('onWindowSessionSwitched 与 invalidateTab 立即取消活跃及排队认证质询并关闭浮层（BR-AUTH1）', () => {
+    const { surfaces, manager, audits } = createHarness(() => HUMAN_TARGET)
+    const cbActive = vi.fn()
+    const cbQueued = vi.fn()
+
+    manager.handleLogin({
+      webContentsId: 101,
+      url: 'https://a.example.com/admin',
+      authInfo: { isProxy: false, scheme: 'basic', host: 'a.example.com', port: 443, realm: 'A' },
+      callback: cbActive,
+    })
+    manager.handleLogin({
+      webContentsId: 101,
+      url: 'https://b.example.com/admin',
+      authInfo: { isProxy: false, scheme: 'basic', host: 'b.example.com', port: 443, realm: 'B' },
+      callback: cbQueued,
+    })
+    expect(surfaces.list('win_01')).toHaveLength(1)
+
+    // 窗口切换身份：取消旧身份的活跃和排队质询
+    manager.onWindowSessionSwitched('win_01', 'ses_02')
+    expect(cbActive).toHaveBeenCalledTimes(1)
+    expect(cbActive).toHaveBeenCalledWith()
+    expect(cbQueued).toHaveBeenCalledTimes(1)
+    expect(cbQueued).toHaveBeenCalledWith()
+    expect(surfaces.list('win_01')).toHaveLength(0)
+    expect(audits.some((a) => a.type === 'http_auth_cancelled' && a.reason === 'session_switched')).toBe(true)
+
+    // 标签借出/进入受控态：invalidateTab 立即取消该标签活跃质询
+    const cbControlled = vi.fn()
+    manager.handleLogin({
+      webContentsId: 101,
+      url: 'https://c.example.com/private',
+      authInfo: { isProxy: false, scheme: 'basic', host: 'c.example.com', port: 443, realm: 'C' },
+      callback: cbControlled,
+    })
+    expect(surfaces.list('win_01')).toHaveLength(1)
+
+    manager.invalidateTab('tab_01', 'controlled_tab')
+    expect(cbControlled).toHaveBeenCalledTimes(1)
+    expect(cbControlled).toHaveBeenCalledWith()
+    expect(surfaces.list('win_01')).toHaveLength(0)
+    expect(audits.some((a) => a.type === 'http_auth_cancelled' && a.reason === 'controlled_tab')).toBe(true)
+  })
 })

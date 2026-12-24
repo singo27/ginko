@@ -256,7 +256,14 @@ export type StartPageService = {
   isStartPageUrl(url: string): boolean
   isInternalPageUrl(url: string): boolean
   errorPageUrl(input: { code: number; description: string; url: string }): string
-  proxyBlockedPageUrl(input: { code: number; description: string; url: string; sessionId?: string }): string
+  proxyBlockedPageUrl(input: {
+    code: number
+    description: string
+    url: string
+    sessionId?: string
+    identity?: string
+    blocked?: boolean
+  }): string
   crashPageUrl(input: { reason: string; url: string }): string
   close(): Promise<void>
 }

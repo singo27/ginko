@@ -83,7 +83,14 @@ export type SessionTabRuntimeDeps = {
   /** 本地错误页 URL（走本机 http；缺省时退回 data: 页并启用递归保护）。 */
   errorPageUrl?: (input: { code: number; description: string; url: string }) => string | null
   /** 本地代理安全阻断专页 URL。 */
-  proxyBlockedPageUrl?: (input: { code: number; description: string; url: string; sessionId?: string }) => string | null
+  proxyBlockedPageUrl?: (input: {
+    code: number
+    description: string
+    url: string
+    sessionId?: string
+    identity?: string
+    blocked?: boolean
+  }) => string | null
   /** 本地标签崩溃恢复页 URL。 */
   crashPageUrl?: (input: { reason: string; url: string }) => string | null
   /** 新建空白标签后把焦点交给地址栏（壳层 UiCommand，不抢页面焦点）。 */

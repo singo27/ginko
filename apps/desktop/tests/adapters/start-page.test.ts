@@ -135,6 +135,7 @@ describe('startStartPageServer', () => {
       description: 'ERR_PROXY_CONNECTION_FAILED',
       url: 'https://a.test/',
       sessionId: 'ses_shop',
+      blocked: true,
     })
     const crashUrl = server.crashPageUrl({ reason: 'oom', url: 'https://a.test/' })
 
@@ -150,6 +151,8 @@ describe('startStartPageServer', () => {
     expect(server.isInternalPageUrl(errorUrl)).toBe(true)
     expect(server.isInternalPageUrl(proxyUrl)).toBe(true)
     expect(proxyUrl).not.toContain('session=')
+    expect(new URL(proxyUrl).searchParams.get('identity')).toBe('示例甲主店')
+    expect(new URL(proxyUrl).searchParams.get('blocked')).toBe('1')
     expect(server.isInternalPageUrl(crashUrl)).toBe(true)
     expect(server.isInternalPageUrl(`${baseOrigin}/search?session=ses_default&q=hello`)).toBe(true)
     expect(server.isInternalPageUrl('https://example.com/start')).toBe(false)
@@ -174,6 +177,8 @@ describe('startStartPageServer', () => {
 
     const proxyHtml = await (await fetch(proxyUrl)).text()
     expect(proxyHtml).toContain('<title>代理连接已阻断</title>')
+    expect(proxyHtml).toContain('示例甲主店')
+    expect(proxyHtml).toContain('fail-closed')
     expect(proxyHtml).toContain('ginko://identities')
     expect(proxyHtml).toContain('href="https://a.test/"')
     expect(proxyHtml).not.toContain('<script')
