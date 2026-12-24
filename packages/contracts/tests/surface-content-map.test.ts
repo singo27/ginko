@@ -19,6 +19,7 @@ describe('SurfaceContentMap', () => {
       'http-auth',
       'password-save',
       'password-autofill',
+      'omnibox',
       'inbox',
       'find',
       'identity-switcher',

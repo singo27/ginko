@@ -221,13 +221,24 @@ function solveFloating(
   dockTopY?: number,
 ): ViewportRect {
   const size = defaultSizeFor(surface, scale)
+  const floating = surface.geometry.kind === 'floating' ? surface.geometry : undefined
+  const origin = floating?.origin
+  const allowChromeOverlap =
+    floating?.allowChromeOverlap === true && surface.dismissal.outside === 'none' && origin !== undefined
+  if (allowChromeOverlap) {
+    const inset = px(SURFACE_SAFE_INSET_PX, scale)
+    const maxW = Math.max(0, bounds.width - inset * 2)
+    const width = Math.min(size.width, maxW)
+    const x = Math.max(inset, Math.min(Math.max(inset, bounds.width - width - inset), Math.round(origin.x)))
+    const y = Math.max(0, Math.min(Math.round(origin.y), bounds.height))
+    const height = Math.min(size.height, Math.max(0, bounds.height - y - inset))
+    return clampRect({ x, y, width, height }, bounds)
+  }
   const region = contentRect.width > 0 && contentRect.height > 0 ? contentRect : bounds
   const minW = Math.min(size.width, px(280, scale))
   const minH = Math.min(size.height, px(200, scale))
   const width = Math.min(size.width, Math.max(minW, region.width - px(16, scale)))
   const height = Math.min(size.height, Math.max(minH, region.height - px(24, scale)))
-  const floating = surface.geometry.kind === 'floating' ? surface.geometry : undefined
-  const origin = floating?.origin
   const rightMargin = floating?.dock === 'top-right' ? px(SURFACE_DOCK_RIGHT_OFFSET_PX, scale) : px(16, scale)
   const x = origin?.x ?? region.x + region.width - width - rightMargin
   const defaultY =
@@ -376,8 +387,18 @@ export function planWindowViews(input: PlanWindowViewsInput): ViewPlan {
       overlayRect = overlayRect === null ? rect : unionRect(overlayRect, rect)
     }
     if (catcher !== null) overlayRect = overlayRect === null ? catcher : unionRect(overlayRect, catcher)
+    const allAllowChromeOverlap =
+      catcher === null &&
+      overlaySurfaces.length > 0 &&
+      overlaySurfaces.every(
+        (surface) =>
+          surface.geometry.kind === 'floating' &&
+          surface.geometry.allowChromeOverlap === true &&
+          surface.dismissal.outside === 'none',
+      )
     // 非模态 hull 不得伸进 chrome 带：WebContentsView 是矩形，点外 catcher 只覆盖 contentRect。
-    if (overlayRect !== null && overlayRect.y < contentRect.y) {
+    // 仅无 catcher 且显式声明 allowChromeOverlap 的紧凑浮层允许紧贴输入壳下方。
+    if (!allAllowChromeOverlap && overlayRect !== null && overlayRect.y < contentRect.y) {
       const delta = contentRect.y - overlayRect.y
       overlayRect = { ...overlayRect, y: contentRect.y, height: Math.max(0, overlayRect.height - delta) }
     }

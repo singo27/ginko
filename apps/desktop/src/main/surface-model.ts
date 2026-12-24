@@ -9,6 +9,7 @@ import { GinkoError, newId, type Clock } from '@ginko/browser-core'
 import {
   SURFACE_DEFAULT_FLOAT_SIZE,
   isSurfaceContentKey,
+  type OmniboxDropdownProps,
   type PointDelta,
   type Size,
   type SurfaceContent,
@@ -105,6 +106,23 @@ function normalizeSurfaceContent(raw: SurfaceRequest['content']): SurfaceContent
       throw new GinkoError('INVALID_INPUT', 'password-autofill 缺少非空 props.requestId')
     }
     return { key, props: raw.props } as SurfaceContent
+  }
+  if (key === 'omnibox') {
+    const obj = asRecord()
+    if (!Array.isArray(obj['items'])) {
+      throw new GinkoError('INVALID_INPUT', 'omnibox 缺少合法 props.items 数组')
+    }
+    const activeIndex =
+      typeof obj['activeIndex'] === 'number' && Number.isFinite(obj['activeIndex']) ? Math.trunc(obj['activeIndex']) : 0
+    const sessionId = typeof obj['sessionId'] === 'string' && obj['sessionId'].trim() !== '' ? obj['sessionId'] : null
+    return {
+      key,
+      props: {
+        sessionId,
+        activeIndex,
+        items: obj['items'] as OmniboxDropdownProps['items'],
+      },
+    }
   }
   return { key } as SurfaceContent
 }
@@ -313,6 +331,7 @@ export class SurfaceManager {
       kind: 'floating',
       ...(surface.geometry.dock !== undefined ? { dock: surface.geometry.dock } : {}),
       ...(surface.geometry.size !== undefined ? { size: surface.geometry.size } : {}),
+      ...(surface.geometry.allowChromeOverlap === true ? { allowChromeOverlap: true } : {}),
       origin: { x: origin.x + delta.x, y: origin.y + delta.y },
     }
     this.onChanged(windowId)

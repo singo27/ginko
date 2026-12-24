@@ -16,6 +16,7 @@ import IdentityEditor from './components/dialogs/IdentityEditor.vue'
 import IdentityExposureDialog from './components/dialogs/IdentityExposureDialog.vue'
 import IdentitySwitcher from './components/dialogs/IdentitySwitcher.vue'
 import InboxDialog from './components/dialogs/InboxDialog.vue'
+import OmniboxDropdownDialog from './components/dialogs/OmniboxDropdownDialog.vue'
 import PasswordAutofillDialog from './components/dialogs/PasswordAutofillDialog.vue'
 import PasswordSaveDialog from './components/dialogs/PasswordSaveDialog.vue'
 import PermissionsDialog from './components/dialogs/PermissionsDialog.vue'
@@ -27,6 +28,7 @@ export const SURFACE_COMPONENTS = {
   'http-auth': HttpAuthDialog,
   'password-save': PasswordSaveDialog,
   'password-autofill': PasswordAutofillDialog,
+  omnibox: OmniboxDropdownDialog,
   inbox: InboxDialog,
   find: FindFloating,
   'identity-switcher': IdentitySwitcher,

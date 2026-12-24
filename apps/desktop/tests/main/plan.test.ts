@@ -462,6 +462,77 @@ describe('planWindowViews', () => {
     expect(bridgingPlan.layers.find((l) => l.slot === 'plugin')?.visible).toBe(false)
     expect(bridgingPlan.focusOwner).toBe('chrome')
   })
+
+  it('无 catcher 且声明 allowChromeOverlap 的紧凑浮层（地址栏自动补全）紧贴输入壳下方且不被书签栏/page 遮挡', () => {
+    const withBookmarkBar = { x: 224, y: 116, width: 1056, height: 684 }
+    const omniboxSurface = spec(
+      {
+        band: 'float',
+        geometry: {
+          kind: 'floating',
+          origin: { x: 340, y: 88 },
+          size: { width: 640, height: 240 },
+          allowChromeOverlap: true,
+        },
+        dismissal: { esc: true, outside: 'none', closeButton: false },
+        content: {
+          key: 'omnibox',
+          props: {
+            sessionId: 'ses_1',
+            activeIndex: 0,
+            items: [
+              {
+                id: 'action-search:test',
+                kind: 'action-search',
+                title: 'test',
+                subtitle: '搜索',
+                query: 'test',
+                rawInput: 'test',
+              },
+            ],
+          },
+        },
+      },
+      's-omnibox',
+    )
+    const plan = planWindowViews({
+      bounds,
+      contentRect: withBookmarkBar,
+      contentMode: { kind: 'browse' },
+      layoutReady: true,
+      uiScale: 1,
+      lendingActive: false,
+      mirroring: false,
+      surfaces: [omniboxSurface],
+      noticeCount: 0,
+      focus: ['chrome'],
+      generation: 1,
+    })
+    const rect = plan.overlay.surfaceRects['s-omnibox']
+    expect(rect).toEqual({ x: 340, y: 88, width: 640, height: 240 })
+    expect(plan.overlay.catcher).toBeNull()
+    expect(plan.overlay.rect).toEqual(rect)
+    expect(plan.layers.find((l) => l.slot === 'overlay')?.visible).toBe(true)
+    expect(plan.focusOwner).toBe('chrome')
+
+    // 窗口较矮时收缩高度而非上移盖住地址栏
+    const shortPlan = planWindowViews({
+      bounds: { x: 0, y: 0, width: 1280, height: 260 },
+      contentRect: { x: 224, y: 116, width: 1056, height: 144 },
+      contentMode: { kind: 'browse' },
+      layoutReady: true,
+      uiScale: 1,
+      lendingActive: false,
+      mirroring: false,
+      surfaces: [omniboxSurface],
+      noticeCount: 0,
+      focus: ['chrome'],
+      generation: 2,
+    })
+    const shortRect = shortPlan.overlay.surfaceRects['s-omnibox']
+    expect(shortRect?.y).toBe(88)
+    expect(shortRect?.height).toBe(260 - 88 - 8)
+  })
 })
 
 describe('overlayPlaneBounds', () => {

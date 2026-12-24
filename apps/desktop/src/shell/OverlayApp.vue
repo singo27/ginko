@@ -15,7 +15,7 @@
     <div class="absolute inset-0" data-testid="overlay-catcher" @pointerdown="onCatcher" />
     <div
       v-for="(surface, index) in surfaces"
-      :key="surface.surfaceId"
+      :key="surface.content.key === 'omnibox' ? 'surface:omnibox' : surface.surfaceId"
       class="absolute"
       :style="surfaceStyle(surface)"
       :data-surface-id="surface.surfaceId"
@@ -78,7 +78,13 @@ function topSurfaceElement(): HTMLElement | undefined {
 
 async function focusTopSurface(): Promise<void> {
   const topSpec = surfaces.value[surfaces.value.length - 1]
-  if (topSpec?.content.key === 'password-autofill' || topSpec?.content.key === 'password-save') return
+  if (
+    topSpec?.content.key === 'password-autofill' ||
+    topSpec?.content.key === 'password-save' ||
+    topSpec?.content.key === 'omnibox'
+  ) {
+    return
+  }
   await nextTick()
   const top = topSurfaceElement()
   if (top === undefined) return

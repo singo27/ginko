@@ -11,7 +11,7 @@
 | `packages/cordis/` | 15 | [packages/cordis/README.md](../packages/cordis/README.md) | `packages/cordis/src/index.ts` | 内聚组合运行时（Context/Fiber/effect/事件总线） |
 | `packages/browser-core/` | 43 | [packages/browser-core/README.md](../packages/browser-core/README.md) | `packages/browser-core/src/index.ts` | 浏览器纯领域层（会话/标签/租约/双锁/Schema/迁移） |
 | `packages/control-plane/` | 39 | [packages/control-plane/README.md](../packages/control-plane/README.md) | `packages/control-plane/src/index.ts` | 控制面内核（ControlGate/目录/Grant/确认卡/审计/写闸） |
-| `apps/desktop/` | 494 | [apps/desktop/README.md](../apps/desktop/README.md) | `apps/desktop/src/main/index.ts` | Electron 桌面宿主、壳层三渲染器、适配层、探针与 CLI |
+| `apps/desktop/` | 495 | [apps/desktop/README.md](../apps/desktop/README.md) | `apps/desktop/src/main/index.ts` | Electron 桌面宿主、壳层三渲染器、适配层、探针与 CLI |
 | `apps/store-web/` | 3 | [apps/store-web/README.md](../apps/store-web/README.md) | `apps/store-web/store.js` | 网页版签名插件商店前端静态页 |
 | `examples/hello-plugin/` | 3 | [examples/README.md](../examples/README.md) | `examples/hello-plugin/hello@1.0.0/package.yaml` | 零依赖全栈参考插件样板 |
 | `scripts/` | 15 | — | `scripts/check.mjs` | 质量门禁编排、文档/能力/宿主/UI 静态校验与打包工具 |
@@ -22,7 +22,7 @@
 | --- | ---: | --- |
 | `apps/desktop/src/main/` | 159 | Electron 主进程：Bedrock 不可逆核、16+1 插件、会话/窗口运行态、事件与诊断 |
 | `apps/desktop/src/adapters/` | 51 | 基础设施适配：Electron 窗口/CDP/协议/自测、SQLite Store、MCP Server/HTTP/Tasks |
-| `apps/desktop/src/shell/` | 99 | Vue 3 壳层三渲染器（chrome / overlay / notice），纯快照驱动，禁引 electron/node |
+| `apps/desktop/src/shell/` | 100 | Vue 3 壳层三渲染器（chrome / overlay / notice），纯快照驱动，禁引 electron/node |
 | `apps/desktop/src/mcp/` | 5 | 零外部依赖 `ginko` CLI 与 stdio→UDS/Pipe 薄桥、Router Skill 同步 |
 | `apps/desktop/src/probe/` | 8 | 页面隔离沙箱探针（DOM 快照、正文提取、元素 ref 分配、密码辅助） |
 | `apps/desktop/src/preload/` | 3 | 沙箱 Preload 窄桥（shell / plugin / shield） |
@@ -168,7 +168,7 @@
 | --- | ---: | --- |
 | `apps/desktop/src/shell/components/bookmarks/` | 8 | bookmarks-outline.ts, BookmarksCreateBar.vue, BookmarksOutlineSection.vue, BookmarksRowItem.vue, BookmarksToolbar.vue, BookmarksWorkspace.vue, useBookmarksDragDrop.ts, useBookmarksWorkspace.ts |
 | `apps/desktop/src/shell/components/browser/` | 7 | AddressBar.vue, BookmarkBar.vue, BrowserWorkspace.vue, MirrorOverlay.vue, PageViewport.vue, SiteFavicon.vue, TabStrip.vue |
-| `apps/desktop/src/shell/components/dialogs/` | 17 | AgentTabsDialog.vue, BookmarksDialog.vue, BookmarkStarDialog.vue, CommandPalette.vue, DecisionDialog.vue, DownloadsDialog.vue, FindFloating.vue, HistoryDialog.vue, HttpAuthDialog.vue, IdentityEditor.vue, IdentityExposureDialog.vue, IdentitySwitcher.vue, InboxDialog.vue, PasswordAutofillDialog.vue, PasswordSaveDialog.vue, PermissionsDialog.vue, ToolbarItemMenuDialog.vue |
+| `apps/desktop/src/shell/components/dialogs/` | 18 | AgentTabsDialog.vue, BookmarksDialog.vue, BookmarkStarDialog.vue, CommandPalette.vue, DecisionDialog.vue, DownloadsDialog.vue, FindFloating.vue, HistoryDialog.vue, HttpAuthDialog.vue, IdentityEditor.vue, IdentityExposureDialog.vue, IdentitySwitcher.vue, InboxDialog.vue, OmniboxDropdownDialog.vue, PasswordAutofillDialog.vue, PasswordSaveDialog.vue, PermissionsDialog.vue, ToolbarItemMenuDialog.vue |
 | `apps/desktop/src/shell/components/downloads/` | 2 | DownloadsList.vue, DownloadsWorkspace.vue |
 | `apps/desktop/src/shell/components/history/` | 2 | HistoryList.vue, HistoryWorkspace.vue |
 | `apps/desktop/src/shell/components/layout/` | 4 | InboxCapsule.vue, Sidebar.vue, ToastStack.vue, TopBar.vue |

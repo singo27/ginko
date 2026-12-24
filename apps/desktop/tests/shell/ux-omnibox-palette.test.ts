@@ -574,13 +574,20 @@ describe('Cmd/Ctrl + K 全局快速跳转面板与诊断检查更新', () => {
     const diagnosticsVue = readShellFile('components/settings/sections/DiagnosticsSection.vue')
     const appearanceVue = readShellFile('components/settings/sections/AppearanceSection.vue')
     const addressBarVue = readShellFile('components/browser/AddressBar.vue')
+    const omniboxDialogVue = readShellFile('components/dialogs/OmniboxDropdownDialog.vue')
+    const overlayRegistry = readShellFile('overlay-registry.ts')
     const commandPaletteVue = readShellFile('components/dialogs/CommandPalette.vue')
 
     expect(appVue).toContain('void store.toggleCommandPalette()')
     expect(diagnosticsVue).toContain('data-testid="diagnostic-check-update"')
     expect(diagnosticsVue).toContain("'app_checkUpdate'")
     expect(appearanceVue).toContain('data-testid="toggle-spellcheck"')
-    expect(addressBarVue).toContain('data-testid="omnibox-dropdown"')
+    // 地址栏自动补全必须挂在 Layer 4 `omnibox` 浮层，防止被 Layer 1 原生 pageView 遮挡
+    expect(addressBarVue).not.toContain('data-testid="omnibox-dropdown"')
+    expect(addressBarVue).toContain("key: 'omnibox'")
+    expect(addressBarVue).toContain('allowChromeOverlap: true')
+    expect(omniboxDialogVue).toContain('data-testid="omnibox-dropdown"')
+    expect(overlayRegistry).toContain('omnibox: OmniboxDropdownDialog')
     expect(commandPaletteVue).toContain('data-testid="identity-switcher-modal"')
 
     const bookmarkFiles = [

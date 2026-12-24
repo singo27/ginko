@@ -45,8 +45,12 @@ export function setBaseFocus(state: WindowState, owner: 'page' | 'plugin' | 'shi
 }
 
 export function takesKeyboardFocus(surface: SurfaceSpec): boolean {
-  // 密码候选下拉与右上角保存轻气泡属于伴随网页输入的被动浮层，不得抢夺 pageView 的键盘焦点。
-  if (surface.content.key === 'password-autofill' || surface.content.key === 'password-save') {
+  // 密码候选下拉、右上角保存轻气泡与地址栏自动补全都属于伴随输入的被动浮层，不得抢夺输入键焦。
+  if (
+    surface.content.key === 'password-autofill' ||
+    surface.content.key === 'password-save' ||
+    surface.content.key === 'omnibox'
+  ) {
     return false
   }
   return surface.modality === 'window' || surface.geometry.kind === 'floating'

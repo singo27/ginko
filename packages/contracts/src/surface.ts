@@ -29,7 +29,14 @@ export type SurfaceModality = 'none' | 'pointer' | 'window'
 export type SurfaceGeometry =
   | { kind: 'full' }
   | { kind: 'anchored'; anchor: OverlayAnchorRect }
-  | { kind: 'floating'; size?: Size; origin?: { x: number; y: number }; dock?: 'top-right' }
+  | {
+      kind: 'floating'
+      size?: Size
+      origin?: { x: number; y: number }
+      dock?: 'top-right'
+      /** 仅无 catcher（`outside: 'none'`）的紧凑浮层允许紧贴输入壳下方并局部覆盖书签栏。 */
+      allowChromeOverlap?: boolean
+    }
 
 /** 身份编辑浮层参数。 */
 export type IdentityEditorProps = {
@@ -72,6 +79,61 @@ export type PasswordAutofillPromptProps = {
   items: PasswordAutofillCandidateView[]
 }
 
+/** 地址栏自动补全候选项（Layer 4 `omnibox` 浮层与 `shell/omnibox.ts` 共用）。 */
+export type OmniboxSuggestionItem =
+  | {
+      id: string
+      kind: 'action-url'
+      title: string
+      subtitle: string
+      url: string
+      rawInput: string
+    }
+  | {
+      id: string
+      kind: 'action-search'
+      title: string
+      subtitle: string
+      query: string
+      rawInput: string
+    }
+  | {
+      id: string
+      kind: 'tab'
+      tabId: string
+      sessionId: string
+      title: string
+      subtitle: string
+      url: string
+      faviconUrl?: string
+    }
+  | {
+      id: string
+      kind: 'bookmark'
+      bookmarkId: string
+      sessionId: string
+      title: string
+      subtitle: string
+      url: string
+      faviconUrl?: string
+    }
+  | {
+      id: string
+      kind: 'history'
+      historyId: number
+      sessionId: string
+      title: string
+      subtitle: string
+      url: string
+    }
+
+/** 地址栏自动补全下拉浮层参数（会话严格隔离，不夺键焦）。 */
+export type OmniboxDropdownProps = {
+  sessionId: string | null
+  activeIndex: number
+  items: OmniboxSuggestionItem[]
+}
+
 /**
  * 内容键 → 强类型 props 映射表（唯一真源）。
  * `undefined` 表示该浮层不接受外部 props。
@@ -81,6 +143,7 @@ export type SurfaceContentPropsMap = {
   'http-auth': HttpAuthPromptProps
   'password-save': PasswordSavePromptProps
   'password-autofill': PasswordAutofillPromptProps
+  omnibox: OmniboxDropdownProps
   inbox: undefined
   find: undefined
   'identity-switcher': undefined
@@ -150,6 +213,7 @@ export const SURFACE_CONTENT_MAP = {
   'http-auth': { recipe: 'modal', component: 'HttpAuthDialog' },
   'password-save': { recipe: 'floating-panel', component: 'PasswordSaveDialog' },
   'password-autofill': { recipe: 'floating-panel', component: 'PasswordAutofillDialog' },
+  omnibox: { recipe: 'floating-panel', component: 'OmniboxDropdownDialog' },
   inbox: { recipe: 'floating-panel', component: 'InboxDialog' },
   find: { recipe: 'floating-panel', component: 'FindFloating' },
   'identity-switcher': { recipe: 'modal', component: 'IdentitySwitcher' },

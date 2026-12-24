@@ -28,6 +28,7 @@ function scaleSurfaceRequest(request: SurfaceRequest, scale: number): SurfaceReq
     geometry: {
       kind: 'floating',
       ...(geometry.dock !== undefined ? { dock: geometry.dock } : {}),
+      ...(geometry.allowChromeOverlap === true ? { allowChromeOverlap: true } : {}),
       ...(geometry.size !== undefined
         ? { size: { width: Math.round(geometry.size.width * scale), height: Math.round(geometry.size.height * scale) } }
         : {}),

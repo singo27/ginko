@@ -67,6 +67,7 @@
 
     <!-- 中央输入壳（bg-well rx=10，36px） -->
     <div
+      ref="omniboxEl"
       :class="
         cn(
           'shell-omnibox relative flex min-w-[200px] flex-1 items-center gap-2 pl-[11px] pr-1.5',
@@ -131,7 +132,7 @@
         data-testid="address-input"
         role="combobox"
         aria-autocomplete="list"
-        :aria-expanded="addressFocused && omniboxOpen && omniboxSuggestions.length > 0"
+        :aria-expanded="shouldShowOmnibox"
         aria-controls="omnibox-listbox"
         :class="
           cn(
@@ -147,90 +148,6 @@
         @focus="onAddressFocus"
         @blur="onAddressBlur"
       />
-
-      <!-- 当前身份严格隔离的 Omnibox 自动补全下拉框 -->
-      <div
-        v-if="addressFocused && omniboxOpen && omniboxSuggestions.length > 0"
-        id="omnibox-listbox"
-        data-testid="omnibox-dropdown"
-        role="listbox"
-        aria-label="当前身份地址栏建议"
-        class="shell-dropdown-menu absolute top-full right-0 left-0 z-40 mt-1.5 max-h-[320px] overflow-y-auto p-1.5"
-        @mousedown.prevent
-      >
-        <button
-          v-for="(item, index) in omniboxSuggestions"
-          :key="item.id"
-          type="button"
-          role="option"
-          :aria-selected="index === omniboxActiveIndex"
-          data-testid="omnibox-suggestion"
-          :data-suggestion-kind="item.kind"
-          :class="
-            cn(
-              'flex w-full items-center gap-2.5 rounded-[var(--radius-item)] px-2.5 py-1.5 text-left transition-colors',
-              index === omniboxActiveIndex ? 'bg-well text-text-primary' : 'hover:bg-well/60',
-            )
-          "
-          @mousemove="omniboxActiveIndex = index"
-          @click.stop="selectOmniboxSuggestion(item)"
-        >
-          <span class="flex h-4 w-4 shrink-0 items-center justify-center text-text-muted" aria-hidden="true">
-            <SiteFavicon
-              v-if="item.kind === 'tab' || item.kind === 'bookmark'"
-              :src="item.faviconUrl ?? null"
-              fallback="globe"
-            />
-            <svg
-              v-else-if="item.kind === 'history'"
-              width="13"
-              height="13"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-            >
-              <circle cx="12" cy="12" r="9" />
-              <polyline points="12 7 12 12 15.5 14" />
-            </svg>
-            <svg
-              v-else-if="item.kind === 'action-url'"
-              width="13"
-              height="13"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-            >
-              <circle cx="12" cy="12" r="10" />
-              <line x1="2" y1="12" x2="22" y2="12" />
-              <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
-            </svg>
-            <svg v-else width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <circle cx="11" cy="11" r="8" />
-              <path d="m21 21-4.3-4.3" />
-            </svg>
-          </span>
-
-          <div class="min-w-0 flex-1">
-            <div class="truncate text-xs font-medium text-text-primary">{{ item.title }}</div>
-            <div class="truncate text-2xs text-text-muted">{{ item.subtitle }}</div>
-          </div>
-
-          <span
-            :class="
-              cn(
-                'shrink-0 rounded px-1.5 py-0.5 text-2xs font-medium',
-                item.kind === 'tab' || item.kind === 'action-url' || item.kind === 'action-search'
-                  ? 'bg-accent/15 text-accent'
-                  : 'bg-card text-text-muted',
-              )
-            "
-          >
-            {{ omniboxKindBadge(item.kind) }}
-          </span>
-        </button>
-      </div>
 
       <button
         v-if="zoomPercent !== 100"
@@ -420,7 +337,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { AddressBarPinKey, CommandName } from '@ginko/contracts'
 import { cn } from '../../cn'
 import { useInbox } from '../../composables/useInbox'
@@ -429,11 +346,16 @@ import { useOmnibox } from '../../composables/useOmnibox'
 import { usePermissions } from '../../composables/usePermissions'
 import { anchorRectFromEvent, useRecords } from '../../composables/useRecords'
 import { useTabs } from '../../composables/useTabs'
-import type { OmniboxSuggestion } from '../../omnibox'
-import { hasSurfaceKey } from '../../surfaces'
+import { hasSurfaceKey, surfaceByKey } from '../../surfaces'
 import { useShellStore } from '../../store'
 import InboxCapsule from '../layout/InboxCapsule.vue'
-import SiteFavicon from './SiteFavicon.vue'
+
+const OMNIBOX_CHROME_HEIGHT_PX = 14
+const OMNIBOX_ITEM_HEIGHT_PX = 44
+const OMNIBOX_ITEM_GAP_PX = 2
+const OMNIBOX_MAX_HEIGHT_PX = 432
+const OMNIBOX_DROPDOWN_OFFSET_Y_PX = 6
+const OMNIBOX_BLUR_CLOSE_DELAY_MS = 160
 
 const store = useShellStore()
 const ui = computed(() => store.ui)
@@ -441,6 +363,7 @@ const canGoBack = computed(() => store.canGoBack)
 const canGoForward = computed(() => store.canGoForward)
 const loading = computed(() => store.snapshot?.window.loading ?? false)
 const addressFocused = ref(false)
+const omniboxEl = ref<HTMLElement | null>(null)
 const {
   addressInput,
   addressValue,
@@ -457,7 +380,6 @@ const {
   suggestions: omniboxSuggestions,
   handleInput: onOmniboxInput,
   handleKeydown: onOmniboxKeydown,
-  selectSuggestion: selectOmniboxSuggestion,
   closeDropdown: closeOmniboxDropdown,
 } = useOmnibox({ onResetAddress: resetAddressValue })
 const { activeTabBookmarked, downloads, bookmarkCurrent, openOverlayPanel } = useRecords()
@@ -518,19 +440,103 @@ const formattedUrl = computed(() => {
   }
 })
 
-function omniboxKindBadge(kind: OmniboxSuggestion['kind']): string {
-  switch (kind) {
-    case 'tab':
-      return '切换标签'
-    case 'bookmark':
-      return '书签'
-    case 'history':
-      return '历史'
-    case 'action-url':
-      return '访问'
-    case 'action-search':
-      return '搜索'
+const shouldShowOmnibox = computed(
+  () => addressFocused.value && omniboxOpen.value && omniboxSuggestions.value.length > 0,
+)
+const activeSessionId = computed(() => store.activeSession?.id ?? store.snapshot?.window.activeSessionId ?? null)
+
+let blurCloseTimer: ReturnType<typeof setTimeout> | null = null
+let omniboxSyncSeq = 0
+let omniboxOpeningInFlight = false
+let activeOmniboxSurfaceId: string | null = null
+let lastOmniboxSignature = ''
+
+function clearBlurCloseTimer(): void {
+  if (blurCloseTimer !== null) {
+    clearTimeout(blurCloseTimer)
+    blurCloseTimer = null
   }
+}
+
+function closeOmniboxSurface(): void {
+  omniboxSyncSeq += 1
+  lastOmniboxSignature = ''
+  const targetId = activeOmniboxSurfaceId ?? surfaceByKey(store.ui.surfaces, 'omnibox')?.surfaceId ?? null
+  activeOmniboxSurfaceId = null
+  if (targetId !== null) {
+    void store.closeSurface(targetId)
+  }
+}
+
+async function syncOmniboxSurface(): Promise<void> {
+  if (!shouldShowOmnibox.value) {
+    closeOmniboxSurface()
+    return
+  }
+  const el = omniboxEl.value
+  if (el === null) return
+  const rect = el.getBoundingClientRect()
+  const width = Math.round(rect.width)
+  if (width <= 0) return
+  const items = omniboxSuggestions.value
+  const rawHeight =
+    OMNIBOX_CHROME_HEIGHT_PX +
+    items.length * OMNIBOX_ITEM_HEIGHT_PX +
+    Math.max(0, items.length - 1) * OMNIBOX_ITEM_GAP_PX
+  const height = Math.min(OMNIBOX_MAX_HEIGHT_PX, rawHeight)
+  const originX = Math.round(rect.left)
+  const originY = Math.round(rect.bottom + OMNIBOX_DROPDOWN_OFFSET_Y_PX)
+  const sessionId = activeSessionId.value
+  const activeIndex = omniboxActiveIndex.value
+  const signature = `${sessionId ?? ''}|${activeIndex}|${originX},${originY},${width},${height}|${items
+    .map((item) => `${item.id}:${item.title}:${item.subtitle}`)
+    .join('\n')}`
+  if (
+    signature === lastOmniboxSignature &&
+    (activeOmniboxSurfaceId !== null || hasSurfaceKey(store.ui.surfaces, 'omnibox'))
+  ) {
+    return
+  }
+  lastOmniboxSignature = signature
+  const seq = ++omniboxSyncSeq
+  omniboxOpeningInFlight = true
+  try {
+    const surfaceId = await store.openSurface({
+      band: 'float',
+      geometry: {
+        kind: 'floating',
+        origin: { x: originX, y: originY },
+        size: { width, height },
+        allowChromeOverlap: true,
+      },
+      dismissal: { esc: true, outside: 'none', closeButton: false },
+      trust: 'trusted',
+      restore: 'drop',
+      content: {
+        key: 'omnibox',
+        props: {
+          sessionId,
+          activeIndex,
+          items,
+        },
+      },
+    })
+    if (seq !== omniboxSyncSeq) {
+      if (!shouldShowOmnibox.value && surfaceId !== null) {
+        void store.closeSurface(surfaceId)
+      }
+      return
+    }
+    activeOmniboxSurfaceId = surfaceId
+  } finally {
+    if (seq === omniboxSyncSeq) {
+      omniboxOpeningInFlight = false
+    }
+  }
+}
+
+function onWindowResize(): void {
+  if (shouldShowOmnibox.value) void syncOmniboxSurface()
 }
 
 function onAddressInput(): void {
@@ -538,13 +544,24 @@ function onAddressInput(): void {
 }
 
 function onAddressFocus(event: FocusEvent): void {
+  clearBlurCloseTimer()
   addressFocused.value = true
   selectAllOnFocus(event)
 }
 
 function onAddressBlur(): void {
-  addressFocused.value = false
-  closeOmniboxDropdown()
+  clearBlurCloseTimer()
+  if (!omniboxOpen.value || omniboxSuggestions.value.length === 0) {
+    addressFocused.value = false
+    closeOmniboxDropdown()
+    return
+  }
+  // 延迟收起给跨视图点击 Layer 4 `omnibox` 浮层预留时间窗口（pointerdown 先于定时器到达）。
+  blurCloseTimer = setTimeout(() => {
+    blurCloseTimer = null
+    addressFocused.value = false
+    closeOmniboxDropdown()
+  }, OMNIBOX_BLUR_CLOSE_DELAY_MS)
 }
 
 function focusAddressIfNeeded(): void {
@@ -611,11 +628,42 @@ watch(
 )
 onMounted(() => {
   void ensurePermissionsLoaded()
+  window.addEventListener('resize', onWindowResize)
   if (store.ui.addressBarFocusedAt > 0) {
     addressFocused.value = true
     void nextTick(() => addressInput.value?.focus())
   }
 })
+
+onUnmounted(() => {
+  clearBlurCloseTimer()
+  window.removeEventListener('resize', onWindowResize)
+  closeOmniboxSurface()
+})
+
+watch(
+  [shouldShowOmnibox, omniboxSuggestions, omniboxActiveIndex, activeSessionId],
+  () => {
+    void syncOmniboxSurface()
+  },
+  { flush: 'post' },
+)
+
+// 主进程 Esc / 跨视图点选 / 互斥浮层关闭 Layer 4 `omnibox` 时，同步收起本地展开态。
+watch(
+  () => hasSurfaceKey(store.ui.surfaces, 'omnibox'),
+  (present, prev) => {
+    if (prev === true && present === false && !omniboxOpeningInFlight) {
+      activeOmniboxSurfaceId = null
+      lastOmniboxSignature = ''
+      if (omniboxOpen.value) closeOmniboxDropdown()
+      if (typeof document !== 'undefined' && document.activeElement !== addressInput.value) {
+        clearBlurCloseTimer()
+        addressFocused.value = false
+      }
+    }
+  },
+)
 
 // 切换身份后站点权限列表要跟着换人（同一份模块级 grants）。
 watch(

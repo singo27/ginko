@@ -56,6 +56,20 @@ describe('window-focus', () => {
     ).toBe(false)
     expect(
       takesKeyboardFocus(
+        surface({
+          modality: 'none',
+          geometry: {
+            kind: 'floating',
+            origin: { x: 320, y: 88 },
+            size: { width: 600, height: 200 },
+            allowChromeOverlap: true,
+          },
+          content: { key: 'omnibox', props: { sessionId: 'ses_1', activeIndex: 0, items: [] } },
+        }),
+      ),
+    ).toBe(false)
+    expect(
+      takesKeyboardFocus(
         surface({ modality: 'none', geometry: { kind: 'anchored', anchor: { x: 0, y: 0, width: 1, height: 1 } } }),
       ),
     ).toBe(false)
