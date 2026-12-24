@@ -86,6 +86,41 @@ function normalizeSurfaceContent(raw: SurfaceRequest['content']): SurfaceContent
     }
     return { key, props: { itemKey: obj['itemKey'] } }
   }
+  if (key === 'popover:bookmark-editor') {
+    const obj = asRecord()
+    const mode = obj['mode']
+    if (mode === 'edit') {
+      if (typeof obj['bookmarkId'] !== 'string' || obj['bookmarkId'].trim() === '') {
+        throw new GinkoError('INVALID_INPUT', 'popover:bookmark-editor(edit) 缺少非空 props.bookmarkId')
+      }
+      return { key, props: { mode: 'edit', bookmarkId: obj['bookmarkId'] } }
+    }
+    if (mode === 'create-url' || mode === 'create-folder') {
+      const scope = obj['scope'] === 'session' ? 'session' : obj['scope'] === 'global' ? 'global' : null
+      const root = obj['root'] === 'other' ? 'other' : obj['root'] === 'toolbar' ? 'toolbar' : null
+      if (scope === null || root === null || typeof obj['parentId'] !== 'string') {
+        throw new GinkoError('INVALID_INPUT', 'popover:bookmark-editor(create) 缺少合法 scope / root / parentId')
+      }
+      return {
+        key,
+        props: {
+          mode,
+          scope,
+          root,
+          parentId: obj['parentId'],
+          ...(typeof obj['initialTitle'] === 'string' ? { initialTitle: obj['initialTitle'] } : {}),
+          ...(typeof obj['initialUrl'] === 'string' ? { initialUrl: obj['initialUrl'] } : {}),
+          ...(typeof obj['position'] === 'number' && Number.isFinite(obj['position'])
+            ? { position: Math.trunc(obj['position']) }
+            : {}),
+        },
+      }
+    }
+    throw new GinkoError(
+      'INVALID_INPUT',
+      'popover:bookmark-editor 的 props.mode 必须为 edit / create-url / create-folder',
+    )
+  }
   if (key === 'http-auth') {
     const obj = asRecord()
     if (typeof obj['challengeId'] !== 'string' || obj['challengeId'].trim() === '') {

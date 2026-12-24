@@ -1,4 +1,4 @@
-<!-- 书签或文件夹单行（搜索结果与可折叠大纲共用：行内编辑、拖拽排序、展开折叠与行尾操作菜单）。 -->
+<!-- 书签或文件夹单行（搜索结果与可折叠大纲共用：整行原生右键菜单、中键后台打开、行内编辑、三区拖拽指示线与行尾操作菜单）。 -->
 <template>
   <div
     :class="
@@ -8,17 +8,31 @@
           : 'group relative flex items-center gap-2 py-2 pr-3 transition-colors hover:bg-well/50',
         mode === 'outline' && outlineIndentClass(depth),
         mode === 'outline' && dragging && 'opacity-45',
-        mode === 'outline' && node.kind === 'folder' && dropActive && 'ring-1 ring-inset ring-accent bg-accent/10',
+        mode === 'outline' && dropPlacement === 'inside' && 'bg-accent/10 ring-1 ring-inset ring-accent',
+        highlighted && 'bg-accent/15 ring-1 ring-inset ring-accent',
       )
     "
     :draggable="mode === 'outline' && !editing"
+    :data-bookmark-id="node.bookmarkId"
     data-testid="bookmarks-row"
-    @dragstart="mode === 'outline' ? $emit('drag-start', node.bookmarkId) : undefined"
-    @dragover.prevent="mode === 'outline' ? $emit('drag-over', node) : undefined"
-    @dragleave="mode === 'outline' && node.kind === 'folder' ? $emit('drag-leave', node.bookmarkId) : undefined"
-    @drop.stop.prevent="mode === 'outline' ? $emit('drop-row', node, siblingIndex) : undefined"
+    @contextmenu.prevent.stop="!editing ? $emit('context-menu', node) : undefined"
+    @dragstart="mode === 'outline' ? $emit('drag-start', node, $event) : undefined"
+    @dragover.prevent="mode === 'outline' ? $emit('drag-over', node, $event) : undefined"
+    @dragleave="mode === 'outline' ? $emit('drag-leave', node.bookmarkId) : undefined"
+    @drop.stop.prevent="mode === 'outline' ? $emit('drop-row', node, $event) : undefined"
     @dragend="mode === 'outline' ? $emit('drag-end') : undefined"
   >
+    <span
+      v-if="mode === 'outline' && dropPlacement === 'before'"
+      class="pointer-events-none absolute top-0 right-3 left-3 h-0.5 rounded-full bg-accent"
+      aria-hidden="true"
+    />
+    <span
+      v-if="mode === 'outline' && dropPlacement === 'after'"
+      class="pointer-events-none absolute right-3 bottom-0 left-3 h-0.5 rounded-full bg-accent"
+      aria-hidden="true"
+    />
+
     <template v-if="editing">
       <form
         class="flex min-w-0 flex-1 flex-wrap items-center gap-2"
@@ -64,8 +78,12 @@
         class="min-w-0 flex-1 truncate text-left font-medium text-text-primary hover:text-accent"
         @click="
           node.kind === 'folder'
-            ? $emit('reveal-folder', node)
+            ? $emit('reveal-node', node)
             : $emit('open-url', node.url ?? '', $event.metaKey || $event.ctrlKey)
+        "
+        @mousedown.middle.prevent
+        @auxclick.middle.prevent="
+          node.kind === 'folder' ? $emit('open-folder-background', node) : $emit('open-background', node)
         "
       >
         {{ node.title }}
@@ -90,6 +108,8 @@
           class="flex min-w-0 flex-1 items-center gap-2 text-left"
           :data-testid="`bookmarks-folder-${node.bookmarkId}`"
           @click="$emit('toggle-folder', node)"
+          @mousedown.middle.prevent
+          @auxclick.middle.prevent="$emit('open-folder-background', node)"
         >
           <svg
             width="11"
@@ -129,6 +149,8 @@
           type="button"
           class="min-w-0 flex-1 truncate text-left font-medium text-text-primary hover:text-accent"
           @click="$emit('open-url', node.url ?? '', $event.metaKey || $event.ctrlKey)"
+          @mousedown.middle.prevent
+          @auxclick.middle.prevent="$emit('open-background', node)"
         >
           {{ node.title }}
         </button>
@@ -168,7 +190,7 @@
         </svg>
       </button>
 
-      <div v-if="menuOpen" class="shell-dropdown-menu absolute top-full right-0 z-30 mt-1 w-40 p-1 text-xs" role="menu">
+      <div v-if="menuOpen" class="shell-dropdown-menu absolute top-full right-0 z-30 mt-1 w-44 p-1 text-xs" role="menu">
         <template v-if="mode === 'outline' && node.kind === 'folder'">
           <button
             type="button"
@@ -188,14 +210,32 @@
           </button>
           <div class="my-1 border-t border-border-subtle" role="separator" />
         </template>
+        <template v-else-if="node.kind === 'url'">
+          <button
+            type="button"
+            class="flex w-full items-center gap-2 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-left text-text-primary transition-colors hover:bg-well"
+            role="menuitem"
+            @click="$emit('open-background', node)"
+          >
+            后台新标签打开
+          </button>
+          <button
+            type="button"
+            class="flex w-full items-center gap-2 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-left text-text-primary transition-colors hover:bg-well"
+            role="menuitem"
+            @click="$emit('copy-url', node)"
+          >
+            复制链接地址
+          </button>
+        </template>
         <button
-          v-else-if="node.kind === 'url'"
+          v-if="mode === 'search'"
           type="button"
           class="flex w-full items-center gap-2 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-left text-text-primary transition-colors hover:bg-well"
           role="menuitem"
-          @click="$emit('open-background', node)"
+          @click="$emit('reveal-node', node)"
         >
-          后台新标签打开
+          {{ node.kind === 'folder' ? '定位到此文件夹' : '在所在文件夹中显示' }}
         </button>
         <button
           type="button"
@@ -237,6 +277,7 @@ import { nextTick, ref, watch } from 'vue'
 import type { BookmarkNodeView, SessionSummary } from '@ginko/contracts'
 import { cn } from '../../cn'
 import SiteFavicon from '../browser/SiteFavicon.vue'
+import type { BookmarkDropPlacement } from './bookmark-drag'
 import { outlineIndentClass } from './bookmarks-outline'
 
 const props = withDefaults(
@@ -244,10 +285,10 @@ const props = withDefaults(
     node: BookmarkNodeView
     mode: 'search' | 'outline'
     depth?: number
-    siblingIndex?: number
     expanded?: boolean
     dragging?: boolean
-    dropActive?: boolean
+    dropPlacement?: BookmarkDropPlacement | null
+    highlighted?: boolean
     editing: boolean
     menuOpen: boolean
     confirmRemove: boolean
@@ -257,29 +298,32 @@ const props = withDefaults(
   }>(),
   {
     depth: 0,
-    siblingIndex: 0,
     expanded: false,
     dragging: false,
-    dropActive: false,
+    dropPlacement: null,
+    highlighted: false,
   },
 )
 
 const emit = defineEmits<{
   'open-url': [url: string, background: boolean]
   'open-background': [node: BookmarkNodeView]
-  'reveal-folder': [node: BookmarkNodeView]
+  'open-folder-background': [node: BookmarkNodeView]
+  'copy-url': [node: BookmarkNodeView]
+  'reveal-node': [node: BookmarkNodeView]
   'toggle-folder': [node: BookmarkNodeView]
   'toggle-menu': [bookmarkId: string]
+  'context-menu': [node: BookmarkNodeView]
   'create-inside': [kind: 'folder' | 'url', folder: BookmarkNodeView]
   'start-edit': [node: BookmarkNodeView]
   'save-edit': [node: BookmarkNodeView, payload: { title: string; url: string }]
   'cancel-edit': []
   'move-other-scope': [node: BookmarkNodeView]
   remove: [node: BookmarkNodeView]
-  'drag-start': [bookmarkId: string]
-  'drag-over': [node: BookmarkNodeView]
+  'drag-start': [node: BookmarkNodeView, event: DragEvent]
+  'drag-over': [node: BookmarkNodeView, event: DragEvent]
   'drag-leave': [bookmarkId: string]
-  'drop-row': [node: BookmarkNodeView, siblingIndex: number]
+  'drop-row': [node: BookmarkNodeView, event: DragEvent]
   'drag-end': []
 }>()
 

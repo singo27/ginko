@@ -1,4 +1,4 @@
-<!-- 书签管理器（设置 › 个人数据）：单栏可折叠大纲（双作用域切换 + 搜索 + 原地展开/收起 + 行内新建编辑 + 拖拽迁移 + 导入导出）。 -->
+<!-- 书签管理器（设置 › 个人数据）：单栏可折叠大纲（双作用域切换 + 搜索定位 + 原生右键菜单 + 原地展开/收起 + 行内新建编辑 + 三区拖拽排序入夹 + 导入导出）。 -->
 <template>
   <div
     data-testid="bookmarks-workspace"
@@ -25,10 +25,10 @@
       @export-html="runExportHtml"
       @set-drop-target="dropTargetKey = $event"
       @clear-drop-target="clearDropTarget"
-      @drop-to-root="dropToRoot"
+      @drop-to-root="(scope, root, ev) => dropToRoot(scope, root, ev)"
     />
 
-    <main class="min-h-0 flex-1 overflow-y-auto px-4 py-3 text-xs">
+    <main class="min-h-0 flex-1 overflow-y-auto px-4 py-3 text-xs" @contextmenu.prevent="openBlankContextMenu">
       <div
         v-if="message !== ''"
         class="mb-2.5 flex items-center justify-between gap-2 rounded-[var(--radius-item)] border border-border-subtle bg-well/60 px-3 py-1.5 text-text-secondary"
@@ -57,7 +57,7 @@
 
       <template v-if="searching">
         <div class="mb-2 flex items-center justify-between text-text-muted">
-          <span>搜索「{{ query.trim() }}」· 共 {{ searchResults.length }} 项（跨全局与当前身份）</span>
+          <span>搜索「{{ query.trim() }}」· 共 {{ searchResults.length }} 项（右键可复制、编辑或定位所在文件夹）</span>
         </div>
         <div
           v-if="searchResults.length > 0"
@@ -68,6 +68,7 @@
             :key="node.bookmarkId"
             mode="search"
             :node="node"
+            :highlighted="highlightedId === node.bookmarkId"
             :editing="editingId === node.bookmarkId"
             :menu-open="rowMenuId === node.bookmarkId"
             :confirm-remove="confirmRemoveId === node.bookmarkId"
@@ -76,8 +77,11 @@
             :active-session="activeSession"
             @open-url="(url, bg) => openBookmark(url, { background: bg })"
             @open-background="openInBackground"
-            @reveal-folder="revealFolderFromSearch"
+            @open-folder-background="openFolderInBackground"
+            @copy-url="copyBookmarkUrl"
+            @reveal-node="revealNodeInOutline"
             @toggle-menu="toggleRowMenu"
+            @context-menu="(item) => openRowContextMenu(item, true)"
             @start-edit="startEdit"
             @save-edit="saveEdit"
             @cancel-edit="editingId = null"
@@ -102,6 +106,8 @@
           :expanded-keys="expandedKeys"
           :drag-id="dragId"
           :drop-target-key="dropTargetKey"
+          :row-drop-state="rowDropState"
+          :highlighted-id="highlightedId"
           :editing-id="editingId"
           :row-menu-id="rowMenuId"
           :confirm-remove-id="confirmRemoveId"
@@ -109,11 +115,15 @@
           :favicon-for-url="faviconForUrl"
           :active-session="activeSession"
           @toggle-root="toggleRoot"
+          @root-context-menu="openRootContextMenu"
           @toggle-folder="toggleFolderRow"
           @open-create-at="(kind, target) => openCreateFormAt(kind, target)"
           @open-url="(url, bg) => openBookmark(url, { background: bg })"
           @open-background="openInBackground"
+          @open-folder-background="openFolderInBackground"
+          @copy-url="copyBookmarkUrl"
           @toggle-menu="toggleRowMenu"
+          @context-menu="(item) => openRowContextMenu(item, false)"
           @start-edit="startEdit"
           @save-edit="saveEdit"
           @cancel-edit="editingId = null"
@@ -121,8 +131,9 @@
           @remove="remove"
           @set-drop-target="dropTargetKey = $event"
           @clear-drop-target="clearDropTarget"
-          @drop-to-root="dropToRoot"
-          @drag-start="dragId = $event"
+          @drop-to-root="(scope, root, ev) => dropToRoot(scope, root, ev)"
+          @drop-to-folder="(scope, root, folderId, ev) => dropToFolder(scope, root, folderId, ev)"
+          @drag-start="onRowDragStart"
           @drag-over="onRowDragOver"
           @drop-row="onRowDrop"
           @drag-end="onDragEnd"
@@ -147,6 +158,8 @@ const {
   query,
   dragId,
   dropTargetKey,
+  rowDropState,
+  highlightedId,
   message,
   busy,
   expandedKeys,
@@ -169,10 +182,13 @@ const {
   collapseAllFolders,
   switchScope,
   folderItemCount,
-  revealFolderFromSearch,
+  revealNodeInOutline,
   closeMenus,
   toggleMoreMenu,
   toggleRowMenu,
+  openRowContextMenu,
+  openRootContextMenu,
+  openBlankContextMenu,
   openCreateForm,
   openCreateFormAt,
   createFolder,
@@ -180,14 +196,18 @@ const {
   startEdit,
   saveEdit,
   openInBackground,
+  openFolderInBackground,
+  copyBookmarkUrl,
   moveToOtherScope,
   remove,
   runImportHtml,
   runExportHtml,
   clearDropTarget,
   onDragEnd,
+  onRowDragStart,
   onRowDragOver,
   onRowDrop,
+  dropToFolder,
   dropToRoot,
   onWorkspaceEscape,
 } = useBookmarksWorkspace()

@@ -23,7 +23,7 @@
         @click="$emit('switch-scope', 'global')"
         @dragover.prevent="$emit('set-drop-target', 'scope:global')"
         @dragleave="$emit('clear-drop-target', 'scope:global')"
-        @drop.stop.prevent="$emit('drop-to-root', 'global', 'toolbar')"
+        @drop.stop.prevent="$emit('drop-to-root', 'global', 'toolbar', $event)"
       >
         <span>全局书签</span>
         <span class="text-2xs text-text-muted">{{ globalCount }}</span>
@@ -47,7 +47,7 @@
         @click="$emit('switch-scope', 'session')"
         @dragover.prevent="$emit('set-drop-target', 'scope:session')"
         @dragleave="$emit('clear-drop-target', 'scope:session')"
-        @drop.stop.prevent="$emit('drop-to-root', 'session', 'toolbar')"
+        @drop.stop.prevent="$emit('drop-to-root', 'session', 'toolbar', $event)"
       >
         <span :class="cn('shell-identity-dot h-1.5 w-1.5 shrink-0 rounded-full', identityClass(activeSession.color))" />
         <span class="max-w-[120px] truncate">{{ activeSession.name }}</span>
@@ -240,6 +240,6 @@ defineEmits<{
   'export-html': []
   'set-drop-target': [key: string]
   'clear-drop-target': [key: string]
-  'drop-to-root': [scope: BookmarkScope, root: BookmarkRootKind]
+  'drop-to-root': [scope: BookmarkScope, root: BookmarkRootKind, event: DragEvent]
 }>()
 </script>

@@ -100,6 +100,9 @@ export function useNavigation() {
       void store.invoke('tab_open', { url, activate: false })
       return
     }
+    if (store.ui.rightView !== 'session') {
+      void store.selectSessionView()
+    }
     void store.invoke('nav_go', { input: url })
   }
 

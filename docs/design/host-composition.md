@@ -1,6 +1,6 @@
 # 宿主组合：最小特权核、Cordis 插件与 Seam 契约
 
-> **定位**：`apps/desktop/src/main/` 组装真源——A1–A6、Bedrock B1–B5、16+1 插件、6+1 Seam、`ginko:*` 词表、163 能力归属、启停故障与插件扩展挂载。
+> **定位**：`apps/desktop/src/main/` 组装真源——A1–A6、Bedrock B1–B5、16+1 插件、6+1 Seam、`ginko:*` 词表、168 能力归属、启停故障与插件扩展挂载。
 > **不管**：Cordis 源码（`packages/cordis/`）；控制面策略（`02-control/control-plane.md`）；出站流（`event-plane.md`）。
 
 状态：现行（纯净底座 + 16 常驻插件 + 1 自测插件 + `ginko-pkg://` 容器与伴生网关已落地）。
@@ -9,7 +9,7 @@
 
 - **三层与铁律**：不可卸载 Bedrock（B1–B5，§2）→ 单一 `hostFiber` → 8 `required` + 8 `optional` + 1 自测插件（零横向 import，A1–A6，§1、§3）。
 - **Seam 与事件**：6+1 可逆 Seam（§4）；`ginko:*` 词表真源见 §5.2（`check:host` 校验）。
-- **归属与扩展**：163 静态能力分档归属见 §6（`check:caps` 校验），伴生动态注册 `<pkg>_*`；启停故障 §7 · API 面 §8 · 插件挂载 §9。
+- **归属与扩展**：168 静态能力分档归属见 §6（`check:caps` 校验），伴生动态注册 `<pkg>_*`；启停故障 §7 · API 面 §8 · 插件挂载 §9。
 
 ## 1. 三层结构与铁律（A1–A6）
 
@@ -47,9 +47,9 @@ Definition / Provider / Consumer 三角色分离，注册均经 `ProviderStack` 
 
 真源 `capability-catalog.ts`，与 `mount.ts` `ownedCapabilities` 逐条一致（`check:caps` 校验）。
 
-### 6.2 分档计数（163 静态能力 + 动态伴生工具）
+### 6.2 分档计数（168 静态能力 + 动态伴生工具）
 
-**163** = **8 `required`（114）**：`window-ui`(24) + `sessions`(11) + `tabs-navigation`(38) + `tab-lending`(12) + `write-gate`(0) + `permissions`(2) + `control-mcp`(23) + `proxy-pool`(4) + **8 `optional`（49）**：`preferences`(6) + `start-page`(0) + `bookmarks`(9) + `history`(3) + `downloads`(6) + `chrome-import`(3) + `packages`(17) + `diagnostics`(5)。启包后伴生另动态注册 `<packageId>_*`。
+**168** = **8 `required`（116）**：`window-ui`(25) + `sessions`(11) + `tabs-navigation`(39) + `tab-lending`(12) + `write-gate`(0) + `permissions`(2) + `control-mcp`(23) + `proxy-pool`(4) + **8 `optional`（52）**：`preferences`(6) + `start-page`(0) + `bookmarks`(10) + `history`(4) + `downloads`(7) + `chrome-import`(3) + `packages`(17) + `diagnostics`(5)。启包后伴生另动态注册 `<packageId>_*`。
 
 ## 7. 启动顺序与故障矩阵
 

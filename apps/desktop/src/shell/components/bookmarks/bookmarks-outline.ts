@@ -13,7 +13,7 @@ export type CreateTarget = {
 
 export type OutlineRow =
   | { kind: 'node'; key: string; node: BookmarkNodeView; depth: number; siblingIndex: number }
-  | { kind: 'empty'; key: string; depth: number }
+  | { kind: 'empty'; key: string; depth: number; folderId: string }
 
 export type OutlineSection = {
   root: BookmarkRootKind
@@ -289,7 +289,7 @@ export function buildOutlineRows(
         visited.add(node.bookmarkId)
         const subChildren = byParent.get(node.bookmarkId)
         if (subChildren === undefined || subChildren.length === 0) {
-          rows.push({ kind: 'empty', key: `empty-${node.bookmarkId}`, depth: depth + 1 })
+          rows.push({ kind: 'empty', key: `empty-${node.bookmarkId}`, depth: depth + 1, folderId: node.bookmarkId })
         } else {
           walk(node.bookmarkId, depth + 1)
         }

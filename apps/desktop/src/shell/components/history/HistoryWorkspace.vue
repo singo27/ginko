@@ -119,6 +119,13 @@ watch(
   },
 )
 
+watch(
+  () => store.ui.historyReloadToken,
+  () => {
+    void loadHistory()
+  },
+)
+
 onMounted(() => {
   void loadHistory()
 })

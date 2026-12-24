@@ -26,6 +26,7 @@
             :key="bookmark.bookmarkId"
             data-testid="bookmark-popover-item"
             class="group flex items-center gap-2 rounded px-2 py-1.5 hover:bg-well"
+            @contextmenu.prevent.stop="openItemContextMenu(bookmark.bookmarkId, $event)"
           >
             <span class="inline-flex h-4 w-4 shrink-0 items-center justify-center" aria-hidden="true">
               <SiteFavicon :src="faviconForUrl(bookmark.url)" fallback="globe" />
@@ -33,6 +34,8 @@
             <button
               class="min-w-0 flex-1 text-left"
               @click="openHistoryEntry(bookmark.url, { background: $event.metaKey || $event.ctrlKey })"
+              @mousedown.middle.prevent
+              @auxclick.middle.prevent="openHistoryEntry(bookmark.url, { background: true })"
             >
               <span class="block truncate text-xs">{{ bookmark.title }}</span>
               <span class="block truncate text-2xs text-text-muted">{{ bookmark.url }}</span>
@@ -55,6 +58,7 @@
             :key="bookmark.bookmarkId"
             data-testid="bookmark-popover-item"
             class="group flex items-center gap-2 rounded px-2 py-1.5 hover:bg-well"
+            @contextmenu.prevent.stop="openItemContextMenu(bookmark.bookmarkId, $event)"
           >
             <span class="inline-flex h-4 w-4 shrink-0 items-center justify-center" aria-hidden="true">
               <SiteFavicon :src="faviconForUrl(bookmark.url)" fallback="globe" />
@@ -62,6 +66,8 @@
             <button
               class="min-w-0 flex-1 text-left"
               @click="openHistoryEntry(bookmark.url, { background: $event.metaKey || $event.ctrlKey })"
+              @mousedown.middle.prevent
+              @auxclick.middle.prevent="openHistoryEntry(bookmark.url, { background: true })"
             >
               <span class="block truncate text-xs">{{ bookmark.title }}</span>
               <span class="block truncate text-2xs text-text-muted">{{ bookmark.url }}</span>
@@ -95,7 +101,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import type { OverlayAnchorRect, SurfaceSpec } from '@ginko/contracts'
-import { useRecords } from '../../composables/useRecords'
+import { anchorRectFromEvent, useRecords } from '../../composables/useRecords'
 import { useShellStore } from '../../store'
 import SiteFavicon from '../browser/SiteFavicon.vue'
 import PopoverSurface from '../overlay/PopoverSurface.vue'
@@ -121,6 +127,16 @@ const {
 
 async function openManager(): Promise<void> {
   await store.openPersonalDataSection('bookmarks')
+}
+
+function openItemContextMenu(bookmarkId: string, event: MouseEvent): void {
+  const anchor = anchorRectFromEvent(event)
+  void store.invoke('bookmark_showMenu', {
+    surface: 'popover',
+    target: 'node',
+    bookmarkId,
+    ...(anchor !== undefined ? { anchor } : {}),
+  })
 }
 
 function filterList<T extends { title: string; url: string }>(items: readonly T[]): T[] {

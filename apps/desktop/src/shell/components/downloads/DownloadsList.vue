@@ -7,6 +7,7 @@
         :key="row.id"
         data-testid="download-row"
         class="flex items-start gap-2 rounded px-2 py-2 hover:bg-well"
+        @contextmenu.prevent.stop="openRowMenu(row.id)"
       >
         <div class="min-w-0 flex-1">
           <div class="flex items-center gap-1.5">
@@ -135,6 +136,10 @@ async function cancel(downloadId: string): Promise<void> {
 async function retry(downloadId: string): Promise<void> {
   await store.invoke('download_retry', { downloadId })
   emit('refresh')
+}
+
+function openRowMenu(downloadId: string): void {
+  void store.invoke('download_showMenu', { downloadId })
 }
 
 async function copyPath(path: string): Promise<void> {

@@ -11,7 +11,7 @@
 | `packages/cordis/` | 15 | [packages/cordis/README.md](../packages/cordis/README.md) | `packages/cordis/src/index.ts` | 内聚组合运行时（Context/Fiber/effect/事件总线） |
 | `packages/browser-core/` | 43 | [packages/browser-core/README.md](../packages/browser-core/README.md) | `packages/browser-core/src/index.ts` | 浏览器纯领域层（会话/标签/租约/双锁/Schema/迁移） |
 | `packages/control-plane/` | 39 | [packages/control-plane/README.md](../packages/control-plane/README.md) | `packages/control-plane/src/index.ts` | 控制面内核（ControlGate/目录/Grant/确认卡/审计/写闸） |
-| `apps/desktop/` | 496 | [apps/desktop/README.md](../apps/desktop/README.md) | `apps/desktop/src/main/index.ts` | Electron 桌面宿主、壳层三渲染器、适配层、探针与 CLI |
+| `apps/desktop/` | 505 | [apps/desktop/README.md](../apps/desktop/README.md) | `apps/desktop/src/main/index.ts` | Electron 桌面宿主、壳层三渲染器、适配层、探针与 CLI |
 | `apps/store-web/` | 3 | [apps/store-web/README.md](../apps/store-web/README.md) | `apps/store-web/store.js` | 网页版签名插件商店前端静态页 |
 | `examples/hello-plugin/` | 3 | [examples/README.md](../examples/README.md) | `examples/hello-plugin/hello@1.0.0/package.yaml` | 零依赖全栈参考插件样板 |
 | `scripts/` | 15 | — | `scripts/check.mjs` | 质量门禁编排、文档/能力/宿主/UI 静态校验与打包工具 |
@@ -20,23 +20,23 @@
 
 | 子目录 | 文件数 | 职责 |
 | --- | ---: | --- |
-| `apps/desktop/src/main/` | 159 | Electron 主进程：Bedrock 不可逆核、16+1 插件、会话/窗口运行态、事件与诊断 |
+| `apps/desktop/src/main/` | 163 | Electron 主进程：Bedrock 不可逆核、16+1 插件、会话/窗口运行态、事件与诊断 |
 | `apps/desktop/src/adapters/` | 51 | 基础设施适配：Electron 窗口/CDP/协议/自测、SQLite Store、MCP Server/HTTP/Tasks |
-| `apps/desktop/src/shell/` | 100 | Vue 3 壳层三渲染器（chrome / overlay / notice），纯快照驱动，禁引 electron/node |
+| `apps/desktop/src/shell/` | 103 | Vue 3 壳层三渲染器（chrome / overlay / notice），纯快照驱动，禁引 electron/node |
 | `apps/desktop/src/mcp/` | 5 | 零外部依赖 `ginko` CLI 与 stdio→UDS/Pipe 薄桥、Router Skill 同步 |
 | `apps/desktop/src/probe/` | 8 | 页面隔离沙箱探针（DOM 快照、正文提取、元素 ref 分配、密码辅助） |
 | `apps/desktop/src/preload/` | 3 | 沙箱 Preload 窄桥（shell / plugin / shield） |
 | `apps/desktop/src/pages/` | 11 | 内置零特权网页（start / error / crash / proxy-blocked） |
 
-## 2. 宿主插件与能力归属（8 required + 8 optional + 1 self-test，共 163 能力）
+## 2. 宿主插件与能力归属（8 required + 8 optional + 1 self-test，共 168 能力）
 
 真源：`apps/desktop/src/main/plugins/mount.ts` 与各插件目录 `index.ts`。
 
 | 插件 ID | 档位 | 入口目录 | 文件数 | 能力数 | 职责摘要 |
 | --- | --- | --- | ---: | ---: | --- |
-| `window-ui` | `required` | `apps/desktop/src/main/plugins/window-ui/` | 5 | 24 | Tier A window-ui：窗口几何、视图模式、浮层、决定、HTTP 认证、通知与窗口开闭（17 条能力） |
+| `window-ui` | `required` | `apps/desktop/src/main/plugins/window-ui/` | 6 | 25 | Tier A window-ui：窗口几何、视图模式、浮层、决定、HTTP 认证、密码管理、通知与窗口开闭（25 条能力） |
 | `sessions` | `required` | `apps/desktop/src/main/plugins/sessions/` | 3 | 11 | Tier A sessions：身份列表 / 状态 / 创建更新删除 / 切换 / 固定排序菜单 / 暴露面自检（11 条能力） |
-| `tabs-navigation` | `required` | `apps/desktop/src/main/plugins/tabs-navigation/` | 8 | 38 | Tier A tabs-navigation：标签条、人的导航查找、开发者工具、受控 page.*（38 条能力） |
+| `tabs-navigation` | `required` | `apps/desktop/src/main/plugins/tabs-navigation/` | 9 | 39 | Tier A tabs-navigation：标签条、人的导航查找与地址栏菜单、开发者工具、受控 page.*（39 条能力） |
 | `tab-lending` | `required` | `apps/desktop/src/main/plugins/tab-lending/` | 4 | 12 | 标签借出 / 镜像 / 在此处理（Tier A，12 条能力） |
 | `write-gate` | `required` | `apps/desktop/src/main/plugins/write-gate/` | 3 | 0 | 写端点闸门（Tier A，0 条独立能力）：向 ctx.writeGateSource 注册卡核销 |
 | `permissions` | `required` | `apps/desktop/src/main/plugins/permissions/` | 1 | 2 | 设备权限裁决（Tier A，2 条能力）：本次运行 / 仅这次 / 5 分钟拒绝 TTL |
@@ -44,9 +44,9 @@
 | `proxy-pool` | `required` | `apps/desktop/src/main/plugins/proxy-pool/` | 6 | 4 | Tier A proxy-pool：命名代理配置池 + inherit 解析 + 凭据金库 + SOCKS5 loopback（0014 D） |
 | `preferences` | `optional` | `apps/desktop/src/main/plugins/preferences/` | 2 | 6 | Tier B preferences：主题 / 缩放 / 设置 / 默认浏览器 / 站点数据（6 条能力） |
 | `start-page` | `optional` | `apps/desktop/src/main/plugins/start-page/` | 1 | 0 | Tier B start-page：本地起始页 / 错误页 HTTP 服务，处理 ginko:// 内部跳转 |
-| `bookmarks` | `optional` | `apps/desktop/src/main/plugins/bookmarks/` | 5 | 9 | Tier B bookmarks：书签树 / 收藏 / 导出与 bookmarksRevision 投影（9 条能力） |
-| `history` | `optional` | `apps/desktop/src/main/plugins/history/` | 1 | 3 | Tier B history：会话隔离浏览历史落库与 search / clear / remove（3 条能力） |
-| `downloads` | `optional` | `apps/desktop/src/main/plugins/downloads/` | 4 | 6 | Tier B downloads：分区下载接管、归属反查与 6 条下载能力 |
+| `bookmarks` | `optional` | `apps/desktop/src/main/plugins/bookmarks/` | 7 | 10 | Tier B bookmarks：书签树 / 收藏 / 导出 / 原生右键菜单与 bookmarksRevision 投影（10 条能力） |
+| `history` | `optional` | `apps/desktop/src/main/plugins/history/` | 1 | 4 | Tier B history：会话隔离浏览历史落库与 search / clear / remove / 原生右键菜单（4 条能力） |
+| `downloads` | `optional` | `apps/desktop/src/main/plugins/downloads/` | 4 | 7 | Tier B downloads：分区下载接管、归属反查与 7 条下载能力（含原生右键菜单） |
 | `chrome-import` | `optional` | `apps/desktop/src/main/plugins/chrome-import/` | 1 | 3 | Tier B chrome-import：从 Chrome 导入书签 / 历史（2 条能力） |
 | `packages` | `optional` | `apps/desktop/src/main/plugins/packages/` | 35 | 17 | Tier B packages：平台包生命周期、官方托管签名商店（含 CRL）、M3 草稿/试跑、声明式只读三原语与伴生 RPA 托管桥（17… |
 | `diagnostics` | `optional` | `apps/desktop/src/main/plugins/diagnostics/` | 2 | 5 | Tier B diagnostics：渲染错误上报、诊断查询/导出、审计时间线与按需客户端更新检查（5 条能力） |
@@ -166,9 +166,9 @@
 
 | 目录 | 文件数 | 关键文件（非全量，按字典序） |
 | --- | ---: | --- |
-| `apps/desktop/src/shell/components/bookmarks/` | 8 | bookmarks-outline.ts, BookmarksCreateBar.vue, BookmarksOutlineSection.vue, BookmarksRowItem.vue, BookmarksToolbar.vue, BookmarksWorkspace.vue, useBookmarksDragDrop.ts, useBookmarksWorkspace.ts |
+| `apps/desktop/src/shell/components/bookmarks/` | 10 | bookmark-drag.ts, bookmarks-outline.ts, BookmarksCreateBar.vue, BookmarksOutlineSection.vue, BookmarksRowItem.vue, BookmarksToolbar.vue, BookmarksWorkspace.vue, useBookmarksContextActions.ts, useBookmarksDragDrop.ts, useBookmarksWorkspace.ts |
 | `apps/desktop/src/shell/components/browser/` | 7 | AddressBar.vue, BookmarkBar.vue, BrowserWorkspace.vue, MirrorOverlay.vue, PageViewport.vue, SiteFavicon.vue, TabStrip.vue |
-| `apps/desktop/src/shell/components/dialogs/` | 18 | AgentTabsDialog.vue, BookmarksDialog.vue, BookmarkStarDialog.vue, CommandPalette.vue, DecisionDialog.vue, DownloadsDialog.vue, FindFloating.vue, HistoryDialog.vue, HttpAuthDialog.vue, IdentityEditor.vue, IdentityExposureDialog.vue, IdentitySwitcher.vue, InboxDialog.vue, OmniboxDropdownDialog.vue, PasswordAutofillDialog.vue, PasswordSaveDialog.vue, PermissionsDialog.vue, ToolbarItemMenuDialog.vue |
+| `apps/desktop/src/shell/components/dialogs/` | 19 | AgentTabsDialog.vue, BookmarkEditorDialog.vue, BookmarksDialog.vue, BookmarkStarDialog.vue, CommandPalette.vue, DecisionDialog.vue, DownloadsDialog.vue, FindFloating.vue, HistoryDialog.vue, HttpAuthDialog.vue, IdentityEditor.vue, IdentityExposureDialog.vue, IdentitySwitcher.vue, InboxDialog.vue, OmniboxDropdownDialog.vue, PasswordAutofillDialog.vue, PasswordSaveDialog.vue, PermissionsDialog.vue, ToolbarItemMenuDialog.vue |
 | `apps/desktop/src/shell/components/downloads/` | 2 | DownloadsList.vue, DownloadsWorkspace.vue |
 | `apps/desktop/src/shell/components/history/` | 2 | HistoryList.vue, HistoryWorkspace.vue |
 | `apps/desktop/src/shell/components/layout/` | 4 | InboxCapsule.vue, Sidebar.vue, ToastStack.vue, TopBar.vue |
@@ -183,12 +183,12 @@
 | 测试目录 | 用例文件数 | 定向执行命令 |
 | --- | ---: | --- |
 | `apps/desktop/tests/adapters/` | 20 | `pnpm --filter @ginko/desktop exec vitest run tests/adapters` |
-| `apps/desktop/tests/main/` | 72 | `pnpm --filter @ginko/desktop exec vitest run tests/main` |
+| `apps/desktop/tests/main/` | 73 | `pnpm --filter @ginko/desktop exec vitest run tests/main` |
 | `apps/desktop/tests/mcp/` | 9 | `pnpm --filter @ginko/desktop exec vitest run tests/mcp` |
 | `apps/desktop/tests/parity/` | 1 | `pnpm --filter @ginko/desktop exec vitest run tests/parity` |
 | `apps/desktop/tests/perf/` | 2 | `pnpm --filter @ginko/desktop exec vitest run tests/perf` |
 | `apps/desktop/tests/probe/` | 9 | `pnpm --filter @ginko/desktop exec vitest run tests/probe` |
-| `apps/desktop/tests/shell/` | 18 | `pnpm --filter @ginko/desktop exec vitest run tests/shell` |
+| `apps/desktop/tests/shell/` | 19 | `pnpm --filter @ginko/desktop exec vitest run tests/shell` |
 
 ## 6. 公共包源文件索引（自动提取顶部摘要）
 

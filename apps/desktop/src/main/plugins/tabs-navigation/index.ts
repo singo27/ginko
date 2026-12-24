@@ -1,9 +1,10 @@
 /**
- * Tier A `tabs-navigation`：标签条、人的导航查找、开发者工具、受控 page.*（38 条能力）。
+ * Tier A `tabs-navigation`：标签条、人的导航查找与地址栏菜单、开发者工具、受控 page.*（39 条能力）。
  */
 import type { Plugin } from '@ginko/cordis'
 import type { CommandName } from '@ginko/contracts'
 import { bindDevToolsCommands } from './devtools'
+import { bindAddressMenu } from './address-menu'
 import { bindHumanNavigation } from './human-navigation'
 import { bindPageInspectAct } from './page-inspect-act'
 import { bindPageNavWait } from './page-nav-wait'
@@ -22,6 +23,7 @@ export const TABS_NAVIGATION_CAPABILITIES: readonly CommandName[] = [
   'tab_activateIndex',
   'tab_cycle',
   'tab_showMenu',
+  'nav_showAddressMenu',
   'tab_restoreRecentlyClosed',
   'nav_go',
   'nav_back',
@@ -60,6 +62,7 @@ export const tabsNavigationPlugin: Plugin = {
     })
     bindTabCommands(ctx)
     bindHumanNavigation(ctx)
+    bindAddressMenu(ctx)
     bindDevToolsCommands(ctx)
     bindPageNavWait(ctx)
     bindPageRead(ctx)

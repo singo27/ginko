@@ -12,6 +12,7 @@
 /** 应用显示名（对外 UI；内部名「四杏」不进界面文案）。 */
 import type { DecisionView } from './decision'
 import type { DiagnosticQueryInput, DiagnosticQueryResult } from './diagnostics'
+import type { OverlayAnchorRect } from './geometry'
 import type {
   AppUpdateCheckInput,
   AppUpdateCheckOutput,
@@ -97,6 +98,34 @@ export type UiCommand =
   | { type: 'toggle-mute' }
   | { type: 'toggle-bookmark-bar' }
   | { type: 'toggle-sidebar' }
+  | {
+      type: 'bookmarks-manager-action'
+      action: 'edit' | 'reveal'
+      bookmarkId: string
+    }
+  | {
+      type: 'bookmarks-manager-create'
+      kind: 'url' | 'folder'
+      scope: BookmarkScope
+      root: 'toolbar' | 'other'
+      folderId: string
+    }
+  | {
+      type: 'bookmarks-manager-tree'
+      action: 'expand-all' | 'collapse-all' | 'import-html' | 'export-html'
+      scope?: BookmarkScope
+    }
+  | {
+      type: 'address-bar-edit'
+      action: 'select-all' | 'cut' | 'paste'
+      text?: string
+    }
+  | {
+      type: 'passwords-manager-action'
+      action: 'reveal-toggle' | 'edit' | 'delete' | 'reload'
+      credentialId: string
+    }
+  | { type: 'history-reload' }
 
 // ── 快照 DTO（main → 壳层，不可变轮询）────────────────────────────────────
 
@@ -1040,6 +1069,16 @@ export type CommandMap = {
   }
   /** 打开标签原生右键菜单（固定 / 静音 / 复制 / 关闭其他 / 关闭 / 恢复）。 */
   tab_showMenu: { input: { tabId: string }; output: { ok: true } }
+  /** 打开地址栏输入框或标签栏空白区原生右键菜单（粘贴并前往 / 复制完整网址 / 新建恢复标签）。 */
+  nav_showAddressMenu: {
+    input: {
+      target: 'address' | 'tabstrip'
+      currentText?: string
+      selectedText?: string
+      activeUrl?: string
+    }
+    output: { ok: true }
+  }
   /** 按序号激活标签（`0..8`，`-1` 表示最后一个；Cmd/Ctrl+1..9）。 */
   tab_activateIndex: { input: { index: number }; output: { tabId: string | null } }
   /** 在当前身份的标签间循环切换（Ctrl+Tab / Ctrl+Shift+Tab）。 */
@@ -1200,6 +1239,18 @@ export type CommandMap = {
     input: { bookmarkId: string; x: number; y: number }
     output: { ok: true }
   }
+  bookmark_showMenu: {
+    input: {
+      surface: 'bar' | 'manager' | 'popover'
+      target: 'node' | 'root' | 'blank'
+      bookmarkId?: string
+      scope?: BookmarkScope
+      root?: 'toolbar' | 'other'
+      inSearch?: boolean
+      anchor?: OverlayAnchorRect
+    }
+    output: { ok: true }
+  }
   bookmark_add: {
     input: {
       scope?: BookmarkScope
@@ -1219,12 +1270,22 @@ export type CommandMap = {
   }
   history_clear: { input: { sessionId?: string; fromTs?: number }; output: { deletedCount: number } }
   history_remove: { input: { entryId: number; sessionId?: string }; output: { ok: true } }
+  history_showMenu: {
+    input: {
+      entryId: number
+      url: string
+      title?: string
+      surface?: 'manager' | 'popover'
+    }
+    output: { ok: true }
+  }
   download_list: { input: { sessionId?: string }; output: { downloads: DownloadSummary[] } }
   download_open: { input: { downloadId: string }; output: { ok: true } }
   download_showInFolder: { input: { downloadId: string }; output: { ok: true } }
   download_cancel: { input: { downloadId: string }; output: { ok: true } }
   download_retry: { input: { downloadId: string }; output: { ok: true } }
   download_clear: { input: { sessionId?: string }; output: { deletedCount: number } }
+  download_showMenu: { input: { downloadId: string }; output: { ok: true } }
   // 密码记忆、自动填充与设置管理（全量 human-only；MCP 物理不可见，密码零落日志）
   password_list: {
     input: { query?: string; scope?: PasswordScope | 'all'; sessionId?: string }
@@ -1259,6 +1320,10 @@ export type CommandMap = {
   }
   password_applyAutofill: {
     input: { requestId: string; credentialId: string }
+    output: { ok: true }
+  }
+  password_showMenu: {
+    input: { credentialId: string; revealed?: boolean }
     output: { ok: true }
   }
   // Chrome 迁移（M1a 刚需，0029 §2）

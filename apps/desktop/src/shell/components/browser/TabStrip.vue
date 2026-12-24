@@ -7,7 +7,7 @@
   - 右侧硬保留 ≥44px 固定拖拽留白区 + Win/Linux WCO 安全区。
 -->
 <template>
-  <nav class="tabstrip app-drag-region flex h-full min-w-0 flex-1 items-center">
+  <nav class="tabstrip app-drag-region flex h-full min-w-0 flex-1 items-center" @contextmenu.prevent="openTabStripMenu">
     <div class="relative flex h-full min-w-0 items-center overflow-hidden">
       <div
         ref="scrollEl"
@@ -46,10 +46,11 @@
           @click="activateTab(tab.tabId)"
           @mousedown.middle.prevent="tab.pinned ? undefined : closeTab(tab.tabId)"
           @keydown="onTabKeydown($event, tab.tabId, index)"
-          @dragstart="onDragStart(tab.tabId)"
+          @dragstart="onDragStart(tab.tabId, $event)"
+          @dragend="onDragEnd"
           @dragover.prevent
           @drop="onDropOnTab(index)"
-          @contextmenu.prevent="openTabMenu(tab.tabId)"
+          @contextmenu.prevent.stop="openTabMenu(tab.tabId)"
         >
           <!-- 左侧 16px 单槽复用：加载旋转弧 / Agent 虚线微环 / 7px 身份色点 -->
           <span class="relative inline-flex h-4 w-4 shrink-0 items-center justify-center">
@@ -165,8 +166,10 @@ const {
   closeTab,
   newTab,
   onDragStart,
+  onDragEnd,
   onDropOnTab,
   openTabMenu,
+  openTabStripMenu,
 } = useTabs()
 
 const scrollEl = ref<HTMLElement | null>(null)

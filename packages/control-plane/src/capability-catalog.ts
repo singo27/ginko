@@ -178,6 +178,13 @@ export const M1_CAPABILITY_SPECS = [
     description: '将用户从自动填充候选列表选中的凭据填入当前未借出人类标签',
   },
   {
+    id: 'password_showMenu',
+    tier: 'human-only',
+    humanOnly: true,
+    targetKind: 'none',
+    description: '打开已保存密码行的原生右键菜单（复制账号密码 / 打开网站 / 编辑 / 切换作用域 / 删除）',
+  },
+  {
     id: 'decision_listPending',
     tier: 'human-only',
     humanOnly: true,
@@ -523,6 +530,13 @@ export const M1_CAPABILITY_SPECS = [
     description: '打开标签原生右键菜单（固定 / 静音 / 复制 / 关闭其他 / 关闭 / 恢复，人的标签条动作）',
   },
   {
+    id: 'nav_showAddressMenu',
+    tier: 'human-only',
+    humanOnly: true,
+    targetKind: 'none',
+    description: '打开地址栏输入框或标签栏空白区原生右键菜单（粘贴并前往 / 复制完整网址 / 新建恢复标签）',
+  },
+  {
     id: 'tab_restoreRecentlyClosed',
     tier: 'human-only',
     humanOnly: true,
@@ -757,6 +771,13 @@ export const M1_CAPABILITY_SPECS = [
     description: '打开书签文件夹的原生递归菜单（main Menu，坐标 CSS px → DIP）',
   },
   {
+    id: 'bookmark_showMenu',
+    tier: 'human-only',
+    humanOnly: true,
+    targetKind: 'none',
+    description: '打开书签栏 / 书签管理器 / 书签气泡原生右键菜单（跨身份打开、多级移入文件夹、就地编辑与删除）',
+  },
+  {
     id: 'bookmark_add',
     tier: 'system',
     targetKind: 'bookmark_scope',
@@ -786,6 +807,13 @@ export const M1_CAPABILITY_SPECS = [
     humanOnly: true,
     targetKind: 'session',
     description: '删除当前身份的一条浏览历史（误访问清理）',
+  },
+  {
+    id: 'history_showMenu',
+    tier: 'human-only',
+    humanOnly: true,
+    targetKind: 'none',
+    description: '打开浏览历史条目原生右键菜单（新标签打开 / 跨身份打开 / 复制链接 / 收藏 / 删除）',
   },
   {
     id: 'download_list',
@@ -827,6 +855,13 @@ export const M1_CAPABILITY_SPECS = [
     humanOnly: true,
     targetKind: 'download',
     description: '取消进行中的下载（已结束的下载不可取消）',
+  },
+  {
+    id: 'download_showMenu',
+    tier: 'human-only',
+    humanOnly: true,
+    targetKind: 'none',
+    description: '打开下载记录原生右键菜单（打开 / 显示文件 / 复制路径与链接 / 重试或取消）',
   },
   // ── Chrome 迁移（M1a 刚需，0029 §2；人的本机文件向导）────────────────────
   {

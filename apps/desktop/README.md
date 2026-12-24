@@ -17,7 +17,7 @@ Electron 桌面宿主、壳层三渲染器、基础设施适配层、页面探�
 | 目录 | 核心入口 | 职责 |
 | --- | --- | --- |
 | `src/main/bedrock/` | `index.ts`、`boot-gate.ts`、`context.ts`、`session-host.ts`、`window-manager.ts`、`seams.ts`、`types.ts` | 不可卸载底座核（启动门、会话/窗口平面、6+1 Seam、`ginko:*` 事件类型真源） |
-| `src/main/plugins/` | `mount.ts` + 16 常驻插件目录 + `self-test/` | 8 `required` + 8 `optional` Cordis 插件与 163 静态能力实现 |
+| `src/main/plugins/` | `mount.ts` + 16 常驻插件目录 + `self-test/` | 8 `required` + 8 `optional` Cordis 插件与 168 静态能力实现 |
 | `src/main/session-runtime/` | `session-runtime-manager.ts`、`session-tab-runtime.ts` | 会话标签挂载、保活、导航与网络追踪 |
 | `src/main/window-runtime/` | `plan.ts` | 窗口视图与 Z-Order 唯一布局计划器 |
 | `src/main/{decision,event,diagnostics}/` | `decision/service.ts`、`event/hub.ts`、`diagnostics/service.ts` | 跨重启决定核、单出站事件流 `ginko:out` 与诊断日志 |

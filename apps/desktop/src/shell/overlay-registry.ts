@@ -5,6 +5,7 @@
 import type { Component } from 'vue'
 import type { SurfaceContentKey } from '@ginko/contracts'
 import AgentTabsDialog from './components/dialogs/AgentTabsDialog.vue'
+import BookmarkEditorDialog from './components/dialogs/BookmarkEditorDialog.vue'
 import BookmarkStarDialog from './components/dialogs/BookmarkStarDialog.vue'
 import BookmarksDialog from './components/dialogs/BookmarksDialog.vue'
 import DecisionDialog from './components/dialogs/DecisionDialog.vue'
@@ -41,6 +42,7 @@ export const SURFACE_COMPONENTS = {
   'popover:downloads': DownloadsDialog,
   'popover:permissions': PermissionsDialog,
   'popover:toolbar-item-menu': ToolbarItemMenuDialog,
+  'popover:bookmark-editor': BookmarkEditorDialog,
 } as const satisfies Record<SurfaceContentKey, Component>
 
 export function componentForSurface(key: string): Component {

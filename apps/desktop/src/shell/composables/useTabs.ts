@@ -4,6 +4,7 @@
  * 标签数据本身只来自快照（Pinia）；这里只放壳层瞬态（拖拽中的 tabId、Agent 组展开态、已读提示刷新时钟）。
  */
 import { computed, ref } from 'vue'
+import { setActiveShellDragPayload, writeExternalUrlDragData } from '../components/bookmarks/bookmark-drag'
 import { useShellStore } from '../store'
 
 /** 「已被读取」提示的展示窗口（毫秒）。 */
@@ -96,18 +97,32 @@ export function useTabs() {
     void store.invoke('tab_open', {})
   }
 
-  function onDragStart(tabId: string): void {
+  function onDragStart(tabId: string, event?: DragEvent): void {
     dragTabId = tabId
+    const tab = store.tabs.find((item) => item.tabId === tabId)
+    if (tab !== undefined) {
+      writeExternalUrlDragData(event?.dataTransfer, { url: tab.url, title: tab.title, tabId: tab.tabId })
+    }
+  }
+
+  function onDragEnd(): void {
+    dragTabId = null
+    setActiveShellDragPayload(null)
   }
 
   function onDropOnTab(index: number): void {
     if (dragTabId === null) return
     void store.invoke('tab_reorder', { tabId: dragTabId, toIndex: index })
     dragTabId = null
+    setActiveShellDragPayload(null)
   }
 
   function openTabMenu(tabId: string): void {
     void store.invoke('tab_showMenu', { tabId })
+  }
+
+  function openTabStripMenu(): void {
+    void store.invoke('nav_showAddressMenu', { target: 'tabstrip' })
   }
 
   /** 点击 Agent 标签胶囊主体：只预览不中断任务（② 激活带拦截层观看，③ 打开只读镜像）。 */
@@ -158,8 +173,10 @@ export function useTabs() {
     closeTab,
     newTab,
     onDragStart,
+    onDragEnd,
     onDropOnTab,
     openTabMenu,
+    openTabStripMenu,
     inspectAgentTab,
     takeOverAgentTab,
     startMirrorFor,

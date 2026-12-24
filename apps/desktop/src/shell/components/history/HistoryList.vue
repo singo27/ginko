@@ -15,11 +15,17 @@
               <span class="inline-block w-3 text-center">{{ item.data.collapsed ? '▸' : '▾' }}</span>
               <span>{{ item.data.label }} · {{ item.data.count }} 条</span>
             </button>
-            <div v-else class="group flex h-12 items-center gap-1 rounded hover:bg-well">
+            <div
+              v-else
+              class="group flex h-12 items-center gap-1 rounded hover:bg-well"
+              @contextmenu.prevent.stop="openRowMenu(item.data.entry)"
+            >
               <button
                 data-testid="history-row"
                 class="flex min-w-0 flex-1 flex-col items-start gap-0.5 px-2 py-1.5 text-left"
                 @click="emit('open', item.data.entry, $event.metaKey || $event.ctrlKey)"
+                @mousedown.middle.prevent
+                @auxclick.middle.prevent="emit('open', item.data.entry, true)"
               >
                 <span class="w-full truncate text-xs">{{ item.data.entry.title || item.data.entry.url }}</span>
                 <span class="w-full truncate text-2xs text-text-muted">
@@ -74,11 +80,13 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { formatClock } from '../../format'
 import { flattenHistoryRows, groupHistoryByDay, type FlattenedHistoryRow, type HistoryEntry } from '../../history-view'
+import { useShellStore } from '../../store'
 import { computeVirtualWindow, type VirtualItem } from '../../virtual-list'
 
 const props = withDefaults(
   defineProps<{
     entries: HistoryEntry[]
+    surface?: 'manager' | 'popover'
     hasMore?: boolean
     loading?: boolean
     loadError?: boolean
@@ -88,6 +96,7 @@ const props = withDefaults(
     emptyHint?: string
   }>(),
   {
+    surface: 'manager',
     hasMore: false,
     loading: false,
     loadError: false,
@@ -103,6 +112,17 @@ const emit = defineEmits<{
   remove: [entryId: number]
   loadMore: []
 }>()
+
+const store = useShellStore()
+
+function openRowMenu(entry: HistoryEntry): void {
+  void store.invoke('history_showMenu', {
+    entryId: entry.id,
+    url: entry.url,
+    title: entry.title,
+    surface: props.surface,
+  })
+}
 
 const scrollRef = ref<HTMLElement | null>(null)
 const sentinelRef = ref<HTMLElement | null>(null)

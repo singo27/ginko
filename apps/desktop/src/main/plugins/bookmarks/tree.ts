@@ -16,6 +16,7 @@ import {
 import type { CommandInput } from '@ginko/contracts'
 import type { BookmarkNotify } from './helpers'
 import { faviconsForUrls, resolveBookmarkTarget, toView } from './helpers'
+import { activeBookmarkableTabOf } from './context-menu'
 import { createBookmarkMenuIconResolver, type BookmarkMenuIconResolver } from './menu-icons'
 
 function escapeHtml(value: string): string {
@@ -142,6 +143,61 @@ export function showFolderMenu(
     openUrl: openInCurrentTab,
     icons,
   })
+  const directUrls = (childrenOf.get(folder.id) ?? [])
+    .filter((child) => child.kind === 'url' && typeof child.url === 'string' && child.url !== '')
+    .map((child) => child.url!)
+  const activeTab = activeBookmarkableTabOf(ctx, activeSessionId)
+  const footer: Electron.MenuItemConstructorOptions[] = []
+  if (directUrls.length >= 2) {
+    footer.push({
+      label: `全部在新标签页打开（${directUrls.length}）`,
+      click: () => {
+        void (async () => {
+          if (ctx.windowManager.windows.get(windowId)?.viewMode.kind !== 'browse') {
+            await ctx.core.invokeHuman('ui_setViewMode', { mode: { kind: 'browse' } }, windowId)
+          }
+          for (let idx = 0; idx < directUrls.length; idx += 1) {
+            await ctx.core.invokeHuman('tab_open', { url: directUrls[idx]!, activate: idx === 0 }, windowId)
+          }
+        })().catch((error) => {
+          ctx.core.onWarning('批量打开文件夹书签失败', {
+            folderId: folder.id,
+            error: error instanceof Error ? error.message : String(error),
+          })
+        })
+      },
+    })
+  }
+  if (activeTab !== null) {
+    footer.push({
+      label: '在此收藏当前页',
+      click: () =>
+        ctx.core.runHuman(
+          'bookmark_add',
+          {
+            scope: folder.scope,
+            ...(folder.scope === 'session' && folder.sessionId !== null ? { sessionId: folder.sessionId } : {}),
+            root: folder.root,
+            parentId: folder.id,
+            title: activeTab.title,
+            url: activeTab.url,
+          },
+          windowId,
+        ),
+    })
+  }
+  footer.push({
+    label: '在书签管理器中查看…',
+    click: () => {
+      ctx.core.runHuman('ui_setViewMode', { mode: { kind: 'settings', section: 'bookmarks' } }, windowId)
+      ctx.windowManager.sendUiCommand(windowId, {
+        type: 'bookmarks-manager-action',
+        action: 'reveal',
+        bookmarkId: folder.id,
+      })
+    },
+  })
+  template.push({ type: 'separator' }, ...footer)
   const scale = state.uiScale
   Menu.buildFromTemplate(template).popup({
     window: state.host.window as unknown as BrowserWindow,

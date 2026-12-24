@@ -201,6 +201,9 @@ export class WindowManager extends Service implements WindowManagerService {
     if (state === undefined) return
     if (command.type === 'focus-address-bar') setBaseFocus(state, 'chrome')
     broadcastOps.sendToView(this, state, 'chrome', { t: 'command', command })
+    if (command.type === 'history-reload') {
+      broadcastOps.sendToView(this, state, 'overlay', { t: 'command', command })
+    }
   }
 
   focusedWindowId(): string | null {

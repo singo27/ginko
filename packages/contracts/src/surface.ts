@@ -54,6 +54,22 @@ export type ToolbarItemMenuProps = {
   itemKey: string
 }
 
+/** 书签栏 / 书签气泡就地编辑或新建锚定浮层参数（Layer 4 `popover:bookmark-editor`）。 */
+export type BookmarkEditorProps =
+  | {
+      mode: 'edit'
+      bookmarkId: string
+    }
+  | {
+      mode: 'create-url' | 'create-folder'
+      scope: 'global' | 'session'
+      root: 'toolbar' | 'other'
+      parentId: string
+      initialTitle?: string
+      initialUrl?: string
+      position?: number
+    }
+
 /** 密码保存/更新轻气泡参数（绝不携带明文密码；密码暂存在 main 内存）。 */
 export type PasswordSavePromptProps = {
   promptId: string
@@ -156,6 +172,7 @@ export type SurfaceContentPropsMap = {
   'popover:downloads': undefined
   'popover:permissions': undefined
   'popover:toolbar-item-menu': ToolbarItemMenuProps
+  'popover:bookmark-editor': BookmarkEditorProps
 }
 
 /** 按内容键判别的强类型浮层内容联合；main 只按 key 校验与透传 props。 */
@@ -226,6 +243,7 @@ export const SURFACE_CONTENT_MAP = {
   'popover:downloads': { recipe: 'anchored', component: 'DownloadsDialog' },
   'popover:permissions': { recipe: 'anchored', component: 'PermissionsDialog' },
   'popover:toolbar-item-menu': { recipe: 'anchored', component: 'ToolbarItemMenuDialog' },
+  'popover:bookmark-editor': { recipe: 'anchored', component: 'BookmarkEditorDialog' },
 } as const
 
 export type SurfaceContentMap = typeof SURFACE_CONTENT_MAP

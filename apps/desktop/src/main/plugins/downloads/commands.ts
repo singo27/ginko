@@ -1,9 +1,9 @@
 /**
  * 下载记录列表 / 打开 / 显示 / 清空 / 重试 / 取消。
  */
-import { shell, type DownloadItem } from 'electron'
+import { clipboard, Menu, shell, type BrowserWindow, type DownloadItem } from 'electron'
 import type { Context } from '@ginko/cordis'
-import { GinkoError, isAllowedNavigationUrl } from '@ginko/browser-core'
+import { GinkoError, isAllowedNavigationUrl, type DownloadRecord } from '@ginko/browser-core'
 
 function requireSessionId(input: { sessionId?: string }): string {
   if (typeof input.sessionId !== 'string' || input.sessionId === '') {
@@ -21,6 +21,44 @@ function requireElectronSession(ctx: Context, sessionId: string): Electron.Sessi
 function broadcastDownload(ctx: Context, sessionId: string): void {
   const windowId = ctx.windowManager.windowIdShowingSession(sessionId) ?? ctx.windowManager.focusedWindowId()
   if (windowId !== null) ctx.windowManager.scheduleBroadcast(windowId)
+}
+
+export function buildDownloadMenuTemplate(options: {
+  record: Pick<DownloadRecord, 'id' | 'state' | 'savePath' | 'url'>
+  actions: {
+    openFile: () => void
+    showInFolder: () => void
+    cancelDownload: () => void
+    retryDownload: () => void
+    copyPath: () => void
+    copyUrl: () => void
+    openSourceUrl: () => void
+  }
+}): Electron.MenuItemConstructorOptions[] {
+  const { record, actions } = options
+  const isCompleted = record.state === 'completed'
+  const isProgressing = record.state === 'progressing'
+  const canRetry = !isCompleted && !isProgressing && isAllowedNavigationUrl(record.url)
+  const items: Electron.MenuItemConstructorOptions[] = [
+    { label: '打开文件', enabled: isCompleted, click: () => actions.openFile() },
+    { label: '在文件夹中显示', enabled: isCompleted, click: () => actions.showInFolder() },
+  ]
+  if (isProgressing) {
+    items.push({ label: '取消下载', click: () => actions.cancelDownload() })
+  } else if (canRetry) {
+    items.push({ label: '重新下载', click: () => actions.retryDownload() })
+  }
+  items.push(
+    { type: 'separator' },
+    { label: '复制文件路径', enabled: record.savePath !== '', click: () => actions.copyPath() },
+    { label: '复制下载链接', enabled: record.url !== '', click: () => actions.copyUrl() },
+    {
+      label: '在新标签页打开来源网址',
+      enabled: isAllowedNavigationUrl(record.url),
+      click: () => actions.openSourceUrl(),
+    },
+  )
+  return items
 }
 
 export function bindDownloadCommands(ctx: Context, liveDownloads: Map<string, DownloadItem>): void {
@@ -102,6 +140,44 @@ export function bindDownloadCommands(ctx: Context, liveDownloads: Map<string, Do
     }
     item.cancel()
     ctx.core.onAudit({ type: 'download_cancelled', sessionId: record.sessionId, downloadId: input.downloadId })
+    return { ok: true }
+  })
+  ctx.capabilities.bind('download_showMenu', (input, invocation) => {
+    const windowId = invocation.windowId
+    const state = ctx.windowManager.requireWindow(windowId)
+    const record = ctx.core.store.getDownload(input.downloadId)
+    if (!record) throw new GinkoError('NOT_FOUND', `下载记录不存在：${input.downloadId}`)
+    if (state.sessionId !== null && record.sessionId !== state.sessionId) {
+      throw new GinkoError('GRANT_DENIED', '无权操作其他身份的下载记录')
+    }
+    const run = (id: string, payload: unknown) => ctx.core.runHuman(id, payload, windowId)
+    const template = buildDownloadMenuTemplate({
+      record,
+      actions: {
+        openFile: () => run('download_open', { downloadId: record.id }),
+        showInFolder: () => run('download_showInFolder', { downloadId: record.id }),
+        cancelDownload: () => run('download_cancel', { downloadId: record.id }),
+        retryDownload: () => run('download_retry', { downloadId: record.id }),
+        copyPath: () => {
+          clipboard.writeText(record.savePath)
+          run('notice_raise', { severity: 'info', message: '已复制文件路径' })
+        },
+        copyUrl: () => {
+          if (isAllowedNavigationUrl(record.url)) {
+            ctx.sessionHost.clipboard.registerCopiedUrl({ url: record.url, fromSessionId: record.sessionId })
+          }
+          clipboard.writeText(record.url)
+        },
+        openSourceUrl: () => {
+          run('ui_closeSurface', {})
+          if (ctx.windowManager.windows.get(windowId)?.viewMode.kind !== 'browse') {
+            run('ui_setViewMode', { mode: { kind: 'browse' } })
+          }
+          run('tab_open', { url: record.url, activate: true })
+        },
+      },
+    })
+    Menu.buildFromTemplate(template).popup({ window: state.host.window as unknown as BrowserWindow })
     return { ok: true }
   })
 }

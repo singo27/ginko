@@ -21,6 +21,7 @@
       />
       <HistoryList
         class="min-h-0 flex-1"
+        surface="popover"
         :entries="historyEntries"
         :has-more="historyHasMore"
         :loading="historyLoading"
@@ -51,7 +52,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { OverlayAnchorRect, SurfaceSpec } from '@ginko/contracts'
 import type { HistoryEntry } from '../../history-view'
 import { useRecords } from '../../composables/useRecords'
@@ -129,6 +130,13 @@ function requestClearHistory(): void {
 onMounted(() => {
   void loadHistory()
 })
+
+watch(
+  () => store.ui.historyReloadToken,
+  () => {
+    void loadHistory()
+  },
+)
 
 onBeforeUnmount(() => {
   if (searchTimer !== null) clearTimeout(searchTimer)

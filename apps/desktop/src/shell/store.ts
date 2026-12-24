@@ -72,6 +72,26 @@ export type UiState = {
   addressBarFocusedAt: number
   /** 由 `ginko://pkg/install` 深度链接带入的待预览安装请求（壳层瞬态）。 */
   pendingPackageInstall: { packageId: string; version?: string } | null
+  /** 原生右键菜单派发给书签管理器的待消费局部 UI 指令。 */
+  pendingBookmarkManagerCommand: {
+    seq: number
+    command: Extract<
+      UiCommand,
+      { type: 'bookmarks-manager-action' | 'bookmarks-manager-create' | 'bookmarks-manager-tree' }
+    >
+  } | null
+  /** 原生右键菜单派发给地址栏输入框的剪切 / 粘贴 / 全选指令。 */
+  pendingAddressBarCommand: {
+    seq: number
+    command: Extract<UiCommand, { type: 'address-bar-edit' }>
+  } | null
+  /** 原生右键菜单派发给密码管理分栏的查看 / 编辑 / 刷新指令。 */
+  pendingPasswordManagerCommand: {
+    seq: number
+    command: Extract<UiCommand, { type: 'passwords-manager-action' }>
+  } | null
+  /** 浏览历史列表刷新序号（供主进程右键删除后即时同步）。 */
+  historyReloadToken: number
 }
 
 /** 系统当前是否偏好深色（仅用于乐观渲染；权威是 main 的 effectiveTheme）。 */
@@ -110,6 +130,7 @@ function rememberSeenEventId(seen: Set<string>, id: string): boolean {
 }
 
 let sidebarTransitionSeq = 0
+let uiCommandDispatchSeq = 0
 let sidebarFallbackTimer: ReturnType<typeof setTimeout> | null = null
 let viewportMeasureFn: (() => ViewportRect | null) | null = null
 
@@ -180,6 +201,10 @@ const initialUiState = (): UiState => {
     surfaces: [],
     addressBarFocusedAt: 0,
     pendingPackageInstall: null,
+    pendingBookmarkManagerCommand: null,
+    pendingAddressBarCommand: null,
+    pendingPasswordManagerCommand: null,
+    historyReloadToken: 0,
   }
 }
 
@@ -1348,6 +1373,21 @@ export const useShellStore = defineStore('shell', {
           await this.invoke('settings_update', { patch: { bookmarkBarVisible: !current } })
           break
         }
+        case 'bookmarks-manager-action':
+        case 'bookmarks-manager-create':
+        case 'bookmarks-manager-tree':
+          this.ui.pendingBookmarkManagerCommand = { seq: (uiCommandDispatchSeq += 1), command }
+          break
+        case 'address-bar-edit':
+          if (this.ui.rightView !== 'session') await this.selectSessionView()
+          this.ui.pendingAddressBarCommand = { seq: (uiCommandDispatchSeq += 1), command }
+          break
+        case 'passwords-manager-action':
+          this.ui.pendingPasswordManagerCommand = { seq: (uiCommandDispatchSeq += 1), command }
+          break
+        case 'history-reload':
+          this.ui.historyReloadToken += 1
+          break
       }
     },
     async refreshSnapshot(): Promise<void> {

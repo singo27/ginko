@@ -45,9 +45,9 @@
 - 仲裁：同槽同时刻一不相交 hull；嵌套必 `parentId`；无决定同键模态不叠，带决定模态可叠但下层 `inert`；冲突返 `INVALID_INPUT`/`CAPACITY` 不静默关（同键 toggle 除外）。
 - 几何两段式：渲染器只报 `reportSurfaceMetrics` 与拖拽 `moveSurface(delta)`，翻转夹取由 `main` 求解。
 
-### 5.4 内容契约（`SurfaceContentMap`，17 键）
+### 5.4 内容契约（`SurfaceContentMap`，18 键）
 
-`main` 校验、壳层注册表与五轴同源（`untrusted` 带框）：`modal`（5：`decision`/`http-auth`/`identity-switcher`/`identity-editor`/`identity-exposure`）、`floating-panel`（5：`inbox`/`find`/`password-save`/`password-autofill`/`omnibox`）、`anchored`（7：`popover:agent-tabs`/`bookmarks`/`bookmark-star`/`history`/`downloads`/`permissions`/`toolbar-item-menu`）。
+`main` 校验、壳层注册表与五轴同源（`untrusted` 带框）：`modal`（5：`decision`/`http-auth`/`identity-switcher`/`identity-editor`/`identity-exposure`）、`floating-panel`（5：`inbox`/`find`/`password-save`/`password-autofill`/`omnibox`）、`anchored`（8：`popover:agent-tabs`/`bookmarks`/`bookmark-star`/`bookmark-editor`/`history`/`downloads`/`permissions`/`toolbar-item-menu`）。
 
 ## 6. 决定内核与确认卡边界
 

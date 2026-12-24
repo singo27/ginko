@@ -75,6 +75,7 @@
         )
       "
       @click="focusAddressIfNeeded"
+      @contextmenu.prevent="openAddressContextMenu"
     >
       <span
         v-if="unsupportedProtocol"
@@ -87,14 +88,18 @@
         v-else-if="showScheme && secure"
         type="button"
         data-testid="address-scheme-button"
+        draggable="true"
         class="inline-flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[6px] text-text-secondary transition-colors hover:bg-card hover:text-text-primary"
         :title="
           originGrantCount > 0
-            ? `HTTPS 安全连接 · 站点权限（${originGrantCount} 项已允许）`
-            : 'HTTPS 安全连接 · 点击管理站点权限'
+            ? `HTTPS 安全连接 · 站点权限（${originGrantCount} 项已允许；可拖入书签栏收藏）`
+            : 'HTTPS 安全连接 · 点击管理站点权限（可拖入书签栏收藏）'
         "
         aria-label="HTTPS 安全连接与站点权限"
         @click.stop="openPermissions($event)"
+        @contextmenu.stop
+        @dragstart="onSchemeDragStart($event)"
+        @dragend="onSchemeDragEnd"
       >
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <rect x="4" y="11" width="16" height="10" rx="2" />
@@ -105,14 +110,18 @@
         v-else-if="showScheme"
         type="button"
         data-testid="address-scheme-button"
+        draggable="true"
         class="shrink-0 rounded-[6px] px-1 py-0.5 text-2xs font-medium text-text-muted transition-colors hover:bg-card hover:text-text-primary"
         :title="
           originGrantCount > 0
-            ? `未加密 HTTP 连接 · 站点权限（${originGrantCount} 项已允许）`
-            : '未加密 HTTP 连接 · 点击管理站点权限'
+            ? `未加密 HTTP 连接 · 站点权限（${originGrantCount} 项已允许；可拖入书签栏收藏）`
+            : '未加密 HTTP 连接 · 点击管理站点权限（可拖入书签栏收藏）'
         "
         aria-label="未加密 HTTP 连接与站点权限"
         @click.stop="openPermissions($event)"
+        @contextmenu.stop
+        @dragstart="onSchemeDragStart($event)"
+        @dragend="onSchemeDragEnd"
       >
         HTTP
       </button>
@@ -155,6 +164,7 @@
         class="h-[22px] shrink-0 rounded-full border border-border-subtle bg-card px-2 text-2xs font-medium tabular-nums text-text-secondary hover:border-border-strong hover:text-text-primary"
         :title="`网页缩放 ${zoomPercent}%，点击恢复 100%`"
         @click.stop="resetZoom"
+        @contextmenu.stop
       >
         {{ zoomPercent }}%
       </button>
@@ -176,6 +186,7 @@
             : '先打开网页再收藏'
         "
         @click.stop="canBookmark && bookmarkCurrent($event)"
+        @contextmenu.stop
       >
         {{ activeTabBookmarked ? '★' : '☆' }}
       </button>
@@ -348,6 +359,7 @@ import { anchorRectFromEvent, useRecords } from '../../composables/useRecords'
 import { useTabs } from '../../composables/useTabs'
 import { hasSurfaceKey, surfaceByKey } from '../../surfaces'
 import { useShellStore } from '../../store'
+import { setActiveShellDragPayload, writeExternalUrlDragData } from '../bookmarks/bookmark-drag'
 import InboxCapsule from '../layout/InboxCapsule.vue'
 
 const OMNIBOX_CHROME_HEIGHT_PX = 14
@@ -570,6 +582,36 @@ function focusAddressIfNeeded(): void {
   void nextTick(() => addressInput.value?.focus())
 }
 
+let capturedSelection: { start: number; end: number; wasFocused: boolean } | null = null
+
+function openAddressContextMenu(): void {
+  const input = addressInput.value
+  const wasFocused = addressFocused.value && document.activeElement === input
+  const start = wasFocused && input !== null ? (input.selectionStart ?? 0) : 0
+  const end = wasFocused && input !== null ? (input.selectionEnd ?? 0) : 0
+  capturedSelection = { start, end, wasFocused }
+  const currentText = addressValue.value
+  const selectedText = wasFocused && end > start ? currentText.slice(start, end) : ''
+  const tabUrl = store.activeTab?.url ?? ''
+  const activeUrl = tabUrl === 'about:blank' ? '' : tabUrl
+  void store.invoke('nav_showAddressMenu', {
+    target: 'address',
+    currentText,
+    selectedText,
+    activeUrl,
+  })
+}
+
+function onSchemeDragStart(event: DragEvent): void {
+  const tab = store.activeTab
+  if (tab === null || tab === undefined) return
+  writeExternalUrlDragData(event.dataTransfer, { url: tab.url, title: tab.title, tabId: tab.tabId })
+}
+
+function onSchemeDragEnd(): void {
+  setActiveShellDragPayload(null)
+}
+
 async function openPermissions(event: MouseEvent): Promise<void> {
   await store.openPanel('permissions', anchorRectFromEvent(event))
 }
@@ -590,6 +632,7 @@ const canBookmark = computed(() => {
 
 // Esc 放弃编辑并恢复当前页地址（Chrome 习惯）；不影响页面自身。
 function resetAddressValue(): void {
+  capturedSelection = null
   closeOmniboxDropdown()
   const url = store.activeTab?.url ?? ''
   addressValue.value = url === 'about:blank' ? '' : url
@@ -611,6 +654,7 @@ async function invoke<C extends CommandName>(
 watch(
   () => store.activeTab,
   (tab) => {
+    capturedSelection = null
     if (tab !== null && tab !== undefined) {
       addressValue.value = tab.url === 'about:blank' ? '' : tab.url
     }
@@ -624,6 +668,57 @@ watch(
   () => {
     addressFocused.value = true
     void nextTick(() => addressInput.value?.focus())
+  },
+)
+
+watch(
+  () => store.ui.pendingAddressBarCommand?.seq ?? 0,
+  () => {
+    const pending = store.ui.pendingAddressBarCommand
+    if (pending === null) return
+    store.ui.pendingAddressBarCommand = null
+    const cmd = pending.command
+    clearBlurCloseTimer()
+    addressFocused.value = true
+    void nextTick(() => {
+      const input = addressInput.value
+      if (input === null) return
+      input.focus()
+      if (cmd.action === 'select-all') {
+        input.select()
+        return
+      }
+      const current = addressValue.value
+      const snap = capturedSelection
+      capturedSelection = null
+      if (cmd.action === 'cut') {
+        if (snap !== null && snap.wasFocused && snap.end > snap.start) {
+          addressValue.value = `${current.slice(0, snap.start)}${current.slice(snap.end)}`
+          void nextTick(() => {
+            input.setSelectionRange(snap.start, snap.start)
+            onAddressInput()
+          })
+        }
+        return
+      }
+      if (cmd.action === 'paste') {
+        const inserted = cmd.text ?? ''
+        if (snap !== null && snap.wasFocused) {
+          const nextPos = snap.start + inserted.length
+          addressValue.value = `${current.slice(0, snap.start)}${inserted}${current.slice(snap.end)}`
+          void nextTick(() => {
+            input.setSelectionRange(nextPos, nextPos)
+            onAddressInput()
+          })
+        } else {
+          addressValue.value = inserted
+          void nextTick(() => {
+            input.setSelectionRange(inserted.length, inserted.length)
+            onAddressInput()
+          })
+        }
+      }
+    })
   },
 )
 onMounted(() => {

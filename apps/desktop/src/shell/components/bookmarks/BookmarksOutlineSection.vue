@@ -1,4 +1,4 @@
-<!-- 书签大纲单个根分区（书签栏 / 其他书签）：头部展开收起、快捷添加、拖拽投递与子行渲染。 -->
+<!-- 书签大纲单个根分区（书签栏 / 其他书签）：头部展开收起、右键菜单、快捷添加、三区拖拽投递与子行渲染。 -->
 <template>
   <section class="overflow-visible rounded-[var(--radius-item)] border border-border-subtle bg-card">
     <div
@@ -6,12 +6,13 @@
         cn(
           'group flex items-center gap-2 px-3 py-2 transition-colors',
           rootExpanded && section.rows.length > 0 && 'border-b border-border-subtle',
-          dropTargetKey === sectionRootKey ? 'ring-1 ring-accent bg-accent/10' : 'bg-well/40 hover:bg-well/70',
+          dropTargetKey === sectionRootKey ? 'bg-accent/10 ring-1 ring-accent' : 'bg-well/40 hover:bg-well/70',
         )
       "
+      @contextmenu.prevent.stop="$emit('root-context-menu', section.root)"
       @dragover.prevent="$emit('set-drop-target', sectionRootKey)"
       @dragleave="$emit('clear-drop-target', sectionRootKey)"
-      @drop.stop.prevent="$emit('drop-to-root', activeScope, section.root)"
+      @drop.stop.prevent="$emit('drop-to-root', activeScope, section.root, $event)"
     >
       <button
         type="button"
@@ -74,19 +75,28 @@
         <template v-for="row in section.rows" :key="row.key">
           <div
             v-if="row.kind === 'empty'"
-            :class="cn('py-1.5 pr-3 text-2xs text-text-muted', outlineIndentClass(row.depth))"
+            :class="
+              cn(
+                'py-1.5 pr-3 text-2xs text-text-muted transition-colors',
+                outlineIndentClass(row.depth),
+                dropTargetKey === folderKey(row.folderId) && 'bg-accent/10 text-accent',
+              )
+            "
+            @dragover.prevent="$emit('set-drop-target', folderKey(row.folderId))"
+            @dragleave="$emit('clear-drop-target', folderKey(row.folderId))"
+            @drop.stop.prevent="$emit('drop-to-folder', activeScope, section.root, row.folderId, $event)"
           >
-            <span class="pl-5">空文件夹</span>
+            <span class="pl-5">空文件夹（可拖拽书签至此）</span>
           </div>
           <BookmarksRowItem
             v-else
             mode="outline"
             :node="row.node"
             :depth="row.depth"
-            :sibling-index="row.siblingIndex"
             :expanded="expandedKeys.has(folderKey(row.node.bookmarkId))"
             :dragging="dragId === row.node.bookmarkId"
-            :drop-active="dropTargetKey === folderKey(row.node.bookmarkId)"
+            :drop-placement="rowDropState?.bookmarkId === row.node.bookmarkId ? rowDropState.placement : null"
+            :highlighted="highlightedId === row.node.bookmarkId"
             :editing="editingId === row.node.bookmarkId"
             :menu-open="rowMenuId === row.node.bookmarkId"
             :confirm-remove="confirmRemoveId === row.node.bookmarkId"
@@ -95,8 +105,11 @@
             :active-session="activeSession"
             @open-url="(url, bg) => $emit('open-url', url, bg)"
             @open-background="$emit('open-background', $event)"
+            @open-folder-background="$emit('open-folder-background', $event)"
+            @copy-url="$emit('copy-url', $event)"
             @toggle-folder="$emit('toggle-folder', $event)"
             @toggle-menu="$emit('toggle-menu', $event)"
+            @context-menu="$emit('context-menu', $event)"
             @create-inside="
               (kind, folder) =>
                 $emit('open-create-at', kind, { scope: folder.scope, root: folder.root, folderId: folder.bookmarkId })
@@ -106,16 +119,23 @@
             @cancel-edit="$emit('cancel-edit')"
             @move-other-scope="$emit('move-other-scope', $event)"
             @remove="$emit('remove', $event)"
-            @drag-start="$emit('drag-start', $event)"
-            @drag-over="$emit('drag-over', $event)"
+            @drag-start="(node, ev) => $emit('drag-start', node, ev)"
+            @drag-over="(node, ev) => $emit('drag-over', node, ev)"
             @drag-leave="(id) => $emit('clear-drop-target', folderKey(id))"
-            @drop-row="(node, index) => $emit('drop-row', node, index)"
+            @drop-row="(node, ev) => $emit('drop-row', node, ev)"
             @drag-end="$emit('drag-end')"
           />
         </template>
       </template>
-      <div v-else class="px-4 py-4 text-center text-2xs text-text-muted">
-        此区域暂无书签，可点击上方「添加书签」或拖拽条目至此。
+      <div
+        v-else
+        class="px-4 py-4 text-center text-2xs text-text-muted"
+        @contextmenu.prevent.stop="$emit('root-context-menu', section.root)"
+        @dragover.prevent="$emit('set-drop-target', sectionRootKey)"
+        @dragleave="$emit('clear-drop-target', sectionRootKey)"
+        @drop.stop.prevent="$emit('drop-to-root', activeScope, section.root, $event)"
+      >
+        此区域暂无书签，可右键添加、点击上方「添加书签」或拖拽条目至此。
       </div>
     </div>
   </section>
@@ -134,6 +154,7 @@ import {
   type CreateTarget,
   type OutlineSection,
 } from './bookmarks-outline'
+import type { OutlineRowDropState } from './useBookmarksDragDrop'
 
 const props = defineProps<{
   activeScope: BookmarkScope
@@ -141,6 +162,8 @@ const props = defineProps<{
   expandedKeys: ReadonlySet<string>
   dragId: string | null
   dropTargetKey: string | null
+  rowDropState: OutlineRowDropState | null
+  highlightedId: string | null
   editingId: string | null
   rowMenuId: string | null
   confirmRemoveId: string | null
@@ -151,11 +174,15 @@ const props = defineProps<{
 
 defineEmits<{
   'toggle-root': [root: BookmarkRootKind]
+  'root-context-menu': [root: BookmarkRootKind]
   'toggle-folder': [folder: BookmarkNodeView]
   'open-create-at': [kind: 'folder' | 'url', target: CreateTarget]
   'open-url': [url: string, background: boolean]
   'open-background': [node: BookmarkNodeView]
+  'open-folder-background': [node: BookmarkNodeView]
+  'copy-url': [node: BookmarkNodeView]
   'toggle-menu': [bookmarkId: string]
+  'context-menu': [node: BookmarkNodeView]
   'start-edit': [node: BookmarkNodeView]
   'save-edit': [node: BookmarkNodeView, payload: { title: string; url: string }]
   'cancel-edit': []
@@ -163,10 +190,11 @@ defineEmits<{
   remove: [node: BookmarkNodeView]
   'set-drop-target': [key: string]
   'clear-drop-target': [key: string]
-  'drop-to-root': [scope: BookmarkScope, root: BookmarkRootKind]
-  'drag-start': [bookmarkId: string]
-  'drag-over': [node: BookmarkNodeView]
-  'drop-row': [node: BookmarkNodeView, siblingIndex: number]
+  'drop-to-root': [scope: BookmarkScope, root: BookmarkRootKind, event: DragEvent]
+  'drop-to-folder': [scope: BookmarkScope, root: BookmarkRootKind, folderId: string, event: DragEvent]
+  'drag-start': [node: BookmarkNodeView, event: DragEvent]
+  'drag-over': [node: BookmarkNodeView, event: DragEvent]
+  'drop-row': [node: BookmarkNodeView, event: DragEvent]
   'drag-end': []
 }>()
 

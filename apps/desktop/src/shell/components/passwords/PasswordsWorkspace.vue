@@ -235,6 +235,7 @@
           :key="item.credentialId"
           data-testid="password-row"
           class="flex flex-wrap items-center gap-3 px-3.5 py-2.5 text-xs hover:bg-well/60"
+          @contextmenu.prevent.stop="openPasswordRowMenu(item)"
         >
           <div class="min-w-[180px] flex-1">
             <div class="flex items-center gap-2">
@@ -539,6 +540,34 @@ async function importFromChrome(mode: 'direct' | 'csv'): Promise<void> {
     importing.value = false
   }
 }
+
+function openPasswordRowMenu(item: SavedPasswordSummary): void {
+  void store.invoke('password_showMenu', {
+    credentialId: item.credentialId,
+    revealed: revealedMap[item.credentialId] !== undefined,
+  })
+}
+
+watch(
+  () => store.ui.pendingPasswordManagerCommand?.seq ?? 0,
+  () => {
+    const pending = store.ui.pendingPasswordManagerCommand
+    if (pending === null) return
+    store.ui.pendingPasswordManagerCommand = null
+    const cmd = pending.command
+    if (cmd.action === 'reveal-toggle') {
+      void toggleReveal(cmd.credentialId)
+      return
+    }
+    if (cmd.action === 'edit') {
+      const target = items.value.find((item) => item.credentialId === cmd.credentialId)
+      if (target !== undefined) openEditForm(target)
+      return
+    }
+    delete revealedMap[cmd.credentialId]
+    void loadPasswords()
+  },
+)
 
 watch(
   () => store.activeSession?.id ?? null,

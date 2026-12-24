@@ -32,6 +32,7 @@ describe('SurfaceContentMap', () => {
       'popover:downloads',
       'popover:permissions',
       'popover:toolbar-item-menu',
+      'popover:bookmark-editor',
     ])
     expect(isSurfaceContentKey('unknown')).toBe(false)
   })

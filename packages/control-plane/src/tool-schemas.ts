@@ -921,6 +921,50 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
     required: ['bookmarkId', 'x', 'y'],
     additionalProperties: false,
   },
+  bookmark_showMenu: {
+    type: 'object',
+    properties: {
+      surface: { type: 'string', enum: ['bar', 'manager', 'popover'], description: '触发右键的书签界面' },
+      target: { type: 'string', enum: ['node', 'root', 'blank'], description: '右键目标类型' },
+      bookmarkId: { type: 'string', description: '节点 id（target=node 时必填）' },
+      scope: { type: 'string', enum: ['global', 'session'], description: '作用域（target=root/blank 时使用）' },
+      root: { type: 'string', enum: ['toolbar', 'other'], description: '根分区（默认 toolbar）' },
+      inSearch: { type: 'boolean', description: '是否来自书签管理器搜索结果' },
+      anchor: {
+        type: 'object',
+        description: '触发元素锚点矩形（CSS px，供弹出就地编辑气泡）',
+        properties: {
+          x: { type: 'number' },
+          y: { type: 'number' },
+          width: { type: 'number' },
+          height: { type: 'number' },
+        },
+        required: ['x', 'y', 'width', 'height'],
+        additionalProperties: false,
+      },
+    },
+    required: ['surface', 'target'],
+    additionalProperties: false,
+  },
+  history_showMenu: {
+    type: 'object',
+    properties: {
+      entryId: { type: 'integer', minimum: 1, description: '历史记录 id' },
+      url: { type: 'string', description: '历史条目 URL' },
+      title: { type: 'string', description: '历史条目标题' },
+      surface: { type: 'string', enum: ['manager', 'popover'], description: '触发来源' },
+    },
+    required: ['entryId', 'url'],
+    additionalProperties: false,
+  },
+  download_showMenu: {
+    type: 'object',
+    properties: {
+      downloadId: { type: 'string', description: '下载记录 id' },
+    },
+    required: ['downloadId'],
+    additionalProperties: false,
+  },
   diagnostic_query: {
     type: 'object',
     properties: {
@@ -1126,6 +1170,15 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
       credentialId: { type: 'string' },
     },
     required: ['requestId', 'credentialId'],
+    additionalProperties: false,
+  },
+  password_showMenu: {
+    type: 'object',
+    properties: {
+      credentialId: { type: 'string', description: '已保存凭据 id' },
+      revealed: { type: 'boolean', description: '当前行是否正显示明文' },
+    },
+    required: ['credentialId'],
     additionalProperties: false,
   },
   decision_listPending: emptyInputSchema(),
@@ -1362,6 +1415,17 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
     type: 'object',
     properties: { tabId: TAB_ID },
     required: ['tabId'],
+    additionalProperties: false,
+  },
+  nav_showAddressMenu: {
+    type: 'object',
+    properties: {
+      target: { type: 'string', enum: ['address', 'tabstrip'], description: '右键目标区域' },
+      currentText: { type: 'string', description: '地址栏当前文本' },
+      selectedText: { type: 'string', description: '地址栏当前选中文本' },
+      activeUrl: { type: 'string', description: '当前活跃标签 URL' },
+    },
+    required: ['target'],
     additionalProperties: false,
   },
   tab_restoreRecentlyClosed: emptyInputSchema(),

@@ -2,7 +2,7 @@
 
 ## 1. 职责与依赖红线
 
-实现 Ginko 100% 能力对等与安全边界的纯 TypeScript 控制面：唯一入口 `ControlGate`、163 静态能力目录、50 暴露工具 Schema、配对令牌、Grant 策略、单次 CAS 确认卡、两阶段哈希链审计与 CDP 写端点闸门规则。
+实现 Ginko 100% 能力对等与安全边界的纯 TypeScript 控制面：唯一入口 `ControlGate`、168 静态能力目录、50 暴露工具 Schema、配对令牌、Grant 策略、单次 CAS 确认卡、两阶段哈希链审计与 CDP 写端点闸门规则。
 
 - **允许依赖**：`@ginko/contracts`、`@ginko/browser-core`、Node 标准库。
 - **depcruise 硬红线**：**严禁**依赖 `electron`、`vue`、`pinia` 或 `apps/`。
@@ -13,7 +13,7 @@
 | --- | --- |
 | `src/index.ts` | 包统一出口 |
 | `src/control-gate.ts` | `ControlGate`：壳层 / 插件视图 / MCP 共用的唯一调用裁决与两阶段审计入口 |
-| `src/capability-catalog.ts` | `M1_CAPABILITY_SPECS`（163 条能力元数据真源，受 `check:caps` 强校验） |
+| `src/capability-catalog.ts` | `M1_CAPABILITY_SPECS`（168 条能力元数据真源，受 `check:caps` 强校验） |
 | `src/tool-schemas.ts` | `TOOL_INPUT_SCHEMAS`（50 个 MCP 暴露工具输入 Schema 真源，受 `check:caps` 强校验） |
 | `src/capabilities.ts` | `CapabilityRegistry`：静态绑定与伴生动态 `<pkg>_*` 工具注册表 |
 | `src/policy.ts` & `src/grants.ts` | `GrantService`：七档策略评估、四层预设、实体锁（I21）与授权管理 |
@@ -47,5 +47,5 @@ Caller (human / MCP client / companion)
 ```sh
 pnpm --filter @ginko/control-plane test     # 跑全部 control-plane 单测
 pnpm --filter @ginko/control-plane typecheck
-pnpm run check:caps                         # 校验 163 能力 / 50 工具 / mount / 文档四处一致
+pnpm run check:caps                         # 校验 168 能力 / 50 工具 / mount / 文档四处一致
 ```

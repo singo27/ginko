@@ -1,5 +1,5 @@
 /**
- * 书签管理器工作区交互状态与能力调用编排（从 `BookmarksWorkspace.vue` 拆出以保持各组件 < 350 行）。
+ * 书签管理器工作区交互状态与能力调用编排（从 `BookmarksWorkspace.vue` 拆出以保持各组件 < 450 行）。
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { BookmarkNodeView, BookmarkScope } from '@ginko/contracts'
@@ -19,6 +19,7 @@ import {
   type CreateTarget,
   type OutlineSection,
 } from './bookmarks-outline'
+import { useBookmarksContextActions } from './useBookmarksContextActions'
 import { useBookmarksDragDrop } from './useBookmarksDragDrop'
 
 export function useBookmarksWorkspace() {
@@ -31,8 +32,7 @@ export function useBookmarksWorkspace() {
   const userPickedScope = ref(false)
   const createTarget = ref<CreateTarget>({ scope: 'global', root: 'toolbar', folderId: '' })
   const query = ref('')
-  const { dragId, dropTargetKey, clearDropTarget, onDragEnd, onRowDragOver, onRowDrop, dropToRoot } =
-    useBookmarksDragDrop(store, activeSession)
+  const dragDrop = useBookmarksDragDrop(store, activeSession, globalBookmarkNodes, sessionBookmarkNodes)
   const message = ref('')
   const busy = ref(false)
   const expandedKeys = ref<Set<string>>(new Set(['root:global:toolbar', 'root:session:toolbar']))
@@ -93,20 +93,24 @@ export function useBookmarksWorkspace() {
     expandedKeys.value = expandAncestorsInSet(expandedKeys.value, target, source)
   }
 
-  function expandAllFolders(): void {
+  function expandAllFolders(scope: BookmarkScope = activeScope.value): void {
     closeMenus()
+    if (scope !== activeScope.value) switchScope(scope)
+    const source = scope === 'global' ? globalBookmarkNodes.value : sessionBookmarkNodes.value
     const next = new Set(expandedKeys.value)
-    for (const root of BOOKMARK_ROOTS) next.add(rootKey(activeScope.value, root.value))
-    for (const node of currentScopeNodes.value) {
+    for (const root of BOOKMARK_ROOTS) next.add(rootKey(scope, root.value))
+    for (const node of source) {
       if (node.kind === 'folder') next.add(folderKey(node.bookmarkId))
     }
     expandedKeys.value = next
   }
 
-  function collapseAllFolders(): void {
+  function collapseAllFolders(scope: BookmarkScope = activeScope.value): void {
     closeMenus()
+    if (scope !== activeScope.value) switchScope(scope)
+    const source = scope === 'global' ? globalBookmarkNodes.value : sessionBookmarkNodes.value
     const next = new Set(expandedKeys.value)
-    for (const node of currentScopeNodes.value) {
+    for (const node of source) {
       if (node.kind === 'folder') next.delete(folderKey(node.bookmarkId))
     }
     expandedKeys.value = next
@@ -135,14 +139,6 @@ export function useBookmarksWorkspace() {
 
   function folderItemCount(folder: BookmarkNodeView): number {
     return childCountMap.value.get(folder.bookmarkId) ?? 0
-  }
-
-  function revealFolderFromSearch(folder: BookmarkNodeView): void {
-    query.value = ''
-    activeScope.value = folder.scope
-    const target: CreateTarget = { scope: folder.scope, root: folder.root, folderId: folder.bookmarkId }
-    createTarget.value = target
-    expandPathTo(target)
   }
 
   function closeMenus(): void {
@@ -175,6 +171,10 @@ export function useBookmarksWorkspace() {
   function openCreateFormAt(kind: 'folder' | 'url', target: CreateTarget, toggle = false): void {
     closeMenus()
     editingId.value = null
+    if (target.scope !== activeScope.value) {
+      userPickedScope.value = true
+      activeScope.value = target.scope
+    }
     if (toggle && creatingKind.value === kind) {
       creatingKind.value = null
       return
@@ -287,32 +287,29 @@ export function useBookmarksWorkspace() {
     await store.invoke('bookmark_remove', { bookmarkId: node.bookmarkId })
   }
 
-  async function runImportHtml(): Promise<void> {
-    closeMenus()
-    busy.value = true
-    try {
-      const result = await store.invoke('migrate_chromeBookmarks', { mode: 'html', scope: activeScope.value })
-      message.value =
-        result === null
-          ? '导入失败（详见提示）'
-          : `导入 ${result.imported} 条，重复 ${result.duplicates} 条，跳过 ${result.skipped} 条`
-      await loadBookmarkTree()
-    } finally {
-      busy.value = false
-    }
-  }
-
-  async function runExportHtml(): Promise<void> {
-    closeMenus()
-    busy.value = true
-    try {
-      const result = await store.invoke('bookmark_exportHtml', { scope: activeScope.value })
-      message.value =
-        result === null ? '导出失败（详见提示）' : result.ok ? `已导出：${result.path ?? ''}` : '已取消导出'
-    } finally {
-      busy.value = false
-    }
-  }
+  const contextActions = useBookmarksContextActions({
+    store,
+    activeScope,
+    userPickedScope,
+    createTarget,
+    query,
+    searching,
+    bookmarkNodes,
+    globalBookmarkNodes,
+    sessionBookmarkNodes,
+    closeMenus,
+    expandPathTo,
+    expandAllFolders,
+    collapseAllFolders,
+    openCreateFormAt,
+    startEdit,
+    openBookmark,
+    loadBookmarkTree,
+    busy,
+    setMessage: (msg) => {
+      message.value = msg
+    },
+  })
 
   function onWorkspaceEscape(event: KeyboardEvent): void {
     if (event.isComposing) return
@@ -324,8 +321,10 @@ export function useBookmarksWorkspace() {
 
   onMounted(() => {
     syncInitialScopeIfGlobalEmpty()
+    contextActions.consumePendingUiCommand()
     void loadBookmarkTree().then(() => {
       syncInitialScopeIfGlobalEmpty()
+      contextActions.consumePendingUiCommand()
     })
   })
 
@@ -362,8 +361,6 @@ export function useBookmarksWorkspace() {
     globalBookmarkNodes,
     sessionBookmarkNodes,
     query,
-    dragId,
-    dropTargetKey,
     message,
     busy,
     expandedKeys,
@@ -382,11 +379,10 @@ export function useBookmarksWorkspace() {
     openBookmark,
     toggleRoot,
     toggleFolderRow,
-    expandAllFolders,
-    collapseAllFolders,
+    expandAllFolders: () => expandAllFolders(),
+    collapseAllFolders: () => collapseAllFolders(),
     switchScope,
     folderItemCount,
-    revealFolderFromSearch,
     closeMenus,
     toggleMoreMenu,
     toggleRowMenu,
@@ -399,13 +395,8 @@ export function useBookmarksWorkspace() {
     openInBackground,
     moveToOtherScope,
     remove,
-    runImportHtml,
-    runExportHtml,
-    clearDropTarget,
-    onDragEnd,
-    onRowDragOver,
-    onRowDrop,
-    dropToRoot,
     onWorkspaceEscape,
+    ...dragDrop,
+    ...contextActions,
   }
 }

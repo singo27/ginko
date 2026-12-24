@@ -1,5 +1,5 @@
 /**
- * Tier B `downloads`：分区下载接管、归属反查与 6 条下载能力。
+ * Tier B `downloads`：分区下载接管、归属反查与 7 条下载能力（含原生右键菜单）。
  */
 import type { DownloadItem, Session as ElectronSession, WebContents } from 'electron'
 import type { Context, Plugin } from '@ginko/cordis'
@@ -14,6 +14,7 @@ export const DOWNLOADS_CAPABILITIES: readonly CommandName[] = [
   'download_clear',
   'download_retry',
   'download_cancel',
+  'download_showMenu',
 ]
 
 export const downloadsPlugin: Plugin = {

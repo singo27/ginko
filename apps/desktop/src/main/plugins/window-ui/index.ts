@@ -1,10 +1,11 @@
 /**
- * Tier A `window-ui`：窗口几何、视图模式、浮层、决定、HTTP 认证、通知与窗口开闭（17 条能力）。
+ * Tier A `window-ui`：窗口几何、视图模式、浮层、决定、HTTP 认证、密码管理、通知与窗口开闭（25 条能力）。
  */
 import type { Plugin } from '@ginko/cordis'
 import type { CommandName } from '@ginko/contracts'
 import { bindChrome } from './chrome'
 import { bindHttpAuth } from './http-auth'
+import { bindPasswordMenu } from './password-menu'
 import { bindPasswords } from './passwords'
 import { bindSurfaces } from './surfaces'
 
@@ -27,6 +28,7 @@ export const WINDOW_UI_CAPABILITIES: readonly CommandName[] = [
   'password_reveal',
   'password_resolvePrompt',
   'password_applyAutofill',
+  'password_showMenu',
   'decision_listPending',
   'notice_raise',
   'notice_dismiss',
@@ -42,6 +44,7 @@ export const windowUiPlugin: Plugin = {
     bindSurfaces(ctx)
     bindHttpAuth(ctx)
     bindPasswords(ctx)
+    bindPasswordMenu(ctx)
     bindChrome(ctx)
   },
 }
