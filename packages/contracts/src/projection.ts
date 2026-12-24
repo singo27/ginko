@@ -64,6 +64,12 @@ export type OverlayProjection = {
   mcpHttpUrl?: string
   /** 书签数据代次：浮层里的书签气泡据此在别处增删后刷新。 */
   bookmarksRevision: number
+  /** 下载数据代次：浮层里的下载气泡据此在开始/完成/清理后按需刷新，空闲零轮询。 */
+  downloadsRevision?: number
+  /** 当前会话是否存在进行中的下载（为 true 时下载气泡才按需刷新进度）。 */
+  hasActiveDownloads?: boolean
+  /** 当前会话进行中的下载条数。 */
+  activeDownloadCount?: number
   /** 默认书签作用域偏好：供 Layer 4 收藏小卡片（`BookmarkStarDialog`）记住上次选择。 */
   defaultBookmarkScope?: BookmarkScope
   /** 收件箱待处理总数：浮层收件箱打开期间据此刷新列表。 */

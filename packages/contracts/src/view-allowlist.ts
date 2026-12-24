@@ -87,6 +87,9 @@ const OVERLAY_CAPABILITIES = [
   'pairing_create',
   'pairing_revoke',
   'pairing_delete',
+  'pkg_store_preview',
+  'pkg_install',
+  'pkg_upgrade',
   'nav_go',
   'devtools_toggle',
 ] as const satisfies readonly CommandName[]

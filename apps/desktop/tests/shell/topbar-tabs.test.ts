@@ -1,11 +1,13 @@
 /**
  * 贯通顶栏（`TopBar`）常驻标签切回浏览（`decisions/0046`）回归单测。
  */
+import { effectScope, nextTick } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
-import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ShellBridge, ShellSnapshot } from '@ginko/contracts'
 import { useShellStore } from '../../src/shell/store'
-import { useTabs } from '../../src/shell/composables/useTabs'
+import { resetAllShellComposables } from '../../src/shell/composables/reset'
+import { READ_TAB_HINT_MS, useTabs } from '../../src/shell/composables/useTabs'
 
 function makeSnapshot(
   overrides: {
@@ -127,6 +129,11 @@ describe('贯通顶栏常驻标签与视图切回（0046）', () => {
     invokeSpy.mockResolvedValue({ ok: true, data: {} })
   })
 
+  afterEach(() => {
+    resetAllShellComposables()
+    vi.useRealTimers()
+  })
+
   afterAll(() => {
     delete (globalThis as { ginko?: ShellBridge }).ginko
   })
@@ -170,5 +177,46 @@ describe('贯通顶栏常驻标签与视图切回（0046）', () => {
 
     expect(invokeSpy).not.toHaveBeenCalledWith('ui_setViewMode', expect.anything())
     expect(invokeSpy).toHaveBeenCalledWith('tab_activate', { tabId: 'tab-2' })
+  })
+
+  it('useTabs 仅在存在有效 lastReadBy 时启动 500ms 时钟，空闲与过期/卸载后零定时器常驻', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(100_000)
+
+    const store = useShellStore()
+    store.applySnapshot(makeSnapshot())
+    expect(vi.getTimerCount()).toBe(0)
+
+    const scope = effectScope()
+    const tabsApi = scope.run(() => useTabs())!
+    expect(vi.getTimerCount()).toBe(0)
+
+    // 注入一条刚被读取的标签：应按需启动 500ms 时钟并刷新 readHintClock
+    const withRead = makeSnapshot()
+    withRead.revision = 2
+    withRead.window.tabs[0]!.lastReadBy = { clientId: 'c1', clientName: 'Agent', at: 100_000 }
+    store.applySnapshot(withRead)
+    await nextTick()
+    expect(vi.getTimerCount()).toBe(1)
+
+    // 窗口期内持续滴答
+    vi.advanceTimersByTime(500)
+    expect(tabsApi.readHintClock.value).toBe(100_500)
+    expect(vi.getTimerCount()).toBe(1)
+
+    // 超过 READ_TAB_HINT_MS 后自动停止定时器
+    vi.advanceTimersByTime(READ_TAB_HINT_MS + 500)
+    expect(vi.getTimerCount()).toBe(0)
+
+    // 再次触发后，作用域销毁应立即清理定时器
+    const withReadAgain = makeSnapshot()
+    withReadAgain.revision = 3
+    withReadAgain.window.tabs[0]!.lastReadBy = { clientId: 'c1', clientName: 'Agent', at: Date.now() }
+    store.applySnapshot(withReadAgain)
+    await nextTick()
+    expect(vi.getTimerCount()).toBe(1)
+
+    scope.stop()
+    expect(vi.getTimerCount()).toBe(0)
   })
 })

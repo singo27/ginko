@@ -18,6 +18,7 @@ import IdentityExposureDialog from './components/dialogs/IdentityExposureDialog.
 import IdentitySwitcher from './components/dialogs/IdentitySwitcher.vue'
 import InboxDialog from './components/dialogs/InboxDialog.vue'
 import OmniboxDropdownDialog from './components/dialogs/OmniboxDropdownDialog.vue'
+import PackageInstallDialog from './components/dialogs/PackageInstallDialog.vue'
 import PasswordAutofillDialog from './components/dialogs/PasswordAutofillDialog.vue'
 import PasswordSaveDialog from './components/dialogs/PasswordSaveDialog.vue'
 import PermissionsDialog from './components/dialogs/PermissionsDialog.vue'
@@ -35,6 +36,7 @@ export const SURFACE_COMPONENTS = {
   'identity-switcher': IdentitySwitcher,
   'identity-editor': IdentityEditor,
   'identity-exposure': IdentityExposureDialog,
+  'package-install': PackageInstallDialog,
   'popover:agent-tabs': AgentTabsDialog,
   'popover:bookmarks': BookmarksDialog,
   'popover:bookmark-star': BookmarkStarDialog,

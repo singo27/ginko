@@ -36,7 +36,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { DownloadSummary, OverlayAnchorRect, SurfaceSpec } from '@ginko/contracts'
 import { useRecords } from '../../composables/useRecords'
 import { useShellStore } from '../../store'
@@ -52,26 +52,68 @@ const store = useShellStore()
 const activeSession = computed(() => store.activeSession)
 const { closeOverlayPanel } = useRecords()
 
-// 浮层是独立渲染器，拿不到 chrome 快照里的下载明细：打开时按需拉取，并短轮询进度。
+// 浮层是独立渲染器：打开时拉取一次明细，并随 `store.downloadsRevision` 响应刷新；
+// 仅在存在进行中下载时启动 800ms 进度轮询，空闲态零轮询。
 const downloads = ref<DownloadSummary[]>([])
 let refreshTimer: ReturnType<typeof setInterval> | null = null
+let unmounted = false
+let loadSeq = 0
+
+const shouldPoll = computed(
+  () =>
+    store.activeSession !== null &&
+    (store.hasActiveDownloads || downloads.value.some((item) => item.state === 'progressing')),
+)
+
+function syncPollTimer(active: boolean): void {
+  if (active && !unmounted) {
+    if (refreshTimer === null) {
+      refreshTimer = setInterval(() => {
+        void loadDownloads()
+      }, 800)
+    }
+    return
+  }
+  if (refreshTimer !== null) {
+    clearInterval(refreshTimer)
+    refreshTimer = null
+  }
+}
 
 async function loadDownloads(): Promise<void> {
-  // 没有活跃身份时不要每秒发一次注定失败的请求（会在提示栈里堆积错误）。
-  if (store.activeSession === null) return
+  // 没有活跃身份时不发注定失败的请求（会在提示栈里堆积错误）。
+  if (store.activeSession === null) {
+    downloads.value = []
+    return
+  }
+  const seq = ++loadSeq
   const result = await store.invoke('download_list', {})
+  if (unmounted || seq !== loadSeq) return
   if (result !== null) downloads.value = result.downloads
 }
 
+watch(
+  shouldPoll,
+  (active) => {
+    syncPollTimer(active)
+  },
+  { immediate: true },
+)
+
+watch(
+  () => [store.downloadsRevision, store.activeSession?.id ?? null] as const,
+  () => {
+    void loadDownloads()
+  },
+)
+
 onMounted(() => {
   void loadDownloads()
-  refreshTimer = setInterval(() => {
-    void loadDownloads()
-  }, 800)
 })
 
 onBeforeUnmount(() => {
-  if (refreshTimer !== null) clearInterval(refreshTimer)
+  unmounted = true
+  syncPollTimer(false)
 })
 
 async function openAllDownloads(): Promise<void> {

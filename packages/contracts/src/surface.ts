@@ -10,6 +10,7 @@
  */
 import type { DecisionAction, DecisionView } from './decision'
 import type { OverlayAnchorRect, Size, ViewportRect } from './geometry'
+import type { PackageInstallPreview } from './packages'
 
 export type { DecisionAction, DecisionView }
 
@@ -150,6 +151,13 @@ export type OmniboxDropdownProps = {
   items: OmniboxSuggestionItem[]
 }
 
+/** 插件安装 / 升级权限 Diff 确认浮层参数（Layer 4 `package-install`）。 */
+export type PackageInstallProps = {
+  packageId: string
+  version?: string
+  preview?: PackageInstallPreview
+}
+
 /**
  * 内容键 → 强类型 props 映射表（唯一真源）。
  * `undefined` 表示该浮层不接受外部 props。
@@ -165,6 +173,7 @@ export type SurfaceContentPropsMap = {
   'identity-switcher': undefined
   'identity-editor': IdentityEditorProps
   'identity-exposure': IdentityExposureProps
+  'package-install': PackageInstallProps
   'popover:agent-tabs': undefined
   'popover:bookmarks': undefined
   'popover:bookmark-star': undefined
@@ -236,6 +245,7 @@ export const SURFACE_CONTENT_MAP = {
   'identity-switcher': { recipe: 'modal', component: 'IdentitySwitcher' },
   'identity-editor': { recipe: 'modal', component: 'IdentityEditor' },
   'identity-exposure': { recipe: 'modal', component: 'IdentityExposureDialog' },
+  'package-install': { recipe: 'modal', component: 'PackageInstallDialog' },
   'popover:agent-tabs': { recipe: 'anchored', component: 'AgentTabsDialog' },
   'popover:bookmarks': { recipe: 'anchored', component: 'BookmarksDialog' },
   'popover:bookmark-star': { recipe: 'anchored', component: 'BookmarkStarDialog' },

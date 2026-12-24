@@ -11,8 +11,20 @@ export type ViewportRect = { x: number; y: number; width: number; height: number
 /** 尺寸（渲染器只报内在尺寸，不报最终坐标）。 */
 export type Size = { width: number; height: number }
 
-/** 拖拽增量。 */
+/** 拖拽增量（通用二维位移）。 */
 export type PointDelta = { x: number; y: number }
+
+/**
+ * DIP / 屏幕域拖拽增量（`decisions/0039` 三单位域契约）：
+ * 运行时形状保持 `{ x, y }` 与 `PointDelta` 兼容，在类型层显式标明该增量已处于 DIP / 屏幕域
+ * （如 `event.screenX/screenY` 差值），进入 `main` 的 `ui_moveSurface` 后严禁再乘 `uiScale`。
+ */
+export type DipDelta = PointDelta & { readonly __unit?: 'dip' }
+
+/** 构造 DIP / 屏幕域增量（零运行时开销，仅收紧类型域）。 */
+export function asDipDelta(x: number, y: number): DipDelta {
+  return { x, y }
+}
 
 /** 壳层按钮锚点矩形（窗口内容坐标系，供浮层锚定 / flip / 视口夹取）。 */
 export type OverlayAnchorRect = { x: number; y: number; width: number; height: number }

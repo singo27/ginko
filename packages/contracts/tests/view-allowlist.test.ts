@@ -25,6 +25,11 @@ describe('viewKind 能力白名单', () => {
     expect(isCapabilityAllowedForViewKind('overlay', 'password_remove')).toBe(false)
     expect(isCapabilityAllowedForViewKind('overlay', 'password_reveal')).toBe(false)
     expect(isCapabilityAllowedForViewKind('overlay', 'password_save')).toBe(false)
+    expect(isCapabilityAllowedForViewKind('overlay', 'pkg_store_preview')).toBe(true)
+    expect(isCapabilityAllowedForViewKind('overlay', 'pkg_install')).toBe(true)
+    expect(isCapabilityAllowedForViewKind('overlay', 'pkg_upgrade')).toBe(true)
+    expect(isCapabilityAllowedForViewKind('overlay', 'pkg_start')).toBe(false)
+    expect(isCapabilityAllowedForViewKind('overlay', 'pkg_uninstall')).toBe(false)
   })
 
   it('notice 只允许关闭/展开提示与报错', () => {

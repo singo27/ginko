@@ -7,11 +7,17 @@
 import { computed, ref } from 'vue'
 import type { DevicePermissionKind } from '@ginko/contracts'
 import { useShellStore } from '../store'
+import { registerShellComposableReset } from './reset'
 
 export type PermissionGrant = { origin: string; permissions: DevicePermissionKind[] }
 
 const grants = ref<PermissionGrant[]>([])
 let loadedFor: string | null = null
+
+registerShellComposableReset(() => {
+  grants.value = []
+  loadedFor = null
+})
 
 export function usePermissions() {
   const store = useShellStore()

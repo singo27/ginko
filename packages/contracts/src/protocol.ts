@@ -40,7 +40,7 @@ import type {
 } from './companion-rpa'
 import type { PlatformPackageSnapshot } from './platform-package'
 import type { UiScale } from './ui-scale'
-import type { PointDelta, Size, ViewportRect } from './geometry'
+import type { DipDelta, Size, ViewportRect } from './geometry'
 import type { ProbeFrameInfo, ProbeSnapshotNode } from './probe-protocol'
 import type { NoticeSeverity, SurfaceRequest, SurfaceSpec } from './surface'
 import type { CloseBehavior } from './system-integration'
@@ -793,8 +793,8 @@ export type CommandMap = {
     input: { surfaceId: string; intrinsicSize: Size }
     output: { ok: true }
   }
-  // 拖拽只报增量，main 夹取并持久化窗口内位置
-  ui_moveSurface: { input: { surfaceId: string; delta: PointDelta }; output: { ok: true } }
+  // 拖拽只报 DIP / 屏幕域增量（不乘 uiScale），main 夹取并持久化窗口内位置
+  ui_moveSurface: { input: { surfaceId: string; delta: DipDelta }; output: { ok: true } }
   // catcher / chrome 带指针按下（点外关闭轻浮层；shield 激活时同 tick 收回）
   ui_pointerDown: { input: { region: 'chrome' | 'catcher' }; output: { ok: true } }
   // 关闭浮层（缺省关栈顶）；关闭带决定的浮层等价于取消纯 UI 决定

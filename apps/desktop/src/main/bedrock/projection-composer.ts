@@ -257,6 +257,12 @@ export class ProjectionComposer extends Service implements ProjectionComposerSer
       })
     const sessionSummary =
       state.sessionId !== null ? (snapshot.sessions.find((item) => item.id === state.sessionId) ?? null) : null
+    const downloadsRevision =
+      typeof this.ctx.core.store.domainVersion === 'function' ? this.ctx.core.store.domainVersion('downloads') : 0
+    let activeDownloadCount = 0
+    for (const item of snapshot.window.downloads) {
+      if (item.state === 'progressing') activeDownloadCount += 1
+    }
     state.revisions.overlay += 1
     return {
       viewKind: 'overlay',
@@ -281,6 +287,9 @@ export class ProjectionComposer extends Service implements ProjectionComposerSer
       mcpBridgePath: snapshot.app.mcpBridgePath,
       mcpHttpUrl: snapshot.app.mcpHttpUrl ?? '',
       bookmarksRevision: snapshot.window.bookmarksRevision,
+      downloadsRevision,
+      hasActiveDownloads: activeDownloadCount > 0,
+      activeDownloadCount,
       defaultBookmarkScope: snapshot.app.preferences.defaultBookmarkScope,
       inboxCount: snapshot.window.inboxCount,
       agentTabs: snapshot.window.agentTabs,

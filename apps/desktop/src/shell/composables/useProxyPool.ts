@@ -4,6 +4,7 @@
 import { onMounted, reactive, ref } from 'vue'
 import type { ProxyProfileSummary, SoftwareProxyInput } from '@ginko/contracts'
 import { useShellStore } from '../store'
+import { registerShellComposableReset } from './reset'
 
 export type SoftwareProxyMode = Exclude<SoftwareProxyInput['mode'], never>
 
@@ -24,6 +25,24 @@ const editEndpoint = ref('')
 const editUsername = ref('')
 const editPassword = ref('')
 const editClearCredential = ref(false)
+
+registerShellComposableReset(() => {
+  profiles.value = []
+  softwareMode.value = 'system'
+  softwareProfileId.value = ''
+  draft.name = ''
+  draft.protocol = 'http'
+  draft.host = ''
+  draft.port = '7890'
+  draft.username = ''
+  draft.password = ''
+  editingId.value = null
+  editName.value = ''
+  editEndpoint.value = ''
+  editUsername.value = ''
+  editPassword.value = ''
+  editClearCredential.value = false
+})
 
 function parseEndpoint(value: string): { host: string; port: number } {
   const trimmed = value.trim()

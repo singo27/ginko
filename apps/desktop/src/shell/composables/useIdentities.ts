@@ -8,6 +8,7 @@ import type { ProxyProfileSummary, SessionSummary } from '@ginko/contracts'
 import { COLOR_TOKENS, canMoveSessionInGroup, computeSessionDropPlan } from '../identity'
 import { identityEditorOf } from '../surfaces'
 import { useShellStore } from '../store'
+import { registerShellComposableReset } from './reset'
 
 export type IdentityProxyMode = 'system' | 'direct' | 'inherit' | 'profile' | 'fixed_servers'
 
@@ -25,6 +26,11 @@ const editor = reactive({
 })
 const colorTokens = COLOR_TOKENS
 const editorProfiles = ref<ProxyProfileSummary[]>([])
+
+registerShellComposableReset(() => {
+  resetCreateEditor(0)
+  editorProfiles.value = []
+})
 
 function applySessionToEditor(session: SessionSummary): void {
   editor.name = session.name

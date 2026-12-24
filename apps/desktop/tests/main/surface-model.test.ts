@@ -76,6 +76,29 @@ describe('normalizeSurfaceRequest', () => {
     expect(rect.dismissal.outside).toBe('none')
     expect(rect.restore).toBe('drop')
   })
+
+  it('校验并归一化 package-install 模态浮层 props', () => {
+    const normalized = normalizeSurfaceRequest({
+      band: 'modal',
+      content: {
+        key: 'package-install',
+        props: { packageId: ' demo-pkg ', version: ' 1.2.0 ' },
+      },
+    })
+    expect(normalized.plane).toBe('modal')
+    expect(normalized.modality).toBe('window')
+    expect(normalized.geometry).toEqual({ kind: 'full' })
+    expect(normalized.content).toEqual({
+      key: 'package-install',
+      props: { packageId: 'demo-pkg', version: '1.2.0' },
+    })
+    expect(() =>
+      normalizeSurfaceRequest({
+        band: 'modal',
+        content: { key: 'package-install', props: { packageId: '   ' } },
+      }),
+    ).toThrow(GinkoError)
+  })
 })
 
 describe('overlayPlaneBounds', () => {

@@ -5,14 +5,20 @@
  * 全部变更均走 `human-only` 注册表能力。
  */
 import { computed, ref } from 'vue'
-import type { DataPanelId, InstalledPackageView, PackageInstallPreview, StorePackageEntry } from '@ginko/contracts'
+import type { DataPanelId, InstalledPackageView, StorePackageEntry } from '@ginko/contracts'
 import { useShellStore, type PackageId } from '../store'
+import { registerShellComposableReset } from './reset'
 
 /** 设置页启停/安装/卸载防连点锁（null = 空闲）。 */
 const pendingPackageId = ref<string | null>(null)
 const storeRefreshing = ref(false)
-const activePreview = ref<PackageInstallPreview | null>(null)
 const previewLoading = ref(false)
+
+registerShellComposableReset(() => {
+  pendingPackageId.value = null
+  storeRefreshing.value = false
+  previewLoading.value = false
+})
 
 export function usePackages() {
   const store = useShellStore()
@@ -69,40 +75,33 @@ export function usePackages() {
   }
 
   async function openInstallPreview(packageId: string, version?: string): Promise<void> {
+    if (previewLoading.value) return
     previewLoading.value = true
     try {
       const res = await store.previewPackageInstall(packageId, version)
-      if (res !== null) activePreview.value = res.preview
+      if (res !== null) {
+        await store.openSurface({
+          band: 'modal',
+          dismissal: { esc: true, outside: 'close', closeButton: true },
+          content: {
+            key: 'package-install',
+            props: {
+              packageId,
+              ...(version === undefined ? {} : { version }),
+              preview: res.preview,
+            },
+          },
+        })
+      }
+      store.clearPendingPackageInstall()
     } finally {
       previewLoading.value = false
     }
   }
 
-  function closeInstallPreview(): void {
-    activePreview.value = null
+  async function closeInstallPreview(): Promise<void> {
     store.clearPendingPackageInstall()
-  }
-
-  async function confirmInstallPreview(): Promise<boolean> {
-    const preview = activePreview.value
-    if (preview === null || !preview.compatible || pendingPackageId.value !== null) return false
-    pendingPackageId.value = preview.packageId
-    try {
-      const isUpgrade = preview.currentVersion !== undefined
-      if (isUpgrade) {
-        const res = await store.upgradePackage(preview.packageId, preview.targetVersion, preview.dirSha256)
-        if (res === null) return false
-        store.pushNotice('info', `已升级「${preview.display.name}」至 ${preview.targetVersion}（旧版保留可随时回退）`)
-      } else {
-        const res = await store.installPackage(preview.packageId, preview.targetVersion, preview.dirSha256)
-        if (res === null) return false
-        store.pushNotice('info', `已安装「${preview.display.name}」${preview.targetVersion}（请在已安装页按需启动）`)
-      }
-      closeInstallPreview()
-      return true
-    } finally {
-      pendingPackageId.value = null
-    }
+    await store.closeSurfaceByKey('package-install')
   }
 
   async function rollbackPackage(pkg: InstalledPackageView, targetVersion: string): Promise<void> {
@@ -154,7 +153,6 @@ export function usePackages() {
     ui,
     pendingPackageId,
     storeRefreshing,
-    activePreview,
     previewLoading,
     installedPackages,
     packageStore,
@@ -172,7 +170,6 @@ export function usePackages() {
     refreshStore,
     openInstallPreview,
     closeInstallPreview,
-    confirmInstallPreview,
     rollbackPackage,
     uninstallPackage,
     openWebStore,

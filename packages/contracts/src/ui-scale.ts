@@ -9,6 +9,8 @@
  * - **DIP → 文档内 CSS px**：overlay 视图被 `uiScale` 缩放，渲染前除以它（`OverlayProjection.uiScale`）。
  */
 
+import type { DipDelta, PointDelta } from './geometry'
+
 export const UI_SCALE_STEPS = [0.85, 0.9, 1, 1.1, 1.25, 1.5] as const
 
 export type UiScale = (typeof UI_SCALE_STEPS)[number]
@@ -41,6 +43,11 @@ export function uiUnitToDip(uiUnits: number, scale: UiScale): number {
 /** 文档内 CSS px → DIP（入口唯一换算）。 */
 export function cssPxToDip(cssPx: number, scale: UiScale): number {
   return Math.round(cssPx * scale)
+}
+
+/** 文档内 CSS px 位移 → DIP 位移（仅用于文档坐标差值；`screenX/screenY` 已属 DIP 域不得再乘）。 */
+export function cssPxDeltaToDip(delta: PointDelta, scale: UiScale): DipDelta {
+  return { x: cssPxToDip(delta.x, scale), y: cssPxToDip(delta.y, scale) }
 }
 
 /** 是否为合法档位。 */

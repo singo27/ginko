@@ -19,6 +19,7 @@ import {
 } from '@ginko/contracts'
 import type { SettingsSection } from '../store'
 import { useShellStore } from '../store'
+import { registerShellComposableReset } from './reset'
 import { usePairing } from './usePairing'
 import { useRecords } from './useRecords'
 
@@ -28,6 +29,13 @@ const addressInput = ref<HTMLInputElement | null>(null)
 const findInput = ref<HTMLInputElement | null>(null)
 const addressValue = ref('')
 const findQuery = ref('')
+
+registerShellComposableReset(() => {
+  addressInput.value = null
+  findInput.value = null
+  addressValue.value = ''
+  findQuery.value = ''
+})
 
 export function useNavigation() {
   const store = useShellStore()

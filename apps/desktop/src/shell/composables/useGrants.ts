@@ -4,9 +4,15 @@
 import { ref } from 'vue'
 import type { AdminGrantView, GrantAdminDepth, GrantAdminScopeKind, GrantAdminTtl } from '@ginko/contracts'
 import { useShellStore } from '../store'
+import { registerShellComposableReset } from './reset'
 
 const grants = ref<AdminGrantView[]>([])
 let loaded = false
+
+registerShellComposableReset(() => {
+  grants.value = []
+  loaded = false
+})
 
 export type GrantScopeBadge = {
   kindLabel: string

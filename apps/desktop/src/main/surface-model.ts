@@ -9,8 +9,9 @@ import { GinkoError, newId, type Clock } from '@ginko/browser-core'
 import {
   SURFACE_DEFAULT_FLOAT_SIZE,
   isSurfaceContentKey,
+  type DipDelta,
   type OmniboxDropdownProps,
-  type PointDelta,
+  type PackageInstallProps,
   type Size,
   type SurfaceContent,
   type SurfaceGeometry,
@@ -78,6 +79,33 @@ function normalizeSurfaceContent(raw: SurfaceRequest['content']): SurfaceContent
       throw new GinkoError('INVALID_INPUT', 'identity-exposure 缺少非空 props.sessionId')
     }
     return { key, props: { sessionId: obj['sessionId'] } }
+  }
+  if (key === 'package-install') {
+    const obj = asRecord()
+    const rawPreview = obj['preview']
+    const preview =
+      typeof rawPreview === 'object' && rawPreview !== null && !Array.isArray(rawPreview)
+        ? (rawPreview as PackageInstallProps['preview'])
+        : undefined
+    const packageId =
+      typeof obj['packageId'] === 'string' && obj['packageId'].trim() !== ''
+        ? obj['packageId'].trim()
+        : typeof preview?.packageId === 'string' && preview.packageId.trim() !== ''
+          ? preview.packageId.trim()
+          : ''
+    if (packageId === '') {
+      throw new GinkoError('INVALID_INPUT', 'package-install 缺少非空 props.packageId')
+    }
+    const version =
+      typeof obj['version'] === 'string' && obj['version'].trim() !== '' ? obj['version'].trim() : undefined
+    return {
+      key,
+      props: {
+        packageId,
+        ...(version !== undefined ? { version } : {}),
+        ...(preview !== undefined ? { preview } : {}),
+      },
+    }
   }
   if (key === 'popover:toolbar-item-menu') {
     const obj = asRecord()
@@ -354,7 +382,7 @@ export class SurfaceManager {
     this.emitClosed(removed, 'disjoint')
   }
 
-  move(windowId: string, surfaceId: string, delta: PointDelta): SurfaceSpec {
+  move(windowId: string, surfaceId: string, delta: DipDelta): SurfaceSpec {
     const surface = this.require(windowId, surfaceId)
     if (surface.geometry.kind !== 'floating') {
       throw new GinkoError('INVALID_INPUT', '只有 floating 浮层可以拖拽')

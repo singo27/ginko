@@ -6,6 +6,7 @@
 import { computed, ref } from 'vue'
 import type { ConfirmationSummary, DecisionView } from '@ginko/contracts'
 import { useShellStore } from '../store'
+import { registerShellComposableReset } from './reset'
 
 type InboxCard = ConfirmationSummary
 type LendRequest = {
@@ -35,6 +36,14 @@ const lendRequests = ref<LendRequest[]>([])
 const needsHumanItems = ref<NeedsHumanItem[]>([])
 const pendingDecisions = ref<DecisionView[]>([])
 let loaded = false
+
+registerShellComposableReset(() => {
+  inboxCards.value = []
+  lendRequests.value = []
+  needsHumanItems.value = []
+  pendingDecisions.value = []
+  loaded = false
+})
 
 export function needsHumanLabel(reason: string): string {
   if (reason === 'login') return '需要登录'

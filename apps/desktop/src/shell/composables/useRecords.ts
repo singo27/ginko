@@ -9,6 +9,7 @@ import type { BookmarkNodeView, BookmarkScope, BookmarkSummary, OverlayAnchorRec
 import { pairAuditLines, type TimelineLine } from '../audit-view'
 import type { HistoryEntry } from '../history-view'
 import { useShellStore } from '../store'
+import { registerShellComposableReset } from './reset'
 
 export type { HistoryEntry } from '../history-view'
 export type { PairedAuditRow, TimelineLine } from '../audit-view'
@@ -42,6 +43,33 @@ let bookmarkTreeRequestSeq = 0
 let bookmarkTreeInFlight: { sessionId: string | null; promise: Promise<void> } | null = null
 let bookmarkTreeDirty = false
 let bookmarksRequestSeq = 0
+
+registerShellComposableReset(() => {
+  timelineLines.value = []
+  timelineFilterTier.value = 'all'
+  timelineHasMore.value = false
+  timelineLoading.value = false
+  timelineLoadError.value = false
+  timelineNextBeforeSeq.value = undefined
+  pendingDiagnosticsTraceId.value = null
+  timelineRequestSeq += 1
+  globalBookmarks.value = []
+  sessionBookmarks.value = []
+  globalBookmarkNodes.value = []
+  sessionBookmarkNodes.value = []
+  bookmarkFavicons.value = {}
+  historyEntries.value = []
+  historyQuery.value = ''
+  historyHasMore.value = false
+  historyLoading.value = false
+  historyLoadError.value = false
+  timelineLoaded = false
+  bookmarksLoaded = false
+  bookmarkTreeRequestSeq += 1
+  bookmarkTreeInFlight = null
+  bookmarkTreeDirty = false
+  bookmarksRequestSeq += 1
+})
 
 export function anchorRectFromEvent(event: MouseEvent): OverlayAnchorRect | undefined {
   const target = event.currentTarget

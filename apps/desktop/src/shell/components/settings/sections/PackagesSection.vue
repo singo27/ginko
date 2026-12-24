@@ -326,13 +326,6 @@
         </div>
       </template>
     </section>
-
-    <PackageInstallDialog
-      :preview="activePreview"
-      :submitting="pendingPackageId !== null"
-      @close="closeInstallPreview"
-      @confirm="confirmInstallPreview"
-    />
   </div>
 </template>
 
@@ -341,7 +334,6 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { packageAccentBadgeClass, type InstalledPackageView, type PackageCategory } from '@ginko/contracts'
 import { cn } from '../../../cn'
 import { usePackages } from '../../../composables/usePackages'
-import PackageInstallDialog from './PackageInstallDialog.vue'
 
 const {
   ui,
@@ -350,7 +342,6 @@ const {
   catalogPackages,
   storeUpdateCount,
   storeRefreshing,
-  activePreview,
   previewLoading,
   isPackageStarted,
   findInstalled,
@@ -358,8 +349,6 @@ const {
   togglePackage,
   refreshStore,
   openInstallPreview,
-  closeInstallPreview,
-  confirmInstallPreview,
   rollbackPackage,
   uninstallPackage,
   openWebStore,

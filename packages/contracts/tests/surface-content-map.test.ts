@@ -25,6 +25,7 @@ describe('SurfaceContentMap', () => {
       'identity-switcher',
       'identity-editor',
       'identity-exposure',
+      'package-install',
       'popover:agent-tabs',
       'popover:bookmarks',
       'popover:bookmark-star',

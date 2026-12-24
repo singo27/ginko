@@ -6,9 +6,15 @@
  */
 import { ref } from 'vue'
 import { useShellStore } from '../store'
+import { registerShellComposableReset } from './reset'
 
 const migrationMessages = ref<string[]>([])
 const migrating = ref(false)
+
+registerShellComposableReset(() => {
+  migrationMessages.value = []
+  migrating.value = false
+})
 
 export function useMigration() {
   const store = useShellStore()

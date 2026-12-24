@@ -6,6 +6,7 @@
 import { computed, reactive, ref } from 'vue'
 import type { CliPathStatus, McpHttpRuntimeStatus } from '@ginko/contracts'
 import { useShellStore } from '../store'
+import { registerShellComposableReset } from './reset'
 
 export type Pairing = {
   clientId: string
@@ -25,6 +26,15 @@ const pairingForm = reactive<{ displayName: string; harnessKind: HarnessKind }>(
 const createdPairing = ref<{ clientId: string; displayName: string; token: string } | null>(null)
 const cliStatus = ref<CliPathStatus | null>(null)
 let loaded = false
+
+registerShellComposableReset(() => {
+  pairings.value = []
+  pairingForm.displayName = ''
+  pairingForm.harnessKind = 'generic'
+  createdPairing.value = null
+  cliStatus.value = null
+  loaded = false
+})
 
 export function buildAiSetupPrompt(url: string, token: string): string {
   return [

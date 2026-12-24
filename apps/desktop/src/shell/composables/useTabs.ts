@@ -3,35 +3,106 @@
  *
  * 标签数据本身只来自快照（Pinia）；这里只放壳层瞬态（拖拽中的 tabId、Agent 组展开态、已读提示刷新时钟）。
  */
-import { computed, ref } from 'vue'
+import { computed, getCurrentScope, onScopeDispose, ref, watch } from 'vue'
+import { READ_TAB_HINT_MS } from '@ginko/contracts'
 import { setActiveShellDragPayload, writeExternalUrlDragData } from '../components/bookmarks/bookmark-drag'
 import { useShellStore } from '../store'
+import { registerShellComposableReset } from './reset'
 
 /** 「已被读取」提示的展示窗口（毫秒）。 */
-export { READ_TAB_HINT_MS } from '@ginko/contracts'
+export { READ_TAB_HINT_MS }
 /** 每个客户端分组默认展开显示的胶囊上限（超出折叠为 +N，可一键展开）。 */
 export const AGENT_GROUP_COLLAPSE_LIMIT = 6
 
-/** 已读提示刷新时钟（500ms tick，模块级单例，壳层生命周期内只装一个定时器）。 */
+/** 已读提示刷新时钟（仅在至少一个标签处于「刚被读取」展示窗口内时按 500ms 滴答，空闲期零定时器开销）。 */
 const readHintClock = ref(Date.now())
 let readHintTimer: ReturnType<typeof setInterval> | null = null
+const activeReadHintChecks = new Set<() => boolean>()
 
-function ensureReadHintClock(): void {
-  if (readHintTimer !== null) return
-  readHintTimer = setInterval(() => {
-    readHintClock.value = Date.now()
-  }, 500)
+function stopReadHintClock(): void {
+  if (readHintTimer !== null) {
+    clearInterval(readHintTimer)
+    readHintTimer = null
+  }
+}
+
+function tickReadHintClock(): void {
+  const now = Date.now()
+  readHintClock.value = now
+  for (const check of [...activeReadHintChecks]) {
+    if (!check()) activeReadHintChecks.delete(check)
+  }
+  if (activeReadHintChecks.size === 0) {
+    stopReadHintClock()
+  }
+}
+
+function startReadHintClockIfNeeded(): void {
+  if (readHintTimer !== null || activeReadHintChecks.size === 0) return
+  readHintTimer = setInterval(tickReadHintClock, 500)
+}
+
+function hasFreshReadHint(tabs: readonly { lastReadBy?: { at: number } | null }[], now: number): boolean {
+  for (const tab of tabs) {
+    if (tab.lastReadBy !== undefined && tab.lastReadBy !== null && now - tab.lastReadBy.at < READ_TAB_HINT_MS) {
+      return true
+    }
+  }
+  return false
 }
 
 let dragTabId: string | null = null
 const expandedClientIds = ref<string[]>([])
 
+registerShellComposableReset(() => {
+  stopReadHintClock()
+  activeReadHintChecks.clear()
+  readHintClock.value = Date.now()
+  dragTabId = null
+  expandedClientIds.value = []
+})
+
 export function useTabs() {
   const store = useShellStore()
-  ensureReadHintClock()
 
   const tabs = computed(() => store.tabs)
   const activeTab = computed(() => store.activeTab)
+
+  const checkThisStoreFresh = (): boolean => hasFreshReadHint(tabs.value, Date.now())
+  const readHintSignature = computed(() => {
+    let sig = ''
+    for (const tab of tabs.value) {
+      if (tab.lastReadBy !== undefined && tab.lastReadBy !== null) {
+        sig += `${tab.tabId}:${tab.lastReadBy.at},`
+      }
+    }
+    return sig
+  })
+
+  const stopWatch = watch(
+    readHintSignature,
+    () => {
+      const now = Date.now()
+      if (hasFreshReadHint(tabs.value, now)) {
+        readHintClock.value = now
+        activeReadHintChecks.add(checkThisStoreFresh)
+        startReadHintClockIfNeeded()
+      } else {
+        activeReadHintChecks.delete(checkThisStoreFresh)
+        if (activeReadHintChecks.size === 0) stopReadHintClock()
+      }
+    },
+    { immediate: true },
+  )
+
+  if (getCurrentScope() !== undefined) {
+    onScopeDispose(() => {
+      stopWatch()
+      activeReadHintChecks.delete(checkThisStoreFresh)
+      if (activeReadHintChecks.size === 0) stopReadHintClock()
+    })
+  }
+
   const maxVisibleTabsPerSession = computed(() => store.maxVisibleTabsPerSession)
   const agentTabs = computed(() => store.snapshot?.window.agentTabs ?? store.overlayAgentTabs)
   const agentNeedsHumanCount = computed(() => agentTabs.value.filter((tab) => Boolean(tab.needsHuman)).length)
