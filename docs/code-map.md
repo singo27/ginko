@@ -11,7 +11,7 @@
 | `packages/cordis/` | 15 | [packages/cordis/README.md](../packages/cordis/README.md) | `packages/cordis/src/index.ts` | 内聚组合运行时（Context/Fiber/effect/事件总线） |
 | `packages/browser-core/` | 43 | [packages/browser-core/README.md](../packages/browser-core/README.md) | `packages/browser-core/src/index.ts` | 浏览器纯领域层（会话/标签/租约/双锁/Schema/迁移） |
 | `packages/control-plane/` | 39 | [packages/control-plane/README.md](../packages/control-plane/README.md) | `packages/control-plane/src/index.ts` | 控制面内核（ControlGate/目录/Grant/确认卡/审计/写闸） |
-| `apps/desktop/` | 505 | [apps/desktop/README.md](../apps/desktop/README.md) | `apps/desktop/src/main/index.ts` | Electron 桌面宿主、壳层三渲染器、适配层、探针与 CLI |
+| `apps/desktop/` | 535 | [apps/desktop/README.md](../apps/desktop/README.md) | `apps/desktop/src/main/index.ts` | Electron 桌面宿主、壳层三渲染器、适配层、探针与 CLI |
 | `apps/store-web/` | 3 | [apps/store-web/README.md](../apps/store-web/README.md) | `apps/store-web/store.js` | 网页版签名插件商店前端静态页 |
 | `examples/hello-plugin/` | 3 | [examples/README.md](../examples/README.md) | `examples/hello-plugin/hello@1.0.0/package.yaml` | 零依赖全栈参考插件样板 |
 | `scripts/` | 15 | — | `scripts/check.mjs` | 质量门禁编排、文档/能力/宿主/UI 静态校验与打包工具 |
@@ -21,8 +21,8 @@
 | 子目录 | 文件数 | 职责 |
 | --- | ---: | --- |
 | `apps/desktop/src/main/` | 163 | Electron 主进程：Bedrock 不可逆核、16+1 插件、会话/窗口运行态、事件与诊断 |
-| `apps/desktop/src/adapters/` | 51 | 基础设施适配：Electron 窗口/CDP/协议/自测、SQLite Store、MCP Server/HTTP/Tasks |
-| `apps/desktop/src/shell/` | 103 | Vue 3 壳层三渲染器（chrome / overlay / notice），纯快照驱动，禁引 electron/node |
+| `apps/desktop/src/adapters/` | 57 | 基础设施适配：Electron 窗口/CDP/协议/自测、SQLite Store、MCP Server/HTTP/Tasks |
+| `apps/desktop/src/shell/` | 115 | Vue 3 壳层三渲染器（chrome / overlay / notice），纯快照驱动，禁引 electron/node |
 | `apps/desktop/src/mcp/` | 5 | 零外部依赖 `ginko` CLI 与 stdio→UDS/Pipe 薄桥、Router Skill 同步 |
 | `apps/desktop/src/probe/` | 8 | 页面隔离沙箱探针（DOM 快照、正文提取、元素 ref 分配、密码辅助） |
 | `apps/desktop/src/preload/` | 3 | 沙箱 Preload 窄桥（shell / plugin / shield） |
@@ -121,7 +121,7 @@
 | `ginko:session/will-delete` | `plugins/sessions/session-commands.ts` | `bedrock/window-manager-broadcast.ts`、`plugins/history/index.ts`、`plugins/packages/entity-bindings.ts`、`plugins/permissions/index.ts` |
 | `ginko:session/deleted` | `bedrock/session-host.ts` | `plugins/packages/companion-capabilities.ts`、`plugins/window-ui/passwords.ts`、`system-integration/index.ts` |
 | `ginko:tab/activated` | `bedrock/session-host-runtime-deps.ts` | `plugins/window-ui/passwords.ts` |
-| `ginko:tab/changed` | `bedrock/session-host-runtime-deps.ts`、`plugins/tabs-navigation/tab-commands.ts` | `plugins/tab-lending/index.ts`、`plugins/tabs-navigation/devtools.ts`、`plugins/window-ui/passwords.ts` |
+| `ginko:tab/changed` | `bedrock/session-host-runtime-deps.ts`、`plugins/tabs-navigation/tab-commands.ts` | `plugins/tab-lending/index.ts`、`plugins/tabs-navigation/devtools.ts`、`plugins/window-ui/http-auth.ts`、`plugins/window-ui/passwords.ts` |
 | `ginko:tab/did-navigate` | `bedrock/session-host-runtime-deps.ts` | `bedrock/window-manager-broadcast.ts`、`plugins/history/index.ts`、`plugins/permissions/index.ts`、`plugins/tab-lending/index.ts`、`plugins/window-ui/passwords.ts` |
 | `ginko:tab/title-updated` | `bedrock/session-host-runtime-deps.ts` | `plugins/history/index.ts`、`plugins/tabs-navigation/devtools.ts` |
 | `ginko:tab/internal-link` | `bedrock/session-host-runtime-deps.ts` | `plugins/packages/index.ts`、`plugins/start-page/index.ts` |
@@ -129,7 +129,7 @@
 | `ginko:tab/open-in-other-identity` | `bedrock/session-host-runtime-deps.ts` | `plugins/tabs-navigation/index.ts` |
 | `ginko:window/created` | `bedrock/window-lifecycle-ops.ts` | `plugins/bookmarks/index.ts`、`system-integration/index.ts` |
 | `ginko:window/closed` | `bedrock/window-close-ops.ts` | `plugins/tab-lending/index.ts`、`plugins/window-ui/http-auth.ts`、`plugins/window-ui/passwords.ts`、`system-integration/index.ts` |
-| `ginko:window/session-switched` | `bedrock/window-lifecycle-ops.ts` | `plugins/window-ui/passwords.ts`、`system-integration/index.ts` |
+| `ginko:window/session-switched` | `bedrock/window-lifecycle-ops.ts` | `plugins/window-ui/http-auth.ts`、`plugins/window-ui/passwords.ts`、`system-integration/index.ts` |
 | `ginko:client/connected` | `plugins/control-mcp/index.ts` | `plugins/tab-lending/index.ts` |
 | `ginko:client/disconnected` | `plugins/control-mcp/index.ts` | `plugins/tab-lending/index.ts` |
 | `ginko:pairing/revoked` | `plugins/control-mcp/pairing.ts` | — |
@@ -158,7 +158,7 @@
 
 | 目录 | 文件数 | 关键文件（非全量，按字典序） |
 | --- | ---: | --- |
-| `apps/desktop/src/adapters/electron/` | 17 | cdp-session.ts, chrome-import.ts, chrome-passwords.ts, download-path.ts, favicon-raster.ts, keepalive-host.ts, page-assets.ts, password-bridge.ts, plugin-ipc.ts, plugin-protocol.ts, probe-bridge.ts, probe-frame-coord.ts …(+5) |
+| `apps/desktop/src/adapters/electron/` | 23 | cdp-session.ts, chrome-import.ts, chrome-passwords.ts, download-path.ts, favicon-raster.ts, keepalive-host.ts, page-assets.ts, password-bridge.ts, plugin-ipc.ts, plugin-protocol.ts, probe-bridge.ts, probe-frame-coord.ts …(+11) |
 | `apps/desktop/src/adapters/mcp/` | 3 | http-transport.ts, mcp-server.ts, tasks.ts |
 | `apps/desktop/src/adapters/sqlite-store/` | 10 | bookmarks.ts, control-decisions.ts, core.ts, history-downloads.ts, migrations.ts, passwords.ts, row-readers.ts, sessions.ts, settings.ts, tabs.ts |
 
@@ -168,27 +168,27 @@
 | --- | ---: | --- |
 | `apps/desktop/src/shell/components/bookmarks/` | 10 | bookmark-drag.ts, bookmarks-outline.ts, BookmarksCreateBar.vue, BookmarksOutlineSection.vue, BookmarksRowItem.vue, BookmarksToolbar.vue, BookmarksWorkspace.vue, useBookmarksContextActions.ts, useBookmarksDragDrop.ts, useBookmarksWorkspace.ts |
 | `apps/desktop/src/shell/components/browser/` | 7 | AddressBar.vue, BookmarkBar.vue, BrowserWorkspace.vue, MirrorOverlay.vue, PageViewport.vue, SiteFavicon.vue, TabStrip.vue |
-| `apps/desktop/src/shell/components/dialogs/` | 19 | AgentTabsDialog.vue, BookmarkEditorDialog.vue, BookmarksDialog.vue, BookmarkStarDialog.vue, CommandPalette.vue, DecisionDialog.vue, DownloadsDialog.vue, FindFloating.vue, HistoryDialog.vue, HttpAuthDialog.vue, IdentityEditor.vue, IdentityExposureDialog.vue, IdentitySwitcher.vue, InboxDialog.vue, OmniboxDropdownDialog.vue, PasswordAutofillDialog.vue, PasswordSaveDialog.vue, PermissionsDialog.vue, ToolbarItemMenuDialog.vue |
+| `apps/desktop/src/shell/components/dialogs/` | 20 | AgentTabsDialog.vue, BookmarkEditorDialog.vue, BookmarksDialog.vue, BookmarkStarDialog.vue, CommandPalette.vue, DecisionDialog.vue, DownloadsDialog.vue, FindFloating.vue, HistoryDialog.vue, HttpAuthDialog.vue, IdentityEditor.vue, IdentityExposureDialog.vue, IdentitySwitcher.vue, InboxDialog.vue, OmniboxDropdownDialog.vue, PackageInstallDialog.vue, PasswordAutofillDialog.vue, PasswordSaveDialog.vue, PermissionsDialog.vue, ToolbarItemMenuDialog.vue |
 | `apps/desktop/src/shell/components/downloads/` | 2 | DownloadsList.vue, DownloadsWorkspace.vue |
 | `apps/desktop/src/shell/components/history/` | 2 | HistoryList.vue, HistoryWorkspace.vue |
-| `apps/desktop/src/shell/components/layout/` | 4 | InboxCapsule.vue, Sidebar.vue, ToastStack.vue, TopBar.vue |
+| `apps/desktop/src/shell/components/layout/` | 5 | ErrorBoundaryFallback.vue, InboxCapsule.vue, Sidebar.vue, ToastStack.vue, TopBar.vue |
 | `apps/desktop/src/shell/components/overlay/` | 2 | PopoverSurface.vue, UnknownSurface.vue |
 | `apps/desktop/src/shell/components/package/` | 1 | PackageWorkspace.vue |
 | `apps/desktop/src/shell/components/passwords/` | 1 | PasswordsWorkspace.vue |
-| `apps/desktop/src/shell/components/settings/` | 14 | sections/AboutSection.vue, sections/AppearanceSection.vue, sections/DiagnosticsSection.vue, sections/GrantEditorPanel.vue, sections/IdentitiesSection.vue, sections/MigrationSection.vue, sections/PackageInstallDialog.vue, sections/PackagesSection.vue, sections/PairingOnboardingCard.vue, sections/PairingSection.vue, sections/RecordsSection.vue, sections/SkillsOverviewCard.vue, sections/SystemSection.vue, SettingsWorkspace.vue |
-| `apps/desktop/src/shell/composables/` | 15 | useCommandPalette.ts, useGrants.ts, useIdentities.ts, useInbox.ts, useMigration.ts, useNavigation.ts, useOmnibox.ts, usePackages.ts, usePairing.ts, usePermissions.ts, useProxyPool.ts, useRecords.ts …(+3) |
+| `apps/desktop/src/shell/components/settings/` | 13 | sections/AboutSection.vue, sections/AppearanceSection.vue, sections/DiagnosticsSection.vue, sections/GrantEditorPanel.vue, sections/IdentitiesSection.vue, sections/MigrationSection.vue, sections/PackagesSection.vue, sections/PairingOnboardingCard.vue, sections/PairingSection.vue, sections/RecordsSection.vue, sections/SkillsOverviewCard.vue, sections/SystemSection.vue, SettingsWorkspace.vue |
+| `apps/desktop/src/shell/composables/` | 16 | reset.ts, useCommandPalette.ts, useGrants.ts, useIdentities.ts, useInbox.ts, useMigration.ts, useNavigation.ts, useOmnibox.ts, usePackages.ts, usePairing.ts, usePermissions.ts, useProxyPool.ts …(+4) |
 
 ### 5.4 测试套件目录（`apps/desktop/tests/`）
 
 | 测试目录 | 用例文件数 | 定向执行命令 |
 | --- | ---: | --- |
 | `apps/desktop/tests/adapters/` | 20 | `pnpm --filter @ginko/desktop exec vitest run tests/adapters` |
-| `apps/desktop/tests/main/` | 73 | `pnpm --filter @ginko/desktop exec vitest run tests/main` |
+| `apps/desktop/tests/main/` | 75 | `pnpm --filter @ginko/desktop exec vitest run tests/main` |
 | `apps/desktop/tests/mcp/` | 9 | `pnpm --filter @ginko/desktop exec vitest run tests/mcp` |
 | `apps/desktop/tests/parity/` | 1 | `pnpm --filter @ginko/desktop exec vitest run tests/parity` |
 | `apps/desktop/tests/perf/` | 2 | `pnpm --filter @ginko/desktop exec vitest run tests/perf` |
 | `apps/desktop/tests/probe/` | 9 | `pnpm --filter @ginko/desktop exec vitest run tests/probe` |
-| `apps/desktop/tests/shell/` | 19 | `pnpm --filter @ginko/desktop exec vitest run tests/shell` |
+| `apps/desktop/tests/shell/` | 28 | `pnpm --filter @ginko/desktop exec vitest run tests/shell` |
 
 ## 6. 公共包源文件索引（自动提取顶部摘要）
 
@@ -274,7 +274,7 @@
 | `packages/control-plane/src/audit-fields.ts` | 审计参数投影：按能力声明字段 + 字段级脱敏（单一真源） |
 | `packages/control-plane/src/audit-log.ts` | 只追加审计时间线（两阶段 + 哈希链 + 月度文件） |
 | `packages/control-plane/src/capabilities.ts` | 可逆能力注册表：静态目录绑定、动态注册、按 id 调用、统一错误信封 |
-| `packages/control-plane/src/capability-catalog.ts` | M1 能力纯静态目录：111 条声明的机器可解析真源（不含 handler） |
+| `packages/control-plane/src/capability-catalog.ts` | M1 能力纯静态目录：168 条声明的机器可解析真源（不含 handler） |
 | `packages/control-plane/src/cause.ts` | 受控因果帧：能力网关帧与原生被动源隔离帧（AsyncLocalStorage） |
 | `packages/control-plane/src/confirmations.ts` | 确认卡服务：机械六要素、冻结参数、单一执行者与渐进授权落地 |
 | `packages/control-plane/src/control-gate.ts` | 全进程唯一控制闸门：壳层 / 菜单 / 快捷键 / MCP / 调度器统一入口 |

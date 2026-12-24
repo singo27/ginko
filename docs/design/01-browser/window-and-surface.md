@@ -3,7 +3,7 @@
 > **定位**：原生多视图合成、窗口生命周期、视图计划器、浮层五轴与几何、决定内核、通知路由、焦点栈、三渲染器契约（R1–R6）、八类落位与 W/S 不变量。
 > **不管**：壳层布局与快捷键（`browser-shell.md`）；Grant/确认卡（`../02-control/control-plane.md` §5）；出站流与背压（`../event-plane.md` §3–§5）。
 
-状态：现行（M1 落地；暂缓项 `inline`/OS 通知、`theatre`、决定跨重启持久化见 `../../state/status.md` §3）。
+状态：现行（M1 落地；暂缓项 `inline`/OS 通知、`theatre`、决定与确认卡合表见 `../../state/status.md` §3）。
 
 ## 0. 速览
 
@@ -21,7 +21,7 @@
 
 ### 3.2 生命周期与内容模式
 
-`creating → ready → visible ⇄ hidden → closing → closed`（崩 `renderer_lost → reloading → ready`）：`ready` 需 `welcome` + 首帧 `contentRect`（`fail-open` 生产 400ms / 开发 3000ms）；`renderer_lost` 保记录/浮层/决定；`closed` 丢浮层清通知按 `kind` 处置决定；A 末窗 `hide()` 不断流，B/无托盘直关（后台任务先确认）。窗口与会话遵循 **1:1 独占**（目标会话已占窗则聚焦原窗），重启按 `window_sessions`（含 `content_json`）恢复最多 `MAX_RESTORED_WINDOWS` 窗。`content: { kind: 'browse' } | { kind: 'app', route: string | null }`：`main` 按 `kind` 切换浏览态，仅识别 `route` 的 `pkg:<id>` 前缀以互斥挂载 `plugin` 槽位（`ginko-pkg://<id>/`），其余子路由（如 `settings:*`）对 `main` 不透明（S3）。多窗口寻址：`显式 windowId > scope.sessionId 窗 > 焦点窗 > 无窗`；浮层与提示不落库，跨重启未决决定置 `expired`。
+`creating → ready → visible ⇄ hidden → closing → closed`（崩 `renderer_lost → reloading → ready`）：`ready` 需 `welcome` + 首帧 `contentRect`（`fail-open` 生产 400ms / 开发 3000ms）；`renderer_lost` 保记录/浮层/决定；`closed` 丢浮层清通知按 `kind` 处置决定；A 末窗 `hide()` 不断流，B/无托盘直关（后台任务先确认）。窗口与会话遵循 **1:1 独占**（目标会话已占窗则聚焦原窗），重启按 `window_sessions`（含 `content_json`）恢复最多 `MAX_RESTORED_WINDOWS` 窗。`content: { kind: 'browse' } | { kind: 'app', route: string | null }`：`main` 按 `kind` 切换浏览态，仅识别 `route` 的 `pkg:<id>` 前缀以互斥挂载 `plugin` 槽位（`ginko-pkg://<id>/`），其余子路由（如 `settings:*`）对 `main` 不透明（S3）。多窗口寻址：`显式 windowId > scope.sessionId 窗 > 焦点窗 > 无窗`；浮层与提示不落库，跨重启经 `decisions`（v11）恢复未过期无延续 pending（其余置 `expired`）。
 
 ## 4. 视图计划器与原生槽位
 
@@ -33,7 +33,7 @@
 - **浮层矩形**：`overlayRect = hull({s.rect} ∪ {catcher})`；无浮层 `0×0`，`modality: 'window'` 铺整窗，仅浮层缩卡片；`catcher` 仅 `outside==='close'` 且覆内容区（`shield` 激活时同 tick 穿透 `handleShieldInput`）；右上并存 `find`/`inbox` 顺延 `8px`；禁按 `content.key` 分支。
 ### 4.5 度量与界面缩放（三单位域）
 
-`ResizeObserver` + `rAF` 报 `view.metrics`，侧栏折叠走 `transition: 'capture'|'hold'|'commit'`（450ms 兜底，单次 resize）。六档 `uiScale`（85%–150%）作用三壳层与 `plugin` 工作台视图（`page` 网页缩放独立）：UI 单位出口乘一次，CSS px 入口乘一次，DIP 不再乘，WCO 高度由 `main` 单算。
+`ResizeObserver` + `rAF` 报 `view.metrics`，侧栏折叠走 `transition: 'capture'|'hold'|'commit'`（450ms 兜底，单次 resize）。六档 `uiScale`（85%–150%）作用三壳层与 `plugin` 视图（`page` 独立）：UI 出口乘一次、CSS px 入口乘一次、`ui_moveSurface` 走 `DipDelta` 禁重乘；`overlay` 渲染前按 `OverlayProjection.uiScale` 将 DIP 除回 CSS px，WCO 高度由 `main` 单算。
 
 ## 5. 浮层模型
 
@@ -45,13 +45,13 @@
 - 仲裁：同槽同时刻一不相交 hull；嵌套必 `parentId`；无决定同键模态不叠，带决定模态可叠但下层 `inert`；冲突返 `INVALID_INPUT`/`CAPACITY` 不静默关（同键 toggle 除外）。
 - 几何两段式：渲染器只报 `reportSurfaceMetrics` 与拖拽 `moveSurface(delta)`，翻转夹取由 `main` 求解。
 
-### 5.4 内容契约（`SurfaceContentMap`，18 键）
+### 5.4 内容契约（`SurfaceContentMap`，19 键）
 
-`main` 校验、壳层注册表与五轴同源（`untrusted` 带框）：`modal`（5：`decision`/`http-auth`/`identity-switcher`/`identity-editor`/`identity-exposure`）、`floating-panel`（5：`inbox`/`find`/`password-save`/`password-autofill`/`omnibox`）、`anchored`（8：`popover:agent-tabs`/`bookmarks`/`bookmark-star`/`bookmark-editor`/`history`/`downloads`/`permissions`/`toolbar-item-menu`）。
+`main` 校验、壳层注册表与五轴同源（`untrusted` 带框）：`modal`（6：`decision`/`http-auth`/`identity-switcher`/`identity-editor`/`identity-exposure`/`package-install`）、`floating-panel`（5：`inbox`/`find`/`password-save`/`password-autofill`/`omnibox`）、`anchored`（8：`popover:agent-tabs`/`bookmarks`/`bookmark-star`/`bookmark-editor`/`history`/`downloads`/`permissions`/`toolbar-item-menu`）。
 
 ## 6. 决定内核与确认卡边界
 
-`DecisionRecord`（`kind: 'ui'|'security'|'grant'|'gate'`）：`pending → resolved | cancelled | expired | superseded`，CAS 消费一次，四终态全审计，安全类进 `cause`；`actionId` 与 `requiresReason` 在 `main` 校验、不回传权威数据。单决定最多绑一窗；关窗 `security` 转无呈现 pending 留收件箱，纯 UI 按 `cancelable` 取消；重启全 pending 置 `expired`。
+`DecisionRecord`（`kind: 'ui'|'security'|'grant'|'gate'`）：`pending → resolved | cancelled | expired | superseded`，CAS 消费一次，四终态全审计，安全类进 `cause`；`actionId` 与 `requiresReason` 在 `main` 校验、不回传权威数据。单决定最多绑一窗；关窗 `security` 转无呈现 pending 留收件箱，纯 UI 按 `cancelable` 取消；经 schema v11 `decisions` 表持久化，跨重启恢复未过期无延续 pending（其余置 `expired`）。
 
 ### 6.4 与确认卡边界
 
@@ -71,7 +71,7 @@
 
 ## 9. 壳层三渲染器契约与 R1–R6
 
-`chrome`/`overlay`/`notice` 共用 `boot(viewKind)` 与 Pinia store，不知 `uiScale`：
+`chrome`/`overlay`/`notice` 共用 `boot(viewKind)` 与 Pinia store（仅 `overlay` 读 `OverlayProjection.uiScale` 做 DIP→CSS px 换算）：
 - **握手与切片**：`main` 以 `webContentsId → viewKind` 为权威（`protocolVersion` 失配 fail-fast）；`ProjectionComposer` 借 `Store.domainVersion` 按域缓存并按 `viewKind` 切片下发（每片独立 `revision` 旧丢，空态未变跳 IPC）。
 - **白名单与状态**：preload 仅曝 `window.ginko.{invoke,onOutbound,hello,viewKind}`，preload+`main` 按 `viewKind` 双白名单校验（越权 `GRANT_DENIED`+审计）；渲染器仅持 `projection`/`ephemeral`/`draft`；崩溃重载只增代次，不重放副作用。
 - **R1–R6**：R1 一 `viewKind` 一运行时禁第二 store/键盘；R2 只读投影按 `revision`；R3 `SurfaceContentMap` 唯一真源；R4 `viewKind` 双白名单；R5 键盘仅 owner 消费不跨视图抢焦；R6 重载只改代次不改权威状态。

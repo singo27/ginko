@@ -16,7 +16,7 @@
 ### 1.1 分区布局与锁定尺寸（`uiScale = 1` CSS px）
 
 - **窗口与顶栏（`TopBar.vue` / `TabStrip.vue`）**：默认 `1280×860`（最小 `960×620`）；Win/Linux 无边框 + `titleBarOverlay`（`round(48*uiScale)-1`，WCO `138`）+ 左 `52px` 四杏标；macOS `hiddenInset` + 红绿灯 `{16,18}`。顶栏 `48px` 无品牌字，标签起点对齐右卡左沿 `228→72px`（macOS `86px`，`220ms`）；标签 `144→96×32`（固定 `36×32`），满 50 禁 `+` 硬留 `≥44px` 拖拽，非激活 hover 且 `≥112px` 显 `×`。
-- **左轨与右主卡（`Sidebar.vue` / `App.vue`）**：左轨透明无右线 `208/52px`，单白卡焦点——已启动平台卡（`36px`，零启动隐藏）、会话列表（`40px`，置顶与跨组拖拽；收齐 `28×28` chip + `3×14` 竖条）、底栏设置胶囊与折叠圆。右主卡 `rx=12` 三态 `rightView`：`session`（`52px` `AddressBar` + `0/30px` `BookmarkBar` + `PageViewport` `rx=11` + `MirrorOverlay`）、`package`（`PackageWorkspace` 占位，Layer 1 `PluginWebContentsView` 加载 `ginko-pkg://<id>/` 渲染自带 `52px` 页头）、`settings`（`52px` 页头 + `192px` 二级侧导 + 5 组 12 项设置）。**三态顶带恒 `52px`（`y=100`），顶栏标签常驻。**
+- **左轨与右主卡（`Sidebar.vue` / `App.vue`）**：左轨透明无右线 `208/52px`，单白卡焦点——已启动平台卡（`36px`，零启动隐藏）、会话列表（`40px`，置顶与跨组拖拽；收齐 `28×28` chip + `3×14` 竖条）、底栏设置胶囊与折叠圆。右主卡 `rx=12` 三态 `rightView`：`session`（`52px` `AddressBar` + `0/30px` `BookmarkBar` + `PageViewport` `rx=11` + `MirrorOverlay`）、`package`（`PackageWorkspace` 占位，Layer 1 `PluginWebContentsView` 加载 `ginko-pkg://<id>/` 渲染自带 `52px` 页头）、`settings`（`52px` 页头 + `192px` 二级侧导 + 5 组 13 项设置含密码）。**三态顶带恒 `52px`（`y=100`），顶栏标签常驻。**
 - **视觉语言（真源 `apps/desktop/src/shell/styles.css`）**：默认浅色；深浅色板、10 身份色（`.identity-*`）与五种浮层皮均定义在 `styles.css`；`html 16px`/`body 14px`，`@theme` 整数 `12/13/14/16/18/20px`；动效 `220ms`/`120ms`/慢呼吸 `2.6s`；内联 SVG（11–15px）禁图标库与 Emoji。
 
 ### 1.2 Z-Order 与零抖动
@@ -36,7 +36,7 @@ Z-Order 唯一权威在 `main` `planWindowViews`（`window-and-surface.md` §4.2
 | 动作 | macOS | Win / Linux | 备注 |
 | --- | --- | --- | --- |
 | 新建 / 关 / 恢复标签 | `Cmd+T`/`W`/`Shift+T` | `Ctrl+T`/`W`/`Shift+T` | 无标签不关窗，限当前会话 |
-| 地址栏 / 查找 / 前后刷新 | `Cmd+L`/`F`/`[/]`/`R` | `Ctrl+L`(`Alt+D`)/`F`/`Alt+←→`/`R` | 借出地址栏提示收回 |
+| 地址栏 / 查找(下·上) / 前后刷新 | `Cmd+L`/`F`/`G`(`Shift+G`)/`[/]`/`R` | `Ctrl+L`(`Alt+D`)/`F`/`G`(`Shift+G`)/`Alt+←→`/`R` | 借出地址栏提示收回 |
 | 切标签 / `1..9` / 切·建身份 | `Ctrl(+Shift)+Tab` / `Cmd+1..9` / `K` / `Shift+N` | `Ctrl(+Shift)+Tab` / `Ctrl+1..9` / `K` / `Shift+N` | `9` 末标签；关窗 `Cmd/Ctrl+Shift+W`；侧栏 `Cmd/Ctrl+B` |
 | 收藏 / 历史 / 下载 / 书签 / DevTools | `Cmd+D`/`Y`/`Shift+J`/`Opt+B`/`Opt+I` | `Ctrl+D`/`H`/`J`/`Shift+O`/`Shift+I`(`F12`) | `Cmd/Ctrl+Shift+B` 书签栏；检查元素 `Cmd/Ctrl+Shift+C` |
 | **紧急收回** | `Cmd+Shift+Backspace` | `Ctrl+Shift+Backspace` | 两段收回（连按两次 `Esc` 同效） |

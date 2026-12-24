@@ -1,5 +1,5 @@
 /**
- * M1 能力纯静态目录：111 条声明的机器可解析真源（不含 handler）。
+ * M1 能力纯静态目录：168 条声明的机器可解析真源（不含 handler）。
  *
  * 权威出处：`docs/design/02-control/control-plane.md` §1 / §2。
  * 历史依据：`docs/design/host-composition.md`。
