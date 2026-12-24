@@ -717,7 +717,7 @@ describe('Section 3 主进程隐式不变量回归（BR-SH* / BR-WM* / BR-PRJ2 /
 
   it('BR-PRJ2：常驻 error 与展开中通知在限流合并与容量淘汰下绝不被降级或顶掉', () => {
     const clock = new ManualClock(1000)
-    const center = new NoticeCenter({ clock, onEvent: () => {}, maxPerWindow: 2, rateLimitMaxPerWindow: 2 })
+    const center = new NoticeCenter({ clock, maxPerWindow: 2, rateLimitMaxPerWindow: 2 })
     const permErr = center.raise('w1', { severity: 'error', message: '关键故障', ttlMs: 0 })
     const permErr2 = center.raise('w1', { severity: 'error', message: '关键故障2', ttlMs: 0 })
 

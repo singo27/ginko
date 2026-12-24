@@ -83,7 +83,6 @@ export class WindowManager extends Service implements WindowManagerService {
     })
     this.notices = new NoticeCenter({
       clock: deps.clock,
-      onEvent: (windowId, event) => broadcastOps.emitNoticeSignal(this, this.ctx, windowId, event),
       onChanged: (windowId) => broadcastOps.broadcastNotice(this, this.ctx, windowId),
     })
     this.decisions = new DecisionService({

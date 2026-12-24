@@ -8,8 +8,6 @@ import {
   normalizeStartedPackageIds,
   parseWindowContentJson,
   type HelloPayload,
-  type JsonValue,
-  type NoticeEvent,
   type Outbound,
   type ViewKind,
   type ViewPlan,
@@ -67,18 +65,6 @@ export function sendToView(wm: WindowManagerService, state: WindowState, viewKin
   const generation = state.host.generationOf(viewKind)
   if (!hasHelloView(wm, state.host.windowId, viewKind)) return
   state.host.sendOutbound(viewKind, outbound, generation)
-}
-
-export function emitNoticeSignal(wm: WindowManagerService, ctx: Context, windowId: string, event: NoticeEvent): void {
-  const state = wm.windows.get(windowId)
-  if (state === undefined) return
-  const envelope = ctx.core.events.emit({
-    type: event.type,
-    scope: { windowId },
-    class: 'signal',
-    payload: event as unknown as JsonValue,
-  })
-  if (envelope !== null) sendToView(wm, state, 'notice', { t: 'event', event: envelope })
 }
 
 /** 窗口获焦时投递 `window.focused` 域事件（经 EventHub 合并批处理后派发至该窗 chrome）。 */
@@ -212,8 +198,14 @@ export function applyPlan(wm: WindowManagerService, windowId: string): ViewPlan 
 
 export function broadcast(wm: WindowManagerService, ctx: Context, windowId: string): void {
   if (ctx.core?.quitting === true) return
+  // 同步广播已覆盖最新状态：清除待执行的 16ms 去抖定时器，消除重复整帧构建与 IPC。
+  const pendingTimer = wm.snapshotTimers?.get(windowId)
+  if (pendingTimer !== undefined) {
+    clearTimeout(pendingTimer)
+    wm.snapshotTimers?.delete(windowId)
+  }
   const state = wm.windows.get(windowId)
-  if (!state) return
+  if (!state || state.host.isClosed) return
   const plan = wm.applyPlan(windowId)
   const { chrome: chromeReady, overlay: overlayReady, notice: noticeReady } = readyViewsOf(wm, windowId)
   const cachedPlugins = state.host.cachedPluginPackageIds?.() ?? []
@@ -264,8 +256,12 @@ export function broadcast(wm: WindowManagerService, ctx: Context, windowId: stri
 export function broadcastNotice(wm: WindowManagerService, ctx: Context, windowId: string): void {
   if (ctx.core?.quitting === true) return
   const state = wm.windows.get(windowId)
-  if (!state) return
+  if (!state || state.host.isClosed) return
   wm.applyPlan(windowId)
+  const noticeCount = wm.notices.count(windowId)
+  const idleNoticeSig = `${state.host.generationOf('notice')}|${wm.effectiveTheme}`
+  if (noticeCount === 0) lastIdleNoticeSignature.set(state, idleNoticeSig)
+  else lastIdleNoticeSignature.delete(state)
   sendToView(wm, state, 'notice', { t: 'projection', projection: buildProjection(ctx, state, 'notice') })
 }
 
@@ -279,14 +275,23 @@ export function scheduleBroadcast(wm: WindowManagerService, windowId: string): v
   wm.snapshotTimers.set(windowId, timer)
 }
 
+export function scheduleBroadcastAll(wm: WindowManagerService): void {
+  for (const windowId of wm.windows.keys()) wm.scheduleBroadcast(windowId)
+}
+
+/**
+ * 同步向所有窗口广播（同时合并清理已排队的去抖定时器）：
+ * 保留同步语义供切身份 / 收回控制权 / 决定变更 / 自测断言等要求同 tick 生效的路径使用。
+ */
 export function broadcastAll(wm: WindowManagerService): void {
   for (const windowId of wm.windows.keys()) wm.broadcast(windowId)
 }
 
+/** 会话级增量更新（高频标签标题 / 加载 / URL 变化）统一走 16ms 去抖合并，避免同 tick 反复整帧广播。 */
 export function broadcastSession(wm: WindowManagerService, sessionId: string): void {
   const windowId = wm.windowIdShowingSession(sessionId)
-  if (windowId !== null) wm.broadcast(windowId)
-  else wm.broadcastAll()
+  if (windowId !== null) wm.scheduleBroadcast(windowId)
+  else scheduleBroadcastAll(wm)
 }
 
 export function persistWindowState(wm: WindowManagerService, ctx: Context, windowId: string): void {

@@ -1,46 +1,41 @@
 /**
- * 一次性提示单测：投递 / 合并计数 / 上限淘汰 / TTL / 主动关闭 / 重载重建。
+ * 一次性提示单测：单投影推送（无废弃双 IPC）/ 合并计数 / 上限淘汰 / TTL / 主动关闭 / 重载重建。
  *
  * 权威出处：`docs/design/event-plane.md` §4–§5（E3 / E6）。
  */
 import { describe, expect, it } from 'vitest'
 import { ManualClock } from '@ginko/browser-core'
-import type { NoticeEvent } from '@ginko/contracts'
 import { NoticeCenter } from '../../src/main/notice-center'
 
 function makeCenter() {
   const clock = new ManualClock(1000)
   let seq = 0
-  const events: Array<{ windowId: string; event: NoticeEvent }> = []
   const changes: string[] = []
   const center = new NoticeCenter({
     clock,
     newId: () => `notice_${(seq += 1)}`,
-    onEvent: (windowId, event) => events.push({ windowId, event }),
     onChanged: (windowId) => changes.push(windowId),
   })
-  return { center, events, changes }
+  return { center, changes }
 }
 
 describe('NoticeCenter', () => {
-  it('投递 show 事件并记录存活条数', () => {
-    const { center, events, changes } = makeCenter()
+  it('创建提示记录存活条数并仅触发 onChanged 单通道通知', () => {
+    const { center, changes } = makeCenter()
     const notice = center.raise('w1', { severity: 'info', message: '已收藏到当前身份' })
     expect(notice.noticeId).toBe('notice_1')
-    expect(events[0]?.event.v).toBe(1)
-    expect(events[0]?.event.type).toBe('notice.show')
     expect(center.count('w1')).toBe(1)
-    expect(changes).toContain('w1')
+    expect(changes).toEqual(['w1'])
   })
 
   it('同 dedupeKey 合并为一条并累加计数', () => {
-    const { center, events } = makeCenter()
+    const { center, changes } = makeCenter()
     center.raise('w1', { severity: 'warning', message: '等待批准', dedupeKey: 'gate' })
     center.raise('w1', { severity: 'warning', message: '等待批准', dedupeKey: 'gate' })
     const list = center.list('w1')
     expect(list).toHaveLength(1)
     expect(list[0]?.repeatCount).toBe(2)
-    expect(events.filter((item) => item.event.type === 'notice.show')).toHaveLength(2)
+    expect(changes).toEqual(['w1', 'w1'])
   })
 
   it('同键合并时不可信标记只升不降', () => {
@@ -68,12 +63,13 @@ describe('NoticeCenter', () => {
     expect(center.list('w1').map((notice) => notice.message)).toEqual(['2', '3', '4'])
   })
 
-  it('主动关闭发 hide 并释放条数', () => {
-    const { center, events } = makeCenter()
+  it('主动关闭释放条数并触发 onChanged', () => {
+    const { center, changes } = makeCenter()
     const notice = center.raise('w1', { severity: 'info', message: 'x' })
+    changes.length = 0
     center.dismiss('w1', notice.noticeId)
     expect(center.count('w1')).toBe(0)
-    expect(events.some((item) => item.event.type === 'notice.hide')).toBe(true)
+    expect(changes).toEqual(['w1'])
   })
 
   it('TTL 到点自动关闭', async () => {
@@ -93,9 +89,9 @@ describe('NoticeCenter', () => {
   })
 
   it('渲染器重载后存活队列仍在 list（投影重建，不再发 notice.reset）', () => {
-    const { center, events } = makeCenter()
+    const { center, changes } = makeCenter()
     center.raise('w1', { severity: 'info', message: '存活' })
-    expect(events.some((item) => item.event.type === 'notice.show')).toBe(true)
+    expect(changes).toEqual(['w1'])
     expect(center.list('w1')).toHaveLength(1)
   })
 
@@ -159,25 +155,22 @@ describe('NoticeCenter', () => {
     expect(center.list('w1')[0]?.repeatCount).toBe(2)
   })
 
-  it('展开时先触发 onChanged 扩容再触发 onEvent，超上限时优先淘汰折叠项并保住展开通知', () => {
-    const order: string[] = []
+  it('展开触发单次 onChanged 驱动扩容与投影，超上限时优先淘汰折叠项并保住展开通知', () => {
+    const changed: string[] = []
     let seq = 0
     const center = new NoticeCenter({
       clock: new ManualClock(1000),
       defaultTtlMs: 60_000,
       maxPerWindow: 3,
       newId: () => `notice_${String((seq += 1)).padStart(26, '0')}`,
-      onEvent: (_windowId, event) => {
-        if (event.type === 'notice.show') order.push(`event:${event.notice.noticeId}:${Boolean(event.notice.expanded)}`)
-      },
-      onChanged: () => {
-        order.push('changed')
+      onChanged: (windowId) => {
+        changed.push(`${windowId}:${center.expandedCount(windowId)}`)
       },
     })
 
     const n1 = center.raise('w1', { severity: 'info', message: '一', ttlMs: 0 })
     center.setExpanded('w1', n1.noticeId, true)
-    expect(order.slice(-2)).toEqual(['changed', `event:${n1.noticeId}:true`])
+    expect(changed).toEqual(['w1:0', 'w1:1'])
 
     center.raise('w1', { severity: 'info', message: '二', ttlMs: 0 })
     center.raise('w1', { severity: 'info', message: '三', ttlMs: 0 })
@@ -188,30 +181,30 @@ describe('NoticeCenter', () => {
   })
 
   it('critical 挂起期间隐藏并暂停 TTL，入队新通知暂不展示，解除挂起后按序补发', async () => {
-    const { center, events } = makeCenter()
+    const { center, changes } = makeCenter()
     const first = center.raise('w1', { severity: 'info', message: '挂起前', ttlMs: 20 })
-    events.length = 0
+    changes.length = 0
 
     center.setSuspended('w1', true)
     expect(center.isSuspended('w1')).toBe(true)
     expect(center.count('w1')).toBe(0)
     expect(center.list('w1')).toEqual([])
     expect(center.queuedCount('w1')).toBe(1)
-    expect(events.map((e) => e.event.type)).toEqual(['notice.hide'])
+    expect(changes).toEqual(['w1'])
 
     const second = center.raise('w1', { severity: 'warning', message: '挂起期入队', ttlMs: 20 })
     expect(center.count('w1')).toBe(0)
     expect(center.queuedCount('w1')).toBe(2)
-    expect(events).toHaveLength(1)
+    expect(changes).toEqual(['w1'])
 
     await new Promise((resolve) => setTimeout(resolve, 35))
     expect(center.queuedCount('w1')).toBe(2)
 
-    events.length = 0
+    changes.length = 0
     center.setSuspended('w1', false)
     expect(center.isSuspended('w1')).toBe(false)
     expect(center.list('w1').map((item) => item.noticeId)).toEqual([first.noticeId, second.noticeId])
-    expect(events.map((e) => e.event.type)).toEqual(['notice.show', 'notice.show'])
+    expect(changes).toEqual(['w1'])
 
     await new Promise((resolve) => setTimeout(resolve, 35))
     expect(center.count('w1')).toBe(0)
@@ -220,11 +213,11 @@ describe('NoticeCenter', () => {
   it('同 dedupeKey 手动 dismiss 后 5 秒内冷却去重，超过 5 秒恢复弹出', () => {
     const clock = new ManualClock(10_000)
     let seq = 0
-    const events: Array<{ windowId: string; event: NoticeEvent }> = []
+    const changes: string[] = []
     const center = new NoticeCenter({
       clock,
       newId: () => `notice_${(seq += 1)}`,
-      onEvent: (windowId, event) => events.push({ windowId, event }),
+      onChanged: (windowId) => changes.push(windowId),
     })
 
     const first = center.raise('w1', { severity: 'info', message: '提示 A', dedupeKey: 'cool-key' })
@@ -232,27 +225,27 @@ describe('NoticeCenter', () => {
     center.dismiss('w1', first.noticeId)
     expect(center.count('w1')).toBe(0)
 
-    events.length = 0
+    changes.length = 0
     clock.advance(4_999)
     center.raise('w1', { severity: 'info', message: '提示 A 冷却期', dedupeKey: 'cool-key' })
     expect(center.count('w1')).toBe(0)
-    expect(events).toEqual([])
+    expect(changes).toEqual([])
 
     clock.advance(1)
     const reopened = center.raise('w1', { severity: 'info', message: '提示 A 恢复', dedupeKey: 'cool-key' })
     expect(center.count('w1')).toBe(1)
     expect(reopened.message).toBe('提示 A 恢复')
-    expect(events.some((item) => item.event.type === 'notice.show')).toBe(true)
+    expect(changes).toEqual(['w1'])
   })
 
   it('每窗口每分钟限流 ≤3 条：存活时合并计数，空队列抑制非关键刷屏，关键 error 永不丢弃且 60 秒后重置', () => {
     const clock = new ManualClock(1_000)
     let seq = 0
-    const events: Array<{ windowId: string; event: NoticeEvent }> = []
+    const changes: string[] = []
     const center = new NoticeCenter({
       clock,
       newId: () => `notice_${(seq += 1)}`,
-      onEvent: (windowId, event) => events.push({ windowId, event }),
+      onChanged: (windowId) => changes.push(windowId),
     })
 
     const n1 = center.raise('w1', { severity: 'info', message: '第1条', dedupeKey: 'k1' })
@@ -270,10 +263,10 @@ describe('NoticeCenter', () => {
 
     // 全部关闭后继续发非关键 info → 限流不刷屏
     center.dismiss('w1', n3.noticeId)
-    events.length = 0
+    changes.length = 0
     center.raise('w1', { severity: 'info', message: '第5条非关键', dedupeKey: 'k5' })
     expect(center.count('w1')).toBe(0)
-    expect(events).toEqual([])
+    expect(changes).toEqual([])
 
     // 关键 error 通知永不丢弃
     const err = center.raise('w1', { severity: 'error', message: '关键失败', dedupeKey: 'k-err' })

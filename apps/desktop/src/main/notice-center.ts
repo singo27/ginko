@@ -3,19 +3,13 @@
  *
  * 权威出处：`docs/design/event-plane.md` §5、`docs/design/01-browser/window-and-surface.md` §7.2。
  *
- * 语义：提示是**事件**，不是状态——但为了「渲染器重载不丢、几何由 main 求解」，
- * 由 main 持有每个窗口的存活提示并主动投递 `notice.show / hide`；
+ * 语义：由 main 持有每个窗口的存活提示，变更统一经 `onChanged` 推送单份 `NoticeProjection`
+ * （已移除废弃的 `notice.show / hide` 双重事件 IPC，渲染器重载自动从投影重建）；
  * 壳层只做镜像渲染，点击关闭走 `notice_dismiss`。
  * 限流与冷却：同 `dedupeKey` 手动 dismiss 后 5s 冷却去重；每窗口每分钟 ≤3 条合并计数限流（`error` 关键通知永不丢弃）。
  */
 import { newId, type Clock } from '@ginko/browser-core'
-import {
-  NOTICE_DEFAULT_TTL_MS,
-  NOTICE_MAX_PER_WINDOW,
-  type NoticeEvent,
-  type NoticeSeverity,
-  type NoticeSpec,
-} from '@ginko/contracts'
+import { NOTICE_DEFAULT_TTL_MS, NOTICE_MAX_PER_WINDOW, type NoticeSeverity, type NoticeSpec } from '@ginko/contracts'
 
 /** 同 `dedupeKey` 主动关闭后的冷却去重窗口（window-and-surface.md §7.2：同 dedupeKey ≥5s）。 */
 export const NOTICE_DEDUPE_COOLDOWN_MS = 5_000
@@ -35,8 +29,7 @@ export type NoticeInput = {
 
 export type NoticeCenterOptions = {
   clock: Clock
-  onEvent: (windowId: string, event: NoticeEvent) => void
-  /** 存活条数变化（用于通知平面几何与广播）。 */
+  /** 存活提示或展开态变化（驱动通知平面几何重排与单份 `NoticeProjection` 广播）。 */
   onChanged?: (windowId: string) => void
   newId?: (prefix: 'notice') => string
   defaultTtlMs?: number
@@ -48,7 +41,6 @@ export type NoticeCenterOptions = {
 
 export class NoticeCenter {
   private readonly clock: Clock
-  private readonly onEvent: NoticeCenterOptions['onEvent']
   private readonly onChanged?: (windowId: string) => void
   private readonly nextId: (prefix: 'notice') => string
   private readonly defaultTtlMs: number
@@ -67,7 +59,6 @@ export class NoticeCenter {
 
   constructor(options: NoticeCenterOptions) {
     this.clock = options.clock
-    this.onEvent = options.onEvent
     if (options.onChanged !== undefined) this.onChanged = options.onChanged
     this.nextId = options.newId ?? ((prefix) => newId(prefix))
     this.defaultTtlMs = options.defaultTtlMs ?? NOTICE_DEFAULT_TTL_MS
@@ -88,7 +79,6 @@ export class NoticeCenter {
       this.mergeIntoNotice(existing, input, now, ttlMs)
       if (!suspended) {
         if (existing.expanded !== true) this.schedule(existing)
-        this.onEvent(windowId, { v: 1, type: 'notice.show', notice: { ...existing } })
         this.onChanged?.(windowId)
       }
       return { ...existing }
@@ -117,7 +107,6 @@ export class NoticeCenter {
           this.byWindow.set(windowId, list)
           if (!suspended) {
             if (target.expanded !== true) this.schedule(target)
-            this.onEvent(windowId, { v: 1, type: 'notice.show', notice: { ...target } })
             this.onChanged?.(windowId)
           }
           return { ...target }
@@ -160,7 +149,6 @@ export class NoticeCenter {
       const [removed] = list.splice(evictIndex >= 0 ? evictIndex : 0, 1)
       if (removed !== undefined) {
         this.clearTimer(removed.noticeId)
-        if (!suspended) this.onEvent(windowId, { v: 1, type: 'notice.hide', noticeId: removed.noticeId })
       }
     }
     recent.push(now)
@@ -168,7 +156,6 @@ export class NoticeCenter {
     this.byWindow.set(windowId, list)
     if (!suspended) {
       this.schedule(notice)
-      this.onEvent(windowId, { v: 1, type: 'notice.show', notice: { ...notice } })
       this.onChanged?.(windowId)
     }
     return { ...notice }
@@ -192,7 +179,6 @@ export class NoticeCenter {
         notice: { ...removed },
       })
     }
-    this.onEvent(windowId, { v: 1, type: 'notice.hide', noticeId })
     this.onChanged?.(windowId)
   }
 
@@ -212,19 +198,16 @@ export class NoticeCenter {
         if (other.noticeId !== noticeId && other.expanded === true) {
           delete other.expanded
           this.schedule(other)
-          this.onEvent(windowId, { v: 1, type: 'notice.show', notice: { ...other } })
         }
       }
       target.expanded = true
       this.clearTimer(noticeId)
-      // 展开时先通知几何计划器扩大 noticeView 边界，再投递展开态，杜绝顶部裁切闪烁。
+      // onChanged 触发 broadcastNotice，先按展开态重排 noticeView 边界再推送单份 NoticeProjection。
       this.onChanged?.(windowId)
-      this.onEvent(windowId, { v: 1, type: 'notice.show', notice: { ...target } })
       return
     }
     delete target.expanded
     this.schedule(target)
-    this.onEvent(windowId, { v: 1, type: 'notice.show', notice: { ...target } })
     this.onChanged?.(windowId)
   }
 
@@ -237,7 +220,6 @@ export class NoticeCenter {
       this.suspendedWindows.add(windowId)
       for (const notice of list) {
         this.clearTimer(notice.noticeId)
-        this.onEvent(windowId, { v: 1, type: 'notice.hide', noticeId: notice.noticeId })
       }
       if (list.length > 0) this.onChanged?.(windowId)
       return
@@ -246,7 +228,6 @@ export class NoticeCenter {
     if (list.length === 0) return
     for (const notice of list) {
       if (notice.expanded !== true) this.schedule(notice)
-      this.onEvent(windowId, { v: 1, type: 'notice.show', notice: { ...notice } })
     }
     this.onChanged?.(windowId)
   }
