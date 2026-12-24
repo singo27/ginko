@@ -175,49 +175,52 @@
           <p class="break-all"><b class="text-text-primary">实际参数：</b>{{ card.sixElements.paramsRedacted }}</p>
           <p><b class="text-text-primary">触发来源：</b>{{ card.sixElements.triggeredBy }}</p>
         </div>
-        <div class="flex flex-wrap items-center gap-2">
+        <p
+          v-if="card.longTermAllowed"
+          class="mb-1.5 text-2xs text-text-muted"
+          data-testid="confirmation-long-term-hint"
+        >
+          {{ longTermScopeHint(card) }}
+        </p>
+        <div class="flex flex-wrap items-center gap-1.5">
           <button
             v-if="card.onceAllowed !== false"
-            class="shell-btn-primary"
+            class="shell-btn-primary !h-7 !px-2.5"
             data-testid="approve-once"
             @click="guard(() => approveConfirmation(card, 'once'))"
           >
-            仅允许这一次
+            本次允许
           </button>
           <button
-            class="shell-btn-danger"
+            v-if="card.longTermAllowed"
+            :class="card.onceAllowed === false ? 'shell-btn-primary !h-7 !px-2.5' : 'shell-btn !h-7 !px-2.5'"
+            title="允许至今日 23:59"
+            data-testid="approve-day"
+            @click="guard(() => approveConfirmation(card, 'day'))"
+          >
+            今日允许
+          </button>
+          <button
+            v-if="card.longTermAllowed"
+            class="shell-btn !h-7 !px-2.5"
+            data-testid="approve-forever"
+            @click="guard(() => approveConfirmation(card, 'forever'))"
+          >
+            始终允许
+          </button>
+          <button
+            class="shell-btn-danger !h-7 !px-2.5"
             data-testid="reject-confirmation"
             @click="guard(() => rejectConfirmation(card))"
           >
             拒绝
           </button>
-          <details v-if="card.longTermAllowed" class="relative">
-            <summary class="shell-btn cursor-pointer list-none" data-testid="approve-more">以后允许 ▾</summary>
-            <div
-              class="mt-1 flex flex-col gap-1 rounded border border-border-subtle bg-well p-2 text-2xs text-text-secondary"
-            >
-              <p>
-                仅对「{{ card.sessionName ?? '该身份' }}」在「{{ card.origin ?? '该站点' }}」的「{{
-                  card.capability
-                }}」生效。
-              </p>
-              <button
-                class="shell-btn"
-                data-testid="approve-day"
-                @click="guard(() => approveConfirmation(card, 'day'))"
-              >
-                今天允许（至今日 23:59）
-              </button>
-              <button
-                class="shell-btn"
-                data-testid="approve-forever"
-                @click="guard(() => approveConfirmation(card, 'forever'))"
-              >
-                以后都允许
-              </button>
-            </div>
-          </details>
-          <button v-if="card.tabId" class="shell-btn" data-testid="confirmation-focus-tab" @click="focusCardTab(card)">
+          <button
+            v-if="card.tabId"
+            class="shell-btn !h-7 !px-2.5"
+            data-testid="confirmation-focus-tab"
+            @click="focusCardTab(card)"
+          >
             切去现场
           </button>
         </div>
@@ -273,6 +276,21 @@ function forceExpanded(card: ConfirmationSummary): boolean {
 
 function isCardOpen(card: ConfirmationSummary): boolean {
   return forceExpanded(card) || expandedCards.value.has(card.confirmationId)
+}
+
+function longTermScopeHint(card: ConfirmationSummary): string {
+  if (card.capability === 'grant_request') {
+    return '今日允许（至今日 23:59）或始终允许将按本次申请范围生效。'
+  }
+  const sessionLabel = card.sessionId !== undefined && card.sessionName ? `「${card.sessionName}」` : ''
+  const originLabel = card.origin ? `「${card.origin}」` : ''
+  const scope =
+    sessionLabel && originLabel
+      ? `仅对${sessionLabel}在${originLabel}的`
+      : sessionLabel || originLabel
+        ? `仅对${sessionLabel || originLabel}的`
+        : '仅对'
+  return `今日/始终允许${scope}「${card.capability}」生效。`
 }
 
 // 审批动作防连点：主进程虽然幂等，但重复请求会制造失败提示与审计噪音。

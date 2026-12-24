@@ -561,7 +561,7 @@ export class ConfirmationService {
     now: number,
   ): { status: ConfirmationStatus; grantId?: string } {
     if (mode === 'once') {
-      throw new GinkoError('INVALID_INPUT', '授权范围申请不支持「仅这次」，请选择「今天允许」或「以后都允许」')
+      throw new GinkoError('INVALID_INPUT', '授权范围申请不支持「本次允许」，请选择「今日允许」或「始终允许」')
     }
     const frozen = this.frozen.get(record.id)
     if (frozen === undefined) {

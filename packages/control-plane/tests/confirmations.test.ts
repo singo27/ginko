@@ -326,7 +326,7 @@ describe('ConfirmationService：六要素、去重与状态机', () => {
       confirmationsA.approve(grantCard.record.id, 'once')
     } catch (error) {
       expect((error as GinkoError).code).toBe('INVALID_INPUT')
-      expect((error as GinkoError).message).toContain('仅这次')
+      expect((error as GinkoError).message).toContain('本次允许')
     }
     expect(confirmationsA.get(grantCard.record.id)?.status).toBe('pending')
   })
