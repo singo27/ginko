@@ -521,7 +521,7 @@ export const TOOL_INPUT_SCHEMAS: Record<string, JsonSchema> = {
       fromTs: {
         type: 'number',
         minimum: 0,
-        description: '删除该时间戳（毫秒）及之前的记录；省略表示全部清空',
+        description: '删除该时间戳（毫秒）及之后的记录（visitedAt >= fromTs；省略或传 0 表示全部清空）',
       },
     },
     required: ['sessionId'],

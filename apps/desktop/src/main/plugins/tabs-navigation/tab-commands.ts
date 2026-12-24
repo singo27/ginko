@@ -164,6 +164,10 @@ export function bindTabCommands(ctx: Context): void {
       }
     })
     if (invocation.clientId === 'human') return { tabs: humanTabs }
+    const activeTabId =
+      typeof runtime.getActiveEntry === 'function'
+        ? (runtime.getActiveEntry()?.tabId ?? null)
+        : (runtime.activeTabId ?? null)
     const ownClientTabs = runtime
       .listClientTabs(input.sessionId)
       .filter((entry) => entry.owner !== 'human' && entry.owner.clientId === invocation.clientId)
@@ -177,7 +181,7 @@ export function bindTabCommands(ctx: Context): void {
         muted: false,
         audible: false,
         crashed: entry.crashed,
-        active: false,
+        active: entry.render !== 'background' && entry.tabId === activeTabId,
         zoomFactor: entry.zoomFactor,
       }))
     return { tabs: [...humanTabs, ...ownClientTabs] }

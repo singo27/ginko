@@ -100,4 +100,78 @@ describe('historyPlugin：history_search 游标分页回归（0062 / 0021）', (
       'https://page-1.example/',
     ])
   })
+
+  it('history_clear 遵循 visitedAt >= fromTs 语义，fromTs=0 清空全部非负时间戳记录', async () => {
+    const store = new MemoryBrowserStore()
+    const clock = new ManualClock(1_700_000_000_000)
+    const sesId = newId('ses', clock.now())
+    store.insertSession({
+      id: sesId,
+      name: '历史清理语义测试',
+      color: 'crimson',
+      platform: 'generic',
+      proxy: { mode: 'system' },
+      partitionKey: `session:${sesId}`,
+      storagePath: `/tmp/ginko/${sesId}`,
+      health: 'unknown',
+      identityEpoch: 0,
+      identityFingerprint: 'generic',
+      policy: { downloads: true, devicePermissions: {}, evaluate: false },
+      createdAt: clock.now(),
+      lastUsedAt: clock.now(),
+      pinned: false,
+      position: 0,
+    })
+
+    for (const ts of [1_000, 2_000, 3_000]) {
+      store.insertHistoryEntry({
+        sessionId: sesId,
+        url: `https://clear-${ts}.example/`,
+        title: `T${ts}`,
+        visitedAt: ts,
+      })
+    }
+
+    const root = new Context()
+    const registry = new CapabilityRegistry().loadCatalog(M1_CAPABILITY_SPECS)
+    root.provide('core', { store, clock, onAudit: () => {} } as never)
+    const capFiber = root.plugin(CapabilitiesFacetService, registry)
+    await capFiber.inertia
+    root.provide('sessionHost', {
+      sessions: { get: (id: string) => store.getSession(id) },
+    } as never)
+    root.provide('windowManager', {
+      windowIdShowingSession: () => null,
+      broadcast: () => {},
+      broadcastAll: () => {},
+    } as never)
+    const fiber = root.plugin(historyPlugin)
+    await fiber.inertia
+
+    const inv = { clientId: 'human', windowId: 'win_1' }
+    // 大于全部时间戳：删除 0 条
+    const none = await registry.invoke('history_clear', { sessionId: sesId, fromTs: 3_001 }, inv)
+    expect(none).toEqual({ ok: true, data: { deletedCount: 0 } })
+
+    // fromTs=2000（含边界）：删除 2000 与 3000，仅留 1000
+    const partial = await registry.invoke('history_clear', { sessionId: sesId, fromTs: 2_000 }, inv)
+    expect(partial).toEqual({ ok: true, data: { deletedCount: 2 } })
+    expect(store.searchHistory({ sessionId: sesId }).map((e) => e.visitedAt)).toEqual([1_000])
+
+    // fromTs=0：按 visitedAt >= 0 清空剩余全部记录
+    const zero = await registry.invoke('history_clear', { sessionId: sesId, fromTs: 0 }, inv)
+    expect(zero).toEqual({ ok: true, data: { deletedCount: 1 } })
+    expect(store.searchHistory({ sessionId: sesId })).toEqual([])
+
+    // 再次插入后省略 fromTs：同样清空全部
+    store.insertHistoryEntry({
+      sessionId: sesId,
+      url: 'https://clear-all.example/',
+      title: 'All',
+      visitedAt: 5_000,
+    })
+    const all = await registry.invoke('history_clear', { sessionId: sesId }, inv)
+    expect(all).toEqual({ ok: true, data: { deletedCount: 1 } })
+    expect(store.searchHistory({ sessionId: sesId })).toEqual([])
+  })
 })

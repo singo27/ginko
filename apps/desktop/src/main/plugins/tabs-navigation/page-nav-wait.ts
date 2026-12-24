@@ -115,6 +115,129 @@ function isRedirectAbortError(error: unknown): boolean {
   return meta.errno === -3 || meta.code === 'ERR_ABORTED' || meta.message.includes('ERR_ABORTED')
 }
 
+export const HISTORY_NAV_WAIT_MS = 2_000
+
+type HistoryNavWebContents = {
+  getURL(): string
+  getTitle(): string
+  isDestroyed?: () => boolean
+  navigationHistory?: {
+    canGoBack?: () => boolean
+    canGoForward?: () => boolean
+  }
+  on?: (event: string, listener: (...args: unknown[]) => void) => unknown
+  removeListener?: (event: string, listener: (...args: unknown[]) => void) => unknown
+}
+
+function createHistoryNavWaiter(
+  webContents: HistoryNavWebContents,
+  direction: 'back' | 'forward',
+  signal?: AbortSignal,
+  timeoutMs = HISTORY_NAV_WAIT_MS,
+): { wait: () => Promise<void>; cancel: () => void } | null {
+  if (webContents.isDestroyed?.() === true || signal?.aborted === true) return null
+  const canNavigate =
+    direction === 'back'
+      ? webContents.navigationHistory?.canGoBack?.() === true
+      : webContents.navigationHistory?.canGoForward?.() === true
+  if (!canNavigate || typeof webContents.on !== 'function' || typeof webContents.removeListener !== 'function') {
+    return null
+  }
+
+  let settled = false
+  let timer: ReturnType<typeof setTimeout> | null = null
+  let resolveWait!: () => void
+  const promise = new Promise<void>((resolve) => {
+    resolveWait = resolve
+  })
+
+  const onNavigate = (): void => finish()
+  const onNavigateInPage = (_event: unknown, _url: unknown, isMainFrame?: unknown): void => {
+    if (isMainFrame === false) return
+    finish()
+  }
+  const onFailLoad = (
+    _event: unknown,
+    _errorCode: unknown,
+    _errorDescription: unknown,
+    _validatedURL: unknown,
+    isMainFrame?: unknown,
+  ): void => {
+    if (isMainFrame === false) return
+    finish()
+  }
+  const onDestroyed = (): void => finish()
+  const onAbort = (): void => finish()
+
+  const finish = (): void => {
+    if (settled) return
+    settled = true
+    if (timer !== null) {
+      clearTimeout(timer)
+      timer = null
+    }
+    webContents.removeListener?.('did-navigate', onNavigate)
+    webContents.removeListener?.('did-navigate-in-page', onNavigateInPage)
+    webContents.removeListener?.('did-fail-load', onFailLoad)
+    webContents.removeListener?.('destroyed', onDestroyed)
+    signal?.removeEventListener('abort', onAbort)
+    resolveWait()
+  }
+
+  webContents.on('did-navigate', onNavigate)
+  webContents.on('did-navigate-in-page', onNavigateInPage)
+  webContents.on('did-fail-load', onFailLoad)
+  webContents.on('destroyed', onDestroyed)
+  signal?.addEventListener('abort', onAbort, { once: true })
+  timer = setTimeout(finish, timeoutMs)
+  timer.unref?.()
+
+  return { wait: () => promise, cancel: finish }
+}
+
+async function runHistoryNavigation(
+  ctx: Context,
+  found: ReturnType<Context['sessionHost']['requireFoundTab']>,
+  tabId: string,
+  clientId: string,
+  direction: 'back' | 'forward',
+  signal?: AbortSignal,
+): Promise<{ url: string; title: string }> {
+  const host = ctx.sessionHost
+  return withTabLease(ctx, tabId, clientId, async (lease) => {
+    if (lease !== null) {
+      host.leases.verify?.(tabId, clientId, lease.callId, lease.generation)
+    }
+    found.runtime.ensureTabHydrated?.(tabId)
+    found.runtime.ensureTabPainting?.(tabId)
+    let webContents: HistoryNavWebContents | null = null
+    try {
+      webContents = found.runtime.webContentsFor(tabId) as unknown as HistoryNavWebContents
+    } catch {
+      webContents = null
+    }
+    const waiter = webContents !== null ? createHistoryNavWaiter(webContents, direction, signal) : null
+    let result: { url: string; title: string }
+    try {
+      result = direction === 'back' ? found.runtime.goBackTab(tabId) : found.runtime.goForwardTab(tabId)
+    } catch (error) {
+      waiter?.cancel()
+      throw error
+    }
+    if (waiter !== null) {
+      await waiter.wait()
+      if (lease !== null) {
+        host.leases.verify?.(tabId, clientId, lease.callId, lease.generation)
+      }
+      if (webContents !== null && webContents.isDestroyed?.() !== true) {
+        result = { url: webContents.getURL(), title: webContents.getTitle() }
+      }
+    }
+    notifyTabChanged(ctx, found.windowId)
+    return result
+  })
+}
+
 export function bindPageNavWait(ctx: Context): void {
   const host = ctx.sessionHost
   ctx.capabilities.bind('page_navigate', async (input, invocation) => {
@@ -163,14 +286,8 @@ export function bindPageNavWait(ctx: Context): void {
       const targetUrl = resolveHistoryTargetUrl(found.runtime.webContentsFor(input.tabId), -1)
       if (targetUrl !== undefined) requireClientMayNavigate(ctx, invocation.clientId, input.tabId, targetUrl)
     }
-    return withTabLease(ctx, input.tabId, invocation.clientId, (lease) => {
-      if (lease !== null) {
-        host.leases.verify?.(input.tabId, invocation.clientId, lease.callId, lease.generation)
-      }
-      const result = found.runtime.goBackTab(input.tabId)
-      notifyTabChanged(ctx, found.windowId)
-      return result
-    })
+    const signal = (invocation as { signal?: AbortSignal }).signal
+    return runHistoryNavigation(ctx, found, input.tabId, invocation.clientId, 'back', signal)
   })
   ctx.capabilities.bind('page_forward', async (input, invocation) => {
     requireClientMayNavigate(ctx, invocation.clientId, input.tabId)
@@ -179,14 +296,8 @@ export function bindPageNavWait(ctx: Context): void {
       const targetUrl = resolveHistoryTargetUrl(found.runtime.webContentsFor(input.tabId), 1)
       if (targetUrl !== undefined) requireClientMayNavigate(ctx, invocation.clientId, input.tabId, targetUrl)
     }
-    return withTabLease(ctx, input.tabId, invocation.clientId, (lease) => {
-      if (lease !== null) {
-        host.leases.verify?.(input.tabId, invocation.clientId, lease.callId, lease.generation)
-      }
-      const result = found.runtime.goForwardTab(input.tabId)
-      notifyTabChanged(ctx, found.windowId)
-      return result
-    })
+    const signal = (invocation as { signal?: AbortSignal }).signal
+    return runHistoryNavigation(ctx, found, input.tabId, invocation.clientId, 'forward', signal)
   })
   ctx.capabilities.bind('page_reload', async (input, invocation) => {
     requireClientMayNavigate(ctx, invocation.clientId, input.tabId)

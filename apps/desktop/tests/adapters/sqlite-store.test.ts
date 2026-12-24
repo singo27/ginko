@@ -1031,11 +1031,15 @@ describe('SqliteBrowserStore：历史', () => {
       title: 'b',
       visitedAt: 150,
     })
+    expect(store.clearHistory(session.id, 301)).toBe(0)
     expect(store.clearHistory(session.id, 200)).toBe(2)
     expect(store.searchHistory({ sessionId: session.id }).map((entry) => entry.visitedAt)).toEqual([100])
     expect(store.searchHistory({ sessionId: other.id })).toHaveLength(1)
-    expect(store.clearHistory(session.id)).toBe(1)
+    // fromTs=0 按 visited_at >= 0 匹配全部非负毫秒时间戳
+    expect(store.clearHistory(session.id, 0)).toBe(1)
     expect(store.searchHistory({ sessionId: session.id })).toEqual([])
+    expect(store.clearHistory(session.id)).toBe(0)
+    expect(store.searchHistory({ sessionId: other.id })).toHaveLength(1)
   })
 })
 

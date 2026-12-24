@@ -468,7 +468,7 @@ export interface HistoryStore {
   searchHistory(query: HistorySearchQuery): HistoryEntryRecord[]
   /** 删除单条历史（必须属于该身份）；不存在或不属于该身份返回 false。 */
   deleteHistoryEntry(entryId: number, sessionId: string): boolean
-  /** 清空（可限定 fromTs 之后）；返回删除条数。 */
+  /** 清空（可限定 fromTs 及之后，含边界 visitedAt >= fromTs）；返回删除条数。 */
   clearHistory(sessionId: string, fromTs?: number): number
 }
 
