@@ -9,7 +9,7 @@
  *
  * 六条规则：
  *   1. `.vue` 不写 `<style>` 块、不写静态 `style="…"`；
- *   2. 颜色字面量只许在 `apps/desktop/src/shell/styles.css`（Tailwind 调色板类 / 白黑字面量同样算颜色）；
+ *   2. 颜色字面量只许在 `apps/desktop/src/shell/styles.css` 与 `apps/desktop/src/shell/styles/*.css`（Tailwind 调色板类 / 白黑字面量同样算颜色）；
  *   3. `:style` 只给运行时度量的动态几何——白名单精确到**表达式**：只放行
  *      `scripts/ui-rules.config.json` 里逐条登记过的 `:style` 表达式；同文件新增表达式仍报；
  *   4. 类名合并只走 `cn()`：禁止手拼模板字符串、字符串相加、`:class="[…]"` 数组、`{{ }}` 插值；
@@ -37,7 +37,12 @@ const shellDir =
     ? resolve(process.cwd(), args[rootFlagIndex + 1])
     : join(repoRoot, 'apps', 'desktop', 'src', 'shell')
 const stylesFile = join(shellDir, 'styles.css')
+const stylesDir = join(shellDir, 'styles')
 const configPath = join(repoRoot, 'scripts', 'ui-rules.config.json')
+
+function isShellStylesheetSource(path) {
+  return path === stylesFile || dirname(path) === stylesDir
+}
 
 function configError(message) {
   process.stderr.write(`ui-rules.config.json: ${message}\n`)
@@ -253,7 +258,7 @@ function cssDeclarations(source) {
 }
 
 for (const path of cssFiles) {
-  if (path === stylesFile) continue // styles.css 是颜色真源
+  if (isShellStylesheetSource(path)) continue // styles.css 与 styles/*.css 是壳层颜色真源
   const source = readFileSync(path, 'utf8')
   const entry = colorAllowlist.get(rel(path))
   const seen = new Set()

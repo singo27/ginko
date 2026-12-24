@@ -1,0 +1,487 @@
+/* ── 左侧三段栏、身份行/收齐 chip、底栏胶囊与顶栏/侧栏同步过渡 ─────────────── */
+@layer components {
+  /* 身份色锚点与会话行（展开 208px / 收齐 52px 防错号连续） */
+  .shell-identity-dot {
+    background: var(--identity-color);
+  }
+
+  .shell-platform-row {
+    position: relative;
+    height: 36px;
+    border-radius: var(--radius-item);
+    border: 1px solid transparent;
+    color: var(--color-text-primary);
+    transition:
+      background-color 140ms ease,
+      border-color 140ms ease,
+      box-shadow 140ms ease;
+  }
+  .shell-platform-row:hover {
+    background: var(--glass-surface-hover);
+    box-shadow: var(--glass-rim-subtle);
+    backdrop-filter: var(--glass-blur);
+  }
+  .shell-platform-row.active {
+    background: var(--glass-surface);
+    border-color: var(--color-border-strong);
+    box-shadow: var(--shadow-glass-item), var(--glass-rim);
+    backdrop-filter: var(--glass-blur);
+  }
+
+  .shell-platform-chip-active {
+    box-shadow:
+      0 0 0 2px var(--color-canvas),
+      0 0 0 3.5px var(--color-text-primary);
+  }
+
+  /* 收齐态 28×28 会话 chip：左内贴 3×14 身份竖条 + 右上 8px 状态圆点 */
+  .shell-session-chip {
+    position: relative;
+    width: 28px;
+    height: 28px;
+    border-radius: var(--radius-item);
+    border: 1px solid var(--color-border-subtle);
+    background: var(--color-control);
+    color: var(--color-text-primary);
+    padding-left: 2px;
+    box-shadow: var(--glass-rim-subtle);
+    backdrop-filter: var(--glass-blur);
+    transition:
+      background-color 140ms ease,
+      border-color 140ms ease,
+      box-shadow 140ms ease;
+  }
+  .shell-session-chip::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 6px;
+    width: 3px;
+    height: 14px;
+    border-radius: 1.5px;
+    background: var(--identity-color);
+  }
+  .shell-session-chip:hover {
+    background: var(--glass-surface-hover);
+    border-color: var(--color-border-strong);
+  }
+  .shell-session-chip.active {
+    background: var(--glass-surface);
+    border-color: var(--color-border-strong);
+    box-shadow: var(--shadow-glass-item), var(--glass-rim);
+  }
+
+  .shell-chip-status-dot {
+    position: absolute;
+    top: -2px;
+    right: -2px;
+    width: 8px;
+    height: 8px;
+    border-radius: 9999px;
+    border: 1.5px solid var(--color-canvas);
+  }
+  .shell-chip-pin-badge {
+    position: absolute;
+    bottom: -3px;
+    right: -3px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 12px;
+    height: 12px;
+    border-radius: 9999px;
+    background: var(--color-canvas);
+    color: var(--color-text-muted);
+    pointer-events: none;
+  }
+  .shell-session-chip.active .shell-chip-pin-badge,
+  .shell-session-chip:hover .shell-chip-pin-badge {
+    color: var(--color-accent);
+  }
+
+  .shell-session-pin-divider {
+    height: 1px;
+    margin: 4px 10px;
+    background: var(--color-border-subtle);
+    transition:
+      background-color 120ms ease,
+      margin var(--sidebar-duration) var(--sidebar-ease);
+  }
+  .shell-sidebar-transition.is-collapsed .shell-session-pin-divider {
+    margin: 4px 12px;
+  }
+  .shell-session-pin-divider.active {
+    background: color-mix(in oklab, var(--color-accent) 55%, transparent);
+  }
+
+  /* 展开态 40px 会话行：激活液态玻璃卡 + 左缘 3×24 身份竖条 + 无框原位图钉与更多菜单 */
+  .shell-session-row {
+    position: relative;
+    border: 1px solid transparent;
+    color: var(--color-text-secondary);
+    transition:
+      background-color 140ms ease,
+      border-color 140ms ease,
+      box-shadow 140ms ease,
+      color 140ms ease;
+  }
+  .shell-session-row:hover {
+    background: var(--glass-surface-hover);
+    border-color: var(--color-border-subtle);
+    box-shadow: var(--glass-rim-subtle);
+    backdrop-filter: var(--glass-blur);
+    color: var(--color-text-primary);
+  }
+  .shell-session-row.active {
+    background: var(--glass-surface);
+    border-color: var(--color-border-strong);
+    box-shadow: var(--shadow-glass-item), var(--glass-rim);
+    backdrop-filter: var(--glass-blur);
+    color: var(--color-text-primary);
+  }
+  .shell-session-row.active::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 7px;
+    width: 3px;
+    height: 24px;
+    border-radius: 2px;
+    background: var(--identity-color);
+    box-shadow: 0 0 6px color-mix(in oklab, var(--identity-color) 35%, transparent);
+  }
+
+  /* 已固定行常态为右侧原位图钉留出 24px，长店名与状态徽标永不碰撞 */
+  .shell-session-row.pinned .shell-session-content {
+    padding-right: 24px;
+  }
+  /* hover / 聚焦时对长店名做柔和右侧渐隐，无需实色遮罩或描边套娃框 */
+  .shell-session-row:hover:not(.shell-session-dragging) .shell-session-content,
+  .shell-session-row:focus-within:not(.shell-session-dragging) .shell-session-content {
+    mask-image: linear-gradient(90deg, #000 calc(100% - 66px), transparent calc(100% - 48px));
+  }
+  .shell-session-status {
+    transition: opacity 110ms ease;
+  }
+  .shell-session-row:hover:not(.shell-session-dragging) .shell-session-status,
+  .shell-session-row:focus-within:not(.shell-session-dragging) .shell-session-status {
+    opacity: 0;
+  }
+
+  .shell-session-actions {
+    position: absolute;
+    right: 6px;
+    top: 50%;
+    transform: translateY(-50%);
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    pointer-events: none;
+  }
+  .shell-session-action-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    border-radius: var(--radius-sm);
+    color: var(--color-text-secondary);
+    opacity: 0;
+    pointer-events: none;
+    transition:
+      opacity 110ms ease,
+      color 110ms ease,
+      background-color 110ms ease;
+  }
+  .shell-session-action-btn:hover {
+    background: var(--color-control-hover);
+    color: var(--color-text-primary);
+  }
+  .shell-session-row.active .shell-session-action-btn:hover {
+    background: var(--color-well);
+  }
+  /* 已固定图钉常驻原位；hover 时仅亮 accent 色，零位移 */
+  .shell-session-pin-btn.is-pinned {
+    opacity: 1;
+    pointer-events: auto;
+    color: var(--color-text-muted);
+  }
+  .shell-session-row:hover:not(.shell-session-dragging) .shell-session-action-btn,
+  .shell-session-row:focus-within:not(.shell-session-dragging) .shell-session-action-btn {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .shell-session-row:hover .shell-session-pin-btn.is-pinned,
+  .shell-session-row:focus-within .shell-session-pin-btn.is-pinned,
+  .shell-session-pin-btn.is-pinned:hover {
+    color: var(--color-accent);
+  }
+  .shell-session-row.shell-session-dragging .shell-session-more-btn,
+  .shell-session-row.shell-session-dragging .shell-session-pin-btn:not(.is-pinned) {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .shell-session-dragging {
+    opacity: 0.45;
+  }
+  .shell-session-drop-before::after,
+  .shell-session-drop-after::after {
+    content: '';
+    position: absolute;
+    left: 8px;
+    right: 8px;
+    height: 2px;
+    border-radius: 9999px;
+    background: var(--color-accent);
+    pointer-events: none;
+    z-index: 2;
+  }
+  .shell-session-drop-before::after {
+    top: -2px;
+  }
+  .shell-session-drop-after::after {
+    bottom: -2px;
+  }
+
+  .shell-pending-pill {
+    min-width: 20px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 9999px;
+    background: var(--color-warning);
+    color: #ffffff;
+    font-size: var(--text-2xs);
+    line-height: 16px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  /* 侧栏底栏「设置」全圆角玻璃胶囊 + 30×30 正圆折叠钮（展开横排 30px ↔ 收齐双圆竖排 66px 连续变形） */
+  .shell-sidebar-footer-inner {
+    position: relative;
+    width: 100%;
+    height: 30px;
+    transition: height var(--sidebar-duration) var(--sidebar-ease);
+  }
+  .shell-sidebar-transition.is-collapsed .shell-sidebar-footer-inner {
+    height: 66px;
+  }
+
+  .shell-settings-pill {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 172px;
+    height: 30px;
+    padding: 0 12px;
+    overflow: hidden;
+    border-radius: 9999px;
+    border: 1px solid var(--color-border-subtle);
+    background: var(--color-control);
+    color: var(--color-text-primary);
+    box-shadow: var(--glass-rim-subtle);
+    backdrop-filter: var(--glass-blur);
+    transition:
+      width var(--sidebar-duration) var(--sidebar-ease),
+      left var(--sidebar-duration) var(--sidebar-ease),
+      padding var(--sidebar-duration) var(--sidebar-ease),
+      background-color 140ms ease,
+      border-color 140ms ease,
+      box-shadow 140ms ease;
+  }
+  .shell-sidebar-transition.is-collapsed .shell-settings-pill {
+    left: 11px;
+    width: 30px;
+    padding: 0 7px;
+  }
+  .shell-settings-pill-label {
+    white-space: nowrap;
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+    transition:
+      opacity 130ms ease 65ms,
+      transform 170ms var(--sidebar-ease) 45ms;
+  }
+  .shell-sidebar-transition.is-collapsed .shell-settings-pill-label {
+    opacity: 0;
+    transform: translate3d(-4px, 0, 0);
+    transition:
+      opacity 75ms ease,
+      transform 90ms ease;
+  }
+  .shell-settings-pill:hover {
+    background: var(--glass-surface-hover);
+    border-color: var(--color-border-strong);
+  }
+  .shell-settings-pill.active {
+    background: var(--glass-surface);
+    border-color: var(--color-border-strong);
+    box-shadow: var(--shadow-glass-item), var(--glass-rim);
+  }
+
+  .shell-collapse-btn {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 30px;
+    height: 30px;
+    border-radius: 9999px;
+    border: 1px solid var(--color-border-subtle);
+    background: var(--color-control);
+    color: var(--color-text-secondary);
+    box-shadow: var(--glass-rim-subtle);
+    backdrop-filter: var(--glass-blur);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transform: translate3d(178px, 0, 0);
+    transition:
+      transform var(--sidebar-duration) var(--sidebar-ease),
+      background-color 140ms ease,
+      border-color 140ms ease,
+      color 140ms ease;
+  }
+  .shell-sidebar-transition.is-collapsed .shell-collapse-btn {
+    transform: translate3d(11px, 36px, 0);
+  }
+  .shell-collapse-chevron {
+    transition: transform var(--sidebar-duration) var(--sidebar-ease);
+  }
+  .shell-sidebar-transition.is-collapsed .shell-collapse-chevron {
+    transform: rotate(180deg);
+  }
+  .shell-collapse-btn:hover {
+    background: var(--glass-surface-hover);
+    border-color: var(--color-border-strong);
+    color: var(--color-text-primary);
+  }
+
+  /* 侧栏过渡动画（与顶栏左段宽度 220ms cubic-bezier(0.22, 1, 0.36, 1) 同步 + 固定轨原地交叉编排） */
+  .shell-sidebar-transition {
+    transition: width var(--sidebar-duration) var(--sidebar-ease);
+  }
+  .shell-topbar-transition {
+    transition: width var(--sidebar-duration) var(--sidebar-ease);
+  }
+
+  .shell-sidebar-group-header {
+    width: 100%;
+    min-width: 200px;
+    white-space: nowrap;
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+    transition:
+      opacity 145ms ease 55ms,
+      transform 180ms var(--sidebar-ease) 35ms;
+  }
+  .shell-sidebar-transition.is-collapsed .shell-sidebar-group-header {
+    opacity: 0;
+    transform: translate3d(-6px, 0, 0);
+    pointer-events: none;
+    transition:
+      opacity 80ms ease,
+      transform 100ms ease;
+  }
+
+  .shell-sidebar-layer-expanded {
+    position: absolute;
+    inset-block: 0;
+    left: 0;
+    width: 100%;
+    min-width: 200px;
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+    will-change: opacity, transform;
+    transition:
+      opacity 145ms ease 55ms,
+      transform 180ms var(--sidebar-ease) 35ms;
+  }
+  .shell-sidebar-transition.is-collapsed .shell-sidebar-layer-expanded {
+    opacity: 0;
+    transform: translate3d(-6px, 0, 0);
+    pointer-events: none;
+    transition:
+      opacity 80ms ease,
+      transform 100ms ease;
+  }
+
+  .shell-sidebar-layer-collapsed {
+    position: absolute;
+    inset-block: 0;
+    left: 0;
+    width: 52px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    opacity: 0;
+    transform: scale(0.88);
+    pointer-events: none;
+    will-change: opacity, transform;
+    transition:
+      opacity 80ms ease,
+      transform 100ms ease;
+  }
+  .shell-sidebar-transition.is-collapsed .shell-sidebar-layer-collapsed {
+    opacity: 1;
+    transform: scale(1);
+    pointer-events: auto;
+    transition:
+      opacity 145ms ease 65ms,
+      transform 180ms var(--sidebar-ease) 45ms;
+  }
+
+  .shell-sidebar-collapsed-add {
+    width: 52px;
+    display: flex;
+    justify-content: center;
+    overflow: hidden;
+    block-size: 0;
+    margin-top: 0;
+    opacity: 0;
+    transform: scale(0.86);
+    pointer-events: none;
+    transition:
+      opacity 80ms ease,
+      transform 100ms ease,
+      block-size 160ms var(--sidebar-ease),
+      margin-top 160ms var(--sidebar-ease);
+  }
+  .shell-sidebar-transition.is-collapsed .shell-sidebar-collapsed-add {
+    block-size: auto;
+    margin-top: 6px;
+    opacity: 1;
+    transform: scale(1);
+    pointer-events: auto;
+    transition:
+      opacity 145ms ease 65ms,
+      transform 180ms var(--sidebar-ease) 45ms,
+      block-size 200ms var(--sidebar-ease),
+      margin-top 200ms var(--sidebar-ease);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .shell-sidebar-transition,
+    .shell-topbar-transition,
+    .shell-sidebar-group-header,
+    .shell-sidebar-layer-expanded,
+    .shell-sidebar-layer-collapsed,
+    .shell-sidebar-collapsed-add,
+    .shell-sidebar-footer-inner,
+    .shell-settings-pill,
+    .shell-settings-pill-label,
+    .shell-collapse-btn,
+    .shell-collapse-chevron,
+    .shell-session-pin-divider {
+      transition-duration: 0ms !important;
+      transition-delay: 0ms !important;
+    }
+    .shell-icon-badge-breath::after {
+      animation: none;
+      opacity: 0;
+    }
+  }
+}

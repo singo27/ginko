@@ -1,0 +1,244 @@
+/* ── 浏览器工具栏（地址栏 / 标签条 / 书签栏 / 视口占位 / 只读镜像）──────────── */
+@layer components {
+  /* 卡片内地址栏输入壳（36px，轻内凹触感，聚焦切 bg-card + accent 边框与柔和外环） */
+  .shell-omnibox {
+    height: 36px;
+    border-radius: var(--radius-well);
+    background: var(--color-well);
+    border: 1px solid var(--color-border-subtle);
+    box-shadow: var(--shadow-well-inset);
+    transition:
+      background-color 140ms ease,
+      border-color 140ms ease,
+      box-shadow 140ms ease;
+  }
+  .shell-omnibox:hover {
+    background: var(--color-well-hover);
+  }
+  .shell-omnibox:focus-within {
+    background: var(--color-card);
+    border-color: var(--color-accent);
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-accent) 20%, transparent);
+  }
+  .shell-omnibox.danger {
+    border-color: var(--color-danger);
+  }
+
+  /* 地址栏 / 工作区页头动态零抖动图标状态与角标（Agent 受控 + 授权待确认） */
+  .shell-nav-btn.shell-nav-btn-agent-active {
+    color: var(--color-accent);
+    background: color-mix(in oklab, var(--color-accent) 11%, transparent);
+  }
+  .shell-nav-btn.shell-nav-btn-agent-active:hover:not(:disabled),
+  .shell-nav-btn.shell-nav-btn-agent-active.active {
+    color: var(--color-accent);
+    background: color-mix(in oklab, var(--color-accent) 18%, transparent);
+  }
+
+  .shell-nav-btn.shell-nav-btn-agent-warn,
+  .shell-nav-btn.shell-nav-btn-inbox-alert {
+    color: var(--color-warning-ink);
+    background: color-mix(in oklab, var(--color-warning) 14%, transparent);
+  }
+  .shell-nav-btn.shell-nav-btn-agent-warn:hover:not(:disabled),
+  .shell-nav-btn.shell-nav-btn-agent-warn.active,
+  .shell-nav-btn.shell-nav-btn-inbox-alert:hover:not(:disabled),
+  .shell-nav-btn.shell-nav-btn-inbox-alert.active {
+    color: var(--color-warning-ink);
+    background: color-mix(in oklab, var(--color-warning) 22%, transparent);
+  }
+
+  /* 28×28 工具图标右上数字角标（稳态清晰，cutout 细环贴合 card 底面） */
+  .shell-icon-badge {
+    position: absolute;
+    top: -2px;
+    right: -2px;
+    min-width: 14px;
+    height: 14px;
+    padding: 0 3px;
+    border-radius: 9999px;
+    font-size: 10px;
+    line-height: 1;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 0 0 1.5px var(--color-card);
+    pointer-events: none;
+  }
+  .shell-icon-badge-accent {
+    background: var(--color-accent);
+    color: #ffffff;
+  }
+  .shell-icon-badge-warning {
+    background: var(--color-warning);
+    color: #161922;
+  }
+  .shell-icon-badge-breath::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 9999px;
+    border: 1.5px solid var(--color-warning);
+    animation: shell-badge-breath 2.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+    pointer-events: none;
+  }
+
+  /* 轻浮层右键菜单条目（ToolbarItemMenuDialog） */
+  .shell-menu-item {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    border-radius: var(--radius-sm);
+    padding: 6px 8px;
+    font-size: var(--text-xs);
+    color: var(--color-text-primary);
+    text-align: left;
+    transition: background-color 120ms ease;
+  }
+  .shell-menu-item:hover {
+    background: var(--color-well);
+  }
+
+  /* 顶栏 32px 独立液态玻璃圆角标签（rx=8，左侧 16px 单槽复用，激活态悬浮折射高光） */
+  .shell-tab {
+    position: relative;
+    border: 1px solid var(--color-border-subtle);
+    border-radius: var(--radius-item);
+    background: var(--color-control);
+    color: var(--color-text-secondary);
+    box-shadow: var(--glass-rim-subtle);
+    backdrop-filter: var(--glass-blur);
+    overflow: hidden;
+    transition:
+      background-color 140ms ease,
+      color 140ms ease,
+      border-color 140ms ease,
+      box-shadow 140ms ease;
+  }
+  .shell-tab:hover:not(.active) {
+    background: var(--glass-surface-hover);
+    border-color: var(--color-border-strong);
+    color: var(--color-text-primary);
+  }
+  .shell-tab.active {
+    color: var(--color-text-primary);
+    border-color: var(--color-border-strong);
+    background: var(--glass-surface);
+    box-shadow: var(--shadow-glass-item), var(--glass-rim);
+    font-weight: 600;
+  }
+
+  .shell-tab-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 9999px;
+    background: var(--identity-color);
+    opacity: 0.6;
+  }
+  .shell-tab:hover .shell-tab-dot {
+    opacity: 0.85;
+  }
+  .shell-tab.active .shell-tab-dot {
+    opacity: 1;
+  }
+
+  .shell-site-favicon {
+    width: 14px;
+    height: 14px;
+    border-radius: 3px;
+    object-fit: contain;
+    flex-shrink: 0;
+  }
+
+  .shell-tab-spinner {
+    width: 12px;
+    height: 12px;
+    border-radius: 9999px;
+    border: 1.75px solid color-mix(in oklab, var(--color-accent) 25%, transparent);
+    border-top-color: var(--color-accent);
+    animation: shell-spin 750ms linear infinite;
+  }
+
+  .shell-tab-agent-ring {
+    width: 14px;
+    height: 14px;
+    border-radius: 9999px;
+    border: 1px dashed var(--identity-color);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .shell-tab-close {
+    width: 20px;
+    height: 20px;
+    border-radius: 4px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--color-text-muted);
+    opacity: 0;
+    transition:
+      opacity 100ms ease,
+      background-color 100ms ease,
+      color 100ms ease;
+  }
+  .shell-tab.active .shell-tab-close,
+  .shell-tab:hover .shell-tab-close,
+  .shell-tab:focus-within .shell-tab-close {
+    opacity: 1;
+  }
+  .shell-tab-close:hover {
+    background: var(--color-well);
+    color: var(--color-text-primary);
+  }
+
+  /* 标签栏横向滚动区：隐藏滚动条 + alpha mask-image 渐隐（原生毛玻璃底面下零色块接缝） */
+  .shell-bookmark-scroll,
+  .shell-tabstrip-scroll {
+    scrollbar-width: none;
+  }
+  @supports not (scrollbar-width: none) {
+    .shell-bookmark-scroll::-webkit-scrollbar,
+    .shell-tabstrip-scroll::-webkit-scrollbar {
+      display: none;
+    }
+  }
+  .shell-tabstrip-mask-left {
+    mask-image: linear-gradient(90deg, transparent, #000 18px);
+  }
+  .shell-tabstrip-mask-right {
+    mask-image: linear-gradient(270deg, transparent, #000 18px);
+  }
+  .shell-tabstrip-mask-left.shell-tabstrip-mask-right {
+    mask-image: linear-gradient(90deg, transparent, #000 18px, #000 calc(100% - 18px), transparent);
+  }
+
+  /* 网页视口占位与侧栏切换快照桥接 */
+  .shell-page-viewport {
+    position: absolute;
+    inset: 0;
+    background: var(--color-card);
+    overflow: hidden;
+  }
+  .shell-viewport-bridge-img {
+    position: absolute;
+    top: 0;
+    left: 0;
+    height: 100%;
+    width: auto;
+    max-width: none;
+    pointer-events: none;
+    user-select: none;
+  }
+
+  /* 镜像覆盖层底部提示条 */
+  .shell-mirror-hint {
+    background: rgba(0, 0, 0, 0.72);
+    color: #ffffff;
+  }
+}

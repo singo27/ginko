@@ -20,6 +20,12 @@ function readShell(relativePath: string): string {
   return readFileSync(join(shellDir, relativePath), 'utf8')
 }
 
+function readShellCss(): string {
+  return readShell('styles.css').replace(/@import\s+['"](\.\/styles\/[^'"]+)['"]\s*;/g, (_match, rel: string) =>
+    readShell(rel),
+  )
+}
+
 describe('地址栏图标化角标与常驻工具配置', () => {
   it('normalizeAddressBarPins 缺省回退默认配置并过滤非法值', () => {
     expect(normalizeAddressBarPins(undefined)).toEqual(DEFAULT_ADDRESS_BAR_PINS)
@@ -38,7 +44,7 @@ describe('地址栏图标化角标与常驻工具配置', () => {
   it('AddressBar 与 InboxCapsule 升级为统一 28×28 图标 + 状态角标，不再渲染旧文字胶囊', () => {
     const addressBar = readShell('components/browser/AddressBar.vue')
     const inbox = readShell('components/layout/InboxCapsule.vue')
-    const styles = readShell('styles.css')
+    const styles = readShellCss()
 
     expect(addressBar).not.toContain('shell-capsule-agent')
     expect(inbox).not.toContain('shell-capsule-inbox')

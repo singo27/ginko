@@ -13,25 +13,46 @@
     data-testid="layer4-overlay-root"
   >
     <div class="absolute inset-0" data-testid="overlay-catcher" @pointerdown="onCatcher" />
-    <div
-      v-for="(surface, index) in surfaces"
-      :key="surface.content.key === 'omnibox' ? 'surface:omnibox' : surface.surfaceId"
-      class="absolute"
-      :style="surfaceStyle(surface)"
-      :data-surface-id="surface.surfaceId"
-      :data-surface-key="surface.content.key"
-      :inert="hasModalSurface && index !== surfaces.length - 1"
-      :aria-hidden="hasModalSurface && index !== surfaces.length - 1 ? 'true' : 'false'"
-    >
-      <component :is="componentForSurface(surface.content.key)" :surface="surface" />
+    <div v-if="overlayError !== null" class="shell-overlay" data-testid="overlay-error-boundary">
+      <div class="w-[360px]">
+        <ErrorBoundaryFallback
+          compact
+          title="浮层面板渲染异常"
+          :message="overlayError"
+          primary-label="重试"
+          :secondary-label="surfaces.length > 0 ? '关闭面板' : ''"
+          @retry="retryOverlay"
+          @secondary="dismissBrokenSurface"
+        />
+      </div>
     </div>
+    <template v-else>
+      <div
+        v-for="(surface, index) in surfaces"
+        :key="
+          surface.content.key === 'omnibox'
+            ? `surface:omnibox:${overlayResetKey}`
+            : `${surface.surfaceId}:${overlayResetKey}`
+        "
+        class="absolute"
+        :style="surfaceStyle(surface)"
+        :data-surface-id="surface.surfaceId"
+        :data-surface-key="surface.content.key"
+        :inert="hasModalSurface && index !== surfaces.length - 1"
+        :aria-hidden="hasModalSurface && index !== surfaces.length - 1 ? 'true' : 'false'"
+      >
+        <component :is="componentForSurface(surface.content.key)" :surface="surface" />
+      </div>
+    </template>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onErrorCaptured, ref, watch } from 'vue'
 import type { SurfaceSpec } from '@ginko/contracts'
+import { getBridge } from './bridge'
 import { cn } from './cn'
+import ErrorBoundaryFallback from './components/layout/ErrorBoundaryFallback.vue'
 import { useShellKeyboard } from './composables/useShellKeyboard'
 import { identityClass } from './identity'
 import { componentForSurface } from './overlay-registry'
@@ -43,6 +64,8 @@ const ui = computed(() => store.ui)
 const surfaces = computed(() => store.ui.surfaces)
 const hasModalSurface = computed(() => surfaces.value.some((surface) => surface.modality === 'window'))
 const rootEl = ref<HTMLElement | null>(null)
+const overlayError = ref<string | null>(null)
+const overlayResetKey = ref(0)
 
 const rootClass = computed(() =>
   cn(
@@ -50,6 +73,43 @@ const rootClass = computed(() =>
     identityClass(store.sessionColor ?? store.activeSession?.color ?? 'crimson'),
   ),
 )
+
+function reportBoundaryError(event: string, error: unknown): void {
+  const message = error instanceof Error ? error.message : String(error)
+  const stack = error instanceof Error ? error.stack?.split('\n').slice(1, 4).join('\n') : undefined
+  try {
+    void getBridge()
+      .invoke('shell_reportError', {
+        level: 'error',
+        event,
+        message: message.slice(0, 500),
+        ...(stack !== undefined && stack !== '' ? { stack: stack.slice(0, 1_500) } : {}),
+      })
+      .catch(() => {})
+  } catch {
+    // 单测或桥未就绪时静默
+  }
+}
+
+onErrorCaptured((error, _instance, info) => {
+  reportBoundaryError(`vue-boundary-overlay-${String(info)}`, error)
+  overlayError.value = (error instanceof Error ? error.message : String(error)).slice(0, 240)
+  return false
+})
+
+function retryOverlay(): void {
+  overlayError.value = null
+  overlayResetKey.value += 1
+}
+
+function dismissBrokenSurface(): void {
+  overlayError.value = null
+  overlayResetKey.value += 1
+  const top = surfaces.value[surfaces.value.length - 1]
+  if (top !== undefined) {
+    void store.closeSurface(top.surfaceId)
+  }
+}
 
 function surfaceStyle(surface: SurfaceSpec): Record<string, string> {
   const overlay = store.overlayRect ?? { x: 0, y: 0, width: 0, height: 0 }
@@ -151,8 +211,11 @@ useShellKeyboard((event) => {
 })
 
 watch(
-  () => surfaces.value.length,
+  () => surfaces.value.map((surface) => surface.surfaceId).join(','),
   () => {
+    if (overlayError.value !== null) {
+      overlayError.value = null
+    }
     void focusTopSurface()
   },
 )

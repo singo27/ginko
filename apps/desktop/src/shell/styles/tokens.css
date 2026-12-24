@@ -1,0 +1,160 @@
+/* ── 设计基础 Token（macOS 原生毛玻璃材质 + 纯中性双主题 + 悬浮圆角主卡片 + html 16px 全整数标尺）──
+ * 物理空间语义面：canvas（macOS 原生毛玻璃薄纱 / Win·Linux 中性实底）/ control（克制毛玻璃控件）/ card（高清晰悬浮主卡片）/ well（轻内凹输入槽）。
+ * 默认深色中性毛玻璃，.theme-light 切换浅色中性毛玻璃；10 色身份色板仍经 :root + .identity-* 注入。
+ */
+@theme {
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Segoe UI Variable Text', 'Segoe UI',
+    'Microsoft YaHei UI', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif;
+  --font-mono: 'SF Mono', ui-monospace, 'Cascadia Mono', Menlo, Consolas, monospace;
+
+  /* 全整数桌面字号阶梯（硬下限 12px，配合 html 16px 根字号消除 rem 缩水与倒挂） */
+  --text-2xs: 12px;
+  --text-2xs--line-height: 16px;
+  --text-xs: 13px;
+  --text-xs--line-height: 18px;
+  --text-sm: 14px;
+  --text-sm--line-height: 20px;
+  --text-base: 16px;
+  --text-base--line-height: 24px;
+  --text-lg: 18px;
+  --text-lg--line-height: 26px;
+  --text-xl: 20px;
+  --text-xl--line-height: 28px;
+
+  /* 4 档圆角（主卡片 12 / 输入壳与浮层 10 / 列表与按钮 8 / 微型控件 6） */
+  --radius-card: 12px;
+  --radius-well: 10px;
+  --radius-item: 8px;
+  --radius-sm: 6px;
+
+  /* 深色 Mac 熏黑液态玻璃色板（默认） */
+  --color-canvas: #12141a;
+  --color-control: rgba(255, 255, 255, 0.055);
+  --color-control-hover: rgba(255, 255, 255, 0.1);
+  --color-control-active: rgba(255, 255, 255, 0.145);
+  --color-card: #1c1f26;
+  --color-settings-canvas: #161920;
+  --color-settings-card: #20242d;
+  --color-well: #15181f;
+  --color-well-hover: #1a1e27;
+  /* 镜像覆盖层等需要比 canvas 更深的暗底（取代字面量色值）。 */
+  --color-surface-deep: #090b0f;
+  --color-border-subtle: rgba(255, 255, 255, 0.09);
+  --color-border-strong: rgba(255, 255, 255, 0.16);
+  --color-text-primary: #f2f4f8;
+  --color-text-secondary: #adb5c4;
+  --color-text-muted: #8791a4;
+  --color-accent: #5b9bff;
+  --color-danger: #ff6b81;
+  --color-warning: #f5b74f;
+  --color-warning-ink: #f5b74f;
+  --color-success: #4fd18b;
+}
+
+/* 10 色身份色板、液态玻璃光学变量与浮层阴影挂在 :root，防止被 Tailwind v4 按静态类名摇树剔除 */
+:root {
+  color-scheme: dark;
+  accent-color: var(--color-accent);
+  interpolate-size: allow-keywords;
+
+  --color-id-crimson: #f2556b;
+  --color-id-tangerine: #ff8a3d;
+  --color-id-amber: #f2c14e;
+  --color-id-lime: #9bd94f;
+  --color-id-jade: #38c98d;
+  --color-id-teal: #2fc4c9;
+  --color-id-azure: #4aa8ff;
+  --color-id-indigo: #7b7bff;
+  --color-id-violet: #b06bff;
+  --color-id-magenta: #f062c8;
+
+  /* 侧栏与顶栏展开/收起动效标尺（主卡片与顶栏严格同拍） */
+  --sidebar-duration: 220ms;
+  --sidebar-ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* macOS 原生毛玻璃中性纱层（默认低透 64% 纱层）与克制边缘（跨视图浮层走高不透明纯色磨砂底，去渐变） */
+  --vibrancy-veil: 64%;
+  --glass-blur: blur(12px) saturate(120%);
+  --glass-surface: rgba(34, 39, 50, 0.72);
+  --glass-surface-hover: rgba(255, 255, 255, 0.085);
+  --glass-rim: inset 0 0.5px 0 rgba(255, 255, 255, 0.14), inset 0 0 0 0.5px rgba(255, 255, 255, 0.06);
+  --glass-rim-subtle: inset 0 0.5px 0 rgba(255, 255, 255, 0.08);
+  --overlay-surface: rgba(28, 32, 41, 0.96);
+
+  --shadow-card: 0 10px 28px rgba(0, 0, 0, 0.44), 0 2px 8px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --shadow-settings-card:
+    0 1px 2px rgba(0, 0, 0, 0.24), 0 4px 14px rgba(0, 0, 0, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.045);
+  --shadow-glass-item: 0 4px 12px rgba(0, 0, 0, 0.28), 0 1px 2px rgba(0, 0, 0, 0.2);
+  --shadow-well-inset: inset 0 1px 2px rgba(0, 0, 0, 0.34), 0 1px 0 rgba(255, 255, 255, 0.04);
+  --shadow-btn: 0 1px 2px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --overlay-backdrop-bg: rgba(7, 9, 14, 0.52);
+  --shadow-popover: 0 10px 28px rgba(0, 0, 0, 0.46), 0 2px 8px rgba(0, 0, 0, 0.3);
+  --shadow-floating: 0 14px 36px rgba(0, 0, 0, 0.52), 0 3px 10px rgba(0, 0, 0, 0.32);
+  --shadow-modal: 0 22px 52px rgba(0, 0, 0, 0.6), 0 6px 16px rgba(0, 0, 0, 0.36);
+
+  /* 标准滚动条色值（WCAG 1.4.11 非文本对比度 ≥ 3:1） */
+  --scrollbar-thumb: color-mix(in oklab, var(--color-text-muted) 75%, var(--color-card));
+  --scrollbar-track: transparent;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+:root:has(.theme-light) {
+  color-scheme: light;
+}
+
+/* 浅色 Mac 冰川液态玻璃主题（柔光银蓝玻璃底托起晶莹白卡，与浅底电商后台无缝融合） */
+.theme-light {
+  color-scheme: light;
+  accent-color: var(--color-accent);
+
+  --color-canvas: #e6ebf2;
+  --color-control: rgba(255, 255, 255, 0.52);
+  --color-control-hover: rgba(255, 255, 255, 0.78);
+  --color-control-active: rgba(255, 255, 255, 0.92);
+  --color-card: #ffffff;
+  --color-settings-canvas: #f4f6fa;
+  --color-settings-card: #ffffff;
+  --color-well: #edf1f7;
+  --color-well-hover: #e4eaf3;
+  --color-surface-deep: #12141a;
+  --color-border-subtle: rgba(15, 23, 42, 0.09);
+  --color-border-strong: rgba(15, 23, 42, 0.16);
+  --color-text-primary: #161922;
+  --color-text-secondary: #434c5d;
+  --color-text-muted: #5f687a;
+  --color-accent: #007aff;
+  --color-danger: #e5484d;
+  --color-warning: #e9a23b;
+  --color-warning-ink: #b45309;
+  --color-success: #16a34a;
+
+  --vibrancy-veil: 66%;
+  --glass-surface: rgba(255, 255, 255, 0.78);
+  --glass-surface-hover: rgba(255, 255, 255, 0.56);
+  --glass-rim: inset 0 0.5px 0 rgba(255, 255, 255, 0.9), inset 0 0 0 0.5px rgba(255, 255, 255, 0.5);
+  --glass-rim-subtle: inset 0 0.5px 0 rgba(255, 255, 255, 0.7);
+  --overlay-surface: rgba(250, 251, 254, 0.96);
+
+  --shadow-card:
+    0 8px 24px rgba(15, 23, 42, 0.08), 0 1px 4px rgba(15, 23, 42, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.92);
+  --shadow-settings-card: 0 1px 2px rgba(15, 23, 42, 0.035), 0 4px 12px rgba(15, 23, 42, 0.025);
+  --shadow-glass-item: 0 3px 10px rgba(15, 23, 42, 0.08), 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-well-inset: inset 0 1px 2px rgba(15, 23, 42, 0.06), 0 1px 0 rgba(255, 255, 255, 0.85);
+  --shadow-btn: 0 1px 2px rgba(15, 23, 42, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --overlay-backdrop-bg: rgba(15, 23, 42, 0.22);
+  --shadow-popover: 0 8px 24px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.06);
+  --shadow-floating: 0 12px 32px rgba(15, 23, 42, 0.14), 0 2px 8px rgba(15, 23, 42, 0.07);
+  --shadow-modal: 0 20px 48px rgba(15, 23, 42, 0.18), 0 4px 12px rgba(15, 23, 42, 0.08);
+
+  --scrollbar-thumb: color-mix(in oklab, var(--color-text-muted) 76%, var(--color-card));
+  --scrollbar-track: transparent;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+@media (prefers-contrast: more) {
+  :root,
+  .theme-light {
+    --scrollbar-thumb: var(--color-text-secondary);
+  }
+}

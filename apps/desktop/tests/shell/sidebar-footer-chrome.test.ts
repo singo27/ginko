@@ -19,6 +19,12 @@ function readShell(relativePath: string): string {
   return readFileSync(join(shellDir, relativePath), 'utf8')
 }
 
+function readShellCss(): string {
+  return readShell('styles.css').replace(/@import\s+['"](\.\/styles\/[^'"]+)['"]\s*;/g, (_match, rel: string) =>
+    readShell(rel),
+  )
+}
+
 describe('侧栏底栏与去品牌顶栏（0055 / 0056）', () => {
   it('Sidebar 展开 208px / 收齐 52px，底栏为胶囊设置钮 + 正圆折叠钮，无 data-button', () => {
     const source = readShell('components/layout/Sidebar.vue')
@@ -141,7 +147,7 @@ describe('侧栏底栏与去品牌顶栏（0055 / 0056）', () => {
   it('侧栏采用固定轨原地交叉编排、连续变形底栏与 1:1 视口快照桥接，支持减弱动态效果', () => {
     const sidebar = readShell('components/layout/Sidebar.vue')
     const viewport = readShell('components/browser/PageViewport.vue')
-    const styles = readShell('styles.css')
+    const styles = readShellCss()
     // 禁用 v-if="ui.sidebarCollapsed" 整块硬切 DOM，改固定轨双层原地交叉
     expect(sidebar).not.toContain('v-if="ui.sidebarCollapsed"')
     expect(sidebar).toContain('overflow-hidden')

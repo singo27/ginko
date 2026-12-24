@@ -32,19 +32,37 @@
         data-testid="main-card"
         class="shell-main-card flex min-w-0 flex-1 flex-col overflow-hidden rounded-[12px] border border-border-subtle bg-card"
       >
-        <KeepAlive>
-          <PackageWorkspace v-if="ui.rightView === 'package' && activePackage !== null" />
-        </KeepAlive>
-        <SettingsWorkspace v-if="ui.rightView === 'settings'" />
-        <BrowserWorkspace v-else-if="ui.rightView !== 'package' || activePackage === null" />
+        <ErrorBoundaryFallback
+          v-if="workspaceError !== null"
+          title="工作区视图渲染异常"
+          :message="workspaceError"
+          primary-label="重试"
+          :secondary-label="ui.rightView !== 'session' ? '返回浏览' : ''"
+          @retry="retryWorkspace"
+          @secondary="resetToSessionView"
+        />
+        <template v-else>
+          <KeepAlive>
+            <PackageWorkspace
+              v-if="ui.rightView === 'package' && activePackage !== null"
+              :key="`pkg-${workspaceResetKey}`"
+            />
+          </KeepAlive>
+          <SettingsWorkspace v-if="ui.rightView === 'settings'" :key="`settings-${workspaceResetKey}`" />
+          <BrowserWorkspace
+            v-else-if="ui.rightView !== 'package' || activePackage === null"
+            :key="`browser-${workspaceResetKey}`"
+          />
+        </template>
       </div>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onErrorCaptured, ref, watch } from 'vue'
 import { normalizeShellTransparency } from '@ginko/contracts'
+import { getBridge } from './bridge'
 import { useInbox } from './composables/useInbox'
 import { useNavigation } from './composables/useNavigation'
 import { usePackages } from './composables/usePackages'
@@ -54,6 +72,7 @@ import { cn } from './cn'
 import { identityClass } from './identity'
 import { useShellStore } from './store'
 import BrowserWorkspace from './components/browser/BrowserWorkspace.vue'
+import ErrorBoundaryFallback from './components/layout/ErrorBoundaryFallback.vue'
 import Sidebar from './components/layout/Sidebar.vue'
 import TopBar from './components/layout/TopBar.vue'
 import PackageWorkspace from './components/package/PackageWorkspace.vue'
@@ -65,6 +84,9 @@ const activeSession = computed(() => store.activeSession)
 const platform = computed(() => store.platform)
 
 const rootEl = ref<HTMLElement | null>(null)
+const workspaceError = ref<string | null>(null)
+const workspaceResetKey = ref(0)
+
 const { controlsInset } = useWindowChrome(rootEl)
 const { activePackage } = usePackages()
 const { openFind } = useNavigation()
@@ -80,6 +102,49 @@ const rootClass = computed(() =>
       shellTransparency.value !== 'opaque' && ['shell-vibrancy', `shell-vibrancy-${shellTransparency.value}`],
     identityClass(activeSession.value?.color ?? 'crimson'),
   ),
+)
+
+function reportBoundaryError(event: string, error: unknown): void {
+  const message = error instanceof Error ? error.message : String(error)
+  const stack = error instanceof Error ? error.stack?.split('\n').slice(1, 4).join('\n') : undefined
+  try {
+    void getBridge()
+      .invoke('shell_reportError', {
+        level: 'error',
+        event,
+        message: message.slice(0, 500),
+        ...(stack !== undefined && stack !== '' ? { stack: stack.slice(0, 1_500) } : {}),
+      })
+      .catch(() => {})
+  } catch {
+    // 单测或桥未就绪时静默
+  }
+}
+
+onErrorCaptured((error, _instance, info) => {
+  reportBoundaryError(`vue-boundary-chrome-${String(info)}`, error)
+  workspaceError.value = (error instanceof Error ? error.message : String(error)).slice(0, 240)
+  return false
+})
+
+function retryWorkspace(): void {
+  workspaceError.value = null
+  workspaceResetKey.value += 1
+}
+
+function resetToSessionView(): void {
+  workspaceError.value = null
+  workspaceResetKey.value += 1
+  void store.selectSessionView()
+}
+
+watch(
+  () => [ui.value.rightView, ui.value.activePackageId] as const,
+  () => {
+    if (workspaceError.value !== null) {
+      workspaceError.value = null
+    }
+  },
 )
 
 function chromeOwnsKeyboard(): boolean {

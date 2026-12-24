@@ -1,0 +1,473 @@
+/* ── 文档根样式、窗口装饰、关键帧与通用组件原语 ───────────────────────────── */
+
+html {
+  font-size: 16px;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: var(--color-canvas);
+  color: var(--color-text-primary);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+body {
+  font-size: var(--text-sm);
+  line-height: 20px;
+}
+
+/* macOS 原生毛玻璃宿主：文档根节点必须透明，完整透出系统 NSVisualEffectView 磨砂质感 */
+:root:has(.shell-vibrancy),
+:root:has(.shell-vibrancy) body,
+:root:has(.shell-vibrancy) #app {
+  background: transparent;
+}
+
+/* Layer 4 / Layer 5 独立透明视图根节点：必须完全透明，保证底下 Layer 1 网页原尺寸实时透出 */
+html.shell-overlay-document,
+html.shell-overlay-document body,
+html.shell-overlay-document #app,
+html.shell-overlay-document .shell-root {
+  background: transparent;
+}
+
+input,
+textarea {
+  user-select: text;
+}
+
+/* macOS 隐藏标题栏时给红绿灯留出拖拽区；Win/Linux 无边框窗口复用同一套拖拽类 */
+.app-drag-region {
+  -webkit-app-region: drag;
+}
+.app-no-drag {
+  -webkit-app-region: no-drag;
+}
+
+/* ── 无边框窗口（Win/Linux）系统按钮安全区与顶边命中带（browser-shell §1.1）──
+ * 系统按钮由 Electron WCO 原生绘制在右上角；壳层只负责让出实测宽度（fallback 138px）。
+ * 顶边 4px 命中带为 no-drag：缩放交给系统 CSD 边界，避免把顶边当拖拽区吞掉 resize 手势。 */
+.window-controls-spacer {
+  flex-shrink: 0;
+  height: 100%;
+  -webkit-app-region: no-drag;
+}
+.window-titlebar-resizer {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 4px;
+  z-index: 60;
+  -webkit-app-region: no-drag;
+}
+
+/* 可滚面板边界隔离与标准滚动条渐进回退 */
+.overflow-y-auto,
+.overflow-auto,
+.overflow-x-auto {
+  overscroll-behavior: contain;
+}
+
+@supports not (scrollbar-color: auto) {
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 8px;
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--color-text-secondary);
+    background-clip: content-box;
+  }
+}
+
+@keyframes shell-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* 待确认授权角标克制慢呼吸环：数字本体常亮不闪烁，仅外缘细环每 2.6s 轻扩散一次。 */
+@keyframes shell-badge-breath {
+  0% {
+    transform: scale(1);
+    opacity: 0.55;
+  }
+  65% {
+    transform: scale(1.8);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.8);
+    opacity: 0;
+  }
+}
+
+/* ── 壳层基础组件类（`docs/specs/0002` §1.7、`decisions/0056`）──────────────── */
+@layer components {
+  /* 键盘可达性：可聚焦控件的统一焦点环（鼠标点击不显示，避免日常噪音）。 */
+  .shell-btn:focus-visible,
+  .shell-btn-primary:focus-visible,
+  .shell-btn-danger:focus-visible,
+  .shell-btn-ghost:focus-visible,
+  .shell-nav-btn:focus-visible,
+  .shell-field:focus-visible,
+  .shell-tab:focus-visible,
+  .shell-menu-item:focus-visible,
+  .shell-settings-pill:focus-visible,
+  .shell-collapse-btn:focus-visible,
+  .shell-session-action-btn:focus-visible,
+  .shell-notice-close:focus-visible,
+  .shell-notice-more:focus-visible {
+    outline: 2px solid color-mix(in oklab, var(--color-accent) 65%, transparent);
+    outline-offset: 1px;
+  }
+
+  /* 根容器：身份色默认值（具体 token 由下方 .identity-* 类覆盖）。 */
+  .shell-root {
+    --identity-color: var(--color-id-crimson);
+  }
+
+  /* 主壳层画布：去渐变设计——Win/Linux 与「不透明」档走纯净中性实底，macOS 毛玻璃按档位叠中性纱层透出原生材质。 */
+  html:not(.shell-overlay-document) .shell-root {
+    background-color: var(--color-canvas);
+  }
+  html:not(.shell-overlay-document) .shell-root.shell-vibrancy {
+    --glass-surface: rgba(255, 255, 255, 0.13);
+    --glass-surface-hover: rgba(255, 255, 255, 0.075);
+    background-color: color-mix(in oklab, var(--color-canvas) var(--vibrancy-veil), transparent);
+  }
+  html:not(.shell-overlay-document) .shell-root.shell-vibrancy.shell-vibrancy-medium {
+    --vibrancy-veil: 38%;
+  }
+  html:not(.shell-overlay-document) .shell-root.shell-vibrancy.shell-vibrancy-high {
+    --vibrancy-veil: 12%;
+  }
+  html:not(.shell-overlay-document) .shell-root.shell-vibrancy.theme-light {
+    --color-control: rgba(255, 255, 255, 0.42);
+    --color-control-hover: rgba(255, 255, 255, 0.62);
+    --glass-surface: rgba(255, 255, 255, 0.68);
+    --glass-surface-hover: rgba(255, 255, 255, 0.48);
+  }
+  html:not(.shell-overlay-document) .shell-root.shell-vibrancy.theme-light.shell-vibrancy-medium {
+    --vibrancy-veil: 38%;
+  }
+  html:not(.shell-overlay-document) .shell-root.shell-vibrancy.theme-light.shell-vibrancy-high {
+    --vibrancy-veil: 10%;
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    html:not(.shell-overlay-document) .shell-root.shell-vibrancy {
+      background-color: var(--color-canvas);
+    }
+  }
+
+  /* 右侧唯一悬浮主卡片：Mac 式高清晰实色面板 + 柔和悬浮影 + 顶部折射高光 */
+  .shell-main-card {
+    box-shadow: var(--shadow-card);
+  }
+
+  /* 10 色身份色：只切换 `--identity-color`，色值唯一出处是 tokens.css :root 色板。 */
+  .identity-crimson {
+    --identity-color: var(--color-id-crimson);
+  }
+  .identity-tangerine {
+    --identity-color: var(--color-id-tangerine);
+  }
+  .identity-amber {
+    --identity-color: var(--color-id-amber);
+  }
+  .identity-lime {
+    --identity-color: var(--color-id-lime);
+  }
+  .identity-jade {
+    --identity-color: var(--color-id-jade);
+  }
+  .identity-teal {
+    --identity-color: var(--color-id-teal);
+  }
+  .identity-azure {
+    --identity-color: var(--color-id-azure);
+  }
+  .identity-indigo {
+    --identity-color: var(--color-id-indigo);
+  }
+  .identity-violet {
+    --identity-color: var(--color-id-violet);
+  }
+  .identity-magenta {
+    --identity-color: var(--color-id-magenta);
+  }
+
+  .shell-color-swatch {
+    border-color: transparent;
+    background: var(--identity-color);
+  }
+  .shell-color-swatch.active {
+    border-color: var(--color-text-primary);
+  }
+
+  /* 平台徽标纯色底（`0064` 语义色板闭集，零任意 CSS 注入）。 */
+  .shell-package-badge,
+  .shell-package-badge-slate,
+  .shell-package-badge-orange,
+  .shell-package-badge-rose,
+  .shell-package-badge-indigo,
+  .shell-package-badge-emerald,
+  .shell-package-badge-amber,
+  .shell-package-badge-sky,
+  .shell-package-badge-violet {
+    color: #ffffff;
+  }
+  .shell-package-badge-slate {
+    background: #232738;
+    border: 1px solid #3a4158;
+  }
+  .shell-package-badge-orange {
+    background: #d95b16;
+  }
+  .shell-package-badge-rose {
+    background: #c92a42;
+  }
+  .shell-package-badge-indigo {
+    background: #4353d6;
+  }
+  .shell-package-badge-emerald {
+    background: #15803d;
+  }
+  .shell-package-badge-amber {
+    background: #b45309;
+  }
+  .shell-package-badge-sky {
+    background: #0369a1;
+  }
+  .shell-package-badge-violet {
+    background: #6d28d9;
+  }
+
+  /* 地址栏与通用 28×28 微型图标按钮 */
+  .shell-nav-btn {
+    width: 28px;
+    height: 28px;
+    border-radius: var(--radius-sm);
+    font-size: var(--text-xs);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--color-text-secondary);
+    transition:
+      background-color 120ms ease,
+      color 120ms ease;
+  }
+  .shell-nav-btn:hover:not(:disabled) {
+    background: var(--color-well);
+    color: var(--color-text-primary);
+  }
+  .shell-nav-btn.active {
+    background: var(--color-well);
+    color: var(--color-text-primary);
+  }
+  .shell-nav-btn:disabled {
+    opacity: 0.35;
+    cursor: default;
+  }
+
+  /* 文本域按内容自动纵高伸缩（固定水平宽度防抖动，保留垂直拖拽调节可达性） */
+  .shell-textarea-autogrow {
+    field-sizing: content;
+    height: auto;
+    width: 100%;
+    min-block-size: 4rem;
+    max-block-size: 10rem;
+    resize: vertical;
+  }
+
+  /* 长列表离屏延迟渲染：仅跳过首屏（前 19 项）之后的离屏行布局与绘制，并用 auto 记忆实测行高 */
+  .shell-deferred-row:nth-child(n + 20) {
+    content-visibility: auto;
+    contain-intrinsic-size: auto none auto 38px;
+  }
+
+  .shell-field-label {
+    display: block;
+    margin-bottom: 4px;
+    font-size: var(--text-2xs);
+    color: var(--color-text-muted);
+  }
+
+  .shell-field {
+    width: 100%;
+    height: 34px;
+    margin-bottom: 12px;
+    border-radius: var(--radius-item);
+    border: 1px solid var(--color-border-subtle);
+    background: var(--color-well);
+    padding: 0 10px;
+    font-size: var(--text-sm);
+    color: var(--color-text-primary);
+    outline: none;
+    transition:
+      border-color 120ms ease,
+      background-color 120ms ease,
+      box-shadow 120ms ease;
+  }
+  .shell-field::placeholder {
+    color: var(--color-text-muted);
+  }
+  .shell-field:focus {
+    background: var(--color-card);
+    border-color: var(--color-accent);
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-accent) 16%, transparent);
+  }
+  .shell-settings-card .shell-field {
+    background: var(--color-card);
+    border-color: color-mix(in oklab, var(--color-border-strong) 82%, transparent);
+    box-shadow: var(--shadow-btn);
+  }
+  .shell-settings-card .shell-field:hover:not(:focus):not(:disabled) {
+    border-color: var(--color-border-strong);
+  }
+
+  .shell-btn,
+  .shell-btn-primary,
+  .shell-btn-danger {
+    height: 32px;
+    padding: 0 12px;
+    border-radius: var(--radius-item);
+    font-size: var(--text-xs);
+    font-weight: 500;
+    border: 1px solid var(--color-border-subtle);
+    background: var(--color-card);
+    color: var(--color-text-primary);
+    box-shadow: var(--shadow-btn);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    transition:
+      background-color 120ms ease,
+      border-color 120ms ease,
+      box-shadow 120ms ease,
+      filter 120ms ease;
+  }
+  .shell-btn:hover:not(:disabled) {
+    background: var(--color-well);
+    border-color: var(--color-border-strong);
+  }
+  .shell-btn-primary {
+    background: var(--color-accent);
+    border-color: color-mix(in oklab, var(--color-accent) 85%, #ffffff);
+    box-shadow:
+      0 1px 2px color-mix(in oklab, var(--color-accent) 24%, transparent),
+      inset 0 1px 0 rgba(255, 255, 255, 0.22);
+    color: #ffffff;
+  }
+  .shell-btn-primary:hover:not(:disabled) {
+    filter: brightness(0.95);
+  }
+  .shell-btn-danger {
+    color: var(--color-danger);
+    border-color: color-mix(in oklab, var(--color-danger) 28%, var(--color-border-subtle));
+    background: var(--color-card);
+    box-shadow: var(--shadow-btn);
+  }
+  .shell-btn-danger:hover:not(:disabled) {
+    background: color-mix(in oklab, var(--color-danger) 10%, var(--color-card));
+    border-color: color-mix(in oklab, var(--color-danger) 48%, transparent);
+  }
+  .shell-btn:disabled,
+  .shell-btn-primary:disabled,
+  .shell-btn-danger:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+
+  .shell-btn-ghost {
+    height: 30px;
+    padding: 0 9px;
+    border-radius: var(--radius-item);
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--color-text-secondary);
+    font-size: var(--text-xs);
+    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    transition:
+      background-color 120ms ease,
+      color 120ms ease;
+  }
+  .shell-btn-ghost:hover:not(:disabled) {
+    background: var(--color-well);
+    color: var(--color-text-primary);
+  }
+  .shell-btn-ghost:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+
+  /* 下载进度条（原生 <progress>，避免组件内联 :style 宽度；0039 三单位域无涉）。 */
+  .shell-progress {
+    display: block;
+    width: 100%;
+    height: 4px;
+    border: 0;
+    border-radius: 999px;
+    overflow: hidden;
+    appearance: none;
+    background: var(--color-well);
+  }
+  .shell-progress::-webkit-progress-bar {
+    background: var(--color-well);
+  }
+  .shell-progress::-webkit-progress-value {
+    background: var(--color-accent);
+    transition: width 0.15s linear;
+  }
+
+  .shell-kbd {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 20px;
+    padding: 0 6px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--color-border-subtle);
+    background: var(--color-well);
+    font-family: var(--font-mono);
+    font-size: var(--text-2xs);
+    color: var(--color-text-muted);
+  }
+
+  /* Windows 高对比度（Forced Colors Mode）：阴影与毛玻璃失效时以系统关键字边框保底边界与激活态 */
+  @media (forced-colors: active) {
+    .shell-main-card,
+    .shell-modal,
+    .shell-popover-card,
+    .shell-floating-find,
+    .shell-floating-panel {
+      border: 1px solid CanvasText;
+    }
+    .shell-tab.active,
+    .shell-session-row.active,
+    .shell-platform-row.active {
+      border: 1px solid Highlight;
+    }
+    .shell-identity-dot,
+    .shell-color-swatch {
+      forced-color-adjust: none;
+    }
+  }
+}
