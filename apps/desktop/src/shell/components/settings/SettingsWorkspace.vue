@@ -39,24 +39,31 @@
           class="hidden text-2xs text-text-muted md:inline"
           data-testid="bookmarks-global-hint"
         >
-          全局书签跨身份共享
+          支持全局共享 + 当前身份隔离
         </span>
         <span
           v-else-if="ui.settingsSection === 'passwords'"
           class="hidden text-2xs text-text-muted md:inline"
           data-testid="passwords-global-hint"
         >
-          全局密码跨身份共享
+          支持全局共享 + 当前身份隔离
         </span>
         <span
-          v-if="currentMeta.scope === 'identity' && activeSession !== null"
+          v-if="(currentMeta.scope === 'identity' || currentMeta.scope === 'dual') && activeSession !== null"
+          data-testid="settings-scope-badge"
           :class="
             cn('shell-scope-badge shell-scope-badge-identity hidden sm:inline-flex', identityClass(activeSession.color))
           "
-          title="当前分栏仅作用于此身份"
+          :title="
+            currentMeta.scope === 'dual'
+              ? '当前分栏同时管理全局（跨身份共享）与当前身份专属数据'
+              : '当前分栏仅作用于此身份'
+          "
         >
           <span :class="cn('shell-identity-dot h-2 w-2 rounded-full', identityClass(activeSession.color))" />
-          <span class="max-w-[140px] truncate">{{ activeSession.name }}</span>
+          <span class="max-w-[180px] truncate">
+            {{ currentMeta.scope === 'dual' ? `全局 + ${activeSession.name}` : activeSession.name }}
+          </span>
         </span>
         <InboxCapsule />
       </div>
@@ -370,8 +377,8 @@ type SectionMeta = {
   testId: string
   label: string
   wide: boolean
-  /** 仅当整页操作绑定当前活跃身份时，页头右侧显示身份作用域胶囊。 */
-  scope: 'global' | 'identity'
+  /** 分栏作用域：global 全应用、identity 仅当前身份、dual 支持全局共享 + 当前身份隔离。 */
+  scope: 'global' | 'identity' | 'dual'
   /** 全宽无页头分栏（个人数据三栏）：内容区自己滚动，工具栏由面板承担。 */
   fullBleed?: boolean
 }
@@ -423,7 +430,7 @@ const SECTION_META: Record<SettingsSection, SectionMeta> = {
     testId: 'settings-tab-bookmarks',
     label: '书签管理器',
     wide: false,
-    scope: 'identity',
+    scope: 'dual',
     fullBleed: true,
   },
   passwords: {
@@ -431,7 +438,7 @@ const SECTION_META: Record<SettingsSection, SectionMeta> = {
     testId: 'settings-tab-passwords',
     label: '密码',
     wide: false,
-    scope: 'identity',
+    scope: 'dual',
     fullBleed: true,
   },
   downloads: {
@@ -549,7 +556,7 @@ const navGroups = computed(() => [
     items: [toNavItem('identities'), toNavItem('appearance'), toNavItem('migration')],
   },
   {
-    title: '当前身份数据',
+    title: '个人数据',
     separated: true,
     items: [toNavItem('history'), toNavItem('bookmarks'), toNavItem('passwords'), toNavItem('downloads')],
   },

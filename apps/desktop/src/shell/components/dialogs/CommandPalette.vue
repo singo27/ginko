@@ -5,7 +5,7 @@
       <div class="shell-modal-title">
         <div class="flex items-center gap-2">
           <span>快速跳转 · 切换身份</span>
-          <span class="shell-kbd">⌘K</span>
+          <span class="shell-kbd" data-testid="command-palette-shortcut">{{ shortcutLabel }}</span>
         </div>
         <button type="button" class="shell-nav-btn" title="关闭（Esc）" aria-label="关闭命令面板" @click="closePalette">
           ×
@@ -190,14 +190,18 @@
 </template>
 
 <script setup lang="ts">
-import { nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import type { SurfaceSpec } from '@ginko/contracts'
 import { cn } from '../../cn'
 import { useCommandPalette } from '../../composables/useCommandPalette'
 import { healthClass, healthLabel, identityClass } from '../../identity'
+import { useShellStore } from '../../store'
 import SiteFavicon from '../browser/SiteFavicon.vue'
 
 defineProps<{ surface?: SurfaceSpec }>()
+
+const store = useShellStore()
+const shortcutLabel = computed(() => (store.platform === 'macos' ? '⌘K' : 'Ctrl+K'))
 
 const filterInput = ref<HTMLInputElement | null>(null)
 const {

@@ -26,6 +26,15 @@ urlHintEl.textContent = `源：${registryBase}/catalog.json`
 let catalog = null
 let activeCategory = 'all'
 let searchTerm = ''
+let lastModalTrigger = null
+
+modalEl.setAttribute('role', 'dialog')
+modalEl.setAttribute('aria-modal', 'true')
+modalEl.setAttribute('aria-labelledby', 'modal-name')
+modalEl.setAttribute('aria-hidden', 'true')
+
+const MODAL_FOCUSABLE_SELECTOR =
+  'button:not([disabled]), a[href]:not([aria-disabled="true"]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
 function deepLinkFor(id, version) {
   const q = new URLSearchParams({ id, ...(version ? { version } : {}) })
@@ -38,6 +47,7 @@ function escapeHtml(text) {
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;')
 }
 
 function showBanner(message) {
@@ -107,12 +117,29 @@ function renderGrid() {
   for (const btn of gridEl.querySelectorAll('[data-detail]')) {
     btn.addEventListener('click', () => {
       const pkg = catalog.packages.find((item) => item.id === btn.dataset.detail)
-      if (pkg) openDetail(pkg)
+      if (pkg) openDetail(pkg, btn)
     })
   }
 }
 
-function openDetail(pkg) {
+function closeDetail() {
+  if (modalEl.classList.contains('hidden')) return
+  modalEl.classList.add('hidden')
+  modalEl.setAttribute('aria-hidden', 'true')
+  const trigger = lastModalTrigger
+  lastModalTrigger = null
+  if (trigger && trigger.isConnected) {
+    trigger.focus()
+  }
+}
+
+function openDetail(pkg, triggerEl) {
+  lastModalTrigger =
+    triggerEl instanceof HTMLElement
+      ? triggerEl
+      : document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null
   const isComingSoon = pkg.display.comingSoon === true
   const latestVer = pkg.versions.find((v) => v.version === pkg.latest) || pkg.versions[0]
   modalBadgeEl.className = `badge accent-${pkg.display.accent}`
@@ -164,11 +191,42 @@ function openDetail(pkg) {
     <div class="mono muted small">dirSha256: ${escapeHtml(latestVer?.dirSha256 || '')}</div>
   `
   modalEl.classList.remove('hidden')
+  modalEl.setAttribute('aria-hidden', 'false')
+  modalCloseEl.focus()
 }
 
-modalCloseEl.addEventListener('click', () => modalEl.classList.add('hidden'))
+modalCloseEl.addEventListener('click', closeDetail)
 modalEl.addEventListener('click', (event) => {
-  if (event.target === modalEl) modalEl.classList.add('hidden')
+  if (event.target === modalEl) closeDetail()
+})
+document.addEventListener('keydown', (event) => {
+  if (modalEl.classList.contains('hidden')) return
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    closeDetail()
+    return
+  }
+  if (event.key === 'Tab') {
+    const focusables = Array.from(modalEl.querySelectorAll(MODAL_FOCUSABLE_SELECTOR)).filter(
+      (el) => el instanceof HTMLElement && el.offsetParent !== null,
+    )
+    if (focusables.length === 0) {
+      event.preventDefault()
+      return
+    }
+    const first = focusables[0]
+    const last = focusables[focusables.length - 1]
+    const active = document.activeElement
+    if (event.shiftKey) {
+      if (active === first || !modalEl.contains(active)) {
+        event.preventDefault()
+        last.focus()
+      }
+    } else if (active === last || !modalEl.contains(active)) {
+      event.preventDefault()
+      first.focus()
+    }
+  }
 })
 
 searchEl.addEventListener('input', () => {
