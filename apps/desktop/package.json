@@ -1,7 +1,7 @@
 {
   "name": "@ginko/desktop",
   "private": true,
-  "version": "0.4.3",
+  "version": "0.5.0",
   "license": "MPL-2.0",
   "description": "Ginko 桌面应用：Electron main、壳层、适配层、MCP 薄桥与端到端自测。",
   "type": "module",
