@@ -17,11 +17,12 @@ export async function runBrowserSessionsTabsSuite(ctx: Phase1SelfTestContext): P
       return state.window.tabs.some((tab) => tab.title.includes(FIXTURE_HOME_TITLE) && tab.url.startsWith(fixture.url))
     })
     assert(loaded, '标签标题 / URL 未在超时内更新为夹具首页')
-    const addressValue = await exec(`document.querySelector('[data-testid="address-input"]')?.value ?? ''`)
-    assert(
-      typeof addressValue === 'string' && addressValue.startsWith(fixture.url),
-      `地址栏未回填最终 URL：${String(addressValue)}`,
-    )
+    let addressValue: unknown = ''
+    const addressSynced = await waitFor(async () => {
+      addressValue = await exec(`document.querySelector('[data-testid="address-input"]')?.value ?? ''`)
+      return typeof addressValue === 'string' && addressValue.startsWith(fixture.url)
+    }, 5_000)
+    assert(addressSynced, `地址栏未回填最终 URL：${String(addressValue)}`)
   })
 
   // 4.1 主页（偏好解析 + 主页按钮能力；清空后回内置起始页）
