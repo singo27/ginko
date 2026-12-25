@@ -2,7 +2,7 @@
 
 > **定位**：`docs/` 唯一地图与任务节级路由。**不管**：规则（`governance.md`）、契约（`design/`）、决策（`decisions/`）、进度（`state/status.md`）。**下游**：`check:docs`、`docs:report`。
 
-读法：§3 路由（契约+代码）→ 目标 §0 → `§`；查符号/插件/事件明细见 `docs/code-map.md`。
+读法：§3 路由 → 目标 §0 → `§`；符号/插件/事件见 `docs/code-map.md`。
 
 ## 1. 全仓文档地图
 
@@ -11,14 +11,15 @@
 | 路径 | 职责 |
 | --- | --- |
 | `docs/overview.md` | 全局一页纸（九条稳定事实） |
-| `docs/code-map.md` | 自动生成代码地图（包/16+1 插件/50 工具/事件） |
+| `docs/code-map.md` | 自动代码地图（包/16+1 插件/50 工具/事件） |
 | `docs/governance.md` | L0–L3 治理、生命周期与门禁矩阵 |
 | `docs/product/product-design.md` | 定位、七原则、里程碑、验收 S1–S17、非目标 N1–N9 |
 | `docs/product/glossary.md` | UI/内部术语权威与禁用混称 |
-| `docs/specs/README.md` | 施工规格规则（`specs/` 共 2 篇，含 1 篇在建） |
-| `docs/specs/0032-mcp-activation-and-skills.md` | MCP 冷启动激活、工具面净化与协议化 Skill 体系规格 |
-| `docs/state/status.md` | 活进度、路线图、门禁数字、缺口、P1–P5 与待测 V |
-| `docs/decisions/README.md` | 决策总索引与 5 篇主题合集入口 |
+| `docs/specs/README.md` | 施工规格（`specs/` 共 3 篇，2 在建） |
+| `docs/specs/0032-mcp-activation-and-skills.md` | MCP 冷启动、工具面净化与协议化 Skill |
+| `docs/specs/0033-multi-feed-store-and-peer-companion.md` | 多源商店、`author/private` 橱窗与 `peerAccess`（待开工） |
+| `docs/state/status.md` | 活进度、路线图、门禁数字、缺口、P1–P5、待测 V |
+| `docs/decisions/README.md` | 决策总索引与 5 篇主题合集 |
 | `docs/research/README.md` | 外部研究提炼索引 |
 | `docs/archive/README.md` | 已退役底座规格台账 |
 
@@ -34,17 +35,17 @@
 | `docs/design/host-composition.md` | A1–A6、Bedrock、16+1 插件、Seam、`ginko:*`、168 归属 |
 | `docs/design/01-browser/session-model.md` | 会话、分区/墓碑、健康机、并发锁与常量 §5.2 |
 | `docs/design/01-browser/tab-model.md` | 三类标签、借出收回、保活/`watch`、OSR、原生 UI |
-| `docs/design/01-browser/browser-shell.md` | 壳层骨架、锁定尺寸、视觉护栏、浏览、防错号、配对与路由 |
-| `docs/design/01-browser/window-and-surface.md` | 窗口/计划器/浮层/决定/通知/焦点/三渲染器与 W·S·R |
+| `docs/design/01-browser/browser-shell.md` | 壳层骨架、视觉护栏、浏览、防错号、配对、路由 |
+| `docs/design/01-browser/window-and-surface.md` | 窗口/浮层/决定/通知/焦点/三渲染器与 W·S·R |
 | `docs/design/02-control/control-plane.md` | 对等、七档、Grant 与三表、卡、写闸门、审计、脱敏与 §9 |
 | `docs/design/02-control/mcp-protocol.md` | HTTP/薄桥/CLI、50 工具 §3.1、动态网关、Tasks、错误码 |
 | `docs/design/02-control/security.md` | 威胁模型、不承诺边界与安全不变量 S1–S8 |
-| `docs/design/03-packages/packages.md` | 插件与声明模型、商店验签、脚本运行时边界、白名单与组件图 |
-| `docs/design/03-packages/companion-rpa.md` | 伴生托管、只读三原语、会话锁与动态 `<pkg>_*` 网关 |
+| `docs/design/03-packages/packages.md` | 插件与声明、商店验签、脚本边界、白名单、组件图 |
+| `docs/design/03-packages/companion-rpa.md` | 伴生托管、三原语、会话锁、动态 `<pkg>_*` 网关 |
 
 ## 2. 新增或修订
 
-定层（`../AGENTS.md` §1）→ 元信息+状态+§0 → 登记本页 → `check:docs`（改源码跑 `docs:code-map`，动能力/宿主加 `check:caps`/`check:host`）。
+定层（`../AGENTS.md` §1）→ 元信息+状态+§0 → 登记本页 → `check:docs`（源码/能力/宿主另跑 `docs:code-map`/`check:caps`/`check:host`）。
 
 ## 3. 任务路由
 
