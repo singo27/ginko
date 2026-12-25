@@ -1,5 +1,5 @@
 /**
- * 插件商店底层辅助：网络超时请求、发行元信息验签、目录缓存、错误映射与旧版剪枝（`0064`）。
+ * 插件商店底层辅助：发行元信息验签、多源目录缓存、错误映射与旧版剪枝（`0064`、`0033`）。
  */
 import { randomBytes } from 'node:crypto'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
@@ -9,13 +9,24 @@ import {
   compareSemver,
   isAppVersionCompatible,
   isValidPackageId,
+  OFFICIAL_PUBLIC_FEED_ID,
   PACKAGE_SEMVER_PATTERN,
+  type PackageFeedTrustMode,
   type StoreCatalog,
   type StorePackageEntry,
   type StoreVersionEntry,
 } from '@ginko/contracts'
 import { PackageArchiveError } from './archive'
 import { CatalogValidationError, parseStoreCatalog } from './catalog-validation'
+import {
+  fetchWithTimeout,
+  MAX_STORE_REDIRECTS,
+  type StoreFetchFn,
+  type StoreFetchInit,
+  type StoreFetchOptions,
+  type StoreFetchResponse,
+} from './feed-fetch'
+import type { FeedCatalogSnapshot, ScopedRevokedEntry } from './feed-merge'
 import { PackageLoadError } from './loader'
 import { mutatePackageRegistry, PackageRegistryError, type PackageRegistry } from './registry'
 import { listVersionDirectories, toPackageLoadError, toRegistryError } from './start'
@@ -25,36 +36,21 @@ import {
   type PackageTrustRoots,
   type SignedReleaseMeta,
 } from './trust-roots'
+import { isRecord } from './utils'
+
+export { fetchWithTimeout, MAX_STORE_REDIRECTS }
+export type { StoreFetchFn, StoreFetchInit, StoreFetchOptions, StoreFetchResponse }
 
 export const CATALOG_CACHE_FILE = '.catalog-cache.json'
 export const MAX_RETAINED_VERSIONS = 2
-const FETCH_TIMEOUT_MS = 15_000
-
-export type StoreFetchFn = (
-  url: string,
-  init?: { headers?: Record<string, string>; signal?: AbortSignal },
-) => Promise<{
-  ok: boolean
-  status: number
-  headers: { get(name: string): string | null }
-  arrayBuffer(): Promise<ArrayBuffer>
-  text(): Promise<string>
-}>
 
 export type CatalogCacheDisk = {
+  version?: 2
   etag?: string
   checkedAt: string
   catalog: StoreCatalog
-}
-
-export async function fetchWithTimeout(fetchImpl: StoreFetchFn, url: string, headers: Record<string, string>) {
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS)
-  try {
-    return await fetchImpl(url, { headers, signal: controller.signal })
-  } finally {
-    clearTimeout(timer)
-  }
+  feeds?: Record<string, FeedCatalogSnapshot>
+  scopedRevoked?: ScopedRevokedEntry[]
 }
 
 export async function fetchVerifiedMeta(
@@ -62,10 +58,14 @@ export async function fetchVerifiedMeta(
   registryUrl: string,
   target: StoreVersionEntry,
   trustRoots: PackageTrustRoots,
+  fetchOptions: StoreFetchOptions = {},
 ): Promise<SignedReleaseMeta> {
-  const resp = await fetchWithTimeout(fetchImpl, `${registryUrl}/${target.metaUrl}`, {
-    Accept: 'application/json',
-  })
+  const resp = await fetchWithTimeout(
+    fetchImpl,
+    `${registryUrl}/${target.metaUrl}`,
+    { Accept: 'application/json' },
+    fetchOptions,
+  )
   if (!resp.ok) {
     throw new GinkoError('PACKAGE_INVALID', `无法拉取版本签名元信息（HTTP ${resp.status}）`, {
       packageCode: 'SIGNATURE_MISSING',
@@ -78,14 +78,83 @@ export async function fetchVerifiedMeta(
   }
 }
 
+function parseScopedRevokedCache(raw: unknown): ScopedRevokedEntry[] | undefined {
+  if (!Array.isArray(raw)) return undefined
+  const out: ScopedRevokedEntry[] = []
+  for (const item of raw) {
+    if (!isRecord(item)) continue
+    const id = typeof item['id'] === 'string' ? item['id'] : ''
+    const reason = typeof item['reason'] === 'string' ? item['reason'] : ''
+    const revokedAt = typeof item['revokedAt'] === 'string' ? item['revokedAt'] : ''
+    const scopeTrustMode = item['scopeTrustMode']
+    if (
+      !isValidPackageId(id) ||
+      reason === '' ||
+      revokedAt === '' ||
+      (scopeTrustMode !== 'official' && scopeTrustMode !== 'custom-key')
+    ) {
+      continue
+    }
+    const version = typeof item['version'] === 'string' ? item['version'] : undefined
+    const scopeFeedId = typeof item['scopeFeedId'] === 'string' ? item['scopeFeedId'] : undefined
+    out.push({
+      id,
+      ...(version === undefined ? {} : { version }),
+      reason,
+      revokedAt,
+      scopeTrustMode: scopeTrustMode as PackageFeedTrustMode,
+      ...(scopeFeedId === undefined ? {} : { scopeFeedId }),
+    })
+  }
+  return out
+}
+
 export async function readCatalogCache(root: string): Promise<CatalogCacheDisk | undefined> {
   try {
-    const raw = JSON.parse(await readFile(join(root, CATALOG_CACHE_FILE), 'utf8')) as CatalogCacheDisk
-    const catalog = parseStoreCatalog(raw.catalog)
+    const raw = JSON.parse(await readFile(join(root, CATALOG_CACHE_FILE), 'utf8')) as unknown
+    if (!isRecord(raw)) return undefined
+    const catalog = parseStoreCatalog(raw['catalog'])
+    const checkedAt = typeof raw['checkedAt'] === 'string' ? raw['checkedAt'] : new Date(0).toISOString()
+    const etag = typeof raw['etag'] === 'string' ? raw['etag'] : undefined
+
+    const feeds: Record<string, FeedCatalogSnapshot> = {}
+    if (isRecord(raw['feeds'])) {
+      for (const [feedId, entry] of Object.entries(raw['feeds'])) {
+        if (!isRecord(entry)) continue
+        try {
+          const feedCatalog = parseStoreCatalog(entry['catalog'])
+          const trustMode = entry['trustMode'] === 'custom-key' ? 'custom-key' : 'official'
+          const feedCheckedAt = typeof entry['checkedAt'] === 'string' ? entry['checkedAt'] : checkedAt
+          const feedEtag = typeof entry['etag'] === 'string' ? entry['etag'] : undefined
+          feeds[feedId] = {
+            feedId,
+            trustMode,
+            ...(feedEtag === undefined ? {} : { etag: feedEtag }),
+            checkedAt: feedCheckedAt,
+            catalog: feedCatalog,
+          }
+        } catch {
+          // 跳过单个损坏的缓存条目
+        }
+      }
+    } else {
+      feeds[OFFICIAL_PUBLIC_FEED_ID] = {
+        feedId: OFFICIAL_PUBLIC_FEED_ID,
+        trustMode: 'official',
+        ...(etag === undefined ? {} : { etag }),
+        checkedAt,
+        catalog,
+      }
+    }
+
+    const scopedRevoked = parseScopedRevokedCache(raw['scopedRevoked'])
     return {
-      ...(typeof raw.etag === 'string' ? { etag: raw.etag } : {}),
-      checkedAt: raw.checkedAt,
+      version: 2,
+      ...(etag === undefined ? {} : { etag }),
+      checkedAt,
       catalog,
+      feeds,
+      ...(scopedRevoked === undefined ? {} : { scopedRevoked }),
     }
   } catch {
     return undefined
@@ -137,10 +206,7 @@ export async function pruneOldVersions(
       }
     }
     if (!changed) return current
-    return Object.freeze({
-      ...current,
-      packages: Object.freeze(updatedPackages),
-    })
+    return Object.freeze({ ...current, packages: Object.freeze(updatedPackages) })
   })
 }
 
@@ -151,22 +217,16 @@ export function resolveStoreTarget(
   appVersion: string,
 ): { entry: StorePackageEntry; target: StoreVersionEntry } {
   const entry = catalog.packages.find((item) => item.id === packageId)
-  if (entry === undefined) {
-    throw new GinkoError('NOT_FOUND', `官方商店未找到平台包：${packageId}`)
-  }
+  if (entry === undefined) throw new GinkoError('NOT_FOUND', `插件商店未找到平台包：${packageId}`)
   if (version !== undefined) {
     const exact = entry.versions.find((item) => item.version === version)
-    if (exact === undefined) {
-      throw new GinkoError('NOT_FOUND', `官方商店未找到版本：${packageId}@${version}`)
-    }
+    if (exact === undefined) throw new GinkoError('NOT_FOUND', `插件商店未找到版本：${packageId}@${version}`)
     return { entry, target: exact }
   }
   const sorted = [...entry.versions].sort((a, b) => compareSemver(b.version, a.version))
   const compatible = sorted.find((item) => isAppVersionCompatible(appVersion, item.minAppVersion))
   const chosen = compatible ?? sorted[0]
-  if (chosen === undefined) {
-    throw new GinkoError('NOT_FOUND', `官方商店暂无可用版本：${packageId}`)
-  }
+  if (chosen === undefined) throw new GinkoError('NOT_FOUND', `插件商店暂无可用版本：${packageId}`)
   return { entry, target: chosen }
 }
 
@@ -184,9 +244,7 @@ export function assertMetaMatchesTarget(meta: SignedReleaseMeta, packageId: stri
 }
 
 export function assertValidIdAndOptionalVersion(packageId: string, version: string | undefined): void {
-  if (!isValidPackageId(packageId)) {
-    throw new GinkoError('INVALID_INPUT', `非法平台包 id：${packageId}`)
-  }
+  if (!isValidPackageId(packageId)) throw new GinkoError('INVALID_INPUT', `非法平台包 id：${packageId}`)
   if (version !== undefined && !PACKAGE_SEMVER_PATTERN.test(version)) {
     throw new GinkoError('INVALID_INPUT', `非法版本号：${version}`)
   }
@@ -242,4 +300,21 @@ export function assertValidPackageId(packageId: unknown, validator: (id: string)
     throw new GinkoError('INVALID_INPUT', `非法平台包 id：${String(packageId)}`)
   }
   return packageId
+}
+
+export function createKeyedSerializer(): <T>(key: string, fn: () => Promise<T>) => Promise<T> {
+  const locks = new Map<string, Promise<unknown>>()
+  return <T>(key: string, fn: () => Promise<T>): Promise<T> => {
+    const previous = locks.get(key) ?? Promise.resolve()
+    const run = previous.then(fn, fn)
+    const settled = run.then(
+      () => undefined,
+      () => undefined,
+    )
+    locks.set(key, settled)
+    void settled.finally(() => {
+      if (locks.get(key) === settled) locks.delete(key)
+    })
+    return run
+  }
 }

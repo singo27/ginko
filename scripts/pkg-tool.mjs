@@ -6,12 +6,14 @@
  *   1. keygen --out <dir>
  *      生成 Ed25519 公私钥对（private.pem 仅离线保存，严禁入仓；public.pem 编入 trust-roots.ts）。
  *   2. build-registry --src <packages-src-dir> --out <static-out-dir> --key <private.pem>
- *                     [--plugins-dir <plugins-dir>] [--no-plugin-assets]
- *                     [--key-id ginko-official-2026] [--seq 1]
+ *                     [--showcase-src <showcase-packages-dir>] [--plugins-dir <plugins-dir>]
+ *                     [--no-plugin-assets] [--no-runtimes] [--key-id ginko-official-2026] [--seq 1]
  *      校验全部官方插件源码，自动合并同版本 `plugins/<id>/dist/{ui,companion}` 构建产物（不含 `.map`），
- *      确定性打包为 `.gpkg`，生成签名 `.meta.json`、`catalog.json` 与 `catalog.json.sig`。
+ *      确定性打包为 `.gpkg`，生成签名 `.meta.json`、`catalog.json` 与 `catalog.json.sig`；
+ *      若传入 `--showcase-src`，仅提取其展示与权限摘要元数据以 `access: 'private'`、`versions: []`
+ *      写入公开 `catalog.json`（零 `.gpkg` 拷贝或路径暴露）。
  *   3. verify-registry --dir <static-out-dir> --pub <public.pem>
- *      离线校验整个静态商店产物的 Ed25519 签名与双哈希完整性。
+ *      离线校验整个静态商店产物的 Ed25519 签名、橱窗条目合规性与双哈希完整性。
  *   4. sign-release --version <semver> --release-url <https-url> --out <latest.json> --key <private.pem>
  *                   [--key-id ginko-official-2026] [--published-at <iso>] [--notes <text>|--notes-file <path>]
  *                   [--assets-json <path>]
@@ -40,6 +42,9 @@ const { load: loadYaml } = requireFromDesktop('js-yaml')
 
 const DIR_PATTERN = /^([a-z][a-z0-9-]*)@(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/
 const PKG_ID_PATTERN = /^[a-z][a-z0-9-]*$/
+const AUTHOR_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/
+const AUTHOR_FIELDS = new Set(['id', 'name', 'contact', 'url'])
+const ACCESS_VALUES = new Set(['public', 'private'])
 const SEMVER_PATTERN = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/
 const TAR_BLOCK = 512
 /** 与 `@ginko/contracts` 及 `apps/desktop/src/main/plugins/packages/archive.ts` 严格单源对齐。 */
@@ -49,20 +54,151 @@ const MAX_UNPACKED_BYTES = MAX_PACKAGE_UNPACKED_BYTES
 function parseArgs(argv) {
   const command = argv[0]
   const flags = {}
+  const multiFlags = {}
   for (let i = 1; i < argv.length; i += 1) {
     const token = argv[i]
     if (token.startsWith('--')) {
       const key = token.slice(2)
       const next = argv[i + 1]
+      let value = 'true'
       if (next !== undefined && !next.startsWith('--')) {
-        flags[key] = next
+        value = next
         i += 1
-      } else {
-        flags[key] = 'true'
       }
+      flags[key] = value
+      if (!multiFlags[key]) multiFlags[key] = []
+      multiFlags[key].push(value)
     }
   }
-  return { command, flags }
+  return { command, flags, multiFlags }
+}
+
+function validateAuthor(rawAuthor, label) {
+  if (rawAuthor === undefined) return undefined
+  if (!rawAuthor || typeof rawAuthor !== 'object' || Array.isArray(rawAuthor)) {
+    throw new Error(`${label}.author 必须是对象`)
+  }
+  for (const key of Object.keys(rawAuthor)) {
+    if (!AUTHOR_FIELDS.has(key)) {
+      throw new Error(`${label}.author 包含未知字段：${key}`)
+    }
+  }
+  const id = typeof rawAuthor.id === 'string' ? rawAuthor.id.trim() : ''
+  if (!AUTHOR_ID_PATTERN.test(id) || id.includes('..')) {
+    throw new Error(`${label}.author.id 非法：${String(rawAuthor.id)}`)
+  }
+  const name = typeof rawAuthor.name === 'string' ? rawAuthor.name.trim() : ''
+  if (name === '' || [...name].length > 128) {
+    throw new Error(`${label}.author.name 必须是 1–128 字符的非空字符串`)
+  }
+  let contact
+  if (rawAuthor.contact !== undefined) {
+    if (
+      typeof rawAuthor.contact !== 'string' ||
+      rawAuthor.contact.trim() === '' ||
+      [...rawAuthor.contact.trim()].length > 256 ||
+      /[\0\r\n]/.test(rawAuthor.contact)
+    ) {
+      throw new Error(`${label}.author.contact 必须是 1–256 字符且不含控制字符的非空字符串`)
+    }
+    contact = rawAuthor.contact.trim()
+  }
+  let url
+  if (rawAuthor.url !== undefined) {
+    if (typeof rawAuthor.url !== 'string' || rawAuthor.url.trim() === '' || [...rawAuthor.url.trim()].length > 512) {
+      throw new Error(`${label}.author.url 必须是合法的 https://、http:// 或 mailto: URL`)
+    }
+    const rawUrlStr = rawAuthor.url.trim()
+    let parsed
+    try {
+      parsed = new URL(rawUrlStr)
+    } catch {
+      throw new Error(`${label}.author.url 不可解析：${rawAuthor.url}`)
+    }
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:' && parsed.protocol !== 'mailto:') {
+      throw new Error(`${label}.author.url 仅允许 https://、http:// 或 mailto: 协议：${rawAuthor.url}`)
+    }
+    url = rawUrlStr
+  }
+  return {
+    id,
+    name,
+    ...(contact !== undefined ? { contact } : {}),
+    ...(url !== undefined ? { url } : {}),
+  }
+}
+
+function validateAccess(rawAccess, label) {
+  if (rawAccess === undefined) return 'public'
+  if (typeof rawAccess !== 'string' || !ACCESS_VALUES.has(rawAccess)) {
+    throw new Error(`${label}.access 必须为 'public' 或 'private'（收到：${String(rawAccess)}）`)
+  }
+  return rawAccess
+}
+
+function validateManifestForBuild(rawManifest, entryName) {
+  const label = `${entryName}/package.yaml`
+  if (!rawManifest || typeof rawManifest !== 'object' || Array.isArray(rawManifest)) {
+    throw new Error(`${label} 必须是 YAML 对象`)
+  }
+  const author = validateAuthor(rawManifest.author, label)
+  const access = validateAccess(rawManifest.access, label)
+
+  let validated = validatePlatformPackageManifest(rawManifest)
+  if (
+    !validated.ok &&
+    validated.issues.length > 0 &&
+    validated.issues.every(
+      (item) => item.code === 'invalid-manifest' && (item.path === 'author' || item.path === 'access'),
+    )
+  ) {
+    const stripped = { ...rawManifest }
+    delete stripped.author
+    delete stripped.access
+    validated = validatePlatformPackageManifest(stripped)
+  }
+  if (!validated.ok) {
+    throw new Error(`${label} 契约校验失败：${validated.issues.map((i) => i.message).join('；')}`)
+  }
+  const manifest = validated.manifest
+  if (`${manifest.id}@${manifest.version}` !== entryName) {
+    throw new Error(`目录名 ${entryName} 与 manifest 身份不一致`)
+  }
+  if (!manifest.display) throw new Error(`${entryName} 缺少 display 元数据`)
+  const normalizedAuthor = manifest.author !== undefined ? validateAuthor(manifest.author, label) : author
+  const normalizedAccess = manifest.access !== undefined ? validateAccess(manifest.access, label) : access
+  return {
+    ...manifest,
+    access: normalizedAccess,
+    ...(normalizedAuthor !== undefined ? { author: normalizedAuthor } : {}),
+  }
+}
+
+function buildDisplayEntry(display) {
+  return {
+    name: display.name,
+    shortBadge: display.shortBadge,
+    accent: display.accent,
+    description: display.description,
+    category: display.category ?? 'tools',
+    ...(display.comingSoon === true ? { comingSoon: true } : {}),
+    portals: display.portals,
+    ...(display.scripts ? { scripts: display.scripts } : {}),
+  }
+}
+
+function buildRiskSummary(manifest, pkgDir) {
+  return {
+    origins: manifest.origins ?? [],
+    permissions: manifest.permissions ?? [],
+    downloadHosts: manifest.download?.allowedHosts ?? [],
+    writeActions: [],
+    hasAdapterJs: existsSync(join(pkgDir, 'adapter.js')),
+    ...(manifest.peerAccess?.targetPackageId ? { peerAccessTarget: manifest.peerAccess.targetPackageId } : {}),
+    ...(manifest.peerAccess?.tools?.length ? { peerTools: manifest.peerAccess.tools } : {}),
+    ...(manifest.peerAccess?.bindingScopes?.length ? { peerBindingScopes: manifest.peerAccess.bindingScopes } : {}),
+    ...(manifest.peerExports?.tools?.length ? { peerExports: manifest.peerExports.tools } : {}),
+  }
 }
 
 function collectFilesSorted(dir, prefix = '', options = {}) {
@@ -326,14 +462,28 @@ function parseRevokedList(rawList) {
   })
 }
 
-function runBuildRegistry(flags) {
+function runBuildRegistry(flags, multiFlags = {}) {
   const defaultSrc = join(ROOT, 'examples/hello-plugin')
   const srcRoot = resolve(flags.src ?? defaultSrc)
   if (!existsSync(srcRoot)) {
     throw new Error(`插件源目录不存在：${srcRoot}（请通过 --src <dir> 指定有效的 <id>@<semver> 插件包父目录）`)
   }
+  const rawShowcaseDirs =
+    multiFlags['showcase-src'] ?? (flags['showcase-src'] !== undefined ? [flags['showcase-src']] : [])
+  const showcaseRoots = rawShowcaseDirs.map((raw) => {
+    if (typeof raw !== 'string' || raw.trim() === '' || raw === 'true') {
+      throw new Error('--showcase-src 必须指定有效的橱窗插件源目录')
+    }
+    const dir = resolve(raw)
+    if (!existsSync(dir)) {
+      throw new Error(`橱窗插件源目录不存在：${dir}`)
+    }
+    return dir
+  })
+
   const outRoot = resolve(flags.out ?? join(ROOT, 'dist-registry/v1'))
   const includePluginAssets = flags['no-plugin-assets'] !== 'true'
+  const includeRuntimes = includePluginAssets && flags['no-runtimes'] !== 'true'
   const pluginsRoot = flags['plugins-dir'] ? resolve(flags['plugins-dir']) : resolve(srcRoot, '..', 'plugins')
   const keyPath = flags.key ? resolve(flags.key) : undefined
   const keyPem = keyPath !== undefined ? readFileSync(keyPath, 'utf8') : process.env['GINKO_PKG_SIGNING_KEY']
@@ -357,15 +507,7 @@ function runBuildRegistry(flags) {
     if (!DIR_PATTERN.test(entry.name)) throw new Error(`非法官方插件目录名：${entry.name}`)
     const pkgDir = join(srcRoot, entry.name)
     const rawManifest = loadYaml(readFileSync(join(pkgDir, 'package.yaml'), 'utf8'))
-    const validated = validatePlatformPackageManifest(rawManifest)
-    if (!validated.ok) {
-      throw new Error(`${entry.name}/package.yaml 契约校验失败：${validated.issues.map((i) => i.message).join('；')}`)
-    }
-    const manifest = validated.manifest
-    if (`${manifest.id}@${manifest.version}` !== entry.name) {
-      throw new Error(`目录名 ${entry.name} 与 manifest 身份不一致`)
-    }
-    if (!manifest.display) throw new Error(`${entry.name} 缺少 display 元数据`)
+    const manifest = validateManifestForBuild(rawManifest, entry.name)
 
     const merged = collectMergedPackageEntries(pkgDir, manifest, pluginsRoot, includePluginAssets)
     const { archive, archiveSha256, dirSha256 } = packGpkgFromEntries(merged.entries)
@@ -392,7 +534,6 @@ function runBuildRegistry(flags) {
 
     const changelogPath = join(pkgDir, 'CHANGELOG.md')
     const changelog = existsSync(changelogPath) ? readFileSync(changelogPath, 'utf8').trim() : '官方正式版发布'
-    const hasAdapterJs = existsSync(join(pkgDir, 'adapter.js'))
     const versionEntry = {
       version: manifest.version,
       sdk: 1,
@@ -404,20 +545,14 @@ function runBuildRegistry(flags) {
       sizeBytes: archive.length,
       archiveSha256,
       dirSha256,
-      summary: {
-        origins: manifest.origins ?? [],
-        permissions: manifest.permissions ?? [],
-        downloadHosts: manifest.download?.allowedHosts ?? [],
-        writeActions: [],
-        hasAdapterJs,
-      },
+      summary: buildRiskSummary(manifest, pkgDir),
     }
 
     const list = grouped.get(manifest.id) ?? []
     list.push({ manifest, versionEntry })
     grouped.set(manifest.id, list)
 
-    if (includePluginAssets && pluginsRoot) {
+    if (includeRuntimes && pluginsRoot) {
       const runtimesDir = join(pluginsRoot, manifest.id, 'dist', 'runtimes')
       if (existsSync(runtimesDir)) {
         const outRuntimesDir = join(outRoot, 'runtimes')
@@ -435,6 +570,29 @@ function runBuildRegistry(flags) {
     }
   }
 
+  const showcaseGrouped = new Map()
+  for (const showcaseRoot of showcaseRoots) {
+    const showcaseEntries = readdirSync(showcaseRoot, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && !entry.name.startsWith('.'))
+      .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+
+    for (const entry of showcaseEntries) {
+      if (!DIR_PATTERN.test(entry.name)) throw new Error(`非法橱窗插件目录名：${entry.name}`)
+      const pkgDir = join(showcaseRoot, entry.name)
+      const rawManifest = loadYaml(readFileSync(join(pkgDir, 'package.yaml'), 'utf8'))
+      const manifest = validateManifestForBuild(rawManifest, entry.name)
+      if (grouped.has(manifest.id)) {
+        throw new Error(`橱窗插件 ${manifest.id} 与 --src 打包插件 id 冲突`)
+      }
+      const list = showcaseGrouped.get(manifest.id) ?? []
+      if (list.some((item) => item.manifest.version === manifest.version)) {
+        throw new Error(`橱窗插件存在重复版本：${manifest.id}@${manifest.version}`)
+      }
+      list.push({ manifest, summary: buildRiskSummary(manifest, pkgDir) })
+      showcaseGrouped.set(manifest.id, list)
+    }
+  }
+
   const packages = []
   for (const id of [...grouped.keys()].sort()) {
     const items = grouped.get(id).sort((a, b) => compareSemver(b.manifest.version, a.manifest.version))
@@ -442,20 +600,30 @@ function runBuildRegistry(flags) {
     packages.push({
       id,
       kind: latest.manifest.kind,
+      access: latest.manifest.access ?? 'public',
       latest: latest.manifest.version,
-      display: {
-        name: latest.manifest.display.name,
-        shortBadge: latest.manifest.display.shortBadge,
-        accent: latest.manifest.display.accent,
-        description: latest.manifest.display.description,
-        category: latest.manifest.display.category ?? 'tools',
-        ...(latest.manifest.display.comingSoon === true ? { comingSoon: true } : {}),
-        portals: latest.manifest.display.portals,
-        ...(latest.manifest.display.scripts ? { scripts: latest.manifest.display.scripts } : {}),
-      },
+      ...(latest.manifest.author !== undefined ? { author: latest.manifest.author } : {}),
+      display: buildDisplayEntry(latest.manifest.display),
       versions: items.map((item) => item.versionEntry),
     })
   }
+
+  for (const id of [...showcaseGrouped.keys()].sort()) {
+    const items = showcaseGrouped.get(id).sort((a, b) => compareSemver(b.manifest.version, a.manifest.version))
+    const latest = items[0]
+    packages.push({
+      id,
+      kind: latest.manifest.kind,
+      access: 'private',
+      latest: latest.manifest.version,
+      ...(latest.manifest.author !== undefined ? { author: latest.manifest.author } : {}),
+      display: buildDisplayEntry(latest.manifest.display),
+      summary: latest.summary,
+      versions: [],
+    })
+  }
+
+  packages.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
 
   const revokedPath = flags.revoked
     ? resolve(flags.revoked)
@@ -480,7 +648,9 @@ function runBuildRegistry(flags) {
     `${JSON.stringify({ algorithm: 'ed25519', keyId, signature: catalogSig }, null, 2)}\n`,
     'utf8',
   )
-  console.log(`pkg-tool build-registry: 输出 ${packages.length} 个官方插件（seq=${seq}）→ ${outRoot}`)
+  console.log(
+    `pkg-tool build-registry: 输出 ${packages.length} 个官方插件（packaged=${grouped.size}, showcase=${showcaseGrouped.size}, seq=${seq}）→ ${outRoot}`,
+  )
 }
 
 function runVerifyRegistry(flags) {
@@ -494,13 +664,59 @@ function runVerifyRegistry(flags) {
     throw new Error('catalog.json Ed25519 签名校验失败')
   }
   const catalog = JSON.parse(catalogBytes.toString('utf8'))
+  if (!Array.isArray(catalog.packages)) {
+    throw new Error('catalog.packages 必须是数组')
+  }
   if (catalog.revoked !== undefined) {
     parseRevokedList(catalog.revoked)
   }
+  const seenIds = new Set()
   let verifiedVersions = 0
+  let verifiedShowcases = 0
   for (const pkg of catalog.packages) {
+    if (!pkg || typeof pkg !== 'object' || Array.isArray(pkg)) {
+      throw new Error('catalog.packages 包含非对象条目')
+    }
+    if (typeof pkg.id !== 'string' || !PKG_ID_PATTERN.test(pkg.id)) {
+      throw new Error(`catalog.packages 含非法包 id：${String(pkg.id)}`)
+    }
+    if (seenIds.has(pkg.id)) {
+      throw new Error(`catalog.packages 含重复包 id：${pkg.id}`)
+    }
+    seenIds.add(pkg.id)
+    if (typeof pkg.latest !== 'string' || !SEMVER_PATTERN.test(pkg.latest)) {
+      throw new Error(`${pkg.id} 的 latest 版本号非法：${String(pkg.latest)}`)
+    }
+    const label = `catalog.packages[${pkg.id}]`
+    const access = validateAccess(pkg.access, label)
+    validateAuthor(pkg.author, label)
+    if (!Array.isArray(pkg.versions)) {
+      throw new Error(`${pkg.id} 的 versions 必须是数组`)
+    }
+    if (pkg.versions.length === 0) {
+      if (access !== 'private') {
+        throw new Error(`${pkg.id} 为公开包（access=${access}），versions 不能为空`)
+      }
+      if ('artifactUrl' in pkg || 'metaUrl' in pkg) {
+        throw new Error(`橱窗包 ${pkg.id} 不得暴露 artifactUrl 或 metaUrl`)
+      }
+      const leakedDir = join(dir, 'packages', pkg.id)
+      if (existsSync(leakedDir)) {
+        const leakedFiles = readdirSync(leakedDir).filter(
+          (name) => name.endsWith('.gpkg') || name.endsWith('.meta.json'),
+        )
+        if (leakedFiles.length > 0) {
+          throw new Error(`橱窗包 ${pkg.id} 目录下禁止存在打包产物：${leakedFiles.join(', ')}`)
+        }
+      }
+      verifiedShowcases += 1
+      continue
+    }
     for (const ver of pkg.versions) {
       const meta = JSON.parse(readFileSync(join(dir, ver.metaUrl), 'utf8'))
+      if (meta.id !== pkg.id || meta.version !== ver.version) {
+        throw new Error(`${pkg.id}@${ver.version} meta.json 身份不匹配（${meta.id}@${meta.version}）`)
+      }
       if (!verify(null, canonicalReleaseMetaPayload(meta), pubKey, Buffer.from(meta.signature, 'base64'))) {
         throw new Error(`${pkg.id}@${ver.version} meta.json Ed25519 签名校验失败`)
       }
@@ -513,7 +729,7 @@ function runVerifyRegistry(flags) {
     }
   }
   console.log(
-    `pkg-tool verify-registry: ok（seq=${catalog.seq}，已验签 ${verifiedVersions} 个版本，revoked=${catalog.revoked?.length ?? 0}）`,
+    `pkg-tool verify-registry: ok（seq=${catalog.seq}，已验签 ${verifiedVersions} 个版本，showcase=${verifiedShowcases}，revoked=${catalog.revoked?.length ?? 0}）`,
   )
 }
 
@@ -608,9 +824,9 @@ function runVerifyRelease(flags) {
   console.log(`pkg-tool verify-release: ok（latestVersion=${latestVersion}, keyId=${sig.keyId}）`)
 }
 
-const { command, flags } = parseArgs(process.argv.slice(2))
+const { command, flags, multiFlags } = parseArgs(process.argv.slice(2))
 if (command === 'keygen') runKeygen(flags)
-else if (command === 'build-registry') runBuildRegistry(flags)
+else if (command === 'build-registry') runBuildRegistry(flags, multiFlags)
 else if (command === 'verify-registry') runVerifyRegistry(flags)
 else if (command === 'sign-release') runSignRelease(flags)
 else if (command === 'verify-release') runVerifyRelease(flags)

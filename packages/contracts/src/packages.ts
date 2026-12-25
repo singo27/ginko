@@ -13,11 +13,16 @@
  */
 import type { ScriptPermission } from './platform-declarations'
 import type {
+  PackageAccess,
   PackageAccent,
   PackageCategory,
   PackagePermissionDiff,
+  PlatformPackageAuthor,
   PlatformPackageDisplayPortal,
   PlatformPackageDisplayScript,
+  PlatformPackagePeerAccess,
+  PlatformPackagePeerExports,
+  PlatformPackagePlatform,
 } from './platform-package'
 import type { SkillSummary } from './skills'
 
@@ -44,8 +49,105 @@ export const PACKAGE_SEMVER_PATTERN = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/
 /** 默认官方静态托管源根地址（可通过环境变量 `GINKO_PACKAGE_REGISTRY_URL` 覆盖）。 */
 export const DEFAULT_PACKAGE_REGISTRY_URL = 'https://ginko.tapi.fun/store/v1'
 
+/** 默认内置官方公开订阅源 id（`0033` §2.1）。 */
+export const OFFICIAL_PUBLIC_FEED_ID = 'official-public'
+
 /** 默认官方网页版商店地址（可通过环境变量 `GINKO_PACKAGE_STORE_WEB_URL` 覆盖）。 */
 export const DEFAULT_PACKAGE_STORE_WEB_URL = 'https://ginko.tapi.fun/store'
+
+/** 订阅源验签信任模式闭集（`0033` §2.1）。 */
+export const PACKAGE_FEED_TRUST_MODES = ['official', 'custom-key'] as const
+
+export type PackageFeedTrustMode = (typeof PACKAGE_FEED_TRUST_MODES)[number]
+
+/** 自定义订阅源的专属 Ed25519 公钥信任根（严禁覆盖内置官方 `keyId`）。 */
+export type PackageFeedCustomTrustRoot = {
+  keyId: string
+  publicKeyPem: string
+}
+
+/** 插件商店订阅源配置（持久化于 `app_settings['pkg.feeds']`；不含明文 Token）。 */
+export type PackageFeedConfig = {
+  id: string
+  name: string
+  url: string
+  enabled: boolean
+  trustMode: PackageFeedTrustMode
+  customTrustRoot?: PackageFeedCustomTrustRoot
+  /** 是否已在 `safeStorage` 中保存 Bearer Token（永不回显明文）。 */
+  hasAuthToken?: boolean
+  /** 是否为内置默认官方公开源（`official-public`）。 */
+  builtin?: boolean
+}
+
+/** 单个订阅源最近一次拉取状态摘要。 */
+export type PackageFeedRuntimeStatus = {
+  feedId: string
+  status: PackageStoreStatus
+  lastCheckedAt?: string
+  catalogSeq?: number
+  errorMessage?: string
+}
+
+/** `pkg_feed_list` 返回体。 */
+export type PackageFeedListOutput = {
+  feeds: PackageFeedConfig[]
+  statuses?: PackageFeedRuntimeStatus[]
+}
+
+/** `pkg_feed_add` 入参（`human-only`）。 */
+export type PackageFeedAddInput = {
+  id?: string
+  name: string
+  url: string
+  trustMode: PackageFeedTrustMode
+  customTrustRoot?: PackageFeedCustomTrustRoot
+  /** 可选一次性 Bearer Token（经 `safeStorage` 加密落盘，绝不回显或入审计）。 */
+  authToken?: string
+  enabled?: boolean
+}
+
+/** `pkg_feed_add` 返回体。 */
+export type PackageFeedAddOutput = {
+  feed: PackageFeedConfig
+}
+
+/** `pkg_feed_update` 入参（`human-only`）。 */
+export type PackageFeedUpdateInput = {
+  feedId: string
+  patch: {
+    name?: string
+    url?: string
+    enabled?: boolean
+    trustMode?: PackageFeedTrustMode
+    customTrustRoot?: PackageFeedCustomTrustRoot | null
+    /** 传入非空字符串更新加密 Token；传入 `null` 清除已保存 Token；省略保持不变。 */
+    authToken?: string | null
+  }
+}
+
+/** `pkg_feed_update` 返回体。 */
+export type PackageFeedUpdateOutput = {
+  feed: PackageFeedConfig
+}
+
+/** `pkg_feed_remove` 入参（`human-only`）。 */
+export type PackageFeedRemoveInput = {
+  feedId: string
+}
+
+/** `pkg_feed_remove` 返回体。 */
+export type PackageFeedRemoveOutput = {
+  ok: true
+}
+
+/** `pkg_feed_reset_official` 入参（`human-only`）。 */
+export type PackageFeedResetOfficialInput = Record<string, never>
+
+/** `pkg_feed_reset_official` 返回体。 */
+export type PackageFeedResetOfficialOutput = {
+  feed: PackageFeedConfig
+}
 
 /** 校验是否为合法包 id。 */
 export function isValidPackageId(id: string): boolean {
@@ -76,6 +178,14 @@ export type StorePackageRiskSummary = {
   downloadHosts: readonly string[]
   writeActions: readonly string[]
   hasAdapterJs: boolean
+  /** 可选：该版本声明访问的目标包 id（来自 `peerAccess.targetPackageId`）。 */
+  peerAccessTarget?: PlatformPackageId
+  /** 可选：该版本声明调用的跨包工具（来自 `peerAccess.tools`）。 */
+  peerTools?: readonly string[]
+  /** 可选：该版本声明共享的跨包绑定域（来自 `peerAccess.bindingScopes`）。 */
+  peerBindingScopes?: readonly string[]
+  /** 可选：该版本声明向外导出的跨包工具（来自 `peerExports.tools`）。 */
+  peerExports?: readonly string[]
 }
 
 /** 官方静态源中单个包版本条目。 */
@@ -100,7 +210,17 @@ export type StorePackageEntry = {
   id: PlatformPackageId
   kind: 'platform' | 'domain'
   latest: string
+  /** 可选：作者元数据（`0033` §2.2）。 */
+  author?: PlatformPackageAuthor
+  /** 可选：可见性（缺省 `'public'`；`'private'` 公开橱窗 `versions: []`）。 */
+  access?: PackageAccess
+  /** 可选：多源合并后归属订阅源 id。 */
+  feedId?: string
+  /** 可选：多源合并后归属订阅源信任模式。 */
+  trustMode?: PackageFeedTrustMode
   display: StorePackageDisplay
+  /** 可选：私有橱窗（`access === 'private' && versions.length === 0`）的顶层声明式风险摘要。 */
+  summary?: StorePackageRiskSummary
   versions: readonly StoreVersionEntry[]
 }
 
@@ -148,6 +268,14 @@ export type InstalledPackageView = {
   availableLocalVersions: readonly string[]
   hash: string
   source: 'official-store' | 'local'
+  /** 可选：安装包来源订阅源 id（防跨源覆盖，`0033` §2.1）。 */
+  feedId?: string
+  /** 可选：安装包来源订阅源信任模式（`'official' | 'custom-key'`）。 */
+  trustMode?: PackageFeedTrustMode
+  /** 可选：包清单声明的作者元数据。 */
+  author?: PlatformPackageAuthor
+  /** 可选：包清单声明的可见性。 */
+  access?: PackageAccess
   installedAt: string
   name: string
   shortBadge: string
@@ -159,6 +287,12 @@ export type InstalledPackageView = {
   scripts: readonly PlatformPackageScript[]
   origins: readonly string[]
   permissions: readonly ScriptPermission[]
+  /** 可选：包清单声明的平台会话类型（用于 `PeerPackageRuntimeView` 投影）。 */
+  platforms?: readonly PlatformPackagePlatform[]
+  /** 可选：包清单声明的跨包提供方声明。 */
+  peerExports?: PlatformPackagePeerExports
+  /** 可选：包清单声明的跨包消费方声明。 */
+  peerAccess?: PlatformPackagePeerAccess
   hasUpdate: boolean
   latestCompatibleVersion?: string
 }
@@ -175,6 +309,12 @@ export type PackageStoreState = {
   webStoreUrl: string
   lastCheckedAt?: string
   catalogSeq?: number
+  /** 可选：按订阅源分别持久化的最新已见目录序号（防单源回滚）。 */
+  catalogSeqByFeed?: Readonly<Record<string, number>>
+  /** 可选：当前已配置的全部订阅源列表（不含 Token 明文）。 */
+  feeds?: readonly PackageFeedConfig[]
+  /** 可选：各订阅源独立拉取状态摘要。 */
+  feedStatuses?: readonly PackageFeedRuntimeStatus[]
   updateCount: number
   errorMessage?: string
   catalog?: StoreCatalog
@@ -186,6 +326,14 @@ export type PackageInstallPreview = {
   kind: 'platform' | 'domain'
   currentVersion?: string
   targetVersion: string
+  /** 可选：本次安装/升级目标来源订阅源 id。 */
+  feedId?: string
+  /** 可选：目标来源订阅源信任模式。 */
+  trustMode?: PackageFeedTrustMode
+  /** 可选：作者元数据。 */
+  author?: PlatformPackageAuthor
+  /** 可选：包可见性。 */
+  access?: PackageAccess
   display: StorePackageDisplay
   changelog: string
   publishedAt: string

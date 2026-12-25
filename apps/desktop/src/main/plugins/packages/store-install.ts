@@ -1,24 +1,18 @@
 /**
- * 商店变更操作实现：预览权限 Diff、验签安装/升级热切、离线回滚与卸载（`decisions/0064`）。
+ * 商店变更操作实现：验签安装/升级热切、离线回滚与卸载（`decisions/0064`、`0033`）。
+ * 预览与归属守卫见 `store-preview.ts`。
  */
 import { randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { mkdir, rename, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { Context } from '@ginko/cordis'
 import { GinkoError } from '@ginko/browser-core'
-import {
-  diffPackageManifests,
-  isAppVersionCompatible,
-  type InstalledPackageView,
-  type PackageInstallPreview,
-  type PlatformPackageManifest,
-  type StoreCatalog,
-} from '@ginko/contracts'
+import { isAppVersionCompatible, type InstalledPackageView, type StoreCatalog } from '@ginko/contracts'
 import { unpackGpkgSafely } from './archive'
 import { assertPackageNotRevoked } from './crl'
 import { loadPackageDirectory } from './loader'
 import {
+  activeRegistryEntryFor,
   activeVersionFor,
   readPackageRegistry,
   recordPackageHash,
@@ -26,8 +20,6 @@ import {
   removePackageFromRegistry,
   setActivePackageVersion,
 } from './registry'
-import type { CompanionHost } from './companion-host'
-import type { PackageRuntime } from './runtime'
 import { listVersionDirectories, packagesRoot, startPackageFromDisk } from './start'
 import {
   assertMetaMatchesTarget,
@@ -37,87 +29,19 @@ import {
   pruneOldVersions,
   readCatalogCache,
   resolveStoreTarget,
-  type StoreFetchFn,
 } from './store-helpers'
-import type { PackageTrustRoots } from './trust-roots'
+import {
+  assertFeedOwnershipCompatible,
+  assertNotLockedShowcase,
+  buildFetchOptions,
+  previewStoreInstall,
+  resolveActionFeed,
+  type StoreActionEnv,
+  type StoreActionFeedContext,
+} from './store-preview'
 
-export type StoreActionEnv = {
-  ctx: Context
-  runtime: PackageRuntime
-  companionHost?: Pick<CompanionHost, 'getActiveTasksForPackage' | 'stopForPackage'>
-  registryUrl: string
-  trustRoots: PackageTrustRoots
-  fetchImpl: StoreFetchFn
-  refreshUpdateCount: (root: string) => Promise<InstalledPackageView[]>
-}
-
-export async function previewStoreInstall(
-  env: StoreActionEnv,
-  catalog: StoreCatalog,
-  packageId: string,
-  version: string | undefined,
-): Promise<PackageInstallPreview> {
-  assertPackageNotRevoked(catalog, packageId)
-  const { entry, target } = resolveStoreTarget(catalog, packageId, version, env.ctx.core.appVersion)
-  assertPackageNotRevoked(catalog, entry.id, target.version)
-  if (entry.display.comingSoon === true) {
-    throw new GinkoError('PACKAGE_INVALID', `平台包「${entry.display.name}」暂未开放安装，敬请期待`, {
-      packageCode: 'PACKAGE_COMING_SOON',
-    })
-  }
-  const meta = await fetchVerifiedMeta(env.fetchImpl, env.registryUrl, target, env.trustRoots)
-  assertMetaMatchesTarget(meta, entry.id, target)
-
-  const root = packagesRoot(env.ctx)
-  const cachedCatalog = (await readCatalogCache(root))?.catalog
-  assertPackageNotRevoked(cachedCatalog, entry.id, target.version)
-  const registry = await readPackageRegistry(root)
-  const currentVersion = activeVersionFor(registry, entry.id)
-  let prevManifest: PlatformPackageManifest | undefined
-  if (currentVersion !== undefined) {
-    const currentDir = join(root, `${entry.id}@${currentVersion}`)
-    if (existsSync(currentDir)) {
-      try {
-        prevManifest = (await loadPackageDirectory(currentDir)).manifest
-      } catch {
-        prevManifest = undefined
-      }
-    }
-  }
-
-  const syntheticNext: PlatformPackageManifest = {
-    id: entry.id,
-    version: target.version,
-    sdk: 1,
-    kind: 'platform',
-    origins: target.summary.origins,
-    permissions: target.summary.permissions,
-    download: { allowedHosts: target.summary.downloadHosts },
-    components: [],
-  }
-  const diff = diffPackageManifests(prevManifest, syntheticNext, {
-    nextWriteActions: target.summary.writeActions,
-    nextAdapterHash: target.summary.hasAdapterJs ? target.dirSha256 : null,
-  })
-
-  const appVersion = env.ctx.core.appVersion
-  return {
-    packageId: entry.id,
-    kind: entry.kind,
-    ...(currentVersion === undefined ? {} : { currentVersion }),
-    targetVersion: target.version,
-    display: entry.display,
-    changelog: target.changelog,
-    publishedAt: target.publishedAt,
-    sizeBytes: target.sizeBytes,
-    compatible: isAppVersionCompatible(appVersion, target.minAppVersion),
-    ...(target.minAppVersion === undefined ? {} : { minAppVersion: target.minAppVersion }),
-    appVersion,
-    archiveSha256: target.archiveSha256,
-    dirSha256: target.dirSha256,
-    diff,
-  }
-}
+export { previewStoreInstall }
+export type { StoreActionEnv, StoreActionFeedContext }
 
 export async function installOrUpgradeFromStore(
   env: StoreActionEnv,
@@ -126,9 +50,14 @@ export async function installOrUpgradeFromStore(
   version: string | undefined,
   options: { expectedDirSha256?: string; mode: 'install' | 'upgrade'; isCurrentlyStarted: boolean },
 ): Promise<{ installed: InstalledPackageView; upgradedFrom?: string }> {
-  assertPackageNotRevoked(catalog, packageId)
+  assertNotLockedShowcase(catalog, packageId)
   const { entry, target } = resolveStoreTarget(catalog, packageId, version, env.ctx.core.appVersion)
-  assertPackageNotRevoked(catalog, entry.id, target.version)
+  const feedCtx = await resolveActionFeed(env, entry.feedId)
+  assertPackageNotRevoked(catalog, entry.id, target.version, {
+    feedId: feedCtx.feedId,
+    trustMode: feedCtx.trustMode,
+    ...(env.scopedRevoked === undefined ? {} : { scopedRevoked: env.scopedRevoked }),
+  })
   if (entry.display.comingSoon === true) {
     throw new GinkoError('PACKAGE_INVALID', `平台包「${entry.display.name}」暂未开放安装，敬请期待`, {
       packageCode: 'PACKAGE_COMING_SOON',
@@ -143,7 +72,13 @@ export async function installOrUpgradeFromStore(
     )
   }
 
-  const meta = await fetchVerifiedMeta(env.fetchImpl, env.registryUrl, target, env.trustRoots)
+  const root = packagesRoot(env.ctx)
+  await mkdir(root, { recursive: true })
+  const registryBefore = await readPackageRegistry(root)
+  assertFeedOwnershipCompatible(registryBefore, entry.id, feedCtx.feedId, feedCtx.trustMode)
+
+  const fetchOpts = buildFetchOptions(env, feedCtx)
+  const meta = await fetchVerifiedMeta(env.fetchImpl, feedCtx.registryUrl, target, feedCtx.trustRoots, fetchOpts)
   assertMetaMatchesTarget(meta, entry.id, target)
   if (options.expectedDirSha256 !== undefined && meta.dirSha256 !== options.expectedDirSha256) {
     throw new GinkoError('PACKAGE_HASH_MISMATCH', '目标版本哈希与预览确认时不一致，已中止安装', {
@@ -151,9 +86,6 @@ export async function installOrUpgradeFromStore(
     })
   }
 
-  const root = packagesRoot(env.ctx)
-  await mkdir(root, { recursive: true })
-  const registryBefore = await readPackageRegistry(root)
   const previousVersion = activeVersionFor(registryBefore, entry.id)
   const packageKey = `${entry.id}@${target.version}`
   const finalDir = join(root, packageKey)
@@ -163,14 +95,17 @@ export async function installOrUpgradeFromStore(
       throw mapStoreError(err)
     })
     if (existing.hash !== meta.dirSha256) {
-      throw new GinkoError('PACKAGE_HASH_MISMATCH', `本机已有版本 ${packageKey} 哈希与官方签名不一致`, {
+      throw new GinkoError('PACKAGE_HASH_MISMATCH', `本机已有版本 ${packageKey} 哈希与签名目录不一致`, {
         packageCode: 'DIR_HASH_MISMATCH',
       })
     }
   } else {
-    const artifactResp = await fetchWithTimeout(env.fetchImpl, `${env.registryUrl}/${target.artifactUrl}`, {
-      Accept: 'application/octet-stream',
-    })
+    const artifactResp = await fetchWithTimeout(
+      env.fetchImpl,
+      `${feedCtx.registryUrl}/${target.artifactUrl}`,
+      { Accept: 'application/octet-stream' },
+      fetchOpts,
+    )
     if (!artifactResp.ok) {
       throw new GinkoError('PACKAGE_INVALID', `下载平台包失败（HTTP ${artifactResp.status}）`, {
         packageCode: 'STORE_FETCH_FAILED',
@@ -198,6 +133,8 @@ export async function installOrUpgradeFromStore(
     source: 'official-store',
     keyId: meta.keyId,
     installedAt: nowIso,
+    feedId: feedCtx.feedId,
+    trustMode: feedCtx.trustMode,
     setActive: true,
   })
 
@@ -235,9 +172,14 @@ export async function rollbackInstalledPackage(
   options: { isCurrentlyStarted: boolean },
 ): Promise<{ installed: InstalledPackageView; previousVersion?: string }> {
   const root = packagesRoot(env.ctx)
-  const cachedCatalog = (await readCatalogCache(root))?.catalog
-  assertPackageNotRevoked(cachedCatalog, packageId, targetVersion)
+  const cached = await readCatalogCache(root)
   const registry = await readPackageRegistry(root)
+  const existingEntry = activeRegistryEntryFor(registry, packageId)
+  assertPackageNotRevoked(cached?.catalog, packageId, targetVersion, {
+    ...(existingEntry?.feedId === undefined ? {} : { feedId: existingEntry.feedId }),
+    ...(existingEntry?.trustMode === undefined ? {} : { trustMode: existingEntry.trustMode }),
+    ...(cached?.scopedRevoked === undefined ? {} : { scopedRevoked: cached.scopedRevoked }),
+  })
   const previousVersion = activeVersionFor(registry, packageId)
   const packageKey = `${packageId}@${targetVersion}`
   const targetDir = join(root, packageKey)

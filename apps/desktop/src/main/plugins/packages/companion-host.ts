@@ -3,14 +3,24 @@ import { randomBytes } from 'node:crypto'
 import { mkdir, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { GinkoError } from '@ginko/browser-core'
-import type {
-  CompanionControlRequest,
-  CompanionControlResult,
-  CompanionRuntimeState,
-  CompanionStateReport,
+import {
+  sanitizeCompanionMeta,
+  type CompanionControlRequest,
+  type CompanionControlResult,
+  type CompanionRuntimeState,
+  type CompanionStateReport,
 } from '@ginko/contracts'
+import {
+  assertNoActiveTasks,
+  collectActiveTasksForPackage,
+  dispatchPeerBindingsChanged,
+  sanitizeRegistryUrlForChild,
+  sortPackagesByPeerDependency,
+  type NotifyPeerBindingsOptions,
+} from './companion-control'
 import * as disc from './companion-discovery'
 import type { ManagedCompanion } from './companion-discovery'
+import { resetCompanionRuntimeFields } from './companion-peer'
 import { CompanionToolRegistrar } from './companion-tools'
 
 export * from './companion-discovery'
@@ -38,6 +48,7 @@ export class CompanionHost {
         hasRegisteredCapability: options.hasRegisteredCapability ?? (() => false),
         fetchFn: this.fetchFn,
         getEndpoint: (id) => this.managed.get(id),
+        resolveCompanionPackageId: (clientId) => this.resolveRunningPackageIdForClient(clientId),
         ...(options.onWarning === undefined ? {} : { onWarning: options.onWarning }),
       })
     }
@@ -47,50 +58,39 @@ export class CompanionHost {
   /** 重新扫描受控目录中的伴生清单。 */
   refreshDiscovered(): disc.DiscoveredCompanion[] {
     const roots = [...(this.options.getCompanionSearchRoots?.() ?? []), ...(this.options.companionSearchRoots ?? [])]
-    const items = disc.discoverCompanionManifests(roots)
-    const byId = new Map(items.map((item) => [item.manifest.companionId, item]))
-    for (const item of items) {
-      const { companionId, packageId, version } = item.manifest
-      const existing = this.managed.get(companionId)
-      if (existing === undefined) {
-        this.managed.set(companionId, {
-          restarts: 0,
-          stopping: false,
-          plans: [],
-          registeredTools: [],
-          discovered: item,
-          companionId,
-          packageId,
-          version,
-          processState: 'stopped',
-        })
-      } else {
-        existing.discovered = item
-        if (existing.processState === 'stopped') existing.version = version
-      }
-    }
-    for (const [id, entry] of this.managed) {
-      if (byId.has(id) || entry.discovered === undefined) continue
-      delete entry.discovered
-      if (entry.processState === 'stopped') this.managed.delete(id)
-    }
-    return items
+    return disc.reconcileDiscoveredCompanions(this.managed, roots)
   }
 
-  /** 返回指定平台包当前正在执行的采集/导入任务（仅在线伴生 `running` 计划）。 */
+  /** 按 `clientId` 反查当前运行中伴生所属 `packageId`（供动态工具转发签认 `peer_companion`）。 */
+  resolveRunningPackageIdForClient(clientId: string): string | undefined {
+    for (const e of this.managed.values()) {
+      if (e.clientId === clientId && !e.stopping && e.processState !== 'stopped') return e.packageId
+    }
+    return undefined
+  }
+
+  /** 返回指定平台包及其关联 `peerAccess` 伴生当前正在执行的采集/导入任务（仅在线伴生 `running` 计划）。 */
   getActiveTasksForPackage(packageId: string): Array<{ companionId: string; planId: string; entityRef: string }> {
-    const now = this.nowFn()
-    return [...this.managed.values()]
-      .filter((e) => e.packageId === packageId && disc.toCompanionRuntimeState(e, now).online)
-      .flatMap((e) =>
-        e.plans
-          .filter((p) => p.status === 'running')
-          .map((p) => ({ companionId: e.companionId, planId: p.planId, entityRef: p.entityRef })),
-      )
+    return collectActiveTasksForPackage(
+      this.managed.values(),
+      packageId,
+      this.nowFn(),
+      this.options.getPeerTargetPackageId,
+    )
+  }
+
+  /** 停包/卸载前校验本包及关联跨包伴生无在途任务（fail-closed 抛 `CAPACITY`）。 */
+  assertNoActiveTasksForPackage(packageId: string, actionLabel = '停止'): void {
+    assertNoActiveTasks(packageId, this.getActiveTasksForPackage(packageId), actionLabel)
   }
 
   /** 优雅停止指定平台包名下全部伴生进程；卸载时传 `remove: true` 一并移除托管条目。 */
-  async stopForPackage(packageId: string, options: { remove?: boolean } = {}): Promise<void> {
+  async stopForPackage(
+    packageId: string,
+    options: { remove?: boolean; checkActiveTasks?: boolean } = {},
+  ): Promise<void> {
+    if (options.checkActiveTasks === true)
+      this.assertNoActiveTasksForPackage(packageId, options.remove ? '卸载' : '停止')
     const ids = [...this.managed.values()].filter((e) => e.packageId === packageId).map((e) => e.companionId)
     for (const id of ids) {
       await this.stopCompanion(id)
@@ -112,14 +112,24 @@ export class CompanionHost {
     }
   }
 
-  /** 按已启动的官方包集合同步按需拉起或停止对应伴生进程。 */
+  /** 按已启动包集合及 `peerAccess` 拓扑序（主包先于伴生）同步拉起或停止对应伴生进程；检测到环 fail-closed 拒启。 */
   async syncStartedPackages(startedPackageIds: readonly string[]): Promise<void> {
     if (this.disposed) return
     this.refreshDiscovered()
-    const startedSet = new Set(startedPackageIds)
+    const { ordered, cycleIds } = sortPackagesByPeerDependency(startedPackageIds, this.options.getPeerTargetPackageId)
+    if (cycleIds.length > 0) {
+      this.options.onWarning?.(`检测到跨包 peerAccess 依赖环，已拒绝启动涉环伴生：${cycleIds.join(', ')}`, {
+        cyclePackageIds: cycleIds,
+      })
+    }
+    const allowedSet = new Set(ordered)
     for (const entry of this.managed.values()) {
-      if (startedSet.has(entry.packageId) && entry.discovered !== undefined) await this.ensureStarted(entry.companionId)
-      else if (!startedSet.has(entry.packageId)) await this.stopCompanion(entry.companionId)
+      if (!allowedSet.has(entry.packageId)) await this.stopCompanion(entry.companionId)
+    }
+    for (const packageId of ordered) {
+      for (const entry of this.managed.values()) {
+        if (entry.packageId === packageId && entry.discovered !== undefined) await this.ensureStarted(entry.companionId)
+      }
     }
   }
 
@@ -129,22 +139,12 @@ export class CompanionHost {
     const entry = this.managed.get(companionId)
     if (entry === undefined || entry.discovered === undefined) return
     if (entry.processState === 'running' || entry.processState === 'starting') return
-
     entry.stopping = false
     entry.processState = 'starting'
     delete entry.lastError
     this.options.onChanged?.()
-
     const abortStartup = async (issuedClientId?: string, tokenPath?: string): Promise<void> => {
-      if (tokenPath !== undefined) await unlink(tokenPath).catch(() => undefined)
-      delete entry.tokenFilePath
-      delete entry.controlSecret
-      delete entry.controlEndpoint
-      if (issuedClientId !== undefined) {
-        if (entry.clientId === issuedClientId) delete entry.clientId
-        await Promise.resolve(this.options.revokePairingToken?.(issuedClientId)).catch(() => undefined)
-      }
-      entry.processState = 'stopped'
+      await resetCompanionRuntimeFields(entry, this.options.revokePairingToken, unlink, tokenPath, issuedClientId)
       if (!this.disposed) this.options.onChanged?.()
     }
     try {
@@ -174,7 +174,7 @@ export class CompanionHost {
         pluginDataDir,
         controlSecret,
         mcpUrl: this.options.getMcpHttpUrl?.() ?? null,
-        registryUrl: this.options.getPackageRegistryUrl?.() ?? null,
+        registryUrl: sanitizeRegistryUrlForChild(this.options.getPackageRegistryUrl?.(entry.packageId)),
         ...(entry.tokenFilePath !== undefined ? { tokenFilePath: entry.tokenFilePath } : {}),
         legacyBindingsJson: this.options.getLegacyBindingsJson?.(entry.packageId) ?? null,
         manifest: entry.discovered.manifest,
@@ -249,7 +249,6 @@ export class CompanionHost {
     delete entry.clientId
     await Promise.resolve(this.options.revokePairingToken?.(prev)).catch(() => undefined)
   }
-  /** 停止单个伴生进程、卸载全部动态工具并清理其 `0600` 令牌文件。 */
   async stopCompanion(companionId: string): Promise<void> {
     const entry = this.managed.get(companionId)
     if (entry === undefined) return
@@ -263,20 +262,11 @@ export class CompanionHost {
     if (entry.child !== undefined) {
       try {
         entry.child.kill('SIGTERM')
-      } catch {
-        /* ignore */
-      }
+      } catch {}
       delete entry.child
     }
-    if (entry.tokenFilePath !== undefined) {
-      await unlink(entry.tokenFilePath).catch(() => undefined)
-      delete entry.tokenFilePath
-    }
-    await this.revokeClient(entry)
-    delete entry.controlEndpoint
-    delete entry.controlSecret
     entry.restarts = 0
-    entry.processState = 'stopped'
+    await resetCompanionRuntimeFields(entry, this.options.revokePairingToken, unlink)
     if (!this.disposed) this.options.onChanged?.()
   }
 
@@ -286,21 +276,8 @@ export class CompanionHost {
     this.toolRegistrar?.unregisterAll()
     await Promise.all([...this.managed.keys()].map((id) => this.stopCompanion(id)))
   }
-
-  /** 校验伴生上行调用方（`reportState` / `syncBindings`）归属该已托管且运行中的 `companionId` 与 `packageId`。 */
   verifyCompanionCaller(companionId: string, packageId: string, callerClientId: string | undefined): void {
-    const existing = this.managed.get(companionId)
-    if (existing === undefined) throw new GinkoError('GRANT_DENIED', `未托管的伴生实例：${companionId}`)
-    if (existing.packageId !== packageId)
-      throw new GinkoError('GRANT_DENIED', `伴生进程 ${companionId} 不属于平台包 ${packageId}`)
-    if (existing.stopping || existing.processState === 'stopped')
-      throw new GinkoError('GRANT_DENIED', `伴生进程 ${companionId} 已停止，禁止上行上报`)
-    if (existing.clientId !== undefined && callerClientId !== existing.clientId) {
-      throw new GinkoError('GRANT_DENIED', `伴生调用 clientId 与已托管实例不匹配：${companionId}`)
-    }
-    if (existing.clientId === undefined && callerClientId !== undefined) {
-      throw new GinkoError('GRANT_DENIED', `伴生实例 ${companionId} 未绑定客户端凭据，拒绝上行上报`)
-    }
+    disc.verifyManagedCompanionCaller(this.managed.get(companionId), companionId, packageId, callerClientId)
   }
 
   /** 处理伴生进程上行的 `rpa_companion_reportState` 投影、实体绑定与动态工具注册上报。 */
@@ -319,27 +296,45 @@ export class CompanionHost {
     target.restarts = 0
     if (Array.isArray(report.entityBindings))
       this.options.onEntityBindingsReport?.(target.packageId, report.entityBindings)
-    if (Array.isArray(report.tools) && this.toolRegistrar !== undefined) {
+    if (Array.isArray(report.tools) && this.toolRegistrar !== undefined)
       target.registeredTools = this.toolRegistrar.reconcile(target.companionId, target.packageId, report.tools)
+    if (report.meta !== undefined) {
+      const sanitized = sanitizeCompanionMeta(report.meta)
+      if (sanitized !== undefined) target.meta = sanitized
+      else delete target.meta
     }
     this.options.onChanged?.()
     return { ok: true, receivedAt }
   }
 
+  /** 向引用目标包的在线伴生异步推送 `sync_bindings` 控制动作（失败仅告警，不阻断主流程）。 */
+  async notifyPeerBindingsChanged(targetPackageId?: string, options?: NotifyPeerBindingsOptions): Promise<void> {
+    if (this.disposed) return
+    await dispatchPeerBindingsChanged({
+      managed: this.managed.values(),
+      ...(targetPackageId === undefined ? {} : { targetPackageId }),
+      ...(this.options.getPeerTargetPackageId ? { getPeerTargetPackageId: this.options.getPeerTargetPackageId } : {}),
+      sendControl: (req) => this.sendControl(req),
+      ...(this.options.onWarning ? { onWarning: this.options.onWarning } : {}),
+      ...(options ? { options } : {}),
+    })
+  }
+
   /** 转发 `human-only` 控制动作至本机伴生回环控制口。 */
-  async sendControl(request: CompanionControlRequest): Promise<CompanionControlResult> {
+  async sendControl(
+    request: CompanionControlRequest,
+    options?: { readonly timeoutMs?: number },
+  ): Promise<CompanionControlResult> {
     const entry = this.managed.get(request.companionId)
     if (entry === undefined) throw new GinkoError('NOT_FOUND', `未找到伴生采集器：${request.companionId}`)
     if (!entry.controlEndpoint)
       throw new GinkoError('STAGE_UNAVAILABLE', `伴生采集器 ${request.companionId} 尚未上报回环控制地址（可能离线）`)
-    return disc.postCompanionControl(this.fetchFn, entry.controlEndpoint, entry.controlSecret, request)
+    return disc.postCompanionControl(this.fetchFn, entry.controlEndpoint, entry.controlSecret, request, options)
   }
-  /** 返回当前托管伴生实例的 `clientId` 与 `packageId`（供控制桥授予最小采集 Grant）。 */
   getManagedIdentity(companionId: string): { readonly clientId?: string; readonly packageId: string } | undefined {
     const e = this.managed.get(companionId)
     return e === undefined ? undefined : { ...(e.clientId ? { clientId: e.clientId } : {}), packageId: e.packageId }
   }
-  /** 生成只读运行态与计划卡投影（绝不暴露 `controlSecret` 或 `tokenFilePath`）。 */
   snapshot(companionIdFilter?: string): CompanionRuntimeState[] {
     const now = this.nowFn()
     return [...this.managed.values()]

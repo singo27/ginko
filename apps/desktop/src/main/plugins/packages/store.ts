@@ -1,8 +1,8 @@
 /**
- * 官方托管签名插件商店服务门面（`decisions/0064`、`security.md` S8）。
+ * 多签名订阅源插件商店服务门面（`decisions/0064`、`security.md` S8、`0033` §2）。
  *
- * 维护目录状态、ETag 缓存、单调 `seq` 防降级与按 `packageId` 串行队列；
- * 具体安装/升级/回滚/卸载见 `store-install.ts`，底层验签与网络辅助见 `store-helpers.ts`。
+ * 维护多订阅源配置、分源 ETag/缓存、同信任域橱窗解锁、分域 CRL 与按 `packageId` 串行队列；
+ * 单源拉取与订阅源管理见 `store-refresh.ts`，合并水合见 `store-state.ts`，安装/预览见 `store-install.ts`。
  */
 import type { Context } from '@ginko/cordis'
 import { GinkoError } from '@ginko/browser-core'
@@ -10,23 +10,32 @@ import {
   DEFAULT_PACKAGE_REGISTRY_URL,
   DEFAULT_PACKAGE_STORE_WEB_URL,
   type InstalledPackageView,
+  type PackageFeedAddInput,
+  type PackageFeedAddOutput,
+  type PackageFeedConfig,
+  type PackageFeedListOutput,
+  type PackageFeedRemoveInput,
+  type PackageFeedRemoveOutput,
+  type PackageFeedResetOfficialOutput,
+  type PackageFeedRuntimeStatus,
+  type PackageFeedUpdateInput,
+  type PackageFeedUpdateOutput,
   type PackageInstallPreview,
   type PackageStoreState,
   type StoreCatalog,
 } from '@ginko/contracts'
-import { parseStoreCatalog } from './catalog-validation'
-import { scanInstalledPackages } from './installed'
-import { mutatePackageRegistry } from './registry'
+import { orderFeedsForMerge, type FeedCatalogSnapshot, type ScopedRevokedEntry } from './feed-merge'
+import type { FeedSafeStoragePort } from './feed-tokens'
+import { loadConfiguredFeeds } from './feeds'
 import type { PackageRuntime } from './runtime'
 import { packagesRoot } from './start'
 import {
   assertValidIdAndOptionalVersion,
-  fetchWithTimeout,
+  createKeyedSerializer,
   mapStoreError,
-  readCatalogCache,
   trimTrailingSlash,
-  writeCatalogCache,
   type StoreFetchFn,
+  type StoreFetchOptions,
 } from './store-helpers'
 import {
   installOrUpgradeFromStore,
@@ -35,7 +44,9 @@ import {
   uninstallInstalledPackage,
   type StoreActionEnv,
 } from './store-install'
-import { resolvePackageTrustRoots, verifyCatalogSignature, type PackageTrustRoots } from './trust-roots'
+import * as feedOps from './store-refresh'
+import * as storeState from './store-state'
+import { resolvePackageTrustRoots, type PackageTrustRoots } from './trust-roots'
 
 export type { StoreFetchFn } from './store-helpers'
 
@@ -45,6 +56,8 @@ export type PackageStoreConfig = {
   isPackaged?: boolean
   trustRoots?: PackageTrustRoots
   fetchImpl?: StoreFetchFn
+  safeStorage?: FeedSafeStoragePort
+  crossOriginRedirectPolicy?: StoreFetchOptions['crossOriginRedirectPolicy']
   autoCheck?: boolean
   companionHost?: StoreActionEnv['companionHost']
   onCatalogRefreshed?: (catalog: StoreCatalog) => Promise<void>
@@ -53,160 +66,164 @@ export type PackageStoreConfig = {
 export class PackageStoreService {
   private readonly ctx: Context
   private readonly runtime: PackageRuntime
-  private readonly companionHost: StoreActionEnv['companionHost']
-  private readonly onCatalogRefreshed?: (catalog: StoreCatalog) => Promise<void>
-  private readonly registryUrl: string
+  private readonly config: PackageStoreConfig
+  private readonly defaultRegistryUrl: string
   private readonly webStoreUrl: string
-  private readonly trustRoots: PackageTrustRoots
+  private readonly officialTrustRoots: PackageTrustRoots
   private readonly fetchImpl: StoreFetchFn
-  private readonly locks = new Map<string, Promise<unknown>>()
+  private readonly serialized = createKeyedSerializer()
+  private readonly feedSnapshots = new Map<string, FeedCatalogSnapshot>()
+  private readonly feedStatuses = new Map<string, PackageFeedRuntimeStatus>()
+  private readonly installedFeedByPackage = new Map<string, string>()
 
+  private scopedRevoked: readonly ScopedRevokedEntry[] = []
   private state: PackageStoreState
-  private cachedEtag: string | undefined
 
   constructor(ctx: Context, runtime: PackageRuntime, config: PackageStoreConfig = {}) {
     this.ctx = ctx
     this.runtime = runtime
-    this.companionHost = config.companionHost
-    if (config.onCatalogRefreshed !== undefined) this.onCatalogRefreshed = config.onCatalogRefreshed
-    this.registryUrl = trimTrailingSlash(
+    this.config = config
+    this.defaultRegistryUrl = trimTrailingSlash(
       config.registryUrl ?? process.env['GINKO_PACKAGE_REGISTRY_URL'] ?? DEFAULT_PACKAGE_REGISTRY_URL,
     )
     this.webStoreUrl = trimTrailingSlash(
       config.webStoreUrl ?? process.env['GINKO_PACKAGE_STORE_WEB_URL'] ?? DEFAULT_PACKAGE_STORE_WEB_URL,
     )
-    this.trustRoots = resolvePackageTrustRoots({
+    this.officialTrustRoots = resolvePackageTrustRoots({
       isPackaged: config.isPackaged ?? true,
       ...(config.trustRoots === undefined ? {} : { configTrustRoots: config.trustRoots }),
     })
     this.fetchImpl = config.fetchImpl ?? ((url, init) => fetch(url, init))
+    const feeds = this.readFeeds()
     this.state = {
       status: 'idle',
-      registryUrl: this.registryUrl,
+      registryUrl: feedOps.officialPublicUrlFor(feeds, this.defaultRegistryUrl),
       webStoreUrl: this.webStoreUrl,
+      feeds,
+      feedStatuses: [],
       updateCount: 0,
     }
   }
 
   getState(): PackageStoreState {
-    return this.state
+    const feeds = this.readFeeds()
+    return {
+      ...this.state,
+      registryUrl: feedOps.officialPublicUrlFor(feeds, this.defaultRegistryUrl),
+      feeds,
+      feedStatuses: [...this.feedStatuses.values()],
+    }
+  }
+
+  listFeeds(): PackageFeedListOutput {
+    return { feeds: this.readFeeds(), statuses: [...this.feedStatuses.values()] }
+  }
+
+  async addFeed(input: PackageFeedAddInput): Promise<PackageFeedAddOutput> {
+    const { feeds, feed } = await feedOps.addStoreFeed(this.feedEnv(), input)
+    this.syncFeedsIntoState(feeds)
+    return { feed }
+  }
+
+  async updateFeed(input: PackageFeedUpdateInput): Promise<PackageFeedUpdateOutput> {
+    const { feeds, feed } = await feedOps.updateStoreFeed(this.feedEnv(), input, this.feedSnapshots)
+    await this.rebuildMergedStateFromSnapshots(feeds)
+    return { feed }
+  }
+
+  async removeFeed(input: PackageFeedRemoveInput): Promise<PackageFeedRemoveOutput> {
+    const feeds = feedOps.removeStoreFeed(this.feedEnv(), input.feedId, this.feedSnapshots, this.feedStatuses)
+    await this.rebuildMergedStateFromSnapshots(feeds)
+    return { ok: true }
+  }
+
+  async resetOfficialFeed(): Promise<PackageFeedResetOfficialOutput> {
+    const { feeds, feed } = feedOps.resetOfficialStoreFeed(this.feedEnv(), this.feedSnapshots)
+    this.syncFeedsIntoState(feeds)
+    return { feed }
+  }
+
+  /** 返回指定已安装包来源订阅源 URL（未记录时回退当前官方公开源 URL）；绝不返回任何访问令牌。 */
+  resolvePackageFeedUrl(packageId: string): string {
+    const feeds = this.readFeeds()
+    const feedId =
+      this.installedFeedByPackage.get(packageId) ?? feedOps.readInstalledFeedIdSync(packagesRoot(this.ctx), packageId)
+    if (feedId !== undefined) {
+      const matched = feeds.find((f) => f.id === feedId)
+      if (matched !== undefined) return trimTrailingSlash(matched.url)
+    }
+    return feedOps.officialPublicUrlFor(feeds, this.defaultRegistryUrl)
   }
 
   async hydrateCache(): Promise<void> {
-    const cached = await readCatalogCache(packagesRoot(this.ctx))
-    if (cached === undefined) return
-    this.cachedEtag = cached.etag
-    const installed = await scanInstalledPackages(packagesRoot(this.ctx), {
-      catalog: cached.catalog,
-      appVersion: this.ctx.core.appVersion,
-    })
-    this.state = {
-      status: 'ready',
-      registryUrl: this.registryUrl,
+    const res = await storeState.hydrateStoreCacheState({
+      ctx: this.ctx,
+      feeds: this.readFeeds(),
+      defaultRegistryUrl: this.defaultRegistryUrl,
       webStoreUrl: this.webStoreUrl,
-      lastCheckedAt: cached.checkedAt,
-      catalogSeq: cached.catalog.seq,
-      updateCount: installed.filter((pkg) => pkg.hasUpdate).length,
-      catalog: cached.catalog,
-    }
+      feedSnapshots: this.feedSnapshots,
+      feedStatuses: this.feedStatuses,
+      installedFeedByPackage: this.installedFeedByPackage,
+    })
+    this.scopedRevoked = res.scopedRevoked
+    this.state = res.state ?? { ...this.state, updateCount: res.updateCount }
   }
 
-  async refreshCatalog(options: { force?: boolean } = {}): Promise<PackageStoreState> {
-    const previousCatalog = this.state.catalog
-    this.state = { ...this.state, status: 'loading', errorMessage: undefined }
-    try {
-      const headers: Record<string, string> = { Accept: 'application/json' }
-      if (options.force !== true && this.cachedEtag !== undefined && previousCatalog !== undefined) {
-        headers['If-None-Match'] = this.cachedEtag
-      }
+  refresh(feedId?: string, options: { force?: boolean } = {}): Promise<PackageStoreState> {
+    return this.refreshCatalog({ ...options, ...(feedId === undefined ? {} : { feedId }) })
+  }
 
-      const catalogResp = await fetchWithTimeout(this.fetchImpl, `${this.registryUrl}/catalog.json`, headers)
-      const nowIso = new Date(this.ctx.core.clock.now()).toISOString()
-
-      if (catalogResp.status === 304 && previousCatalog !== undefined) {
-        await this.onCatalogRefreshed?.(previousCatalog)
-        const installed = await scanInstalledPackages(packagesRoot(this.ctx), {
-          catalog: previousCatalog,
-          appVersion: this.ctx.core.appVersion,
-        })
-        this.state = {
-          status: 'ready',
-          registryUrl: this.registryUrl,
-          webStoreUrl: this.webStoreUrl,
-          lastCheckedAt: nowIso,
-          catalogSeq: previousCatalog.seq,
-          updateCount: installed.filter((pkg) => pkg.hasUpdate).length,
-          catalog: previousCatalog,
-        }
-        return this.state
-      }
-
-      if (!catalogResp.ok) {
-        throw new GinkoError('PACKAGE_INVALID', `无法拉取官方插件目录（HTTP ${catalogResp.status}）`, {
-          packageCode: 'STORE_FETCH_FAILED',
-        })
-      }
-
-      const catalogBytes = Buffer.from(await catalogResp.arrayBuffer())
-      const sigResp = await fetchWithTimeout(this.fetchImpl, `${this.registryUrl}/catalog.json.sig`, {
-        Accept: 'application/json',
-      })
-      if (!sigResp.ok) {
-        throw new GinkoError('PACKAGE_INVALID', `官方插件目录缺少签名文件（HTTP ${sigResp.status}）`, {
-          packageCode: 'SIGNATURE_MISSING',
-        })
-      }
-      verifyCatalogSignature(catalogBytes, JSON.parse(await sigResp.text()) as unknown, this.trustRoots)
-
-      const catalog = parseStoreCatalog(JSON.parse(catalogBytes.toString('utf8')) as unknown)
-      const root = packagesRoot(this.ctx)
-      await mutatePackageRegistry(root, (registry) => {
-        if (catalog.seq < registry.lastCatalogSeq) {
-          throw new GinkoError(
-            'PACKAGE_INVALID',
-            `检测到插件目录序号回滚（收到 seq=${catalog.seq}，本地已见 seq=${registry.lastCatalogSeq}），已拒绝`,
-            { packageCode: 'CATALOG_ROLLBACK' },
-          )
-        }
-        if (catalog.seq === registry.lastCatalogSeq) return registry
-        return Object.freeze({
-          version: registry.version,
-          lastCatalogSeq: catalog.seq,
-          activeVersions: registry.activeVersions,
-          packages: registry.packages,
-        })
-      })
-
-      const etag = catalogResp.headers.get('etag') ?? undefined
-      this.cachedEtag = etag
-      await writeCatalogCache(root, { ...(etag === undefined ? {} : { etag }), checkedAt: nowIso, catalog })
-      await this.onCatalogRefreshed?.(catalog)
-
-      const installed = await scanInstalledPackages(root, {
-        catalog,
-        appVersion: this.ctx.core.appVersion,
-      })
-      this.state = {
-        status: 'ready',
-        registryUrl: this.registryUrl,
-        webStoreUrl: this.webStoreUrl,
-        lastCheckedAt: nowIso,
-        catalogSeq: catalog.seq,
-        updateCount: installed.filter((pkg) => pkg.hasUpdate).length,
-        catalog,
-      }
-      return this.state
-    } catch (error) {
-      const mapped = mapStoreError(error)
-      this.state = { ...this.state, status: 'error', errorMessage: mapped.message }
-      throw mapped
+  async refreshCatalog(options: { force?: boolean; feedId?: string } = {}): Promise<PackageStoreState> {
+    const feeds = this.readFeeds()
+    const orderedFeeds = orderFeedsForMerge(feeds)
+    const targetFeeds =
+      options.feedId !== undefined
+        ? orderedFeeds.filter((f) => f.id === options.feedId)
+        : orderedFeeds.filter((f) => f.enabled)
+    if (options.feedId !== undefined && targetFeeds.length === 0) {
+      throw new GinkoError('NOT_FOUND', `未找到订阅源：${options.feedId}`)
     }
+    this.state = {
+      ...this.state,
+      status: 'loading',
+      registryUrl: feedOps.officialPublicUrlFor(feeds, this.defaultRegistryUrl),
+      feeds,
+      errorMessage: undefined,
+    }
+
+    const errors = await feedOps.refreshFeedsBatch(
+      {
+        ctx: this.ctx,
+        fetchImpl: this.fetchImpl,
+        officialTrustRoots: this.officialTrustRoots,
+        ...(this.config.safeStorage === undefined ? {} : { safeStorage: this.config.safeStorage }),
+        ...(this.config.crossOriginRedirectPolicy === undefined
+          ? {}
+          : { crossOriginRedirectPolicy: this.config.crossOriginRedirectPolicy }),
+      },
+      targetFeeds,
+      this.feedSnapshots,
+      this.feedStatuses,
+      options.force === true,
+      mapStoreError,
+    )
+    if (errors.length === targetFeeds.length && errors.length > 0) {
+      this.state = {
+        ...this.state,
+        status: 'error',
+        registryUrl: feedOps.officialPublicUrlFor(feeds, this.defaultRegistryUrl),
+        feeds,
+        feedStatuses: [...this.feedStatuses.values()],
+        errorMessage: errors[0]!.message,
+      }
+      throw errors[0]!
+    }
+    return this.finalizeMergedState(orderedFeeds)
   }
 
   async previewInstall(packageId: string, version?: string): Promise<PackageInstallPreview> {
     assertValidIdAndOptionalVersion(packageId, version)
-    const catalog = await this.ensureCatalog()
-    return previewStoreInstall(this.actionEnv(), catalog, packageId, version)
+    return previewStoreInstall(this.actionEnv(), await this.ensureCatalog(), packageId, version)
   }
 
   async installOrUpgrade(
@@ -215,10 +232,9 @@ export class PackageStoreService {
     options: { expectedDirSha256?: string; mode: 'install' | 'upgrade'; isCurrentlyStarted: boolean },
   ): Promise<{ installed: InstalledPackageView; upgradedFrom?: string }> {
     assertValidIdAndOptionalVersion(packageId, version)
-    return this.serialized(packageId, async () => {
-      const catalog = await this.ensureCatalog()
-      return installOrUpgradeFromStore(this.actionEnv(), catalog, packageId, version, options)
-    })
+    return this.serialized(packageId, async () =>
+      installOrUpgradeFromStore(this.actionEnv(), await this.ensureCatalog(), packageId, version, options),
+    )
   }
 
   async rollback(
@@ -234,17 +250,74 @@ export class PackageStoreService {
 
   async uninstall(packageId: string): Promise<{ ok: true }> {
     assertValidIdAndOptionalVersion(packageId, undefined)
-    return this.serialized(packageId, () => uninstallInstalledPackage(this.actionEnv(), packageId))
+    return this.serialized(packageId, async () => {
+      const result = await uninstallInstalledPackage(this.actionEnv(), packageId)
+      this.installedFeedByPackage.delete(packageId)
+      return result
+    })
+  }
+
+  private async finalizeMergedState(orderedFeeds: readonly PackageFeedConfig[]): Promise<PackageStoreState> {
+    const res = await storeState.buildAndPersistMergedStoreState({
+      ctx: this.ctx,
+      orderedFeeds,
+      defaultRegistryUrl: this.defaultRegistryUrl,
+      webStoreUrl: this.webStoreUrl,
+      feedSnapshots: this.feedSnapshots,
+      feedStatuses: this.feedStatuses,
+      installedFeedByPackage: this.installedFeedByPackage,
+      ...(this.config.onCatalogRefreshed === undefined ? {} : { onCatalogRefreshed: this.config.onCatalogRefreshed }),
+    })
+    this.scopedRevoked = res.scopedRevoked
+    this.state = res.state
+    return this.state
+  }
+
+  private async rebuildMergedStateFromSnapshots(feeds: readonly PackageFeedConfig[]): Promise<void> {
+    if (this.feedSnapshots.size === 0) {
+      this.scopedRevoked = []
+      this.state = storeState.clearMergedStoreCatalog(this.state, feeds, this.defaultRegistryUrl, this.feedStatuses)
+      return
+    }
+    await this.finalizeMergedState(orderFeedsForMerge(feeds))
+  }
+
+  private syncFeedsIntoState(feeds: readonly PackageFeedConfig[]): void {
+    this.state = {
+      ...this.state,
+      registryUrl: feedOps.officialPublicUrlFor(feeds, this.defaultRegistryUrl),
+      feeds,
+      feedStatuses: [...this.feedStatuses.values()],
+    }
+  }
+
+  private feedEnv(): feedOps.StoreFeedEnv {
+    return {
+      ctx: this.ctx,
+      defaultRegistryUrl: this.defaultRegistryUrl,
+      officialTrustRoots: this.officialTrustRoots,
+      ...(this.config.safeStorage === undefined ? {} : { safeStorage: this.config.safeStorage }),
+    }
+  }
+
+  private readFeeds(): PackageFeedConfig[] {
+    return loadConfiguredFeeds(this.ctx, this.defaultRegistryUrl, this.officialTrustRoots)
   }
 
   private actionEnv(): StoreActionEnv {
+    const feeds = this.readFeeds()
     return {
       ctx: this.ctx,
       runtime: this.runtime,
-      ...(this.companionHost === undefined ? {} : { companionHost: this.companionHost }),
-      registryUrl: this.registryUrl,
-      trustRoots: this.trustRoots,
+      ...(this.config.companionHost === undefined ? {} : { companionHost: this.config.companionHost }),
+      registryUrl: feedOps.officialPublicUrlFor(feeds, this.defaultRegistryUrl),
+      trustRoots: this.officialTrustRoots,
       fetchImpl: this.fetchImpl,
+      ...(this.config.crossOriginRedirectPolicy === undefined
+        ? {}
+        : { crossOriginRedirectPolicy: this.config.crossOriginRedirectPolicy }),
+      ...(this.scopedRevoked.length === 0 ? {} : { scopedRevoked: this.scopedRevoked }),
+      resolveFeedContext: (feedId) => feedOps.resolveStoreFeedContext(this.feedEnv(), feedId),
       refreshUpdateCount: (root) => this.refreshUpdateCount(root),
     }
   }
@@ -253,7 +326,7 @@ export class PackageStoreService {
     if (this.state.catalog !== undefined) return this.state.catalog
     const next = await this.refreshCatalog()
     if (next.catalog === undefined) {
-      throw new GinkoError('PACKAGE_INVALID', '官方插件目录不可用，请检查网络后重试', {
+      throw new GinkoError('PACKAGE_INVALID', '插件商店目录不可用，请检查网络后重试', {
         packageCode: 'STORE_UNAVAILABLE',
       })
     }
@@ -261,28 +334,14 @@ export class PackageStoreService {
   }
 
   private async refreshUpdateCount(root: string): Promise<InstalledPackageView[]> {
-    const installed = await scanInstalledPackages(root, {
-      ...(this.state.catalog === undefined ? {} : { catalog: this.state.catalog }),
-      appVersion: this.ctx.core.appVersion,
-    })
-    this.state = {
-      ...this.state,
-      updateCount: installed.filter((pkg) => pkg.hasUpdate).length,
-    }
-    return installed
-  }
-
-  private serialized<T>(key: string, fn: () => Promise<T>): Promise<T> {
-    const previous = this.locks.get(key) ?? Promise.resolve()
-    const run = previous.then(fn, fn)
-    const settled = run.then(
-      () => undefined,
-      () => undefined,
+    const installed = await storeState.scanAndTrackInstalledPackages(
+      root,
+      this.ctx.core.appVersion,
+      this.installedFeedByPackage,
+      this.state.catalog,
+      this.scopedRevoked,
     )
-    this.locks.set(key, settled)
-    void settled.finally(() => {
-      if (this.locks.get(key) === settled) this.locks.delete(key)
-    })
-    return run
+    this.state = { ...this.state, updateCount: installed.filter((pkg) => pkg.hasUpdate).length }
+    return installed
   }
 }

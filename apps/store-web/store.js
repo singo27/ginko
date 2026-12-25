@@ -18,6 +18,7 @@ const modalBadgeEl = document.getElementById('modal-badge')
 const modalNameEl = document.getElementById('modal-name')
 const modalSubEl = document.getElementById('modal-sub')
 const modalBodyEl = document.getElementById('modal-body')
+const modalFooterHintEl = document.getElementById('modal-footer-hint')
 const modalInstallLinkEl = document.getElementById('modal-install-link')
 const modalCloseEl = document.getElementById('modal-close')
 
@@ -35,6 +36,8 @@ modalEl.setAttribute('aria-hidden', 'true')
 
 const MODAL_FOCUSABLE_SELECTOR =
   'button:not([disabled]), a[href]:not([aria-disabled="true"]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+const ALLOWED_ACCENTS = new Set(['slate', 'orange', 'rose', 'indigo', 'emerald', 'amber', 'sky', 'violet'])
+const SIMPLE_EMAIL_PATTERN = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/
 
 function deepLinkFor(id, version) {
   const q = new URLSearchParams({ id, ...(version ? { version } : {}) })
@@ -48,6 +51,79 @@ function escapeHtml(text) {
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;')
     .replaceAll("'", '&#39;')
+}
+
+function safeAccent(accent) {
+  return typeof accent === 'string' && ALLOWED_ACCENTS.has(accent) ? accent : 'slate'
+}
+
+/** 仅允许 http: / https: / mailto: 协议链接，拦截 javascript: / data: 等注入协议。 */
+function safeExternalHref(rawUrl) {
+  if (typeof rawUrl !== 'string') return null
+  const trimmed = rawUrl.trim()
+  if (!trimmed) return null
+  let parsed
+  try {
+    parsed = new URL(trimmed)
+  } catch {
+    return null
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:' && parsed.protocol !== 'mailto:') {
+    return null
+  }
+  return parsed.href
+}
+
+/** 将 author.contact（支持 http/https/mailto 链接或邮箱）解析为安全外链，否则返回 null（仅作纯文本展示）。 */
+function safeContactHref(rawContact) {
+  if (typeof rawContact !== 'string') return null
+  const trimmed = rawContact.trim()
+  if (!trimmed) return null
+  const direct = safeExternalHref(trimmed)
+  if (direct) return direct
+  if (SIMPLE_EMAIL_PATTERN.test(trimmed)) {
+    return safeExternalHref(`mailto:${trimmed}`)
+  }
+  return null
+}
+
+function renderSafeLinkHtml(href, label) {
+  const safeUrl = safeExternalHref(href)
+  if (!safeUrl) return escapeHtml(label)
+  const isMail = safeUrl.startsWith('mailto:')
+  const extraAttrs = isMail ? '' : ' target="_blank" rel="noopener noreferrer"'
+  return `<a class="author-link" href="${escapeHtml(safeUrl)}"${extraAttrs}>${escapeHtml(label)}</a>`
+}
+
+function isPrivatePackage(pkg) {
+  return pkg?.access === 'private'
+}
+
+function isPrivateShowcase(pkg) {
+  return isPrivatePackage(pkg) && (!Array.isArray(pkg?.versions) || pkg.versions.length === 0)
+}
+
+function renderAuthorSummaryHtml(author) {
+  if (!author || typeof author !== 'object' || typeof author.name !== 'string' || !author.name.trim()) {
+    return ''
+  }
+  const nameText = author.name.trim()
+  const urlHref = safeExternalHref(author.url)
+  const nameHtml = urlHref ? renderSafeLinkHtml(urlHref, nameText) : `<span>${escapeHtml(nameText)}</span>`
+  return `<div class="card-author"><span>作者：${nameHtml}</span></div>`
+}
+
+function renderContactHtml(contact) {
+  if (typeof contact !== 'string' || !contact.trim()) return ''
+  const trimmed = contact.trim()
+  const href = safeContactHref(trimmed)
+  const displayText = trimmed.toLowerCase().startsWith('mailto:') ? trimmed.slice('mailto:'.length) : trimmed
+  return href ? renderSafeLinkHtml(href, displayText) : `<span>${escapeHtml(trimmed)}</span>`
+}
+
+function resolveShowcaseActionHref(author) {
+  if (!author || typeof author !== 'object') return null
+  return safeContactHref(author.contact) || safeExternalHref(author.url)
 }
 
 function showBanner(message) {
@@ -71,7 +147,9 @@ function renderGrid() {
     return (
       pkg.id.toLowerCase().includes(q) ||
       pkg.display.name.toLowerCase().includes(q) ||
-      pkg.display.description.toLowerCase().includes(q)
+      pkg.display.description.toLowerCase().includes(q) ||
+      (typeof pkg.author?.name === 'string' && pkg.author.name.toLowerCase().includes(q)) ||
+      (typeof pkg.author?.id === 'string' && pkg.author.id.toLowerCase().includes(q))
     )
   })
 
@@ -83,27 +161,60 @@ function renderGrid() {
   gridEl.innerHTML = items
     .map((pkg) => {
       const isComingSoon = pkg.display.comingSoon === true
-      const portals = (pkg.display.portals || [])
-        .map((p) => `<span class="chip">${escapeHtml(p.name)}</span>`)
-        .join('')
-      const installHref = deepLinkFor(pkg.id, pkg.latest)
+      const showcase = isPrivateShowcase(pkg)
+      const privatePkg = isPrivatePackage(pkg)
+      const accent = safeAccent(pkg.display.accent)
+      const portals = (pkg.display.portals || []).map((p) => `<span class="chip">${escapeHtml(p.name)}</span>`).join('')
       const versionTag = isComingSoon ? '' : `<span class="ver-tag">v${escapeHtml(pkg.latest)}</span>`
-      const primaryAction = isComingSoon
-        ? '<button type="button" class="btn" disabled>敬请期待</button>'
-        : `<a class="btn btn-primary" href="${escapeHtml(installHref)}">安装到 Ginko</a>`
+      const accessBadge = showcase
+        ? '<span class="access-badge access-private" data-access="private-showcase">私有橱窗</span>'
+        : privatePkg
+          ? '<span class="access-badge access-private" data-access="private">私有</span>'
+          : ''
+      const authorHtml = renderAuthorSummaryHtml(pkg.author)
+
+      let showcaseGuideHtml = ''
+      let primaryAction = ''
+      if (isComingSoon) {
+        primaryAction = '<button type="button" class="btn" disabled>敬请期待</button>'
+      } else if (showcase) {
+        const contactHtml = renderContactHtml(pkg.author?.contact)
+        const actionHref = resolveShowcaseActionHref(pkg.author)
+        const contactLine = contactHtml ? `<div>联系方式：${contactHtml}</div>` : ''
+        showcaseGuideHtml = `
+          <div class="showcase-guide" data-showcase-guide="true">
+            <div>私有分发插件，请在 Ginko 设置中配置对应私有订阅源后解锁安装。</div>
+            ${contactLine}
+          </div>
+        `
+        if (actionHref) {
+          const isMail = actionHref.startsWith('mailto:')
+          const extraAttrs = isMail ? '' : ' target="_blank" rel="noopener noreferrer"'
+          primaryAction = `<a class="btn" href="${escapeHtml(actionHref)}"${extraAttrs}>联系作者获取</a>`
+        } else {
+          primaryAction = '<button type="button" class="btn" disabled>需私有源解锁</button>'
+        }
+      } else {
+        const installHref = deepLinkFor(pkg.id, pkg.latest)
+        primaryAction = `<a class="btn btn-primary" href="${escapeHtml(installHref)}">安装到 Ginko</a>`
+      }
+
       return `
-        <article class="card">
+        <article class="card${showcase ? ' card-showcase' : ''}" data-package-id="${escapeHtml(pkg.id)}">
           <div class="card-head">
-            <span class="badge accent-${escapeHtml(pkg.display.accent)}">${escapeHtml(pkg.display.shortBadge)}</span>
+            <span class="badge accent-${accent}">${escapeHtml(pkg.display.shortBadge)}</span>
             <div>
               <div class="card-title">
                 <span>${escapeHtml(pkg.display.name)}</span>
                 ${versionTag}
+                ${accessBadge}
               </div>
               <div class="mono muted small">${escapeHtml(pkg.id)}</div>
+              ${authorHtml}
             </div>
           </div>
           <p class="card-desc">${escapeHtml(pkg.display.description)}</p>
+          ${showcaseGuideHtml}
           <div class="chips">${portals}</div>
           <div class="card-actions">
             ${primaryAction}
@@ -133,6 +244,29 @@ function closeDetail() {
   }
 }
 
+function renderAuthorModalSection(author) {
+  if (!author || typeof author !== 'object' || typeof author.name !== 'string' || !author.name.trim()) {
+    return ''
+  }
+  const rows = [
+    `<div><strong>${escapeHtml(author.name.trim())}</strong>${author.id ? ` <span class="mono muted small">(${escapeHtml(author.id)})</span>` : ''}</div>`,
+  ]
+  const urlHref = safeExternalHref(author.url)
+  if (urlHref) {
+    rows.push(`<div>主页：${renderSafeLinkHtml(urlHref, urlHref)}</div>`)
+  }
+  const contactHtml = renderContactHtml(author.contact)
+  if (contactHtml) {
+    rows.push(`<div>联系方式：${contactHtml}</div>`)
+  }
+  return `
+    <div>
+      <div class="section-label">作者与支持</div>
+      <div class="author-meta-list">${rows.join('')}</div>
+    </div>
+  `
+}
+
 function openDetail(pkg, triggerEl) {
   lastModalTrigger =
     triggerEl instanceof HTMLElement
@@ -141,37 +275,91 @@ function openDetail(pkg, triggerEl) {
         ? document.activeElement
         : null
   const isComingSoon = pkg.display.comingSoon === true
-  const latestVer = pkg.versions.find((v) => v.version === pkg.latest) || pkg.versions[0]
-  modalBadgeEl.className = `badge accent-${pkg.display.accent}`
+  const showcase = isPrivateShowcase(pkg)
+  const versions = Array.isArray(pkg.versions) ? pkg.versions : []
+  const latestVer = versions.find((v) => v.version === pkg.latest) || versions[0]
+  const summary = latestVer?.summary || pkg.summary
+
+  modalBadgeEl.className = `badge accent-${safeAccent(pkg.display.accent)}`
   modalBadgeEl.textContent = pkg.display.shortBadge
   modalNameEl.textContent = pkg.display.name
   modalSubEl.textContent = isComingSoon
     ? `${pkg.id} · 敬请期待`
-    : `${pkg.id}@${pkg.latest}${latestVer?.minAppVersion ? ` · 需 Ginko ≥ ${latestVer.minAppVersion}` : ''}`
+    : showcase
+      ? `${pkg.id}@${pkg.latest} · 私有橱窗（需配置私有订阅源）`
+      : `${pkg.id}@${pkg.latest}${latestVer?.minAppVersion ? ` · 需 Ginko ≥ ${latestVer.minAppVersion}` : ''}`
+
   if (isComingSoon) {
+    if (modalFooterHintEl) modalFooterHintEl.textContent = '该插件正在筹备中，敬请期待'
     modalInstallLinkEl.removeAttribute('href')
+    modalInstallLinkEl.removeAttribute('target')
+    modalInstallLinkEl.removeAttribute('rel')
     modalInstallLinkEl.textContent = '敬请期待'
     modalInstallLinkEl.className = 'btn btn-disabled'
     modalInstallLinkEl.setAttribute('aria-disabled', 'true')
+  } else if (showcase) {
+    if (modalFooterHintEl) {
+      modalFooterHintEl.textContent = '此插件为私有分发，请在 Ginko 设置中添加对应私有订阅源与凭据后安装'
+    }
+    const actionHref = resolveShowcaseActionHref(pkg.author)
+    if (actionHref) {
+      modalInstallLinkEl.href = actionHref
+      if (actionHref.startsWith('mailto:')) {
+        modalInstallLinkEl.removeAttribute('target')
+        modalInstallLinkEl.removeAttribute('rel')
+      } else {
+        modalInstallLinkEl.setAttribute('target', '_blank')
+        modalInstallLinkEl.setAttribute('rel', 'noopener noreferrer')
+      }
+      modalInstallLinkEl.textContent = '联系作者获取'
+      modalInstallLinkEl.className = 'btn'
+      modalInstallLinkEl.removeAttribute('aria-disabled')
+    } else {
+      modalInstallLinkEl.removeAttribute('href')
+      modalInstallLinkEl.removeAttribute('target')
+      modalInstallLinkEl.removeAttribute('rel')
+      modalInstallLinkEl.textContent = '需私有源解锁'
+      modalInstallLinkEl.className = 'btn btn-disabled'
+      modalInstallLinkEl.setAttribute('aria-disabled', 'true')
+    }
   } else {
+    if (modalFooterHintEl) modalFooterHintEl.textContent = '点击安装后请在 Ginko 浏览器中核对权限并确认'
     modalInstallLinkEl.href = deepLinkFor(pkg.id, pkg.latest)
+    modalInstallLinkEl.removeAttribute('target')
+    modalInstallLinkEl.removeAttribute('rel')
     modalInstallLinkEl.textContent = '安装到 Ginko'
     modalInstallLinkEl.className = 'btn btn-primary'
     modalInstallLinkEl.removeAttribute('aria-disabled')
   }
 
-  const originsHtml = (latestVer?.summary?.origins || [])
-    .map((o) => `<span class="chip mono">${escapeHtml(o)}</span>`)
-    .join('')
-  const permsHtml = (latestVer?.summary?.permissions || [])
-    .map((p) => `<span class="chip mono">${escapeHtml(p)}</span>`)
-    .join('')
+  const originsHtml = (summary?.origins || []).map((o) => `<span class="chip mono">${escapeHtml(o)}</span>`).join('')
+  const permsHtml = (summary?.permissions || []).map((p) => `<span class="chip mono">${escapeHtml(p)}</span>`).join('')
   const portalsHtml = (pkg.display.portals || [])
     .map((p) => `<li><strong>${escapeHtml(p.name)}</strong> — <span class="muted">${escapeHtml(p.desc)}</span></li>`)
     .join('')
+  const authorSectionHtml = renderAuthorModalSection(pkg.author)
+  const showcaseNoticeHtml = showcase
+    ? `
+      <div class="showcase-notice">
+        <strong>私有橱窗条目（不提供公开直接下载）</strong>
+        <div>公开目录仅展示功能介绍与权限范围；获取访问凭据后，可在 Ginko「设置 → 插件商店」中配置私有订阅源解锁安装。</div>
+      </div>
+    `
+    : ''
+  const releaseSectionHtml = latestVer
+    ? `
+      <div>
+        <div class="section-label">更新日志（v${escapeHtml(pkg.latest)}）</div>
+        <div class="muted">${escapeHtml(latestVer.changelog || '官方签名正式版本')}</div>
+      </div>
+      <div class="mono muted small">dirSha256: ${escapeHtml(latestVer.dirSha256 || '')}</div>
+    `
+    : ''
 
   modalBodyEl.innerHTML = `
+    ${showcaseNoticeHtml}
     <div>${escapeHtml(pkg.display.description)}</div>
+    ${authorSectionHtml}
     <div>
       <div class="section-label">内置工作台入口</div>
       <ul style="margin:0;padding-left:18px">${portalsHtml || '<li class="muted">无</li>'}</ul>
@@ -184,11 +372,7 @@ function openDetail(pkg, triggerEl) {
       <div class="section-label">页外驱动器权限</div>
       <div class="chips">${permsHtml || '<span class="muted">无额外驱动器权限</span>'}</div>
     </div>
-    <div>
-      <div class="section-label">更新日志（v${escapeHtml(pkg.latest)}）</div>
-      <div class="muted">${escapeHtml(latestVer?.changelog || '官方签名正式版本')}</div>
-    </div>
-    <div class="mono muted small">dirSha256: ${escapeHtml(latestVer?.dirSha256 || '')}</div>
+    ${releaseSectionHtml}
   `
   modalEl.classList.remove('hidden')
   modalEl.setAttribute('aria-hidden', 'false')
@@ -254,7 +438,9 @@ async function loadCatalog() {
     renderGrid()
   } catch (err) {
     metaEl.textContent = '目录不可用'
-    showBanner(`无法加载官方商店目录（${registryBase}/catalog.json）：${err instanceof Error ? err.message : String(err)}`)
+    showBanner(
+      `无法加载官方商店目录（${registryBase}/catalog.json）：${err instanceof Error ? err.message : String(err)}`,
+    )
   }
 }
 

@@ -80,6 +80,10 @@ const COMPANION_ENTITY_BINDING_ITEM: JsonSchemaObjectProperty = {
       items: { type: 'string', description: '关联浏览器身份 sessionId' },
       description: '该实体关联的全部浏览器身份 sessionId 列表',
     },
+    scopeTag: {
+      type: 'string',
+      description: '可选：绑定域标签（供双向 peerAccess.bindingScopes 过滤隔离）',
+    },
   },
   required: ['entityRef', 'primarySessionId', 'sessionIds'],
   additionalProperties: false,
@@ -806,6 +810,10 @@ export const TOOL_INPUT_SCHEMAS: Record<string, JsonSchema> = {
         type: 'array',
         description: '可选：伴生同步的业务实体与浏览器会话关联列表',
         items: COMPANION_ENTITY_BINDING_ITEM,
+      },
+      meta: {
+        type: 'object',
+        description: '可选：伴生上报的通用能力描述（≤4KiB 清洗 JSON，严禁含 Cookie / Token 明文）',
       },
     },
     required: ['companionId', 'packageId', 'version', 'heartbeatAt', 'plans'],
@@ -1671,7 +1679,10 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
   },
   pkg_store_refresh: {
     type: 'object',
-    properties: { force: { type: 'boolean' } },
+    properties: {
+      force: { type: 'boolean' },
+      feedId: { type: 'string', description: '可选：仅刷新指定订阅源 id' },
+    },
     required: [],
     additionalProperties: false,
   },
@@ -1713,6 +1724,81 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
     required: ['packageId'],
     additionalProperties: false,
   },
+  pkg_feed_list: emptyInputSchema(),
+  pkg_feed_add: {
+    type: 'object',
+    properties: {
+      id: { type: 'string', description: '可选：自定义订阅源 id（省略时由服务端生成）' },
+      name: { type: 'string', description: '订阅源显示名称' },
+      url: { type: 'string', description: '订阅源根地址（https://，本机回环 http://127.0.0.1 / localhost 例外）' },
+      trustMode: {
+        type: 'string',
+        enum: ['official', 'custom-key'],
+        description: '验签信任模式：official（内置官方公钥）或 custom-key（自定义公钥）',
+      },
+      customTrustRoot: {
+        type: 'object',
+        description: 'trustMode=custom-key 时必填的专属 Ed25519 公钥信任根（禁覆盖官方 keyId）',
+        properties: {
+          keyId: { type: 'string', description: '自定义公钥标识' },
+          publicKeyPem: { type: 'string', description: 'Ed25519 公钥 PEM 文本' },
+        },
+        required: ['keyId', 'publicKeyPem'],
+        additionalProperties: false,
+      },
+      authToken: { type: 'string', description: '可选一次性 Bearer Token（经 safeStorage 加密保存，不回显）' },
+      enabled: { type: 'boolean', description: '是否启用该订阅源（默认 true）' },
+    },
+    required: ['name', 'url', 'trustMode'],
+    additionalProperties: false,
+  },
+  pkg_feed_update: {
+    type: 'object',
+    properties: {
+      feedId: { type: 'string', description: '要修改的订阅源 id' },
+      patch: {
+        type: 'object',
+        description: '要修改的订阅源字段子集',
+        properties: {
+          name: { type: 'string', description: '新显示名称' },
+          url: { type: 'string', description: '新订阅源根地址' },
+          enabled: { type: 'boolean', description: '是否启用' },
+          trustMode: {
+            type: 'string',
+            enum: ['official', 'custom-key'],
+            description: '验签信任模式',
+          },
+          customTrustRoot: {
+            type: 'object',
+            nullable: true,
+            description: '自定义公钥信任根；传 null 清除',
+            properties: {
+              keyId: { type: 'string', description: '自定义公钥标识' },
+              publicKeyPem: { type: 'string', description: 'Ed25519 公钥 PEM 文本' },
+            },
+            required: ['keyId', 'publicKeyPem'],
+            additionalProperties: false,
+          },
+          authToken: {
+            type: 'string',
+            nullable: true,
+            description: '一次性 Bearer Token；传 null 清除已保存凭据',
+          },
+        },
+        required: [],
+        additionalProperties: false,
+      },
+    },
+    required: ['feedId', 'patch'],
+    additionalProperties: false,
+  },
+  pkg_feed_remove: {
+    type: 'object',
+    properties: { feedId: { type: 'string', description: '要删除的订阅源 id' } },
+    required: ['feedId'],
+    additionalProperties: false,
+  },
+  pkg_feed_reset_official: emptyInputSchema(),
   app_setDefaultBrowser: {
     type: 'object',
     properties: { enable: { type: 'boolean' } },
@@ -1753,9 +1839,14 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
     type: 'object',
     properties: {
       companionId: { type: 'string', description: '目标伴生采集器 id' },
-      action: { type: 'string', enum: ['run_now', 'pause', 'resume', 'update_plan'], description: '人工控制动作' },
+      action: {
+        type: 'string',
+        enum: ['run_now', 'pause', 'resume', 'update_plan', 'sync_bindings', 'invoke_action'],
+        description: '人工控制动作',
+      },
       planId: { type: 'string', description: '可选：目标计划 id' },
       entityRef: { type: 'string', description: '可选：目标实体引用' },
+      sessionId: { type: 'string', description: '可选：显式目标会话 id（invoke_action 瞬时只读租约）' },
       payload: { type: 'object', description: '可选：附加动作参数' },
     },
     required: ['companionId', 'action'],

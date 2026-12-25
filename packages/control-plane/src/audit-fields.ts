@@ -62,8 +62,10 @@ const RULE_BY_FIELD: Readonly<Record<string, AuditFieldRule>> = Object.freeze({
   credentialId: 'id',
   promptId: 'id',
   requestId: 'id',
+  feedId: 'id',
   // 枚举 / 短文本
   platform: 'text',
+  trustMode: 'text',
   scope: 'text',
   actionId: 'text',
   action: 'text',
@@ -88,10 +90,11 @@ const RULE_BY_FIELD: Readonly<Record<string, AuditFieldRule>> = Object.freeze({
   input: 'origin',
   // 自由文本：只留长度（用户可能粘贴凭据 / 页面正文）
   reason: 'length',
-  // 凭据类输入：恒输出占位（page_act.value / HTTP 认证账密等），绝不落明文
+  // 凭据类输入：恒输出占位（page_act.value / HTTP 认证账密 / 私有源 Token 等），绝不落明文
   value: 'redacted',
   username: 'redacted',
   password: 'redacted',
+  authToken: 'redacted',
 })
 
 /** 全部命中 `'redacted'` 规则的敏感字段名集合（单一真源，供冻结参数快速投影遍历）。 */

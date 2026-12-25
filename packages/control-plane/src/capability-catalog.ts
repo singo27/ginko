@@ -1,5 +1,5 @@
 /**
- * M1 能力纯静态目录：168 条声明的机器可解析真源（不含 handler）。
+ * M1 能力纯静态目录：173 条声明的机器可解析真源（不含 handler）。
  *
  * 权威出处：`docs/design/02-control/control-plane.md` §1 / §2。
  * 历史依据：`docs/design/host-composition.md`。
@@ -997,6 +997,44 @@ export const M1_CAPABILITY_SPECS = [
     targetKind: 'none',
     auditFields: ['packageId'],
     description: '卸载平台包并清理磁盘副本（永久保留插件独立数据目录，0064）',
+  },
+  {
+    id: 'pkg_feed_list',
+    tier: 'human-only',
+    humanOnly: true,
+    targetKind: 'none',
+    description: '列出已配置的插件商店签名订阅源及其拉取状态（不含 Token 明文，0033）',
+  },
+  {
+    id: 'pkg_feed_add',
+    tier: 'human-only',
+    humanOnly: true,
+    targetKind: 'none',
+    auditFields: ['name', 'url', 'trustMode'],
+    description: '新增插件商店签名订阅源（支持官方私有源或自定义 Ed25519 公钥源，Token 经 safeStorage 加密，0033）',
+  },
+  {
+    id: 'pkg_feed_update',
+    tier: 'human-only',
+    humanOnly: true,
+    targetKind: 'none',
+    auditFields: ['feedId'],
+    description: '更新指定插件商店订阅源的 URL、启停、信任根或加密 Token（0033）',
+  },
+  {
+    id: 'pkg_feed_remove',
+    tier: 'human-only',
+    humanOnly: true,
+    targetKind: 'none',
+    auditFields: ['feedId'],
+    description: '移除自定义或额外插件商店订阅源并清理其加密 Token（不可删除内置 official-public，0033）',
+  },
+  {
+    id: 'pkg_feed_reset_official',
+    tier: 'human-only',
+    humanOnly: true,
+    targetKind: 'none',
+    description: '将内置 official-public 官方公开源 URL 重置为默认值（0033）',
   },
   {
     id: 'pkg_draft',

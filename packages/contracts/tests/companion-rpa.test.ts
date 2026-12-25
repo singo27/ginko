@@ -2,11 +2,15 @@ import { describe, expect, it } from 'vitest'
 
 import {
   clampCompanionMaxOldSpaceMb,
+  COMPANION_CONTROL_RESULT_DATA_MAX_BYTES,
   COMPANION_HEARTBEAT_STALE_MS,
+  COMPANION_META_MAX_BYTES,
   DEFAULT_COMPANION_MAX_OLD_SPACE_MB,
   ENDPOINT_TRANSPORTS,
   MAX_COMPANION_MAX_OLD_SPACE_MB,
   MIN_COMPANION_MAX_OLD_SPACE_MB,
+  sanitizeCompanionMeta,
+  validateCompanionControlResultData,
   validateEndpointDecl,
 } from '../src'
 
@@ -79,5 +83,31 @@ describe('companion-rpa contracts & EndpointDecl transport/headers（0026 Phase 
     expect(clampCompanionMaxOldSpaceMb(64)).toBe(256)
     expect(clampCompanionMaxOldSpaceMb(1536.8)).toBe(1537)
     expect(clampCompanionMaxOldSpaceMb(16384)).toBe(4096)
+  })
+
+  it('0033 sanitizeCompanionMeta 与 validateCompanionControlResultData 守大小上限与凭据清洗', () => {
+    expect(COMPANION_META_MAX_BYTES).toBe(4 * 1024)
+    expect(COMPANION_CONTROL_RESULT_DATA_MAX_BYTES).toBe(1024 * 1024)
+
+    const cleaned = sanitizeCompanionMeta({
+      capabilities: ['probe', 'sync'],
+      versionTag: 'v2',
+      cookie: 'should-strip',
+      Authorization: 'Bearer secret',
+      nested: { token: 'strip-me', ok: true },
+    })
+    expect(cleaned).toEqual({
+      capabilities: ['probe', 'sync'],
+      versionTag: 'v2',
+      nested: { ok: true },
+    })
+
+    // 超过 4KiB 拒绝（绝不截断）
+    expect(sanitizeCompanionMeta({ blob: 'a'.repeat(COMPANION_META_MAX_BYTES) })).toBeUndefined()
+    expect(sanitizeCompanionMeta(['not', 'an', 'object'])).toBeUndefined()
+
+    expect(validateCompanionControlResultData({ rows: [1, 2, 3] }).ok).toBe(true)
+    const tooBig = validateCompanionControlResultData({ payload: 'x'.repeat(COMPANION_CONTROL_RESULT_DATA_MAX_BYTES) })
+    expect(tooBig.ok).toBe(false)
   })
 })

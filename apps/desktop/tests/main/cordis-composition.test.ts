@@ -285,7 +285,7 @@ describe('cordis composition', () => {
 
     await mounted.hostFiber.dispose()
     expect(mounted.hostFiber.state).toBe(FiberState.DISPOSED)
-    expect(handle.core.registry.listUnboundIds()).toHaveLength(168)
+    expect(handle.core.registry.listUnboundIds()).toHaveLength(173)
     expect(handle.ctx.get('startPage')).toBeUndefined()
     expect(startPageFiber.ctx.get('startPage')).toBeUndefined()
     await expect(fetch(startUrl)).rejects.toThrow()

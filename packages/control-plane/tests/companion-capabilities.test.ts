@@ -15,8 +15,8 @@ import {
 const SPECS: readonly CapabilitySpec[] = M1_CAPABILITY_SPECS
 
 describe('companion-rpa capabilities & minimal collect grant（0026 Phase 1）', () => {
-  it('能力目录为 168 条、MCP 暴露 50 条（含 5 条 companionOnly），包含 7 条伴生与声明式只读能力且零内置 data.*', () => {
-    expect(SPECS).toHaveLength(168)
+  it('能力目录为 173 条、MCP 暴露 50 条（含 5 条 companionOnly），包含 7 条伴生与声明式只读能力且零内置 data.*', () => {
+    expect(SPECS).toHaveLength(173)
     const exposed = SPECS.filter((spec) => spec.humanOnly !== true && spec.viewAction !== true)
     expect(exposed).toHaveLength(50)
     expect(exposed.filter((spec) => spec.companionOnly === true)).toHaveLength(5)

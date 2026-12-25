@@ -5,6 +5,7 @@
  */
 import type { CompanionRuntimeState } from './companion-rpa'
 import type { StorePackageDisplay } from './packages'
+import type { PlatformPackageDisplayPortal, PlatformPackagePlatform } from './platform-package'
 import type { ErrorPayloadView, SessionHealthView } from './protocol'
 import type { ThemeMode } from './theme'
 
@@ -31,6 +32,19 @@ export type PluginHostSessionView = {
   health: SessionHealthView
 }
 
+/** 已启动的双向关联伴生包运行时投影（供主插件视图通过 `PluginHostState.peerPackages` 消费，`0033` §3.2）。 */
+export type PeerPackageRuntimeView = {
+  packageId: string
+  display: {
+    name?: string
+    shortBadge?: string
+    portals: readonly PlatformPackageDisplayPortal[]
+  }
+  origins: readonly string[]
+  platforms: readonly PlatformPackagePlatform[]
+  companion: CompanionRuntimeState | null
+}
+
 export type PluginHostState = {
   packageId: string
   theme: ThemeMode
@@ -40,6 +54,8 @@ export type PluginHostState = {
   sessions: PluginHostSessionView[]
   display: StorePackageDisplay | null
   companion: CompanionRuntimeState | null
+  /** 可选：已启动的关联伴生包运行时投影列表（含 `display.portals`/`origins`/`platforms`/`companion` 及 `meta`）。 */
+  peerPackages?: readonly PeerPackageRuntimeView[]
   activeRoute: string | null
 }
 

@@ -507,6 +507,56 @@ describe('MCP 工具清单（tools/list 派生）', () => {
     expect(Object.hasOwn(ALL_CAPABILITY_SCHEMAS, 'nav_go')).toBe(true)
     expect(Object.hasOwn(ALL_CAPABILITY_SCHEMAS, 'ui_pointerDown')).toBe(true)
     expect(Object.hasOwn(TOOL_INPUT_SCHEMAS, 'session_delete')).toBe(false)
+    for (const feedCap of [
+      'pkg_feed_list',
+      'pkg_feed_add',
+      'pkg_feed_update',
+      'pkg_feed_remove',
+      'pkg_feed_reset_official',
+    ]) {
+      expect(Object.hasOwn(HUMAN_AND_VIEW_SCHEMAS, feedCap), feedCap).toBe(true)
+      expect(Object.hasOwn(TOOL_INPUT_SCHEMAS, feedCap), feedCap).toBe(false)
+      expect(toolNames).not.toContain(feedCap)
+    }
+    expect(() =>
+      validateAgainstJsonSchema(HUMAN_AND_VIEW_SCHEMAS['pkg_feed_add']!, {
+        name: 'Official Private Feed',
+        url: 'https://private.example.org/store/v1',
+        trustMode: 'official',
+        authToken: 'secret-token',
+      }),
+    ).not.toThrow()
+    expect(() =>
+      validateAgainstJsonSchema(HUMAN_AND_VIEW_SCHEMAS['pkg_feed_update']!, {
+        feedId: 'feed-1',
+        patch: { authToken: null, customTrustRoot: null, enabled: false },
+      }),
+    ).not.toThrow()
+    expect(() =>
+      validateAgainstJsonSchema(HUMAN_AND_VIEW_SCHEMAS['rpa_companion_control']!, {
+        companionId: 'comp-1',
+        action: 'invoke_action',
+        sessionId: 'ses_1',
+        payload: { op: 'probe' },
+      }),
+    ).not.toThrow()
+    expect(() =>
+      validateAgainstJsonSchema(TOOL_INPUT_SCHEMAS['rpa_companion_syncBindings']!, {
+        companionId: 'comp-1',
+        packageId: 'alpha-core',
+        bindings: [{ entityRef: 'ent:1', primarySessionId: 'ses_1', sessionIds: ['ses_1'], scopeTag: 'scope-a' }],
+      }),
+    ).not.toThrow()
+    expect(() =>
+      validateAgainstJsonSchema(TOOL_INPUT_SCHEMAS['rpa_companion_reportState']!, {
+        companionId: 'comp-1',
+        packageId: 'alpha-core',
+        version: '1.0.0',
+        heartbeatAt: 1_700_000_000_000,
+        plans: [],
+        meta: { supportsProbe: true },
+      }),
+    ).not.toThrow()
   })
 
   it('session_inspectExposure 保持 human-only：含可选 probeExit，不进 MCP 工具面', () => {

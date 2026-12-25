@@ -9,7 +9,10 @@ import {
   IPC_PLUGIN_PICK_FILE_CHANNEL,
   IPC_PLUGIN_STATE_CHANNEL,
   IPC_PLUGIN_TOGGLE_INBOX_CHANNEL,
+  resolvePeerTrustPolicy,
   type ErrorPayloadView,
+  type InstalledPackageView,
+  type PeerPackageRuntimeView,
   type PluginFilePickOptions,
   type PluginFilePickResult,
   type PluginHostState,
@@ -96,6 +99,52 @@ function resolveActiveRoute(snapshot: ShellSnapshot, packageId: string): string 
   return null
 }
 
+/**
+ * 计算指向当前主工作台 `packageId` 且通过双向同意与 `trustPolicy` 校验的已启动伴生包列表。
+ */
+function resolveAuthorizedPeerInstalledPackages(snapshot: ShellSnapshot, packageId: string): InstalledPackageView[] {
+  const startedSet = new Set(snapshot.app.startedPackageIds ?? [])
+  if (!startedSet.has(packageId)) return []
+  const installed = snapshot.app.installedPackages ?? []
+  const target = installed.find((item) => item.id === packageId)
+  const peerExports = target?.peerExports
+  if (peerExports === undefined) return []
+
+  const trustPolicy = resolvePeerTrustPolicy(peerExports)
+  const exportedTools = new Set(peerExports.tools)
+  const result: InstalledPackageView[] = []
+
+  for (const candidate of installed) {
+    if (candidate.id === packageId || !startedSet.has(candidate.id)) continue
+    const peerAccess = candidate.peerAccess
+    if (peerAccess === undefined || peerAccess.targetPackageId !== packageId) continue
+    if (trustPolicy === 'official') {
+      const candidateTrustMode = candidate.trustMode ?? (candidate.source === 'official-store' ? 'official' : undefined)
+      if (candidateTrustMode !== 'official') continue
+    }
+    const hasToolOverlap = peerAccess.tools.some((tool) => exportedTools.has(tool))
+    const sharesBindings = peerAccess.shareEntityBindings === true && peerExports.allowShareEntityBindings === true
+    if (!hasToolOverlap && !sharesBindings) continue
+    result.push(candidate)
+  }
+  return result
+}
+
+function buildPeerPackageRuntimeViews(snapshot: ShellSnapshot, packageId: string): PeerPackageRuntimeView[] {
+  const peers = resolveAuthorizedPeerInstalledPackages(snapshot, packageId)
+  return peers.map((peer) => ({
+    packageId: peer.id,
+    display: {
+      ...(peer.name !== '' ? { name: peer.name } : {}),
+      ...(peer.shortBadge !== '' ? { shortBadge: peer.shortBadge } : {}),
+      portals: peer.portals,
+    },
+    origins: peer.origins,
+    platforms: peer.platforms ?? [],
+    companion: snapshot.app.companionStates?.find((item) => item.packageId === peer.id) ?? null,
+  }))
+}
+
 /** 从窗口 `ShellSnapshot` 投影指定插件的 `PluginHostState`。 */
 export function buildPluginHostState(snapshot: ShellSnapshot, packageId: string): PluginHostState {
   const activeSession = snapshot.sessions.find((item) => item.id === snapshot.window.activeSessionId)
@@ -115,6 +164,7 @@ export function buildPluginHostState(snapshot: ShellSnapshot, packageId: string)
     })),
     display: resolveDisplayOf(snapshot, packageId),
     companion,
+    peerPackages: buildPeerPackageRuntimeViews(snapshot, packageId),
     activeRoute: resolveActiveRoute(snapshot, packageId),
   }
 }
@@ -126,6 +176,12 @@ function allowedOriginsForPackage(snapshot: ShellSnapshot, packageId: string): S
     // BR-PLG2：本地已安装包严格以已安装 manifest.origins 为准，绝不并入远端 catalog 最新版 origins。
     for (const origin of installed.origins ?? []) {
       origins.add(origin.toLowerCase())
+    }
+    // 0033 §3.2：合并指向本主包且已启动的授权关联伴生包 manifest.origins（停包/未授权自动排除）。
+    for (const peer of resolveAuthorizedPeerInstalledPackages(snapshot, packageId)) {
+      for (const origin of peer.origins ?? []) {
+        origins.add(origin.toLowerCase())
+      }
     }
     return origins
   }
@@ -214,12 +270,22 @@ export async function handlePluginInvoke(
     return port.invokeHuman(capability, input, windowId)
   }
 
-  // 3) 伴生进程控制与状态查询：强制校验目标 companionId 归属本 packageId
+  // 3) 伴生进程控制与状态查询：允许本包及其已启动且经双向授权的关联伴生包（仍严格 human-only）
   if (capability === 'rpa_companion_control') {
     const companionId = typeof input['companionId'] === 'string' ? input['companionId'] : ''
     const snap = port.snapshotFor(windowId)
+    const allowedPkgIds = new Set<string>([
+      packageId,
+      ...resolveAuthorizedPeerInstalledPackages(snap, packageId).map((p) => p.id),
+    ])
     const comp = snap.app.companionStates?.find((item) => item.companionId === companionId)
-    if (comp === undefined || comp.packageId !== packageId) {
+    if (
+      comp === undefined ||
+      !allowedPkgIds.has(comp.packageId) ||
+      (comp.packageId !== packageId &&
+        typeof port.isPackageStarted === 'function' &&
+        !port.isPackageStarted(comp.packageId))
+    ) {
       return grantDenied(`插件 ${packageId} 无权控制伴生进程：${companionId}`)
     }
     return port.invokeHuman(capability, input, windowId)
@@ -227,9 +293,19 @@ export async function handlePluginInvoke(
   if (capability === 'rpa_companion_status') {
     const companionId = typeof input['companionId'] === 'string' ? input['companionId'] : undefined
     const snap = port.snapshotFor(windowId)
+    const allowedPkgIds = new Set<string>([
+      packageId,
+      ...resolveAuthorizedPeerInstalledPackages(snap, packageId).map((p) => p.id),
+    ])
     if (companionId !== undefined) {
       const comp = snap.app.companionStates?.find((item) => item.companionId === companionId)
-      if (comp === undefined || comp.packageId !== packageId) {
+      if (
+        comp === undefined ||
+        !allowedPkgIds.has(comp.packageId) ||
+        (comp.packageId !== packageId &&
+          typeof port.isPackageStarted === 'function' &&
+          !port.isPackageStarted(comp.packageId))
+      ) {
         return grantDenied(`插件 ${packageId} 无权查询伴生进程：${companionId}`)
       }
       return port.invokeHuman(capability, input, windowId)
@@ -240,7 +316,7 @@ export async function handlePluginInvoke(
       ok: true,
       data: {
         companions: (res.data['companions'] as Array<{ packageId?: string }>).filter(
-          (item) => item.packageId === packageId,
+          (item) => typeof item.packageId === 'string' && allowedPkgIds.has(item.packageId),
         ),
       },
     }

@@ -11,6 +11,8 @@ import {
   compareSemver,
   diffPackageManifests,
   isAppVersionCompatible,
+  resolvePackageAccess,
+  resolvePeerTrustPolicy,
   validatePlatformPackageManifest,
   type PlatformPackageManifest,
 } from '../src/platform-package'
@@ -204,5 +206,121 @@ describe('manifest display / compatibility 校验与权限 Diff', () => {
     expect(findRevokedCatalogEntry(catalog, 'alpha', '1.1.0')).toBeUndefined()
     expect(findRevokedCatalogEntry(catalog, 'alpha')).toBeUndefined()
     expect(findRevokedCatalogEntry(undefined, 'gamma')).toBeUndefined()
+  })
+
+  it('diffPackageManifests 精准检测 peerExports / peerAccess 权限扩张与缩减（0033）', () => {
+    const resV1 = validatePlatformPackageManifest({
+      ...baseManifest,
+      version: '1.0.0',
+      peerExports: { tools: ['alpha_list'], allowShareEntityBindings: false, trustPolicy: 'official' },
+      peerAccess: {
+        targetPackageId: 'beta-host',
+        tools: ['beta_list'],
+        shareEntityBindings: true,
+        bindingScopes: ['scope-a'],
+      },
+    })
+    const resV2Same = validatePlatformPackageManifest({
+      ...baseManifest,
+      version: '1.0.1',
+      peerExports: { tools: ['alpha_list'], allowShareEntityBindings: false, trustPolicy: 'official' },
+      peerAccess: {
+        targetPackageId: 'beta-host',
+        tools: ['beta_list'],
+        shareEntityBindings: true,
+        bindingScopes: ['scope-a'],
+      },
+    })
+    const resV3AddTool = validatePlatformPackageManifest({
+      ...baseManifest,
+      version: '1.1.0',
+      peerExports: { tools: ['alpha_list', 'alpha_import'], allowShareEntityBindings: false, trustPolicy: 'official' },
+      peerAccess: {
+        targetPackageId: 'beta-host',
+        tools: ['beta_import'],
+        shareEntityBindings: true,
+        bindingScopes: ['scope-a', 'scope-b'],
+      },
+    })
+    const resV4Shrink = validatePlatformPackageManifest({
+      ...baseManifest,
+      version: '1.1.1',
+      peerExports: { tools: ['alpha_list'], allowShareEntityBindings: false, trustPolicy: 'official' },
+      peerAccess: {
+        targetPackageId: 'beta-host',
+        tools: [],
+        shareEntityBindings: false,
+      },
+    })
+    const resV5WidenTrust = validatePlatformPackageManifest({
+      ...baseManifest,
+      version: '1.2.0',
+      peerExports: { tools: ['alpha_list'], allowShareEntityBindings: false, trustPolicy: 'any' },
+      peerAccess: {
+        targetPackageId: 'beta-host',
+        tools: ['beta_list'],
+        shareEntityBindings: true,
+        bindingScopes: ['scope-a'],
+      },
+    })
+    expect(resV1.ok && resV2Same.ok && resV3AddTool.ok && resV4Shrink.ok && resV5WidenTrust.ok).toBe(true)
+    const v1 = (resV1 as { ok: true; manifest: PlatformPackageManifest }).manifest
+    const v2Same = (resV2Same as { ok: true; manifest: PlatformPackageManifest }).manifest
+    const v3AddTool = (resV3AddTool as { ok: true; manifest: PlatformPackageManifest }).manifest
+    const v4Shrink = (resV4Shrink as { ok: true; manifest: PlatformPackageManifest }).manifest
+    const v5WidenTrust = (resV5WidenTrust as { ok: true; manifest: PlatformPackageManifest }).manifest
+
+    expect(resolvePackageAccess(v1)).toBe('public')
+    expect(resolvePeerTrustPolicy(v1.peerExports)).toBe('official')
+    expect(resolvePeerTrustPolicy(undefined)).toBe('official')
+
+    const noChange = diffPackageManifests(v1, v2Same)
+    expect(noChange.hasRiskExpansion).toBe(false)
+    expect(noChange.addedPeerTools).toEqual([])
+    expect(noChange.removedPeerTools).toEqual([])
+    expect(noChange.addedPeerBindingScopes).toEqual([])
+    expect(noChange.addedPeerExports).toEqual([])
+
+    const expanded = diffPackageManifests(v1, v3AddTool)
+    expect(expanded.hasRiskExpansion).toBe(true)
+    expect(expanded.addedPeerTools).toEqual(['beta-host:beta_import'])
+    expect(expanded.removedPeerTools).toEqual(['beta-host:beta_list'])
+    expect(expanded.addedPeerBindingScopes).toEqual(['beta-host:scope-b'])
+    expect(expanded.addedPeerExports).toEqual(['alpha_import'])
+
+    const shrunk = diffPackageManifests(v1, v4Shrink)
+    expect(shrunk.hasRiskExpansion).toBe(false)
+    expect(shrunk.removedPeerTools).toEqual(['beta-host:beta_list'])
+
+    const widenedTrust = diffPackageManifests(v1, v5WidenTrust)
+    expect(widenedTrust.hasRiskExpansion).toBe(true)
+
+    // shareEntityBindings: false -> true（即使 bindingScopes 不变）必须触发 addedPeerBindingScopes 与 hasRiskExpansion
+    const resShareOff = validatePlatformPackageManifest({
+      ...baseManifest,
+      version: '1.0.0',
+      peerAccess: {
+        targetPackageId: 'beta-host',
+        tools: ['beta_list'],
+        shareEntityBindings: false,
+        bindingScopes: ['scope-a'],
+      },
+    })
+    const resShareOn = validatePlatformPackageManifest({
+      ...baseManifest,
+      version: '1.0.1',
+      peerAccess: {
+        targetPackageId: 'beta-host',
+        tools: ['beta_list'],
+        shareEntityBindings: true,
+        bindingScopes: ['scope-a'],
+      },
+    })
+    expect(resShareOff.ok && resShareOn.ok).toBe(true)
+    const shareOff = (resShareOff as { ok: true; manifest: PlatformPackageManifest }).manifest
+    const shareOn = (resShareOn as { ok: true; manifest: PlatformPackageManifest }).manifest
+    const shareFlipDiff = diffPackageManifests(shareOff, shareOn)
+    expect(shareFlipDiff.addedPeerBindingScopes).toEqual(['beta-host:scope-a'])
+    expect(shareFlipDiff.hasRiskExpansion).toBe(true)
   })
 })

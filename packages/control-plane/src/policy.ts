@@ -29,6 +29,11 @@ const STATIC_CAPABILITY_TIERS: ReadonlyMap<string, PolicyTier> = new Map(
   M1_CAPABILITY_SPECS.map((spec) => [spec.id, spec.tier as PolicyTier]),
 )
 
+/** 判断能力 id 是否为内置静态能力（用于隔离跨包伴生动态工具授权）。 */
+export function isStaticCapabilityId(capabilityId: string): boolean {
+  return STATIC_CAPABILITY_IDS.has(capabilityId)
+}
+
 const WRITE_TIERS_SET: ReadonlySet<PolicyTier> = new Set(['platform.write', 'data.write'])
 
 /** 判断能力是否属于 M1 禁止长期授权的写档位（`platform.write` / `data.write` / `endpoint:*`）。 */
@@ -87,7 +92,7 @@ export type Grant = {
   constraints: GrantConstraints
   presence: 'none' | 'watch'
   expiresAt: number | null
-  source: 'wizard' | 'template' | 'card' | 'manual' | 'plan'
+  source: 'wizard' | 'template' | 'card' | 'manual' | 'plan' | 'peer'
   /** `source: 'plan'` 时必有：计划专属脚本白名单与回溯上限（M2 使用）。 */
   plan?: { planId: string; scriptIds: string[]; maxLookbackDays: number }
   createdAt: number
@@ -95,6 +100,9 @@ export type Grant = {
 }
 
 export type ClientKind = 'human' | 'harness' | 'scheduler'
+
+/** 客户端角色：仅宿主拉起的伴生进程内部凭据为 `'companion'`；外部对话 Agent 缺省或为 `'external'`。 */
+export type ClientRole = 'external' | 'companion'
 
 export type PolicyTarget = {
   sessionId?: string
@@ -113,6 +121,8 @@ export type PolicyTarget = {
 export type PolicyRequest = {
   clientId: string
   clientKind: ClientKind
+  /** 客户端角色（仅内部伴生进程为 `'companion'`；外部客户端缺省或 `'external'`）。 */
+  clientRole?: ClientRole
   capability: string
   tier: PolicyTier
   /** 该能力是否必须有显式目标（注册表 `noTarget` 白名单的反面）。 */
@@ -474,9 +484,14 @@ export function evaluatePolicy(request: PolicyRequest, grants: readonly Grant[])
   }
 
   // 全局书签写操作（system 档）及 M1 写档位（platform.write / data.write）：
-  // 会话级 Grant 不自动覆盖，必须走确认卡（并执行 data.write 只读预检，0028）。
+  // - `platform.write` 永不免确认卡；
+  // - `data.write` 仅对 `clientRole === 'companion' && grant.source === 'peer'` 命中显式工具与作用域时免卡（`0033` §3.2），
+  //   外部客户端、非 peer Grant、`platform.write`、`system` 均严禁放宽。
   const globalWriteBlocked = target?.globalTarget === true && request.tier !== 'read'
-  const writeTierBlocked = WRITE_TIERS_SET.has(request.tier)
+  const isPlatformWrite = request.tier === 'platform.write'
+  const isDataWrite = request.tier === 'data.write'
+  const allowCompanionPeerDataWrite = isDataWrite && request.clientRole === 'companion'
+  const writeTierBlocked = isPlatformWrite || (isDataWrite && !allowCompanionPeerDataWrite)
 
   if (!globalWriteBlocked && !writeTierBlocked && grants.length > 0) {
     const reqClientId = request.clientId
@@ -499,6 +514,12 @@ export function evaluatePolicy(request: PolicyRequest, grants: readonly Grant[])
       if (grant.clientId !== reqClientId) continue
       if (grant.revokedAt !== undefined) continue
       if (grant.expiresAt !== null && grant.expiresAt <= now) continue
+      if (grant.source === 'peer') {
+        if (request.clientRole !== 'companion') continue
+        if (request.tier === 'platform.write' || request.tier === 'system') continue
+        if (STATIC_CAPABILITY_IDS.has(reqCap)) continue
+      }
+      if (isDataWrite && (!allowCompanionPeerDataWrite || grant.source !== 'peer')) continue
 
       const compiled = getCompiledGrant(grant)
 
@@ -612,6 +633,28 @@ export function validateGrantShape(grant: Grant): void {
   }
   if (grant.source === 'plan' && grant.plan === undefined) {
     throw new GinkoError('INVALID_INPUT', 'source=plan 时必须提供 plan 字段')
+  }
+  if (grant.source === 'peer') {
+    if (grant.scope.origins === 'all') {
+      throw new GinkoError('INVALID_INPUT', 'source=peer 禁止 scope.origins 为 all')
+    }
+    if (grant.scope.global === true) {
+      throw new GinkoError('INVALID_INPUT', 'source=peer 禁止 scope.global=true')
+    }
+    for (const cap of grant.capabilities) {
+      if (
+        typeof cap !== 'string' ||
+        cap.trim() === '' ||
+        cap.includes('*') ||
+        cap.includes(':') ||
+        STATIC_CAPABILITY_IDS.has(cap)
+      ) {
+        throw new GinkoError(
+          'INVALID_INPUT',
+          `source=peer 仅允许显式动态工具名（禁止内置静态能力、通配符或保留前缀）：${String(cap)}`,
+        )
+      }
+    }
   }
   if (grant.presence !== 'none' && grant.presence !== 'watch') {
     throw new GinkoError('INVALID_INPUT', 'presence 只能是 none / watch')

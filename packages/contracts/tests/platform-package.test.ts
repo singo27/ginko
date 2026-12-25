@@ -600,3 +600,122 @@ describe('组件键空间与 kind↔provides', () => {
     expect(issues.some((entry) => entry.code === 'invalid-manifest' && entry.path === 'components[0].extra')).toBe(true)
   })
 })
+
+describe('0033 manifest 扩展：author / access / peerExports / peerAccess', () => {
+  it('author 与 access 合法声明通过校验并归一化，未知字段与非法 URL fail-closed', () => {
+    const manifest = expectValid({
+      ...compassManifest(),
+      author: {
+        id: 'ginko-official',
+        name: 'Ginko Official',
+        contact: 'support@example.org',
+        url: 'https://example.org/plugins',
+      },
+      access: 'private',
+    })
+    expect(manifest.author).toEqual({
+      id: 'ginko-official',
+      name: 'Ginko Official',
+      contact: 'support@example.org',
+      url: 'https://example.org/plugins',
+    })
+    expect(manifest.access).toBe('private')
+
+    expect(expectIssues({ ...compassManifest(), access: 'internal' }).some((entry) => entry.path === 'access')).toBe(
+      true,
+    )
+    expect(
+      expectIssues({ ...compassManifest(), author: { id: '../bad', name: 'Bad' } }).some(
+        (entry) => entry.path === 'author.id',
+      ),
+    ).toBe(true)
+    expect(
+      expectIssues({ ...compassManifest(), author: { id: 'ok', name: 'Ok', url: 'javascript:alert(1)' } }).some(
+        (entry) => entry.path === 'author.url',
+      ),
+    ).toBe(true)
+    expect(
+      expectIssues({ ...compassManifest(), author: { id: 'ok', name: 'Ok', extra: true } }).some(
+        (entry) => entry.path === 'author.extra',
+      ),
+    ).toBe(true)
+  })
+
+  it('peerExports 合法声明去重，非法 trustPolicy / 通配工具 / 未知字段 fail-closed', () => {
+    const manifest = expectValid({
+      ...compassManifest(),
+      peerExports: {
+        tools: ['alpha_entity_list', 'alpha_import_file', 'alpha_entity_list'],
+        allowShareEntityBindings: true,
+        trustPolicy: 'official',
+      },
+    })
+    expect(manifest.peerExports).toEqual({
+      tools: ['alpha_entity_list', 'alpha_import_file'],
+      allowShareEntityBindings: true,
+      trustPolicy: 'official',
+    })
+
+    expect(
+      expectIssues({ ...compassManifest(), peerExports: { tools: ['plugin:*:read'] } }).some(
+        (entry) => entry.path === 'peerExports.tools[0]',
+      ),
+    ).toBe(true)
+    expect(
+      expectIssues({ ...compassManifest(), peerExports: { tools: ['alpha_list'], trustPolicy: 'custom' } }).some(
+        (entry) => entry.path === 'peerExports.trustPolicy',
+      ),
+    ).toBe(true)
+    expect(
+      expectIssues({ ...compassManifest(), peerExports: { tools: ['alpha_list'], unknownKey: 1 } }).some(
+        (entry) => entry.path === 'peerExports.unknownKey',
+      ),
+    ).toBe(true)
+  })
+
+  it('peerAccess 合法声明通过校验，拒绝指向自身包 id、非法 targetPackageId 与未知字段', () => {
+    const manifest = expectValid({
+      ...compassManifest(),
+      peerAccess: {
+        targetPackageId: 'beta-core',
+        tools: ['beta_core_list', 'beta_core_import', 'beta_core_list'],
+        shareEntityBindings: true,
+        bindingScopes: ['scope-a', 'scope-b', 'scope-a'],
+      },
+    })
+    expect(manifest.peerAccess).toEqual({
+      targetPackageId: 'beta-core',
+      tools: ['beta_core_list', 'beta_core_import'],
+      shareEntityBindings: true,
+      bindingScopes: ['scope-a', 'scope-b'],
+    })
+
+    const selfRef = expectIssues({
+      ...compassManifest(),
+      peerAccess: {
+        targetPackageId: 'alpha',
+        tools: ['alpha_list'],
+      },
+    })
+    expect(selfRef.some((entry) => entry.path === 'peerAccess.targetPackageId')).toBe(true)
+
+    const badTarget = expectIssues({
+      ...compassManifest(),
+      peerAccess: {
+        targetPackageId: '../EvilPkg',
+        tools: ['beta_list'],
+      },
+    })
+    expect(badTarget.some((entry) => entry.path === 'peerAccess.targetPackageId')).toBe(true)
+
+    const unknownField = expectIssues({
+      ...compassManifest(),
+      peerAccess: {
+        targetPackageId: 'beta-core',
+        tools: ['beta_list'],
+        extraField: 'nope',
+      },
+    })
+    expect(unknownField.some((entry) => entry.path === 'peerAccess.extraField')).toBe(true)
+  })
+})

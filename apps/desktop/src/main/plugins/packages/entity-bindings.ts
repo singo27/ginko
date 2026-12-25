@@ -20,8 +20,13 @@ export type PackageEntityBindingRecord = {
   readonly entityRef: string
   readonly primarySessionId: string
   readonly sessionIds: string[]
+  readonly scopeTag?: string
   readonly updatedAt: number
 }
+
+export type PackageEntityBinding = PackageEntityBindingRecord
+
+const SCOPE_TAG_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$/
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -50,9 +55,18 @@ function parseBindingRecord(value: unknown, fallbackNow: number): PackageEntityB
   if (!isValidPackageId(packageId) || entityRef === '' || primarySessionId === '') return null
   const rawSessions = Array.isArray(value['sessionIds']) ? value['sessionIds'] : []
   const sessionIds = uniqueNonEmptyStrings(primarySessionId, rawSessions)
+  const rawScopeTag = typeof value['scopeTag'] === 'string' ? value['scopeTag'].trim() : ''
+  const scopeTag = rawScopeTag !== '' && SCOPE_TAG_PATTERN.test(rawScopeTag) ? rawScopeTag : undefined
   const rawUpdatedAt = value['updatedAt']
   const updatedAt = typeof rawUpdatedAt === 'number' && Number.isFinite(rawUpdatedAt) ? rawUpdatedAt : fallbackNow
-  return { packageId, entityRef, primarySessionId, sessionIds, updatedAt }
+  return {
+    packageId,
+    entityRef,
+    primarySessionId,
+    sessionIds,
+    ...(scopeTag === undefined ? {} : { scopeTag }),
+    updatedAt,
+  }
 }
 
 function migrateLegacyDataBindings(rawLegacy: unknown, now: number): PackageEntityBindingRecord[] {
@@ -176,12 +190,20 @@ export function syncPackageEntityBindings(
       })
     }
     seenRefs.add(entityRef)
+    let scopeTag: string | undefined
+    if (item.scopeTag !== undefined) {
+      if (typeof item.scopeTag !== 'string' || !SCOPE_TAG_PATTERN.test(item.scopeTag.trim())) {
+        throw new GinkoError('INVALID_INPUT', `实体绑定项 scopeTag 非法：${String(item.scopeTag)}`)
+      }
+      scopeTag = item.scopeTag.trim()
+    }
     const sessionIds = uniqueNonEmptyStrings(primarySessionId, Array.isArray(item.sessionIds) ? item.sessionIds : [])
     normalized.push({
       packageId,
       entityRef,
       primarySessionId,
       sessionIds,
+      ...(scopeTag === undefined ? {} : { scopeTag }),
       updatedAt: now,
     })
   }

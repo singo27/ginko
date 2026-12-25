@@ -11,9 +11,9 @@ import { M1_CAPABILITY_SPECS } from '../src/capability-catalog'
 import { ALL_CAPABILITY_SCHEMAS, assertAllCapabilitySchemas } from '../src/tool-schemas'
 
 describe('能力静态目录与审计字段', () => {
-  it('底座目录精确 168 条且不含任何静态 data.* 能力', () => {
+  it('底座目录精确 173 条且不含任何静态 data.* 能力', () => {
     const specs: readonly CapabilitySpec[] = M1_CAPABILITY_SPECS
-    expect(specs).toHaveLength(168)
+    expect(specs).toHaveLength(173)
     expect(specs.filter((spec) => spec.id.startsWith('data.'))).toEqual([])
     const tabLend = specs.find((spec) => spec.id === 'tab_lend')
     expect(tabLend).toMatchObject({
@@ -23,6 +23,22 @@ describe('能力静态目录与审计字段', () => {
       targetKind: 'tab',
       auditFields: ['tabId', 'clientId', 'ttlMs'],
     })
+    for (const feedCap of [
+      'pkg_feed_list',
+      'pkg_feed_add',
+      'pkg_feed_update',
+      'pkg_feed_remove',
+      'pkg_feed_reset_official',
+    ] as const) {
+      const spec = specs.find((item) => item.id === feedCap)
+      expect(spec, feedCap).toMatchObject({
+        id: feedCap,
+        tier: 'human-only',
+        humanOnly: true,
+        targetKind: 'none',
+      })
+      expect(spec?.auditFields ?? []).not.toContain('authToken')
+    }
   })
 
   it('全量能力目录的显式 auditFields 均属于各自 inputSchema.properties，且伴生同步能力审计关键标识', () => {

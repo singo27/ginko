@@ -1,26 +1,38 @@
 // @vitest-environment happy-dom
 /**
  * Layer 4 `PackageInstallDialog.vue` 无头组件挂载测试：
- * 覆盖权限 Diff 展示、不兼容版本禁用确认、安装/升级能力调用、取消/点外关闭，以及
- * 挂载在 `OverlayApp.vue` 内时 `Escape` 正常关闭浮层且焦点陷阱生效。
+ * 覆盖权限 Diff 展示、不兼容版本禁用确认、安装/升级能力调用、取消/点外关闭、
+ * 挂载在 `OverlayApp.vue` 内时 `Escape` 关闭浮层、作者/自定义源警示，以及跨包伴生权限摘要与升级 Diff（`specs/0033`）。
  */
 import { mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { PackageInstallPreview } from '@ginko/contracts'
+import {
+  DEFAULT_ADDRESS_BAR_PINS,
+  DEFAULT_CLOSE_BEHAVIOR,
+  DEFAULT_SEARCH_ENGINE_TEMPLATE,
+  DEFAULT_SHELL_TRANSPARENCY,
+  DEFAULT_THEME_PREFERENCE,
+  type ChromeProjection,
+  type PackageInstallPreview,
+  type PackageStoreState,
+} from '@ginko/contracts'
 import OverlayApp from '../../../src/shell/OverlayApp.vue'
 import PackageInstallDialog from '../../../src/shell/components/dialogs/PackageInstallDialog.vue'
 import { useShellStore } from '../../../src/shell/store'
-import { installMockShellBridge, makeOverlayProjection, makeSurface, type MockShellEnv } from './helpers'
+import { installMockShellBridge, makeOverlayProjection, makeSession, makeSurface, type MockShellEnv } from './helpers'
 
 function makePreview(overrides: Partial<PackageInstallPreview> = {}): PackageInstallPreview {
   return {
     packageId: 'hello',
+    kind: 'platform',
     targetVersion: '1.2.0',
     minAppVersion: '0.1.0',
     appVersion: '0.4.2',
     compatible: true,
     sizeBytes: 4096,
+    publishedAt: '2026-12-25T00:00:00Z',
+    archiveSha256: '1111111111111111111111111111111111111111111111111111111111111111',
     dirSha256: 'abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789',
     changelog: '支持新版工作台接口',
     display: {
@@ -39,11 +51,67 @@ function makePreview(overrides: Partial<PackageInstallPreview> = {}): PackageIns
       removedOrigins: [],
       addedPermissions: ['signed_fetch'],
       removedPermissions: [],
+      addedDownloadHosts: [],
+      removedDownloadHosts: [],
+      addedDependencies: [],
+      removedDependencies: [],
       addedWriteActions: ['hello.write_item'],
-      removedWriteActions: [],
+      addedPeerTools: [],
+      removedPeerTools: [],
+      addedPeerBindingScopes: [],
+      addedPeerExports: [],
       hasAdapterJsChange: true,
     },
     ...overrides,
+  }
+}
+
+function makeChromeProjectionWithStore(packageStore: PackageStoreState): ChromeProjection {
+  return {
+    viewKind: 'chrome',
+    revision: 1,
+    app: {
+      name: 'Ginko',
+      version: '0.4.2',
+      platform: 'linux',
+      effectiveTheme: 'light',
+      mcpSocketPath: '/tmp/ginko.sock',
+      mcpBridgePath: '/tmp/bridge.mjs',
+      lastRunClean: true,
+      bookmarksRevision: 1,
+      startedPackageIds: [],
+      installedPackages: [],
+      packageStore,
+      preferences: {
+        bookmarkBarVisible: false,
+        defaultBookmarkScope: 'global',
+        addressBarPins: { ...DEFAULT_ADDRESS_BAR_PINS },
+        searchEngineTemplate: DEFAULT_SEARCH_ENGINE_TEMPLATE,
+        homeUrl: '',
+        themePreference: DEFAULT_THEME_PREFERENCE,
+        shellTransparency: DEFAULT_SHELL_TRANSPARENCY,
+        uiScale: 1,
+        closeBehavior: DEFAULT_CLOSE_BEHAVIOR,
+        hideClientUserAgent: false,
+        spellcheck: false,
+      },
+    } as unknown as ChromeProjection['app'],
+    sessions: [makeSession('ses_1', '主力身份')],
+    windows: [{ windowId: 'win_1', sessionId: 'ses_1', focused: true }],
+    window: {
+      windowId: 'win_1',
+      activeSessionId: 'ses_1',
+      activeTabId: null,
+      viewMode: { kind: 'settings', section: 'packages' },
+      tabs: [],
+      agentTabs: [],
+      mirroringTabId: null,
+      surfaces: [],
+      decisions: [],
+      inboxCount: 0,
+      find: { open: false, query: '', matches: 0, activeMatchOrdinal: 0 },
+      devTools: { open: false, dock: 'right', sizePx: 420, appliedSizePx: 0, tabId: null },
+    } as unknown as ChromeProjection['window'],
   }
 }
 
@@ -81,6 +149,7 @@ describe('PackageInstallDialog.vue Layer 4 模态挂载行为', () => {
 
     expect(wrapper.find('[data-testid="package-install-dialog"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="package-diff-risk"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="package-custom-feed-warning"]').exists()).toBe(false)
     expect(wrapper.text()).toContain('https://example.com')
     expect(wrapper.text()).toContain('signed_fetch')
     expect(wrapper.text()).toContain('hello.write_item')
@@ -128,8 +197,15 @@ describe('PackageInstallDialog.vue Layer 4 模态挂载行为', () => {
         removedOrigins: [],
         addedPermissions: [],
         removedPermissions: [],
+        addedDownloadHosts: [],
+        removedDownloadHosts: [],
+        addedDependencies: [],
+        removedDependencies: [],
         addedWriteActions: [],
-        removedWriteActions: [],
+        addedPeerTools: [],
+        removedPeerTools: [],
+        addedPeerBindingScopes: [],
+        addedPeerExports: [],
         hasAdapterJsChange: false,
       },
     })
@@ -146,6 +222,7 @@ describe('PackageInstallDialog.vue Layer 4 模态挂载行为', () => {
     })
     await nextTick()
     expect(upgradeWrapper.find('[data-testid="package-diff-safe"]').exists()).toBe(true)
+    expect(upgradeWrapper.find('[data-testid="package-risk-expansion-banner"]').exists()).toBe(false)
     await upgradeWrapper.find('[data-testid="package-install-confirm"]').trigger('click')
     await vi.waitFor(() => {
       expect(env.invokeSpy).toHaveBeenCalledWith('pkg_upgrade', {
@@ -208,6 +285,193 @@ describe('PackageInstallDialog.vue Layer 4 模态挂载行为', () => {
       expect(env.invokeSpy).toHaveBeenCalledWith('pkg_store_preview', { packageId: 'hello', version: '1.2.0' })
       expect(wrapper.text()).toContain('示例工作台')
     })
+
+    wrapper.unmount()
+  })
+
+  it('展示自定义源告警、作者信息与升级跨包伴生权限 Diff（added/removed peer tools, scopes, exports）', async () => {
+    const store = useShellStore()
+    const preview = makePreview({
+      packageId: 'example-companion',
+      currentVersion: '1.0.0',
+      targetVersion: '1.1.0',
+      feedId: 'community-feed',
+      trustMode: 'custom-key',
+      author: {
+        id: 'community-lab',
+        name: '社区示例作者',
+        contact: 'support@example.org',
+        url: 'javascript:alert(1)',
+      },
+      diff: {
+        isFirstInstall: false,
+        hasRiskExpansion: true,
+        addedOrigins: [],
+        removedOrigins: [],
+        addedPermissions: [],
+        removedPermissions: [],
+        addedDownloadHosts: ['cdn.example.org'],
+        removedDownloadHosts: [],
+        addedDependencies: [],
+        removedDependencies: [],
+        addedWriteActions: [],
+        addedPeerTools: ['example-data:example_data_import_file'],
+        removedPeerTools: ['example-data:example_data_legacy_sync'],
+        addedPeerBindingScopes: ['example-data:scope-a'],
+        addedPeerExports: ['example_companion_status'],
+        hasAdapterJsChange: false,
+      },
+    })
+    const surface = makeSurface({
+      surfaceId: 'surf_pkg_peer_upgrade',
+      band: 'modal',
+      content: { key: 'package-install', props: { packageId: 'example-companion', preview } },
+    })
+    store.applyProjection(makeOverlayProjection({ surfaces: [surface] }))
+
+    const wrapper = mount(PackageInstallDialog, {
+      props: { surface },
+      global: { plugins: [env.pinia] },
+    })
+    await nextTick()
+
+    expect(wrapper.find('[data-testid="package-install-custom-badge"]').text()).toContain('自定义源')
+    expect(wrapper.find('[data-testid="package-custom-feed-warning"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="package-risk-expansion-banner"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="package-install-author"]').text()).toContain('社区示例作者')
+    expect(wrapper.find('[data-testid="package-install-author"]').text()).toContain('support@example.org')
+    expect(wrapper.html()).not.toContain('javascript:alert(1)')
+
+    expect(wrapper.find('[data-testid="package-peer-permissions"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="package-peer-target"]').text()).toContain('example-data')
+    expect(wrapper.find('[data-testid="package-peer-added-tools"]').text()).toContain(
+      'example-data:example_data_import_file',
+    )
+    expect(wrapper.find('[data-testid="package-peer-removed-tools"]').text()).toContain(
+      'example-data:example_data_legacy_sync',
+    )
+    expect(wrapper.find('[data-testid="package-peer-added-scopes"]').text()).toContain('example-data:scope-a')
+    expect(wrapper.find('[data-testid="package-peer-added-exports"]').text()).toContain('example_companion_status')
+    expect(wrapper.text()).toContain('Ed25519 自定义源公钥已验')
+    expect(wrapper.text()).toContain('cdn.example.org')
+
+    wrapper.unmount()
+  })
+
+  it('首次安装时结合目录 summary 展示 peerAccessTarget / peerTools / peerBindingScopes / peerExports', async () => {
+    const store = useShellStore()
+    store.applyProjection(
+      makeChromeProjectionWithStore({
+        status: 'ready',
+        registryUrl: 'https://example.com/store/v1',
+        webStoreUrl: 'https://example.com/store',
+        updateCount: 0,
+        feeds: [
+          {
+            id: 'official-private',
+            name: '官方私有源',
+            url: 'https://private.example.com/store/v1',
+            enabled: true,
+            trustMode: 'official',
+            hasAuthToken: true,
+          },
+        ],
+        catalog: {
+          schemaVersion: 1,
+          seq: 5,
+          publishedAt: '2026-12-25T00:00:00Z',
+          packages: [
+            {
+              id: 'example-companion',
+              kind: 'platform',
+              latest: '1.0.0',
+              feedId: 'official-private',
+              trustMode: 'official',
+              display: {
+                name: '示例伴生插件',
+                shortBadge: '伴生',
+                accent: 'emerald',
+                description: '跨包伴生采集插件',
+                category: 'tools',
+                portals: [],
+              },
+              versions: [
+                {
+                  version: '1.0.0',
+                  sdk: 1,
+                  publishedAt: '2026-12-25T00:00:00Z',
+                  changelog: '首个版本',
+                  artifactUrl: 'packages/example-companion/1.0.0.gpkg',
+                  metaUrl: 'packages/example-companion/1.0.0.meta.json',
+                  sizeBytes: 2048,
+                  archiveSha256: 'a'.repeat(64),
+                  dirSha256: 'b'.repeat(64),
+                  summary: {
+                    origins: ['https://portal.example.com'],
+                    permissions: [],
+                    downloadHosts: [],
+                    writeActions: [],
+                    hasAdapterJs: false,
+                    peerAccessTarget: 'example-data',
+                    peerTools: ['example_data_entity_list', 'example_data_health'],
+                    peerBindingScopes: ['scope-b'],
+                    peerExports: ['example_companion_probe'],
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      }),
+    )
+
+    const preview = makePreview({
+      packageId: 'example-companion',
+      targetVersion: '1.0.0',
+      feedId: 'official-private',
+      trustMode: 'official',
+      diff: {
+        isFirstInstall: true,
+        hasRiskExpansion: true,
+        addedOrigins: ['https://portal.example.com'],
+        removedOrigins: [],
+        addedPermissions: [],
+        removedPermissions: [],
+        addedDownloadHosts: [],
+        removedDownloadHosts: [],
+        addedDependencies: [],
+        removedDependencies: [],
+        addedWriteActions: [],
+        addedPeerTools: [],
+        removedPeerTools: [],
+        addedPeerBindingScopes: [],
+        addedPeerExports: [],
+        hasAdapterJsChange: false,
+      },
+    })
+    const surface = makeSurface({
+      surfaceId: 'surf_pkg_peer_fresh',
+      band: 'modal',
+      content: { key: 'package-install', props: { packageId: 'example-companion', preview } },
+    })
+
+    const wrapper = mount(PackageInstallDialog, {
+      props: { surface },
+      global: { plugins: [env.pinia] },
+    })
+    await nextTick()
+
+    expect(wrapper.find('[data-testid="package-custom-feed-warning"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('官方私有源')
+    expect(wrapper.find('[data-testid="package-peer-target"]').text()).toContain('example-data')
+    expect(wrapper.find('[data-testid="package-peer-added-tools"]').text()).toContain(
+      'example-data:example_data_entity_list',
+    )
+    expect(wrapper.find('[data-testid="package-peer-added-tools"]').text()).toContain(
+      'example-data:example_data_health',
+    )
+    expect(wrapper.find('[data-testid="package-peer-added-scopes"]').text()).toContain('example-data:scope-b')
+    expect(wrapper.find('[data-testid="package-peer-added-exports"]').text()).toContain('example_companion_probe')
 
     wrapper.unmount()
   })

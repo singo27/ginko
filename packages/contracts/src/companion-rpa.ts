@@ -11,6 +11,121 @@ export const COMPANION_HEARTBEAT_STALE_MS = 90_000
 /** 受控平台流式下载（`platform_downloadFile`）默认最大字节上限（512 MiB）。 */
 export const PLATFORM_DOWNLOAD_MAX_BYTES = 512 * 1024 * 1024
 
+/** 伴生 `CompanionStateReport.meta` 有界 JSON 上限（4 KiB，守 `0033` §3.2）。 */
+export const COMPANION_META_MAX_BYTES = 4 * 1024
+
+/** `rpa_companion_control` 结果载荷 `data` 有界 JSON 上限（1 MiB，守 `0033` §3.2 / I27）。 */
+export const COMPANION_CONTROL_RESULT_DATA_MAX_BYTES = 1024 * 1024
+
+const COMPANION_META_FORBIDDEN_KEYS: ReadonlySet<string> = new Set([
+  '__proto__',
+  'constructor',
+  'prototype',
+  'cookie',
+  'cookies',
+  'authorization',
+  'token',
+  'authtoken',
+  'password',
+  'secret',
+  'controlsecret',
+  'privatekey',
+])
+
+/** 纯 JS UTF-8 字节长度计算（零 `node:` 依赖，确保 `@ginko/contracts` 纯度）。 */
+export function utf8ByteLength(value: string): number {
+  let bytes = 0
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i)
+    if (code <= 0x7f) {
+      bytes += 1
+    } else if (code <= 0x7ff) {
+      bytes += 2
+    } else if (code >= 0xd800 && code <= 0xdbff && i + 1 < value.length) {
+      const next = value.charCodeAt(i + 1)
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        bytes += 4
+        i += 1
+      } else {
+        bytes += 3
+      }
+    } else {
+      bytes += 3
+    }
+  }
+  return bytes
+}
+
+function sanitizeJsonValue(value: unknown, depth: number): unknown {
+  if (depth > 8) return undefined
+  if (value === null || typeof value === 'boolean' || typeof value === 'string') return value
+  if (typeof value === 'number') return Number.isFinite(value) ? value : undefined
+  if (Array.isArray(value)) {
+    const out: unknown[] = []
+    for (const item of value) {
+      const sanitized = sanitizeJsonValue(item, depth + 1)
+      if (sanitized !== undefined) out.push(sanitized)
+    }
+    return out
+  }
+  if (typeof value === 'object') {
+    const out: Record<string, unknown> = {}
+    for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+      if (COMPANION_META_FORBIDDEN_KEYS.has(key.toLowerCase())) continue
+      const sanitized = sanitizeJsonValue(entry, depth + 1)
+      if (sanitized !== undefined) out[key] = sanitized
+    }
+    return out
+  }
+  return undefined
+}
+
+/**
+ * 清洗并校验伴生上报的 `meta`：仅接受纯 JSON 对象、过滤原型污染与敏感凭据键、强制 UTF-8 字节数 ≤ `maxBytes`（默认 4 KiB）。
+ * 超限或非纯对象返回 `undefined`（fail-closed，绝不截断落盘）。
+ */
+export function sanitizeCompanionMeta(
+  raw: unknown,
+  maxBytes: number = COMPANION_META_MAX_BYTES,
+): Record<string, unknown> | undefined {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return undefined
+  const sanitized = sanitizeJsonValue(raw, 0)
+  if (sanitized === null || typeof sanitized !== 'object' || Array.isArray(sanitized)) return undefined
+  let serialized: string
+  try {
+    serialized = JSON.stringify(sanitized)
+  } catch {
+    return undefined
+  }
+  if (utf8ByteLength(serialized) > maxBytes) return undefined
+  return sanitized as Record<string, unknown>
+}
+
+/**
+ * 校验 `CompanionControlResult.data` 是否为合法 JSON 且 UTF-8 字节数 ≤ `maxBytes`（默认 1 MiB）。
+ * 超限或不可序列化一律返回 `{ ok: false, reason }`（守 I27，严禁截断）。
+ */
+export function validateCompanionControlResultData(
+  value: unknown,
+  maxBytes: number = COMPANION_CONTROL_RESULT_DATA_MAX_BYTES,
+): { ok: true; bytes: number } | { ok: false; reason: string } {
+  if (value === undefined) return { ok: true, bytes: 0 }
+  let serialized: string
+  try {
+    serialized = JSON.stringify(value)
+  } catch {
+    return { ok: false, reason: 'data 不可序列化为 JSON' }
+  }
+  if (serialized === undefined) {
+    return { ok: false, reason: 'data 必须是可 JSON 序列化的值' }
+  }
+  const bytes = utf8ByteLength(serialized)
+  if (bytes > maxBytes) {
+    return { ok: false, reason: `data 超出大小上限（${bytes} > ${maxBytes} 字节）` }
+  }
+  return { ok: true, bytes }
+}
+
 /** 伴生子进程 V8 老生代堆上限默认值与安全夹取区间（MiB），防止失控导入导致宿主 OOM。 */
 export const DEFAULT_COMPANION_MAX_OLD_SPACE_MB = 1024
 export const MIN_COMPANION_MAX_OLD_SPACE_MB = 256
@@ -84,6 +199,8 @@ export type CompanionEntityBindingSyncItem = {
   entityRef: string
   primarySessionId: string
   sessionIds: string[]
+  /** 可选：绑定域标签（供双向 `peerAccess.bindingScopes` 过滤隔离）。 */
+  scopeTag?: string
 }
 
 export type CompanionSyncBindingsInput = {
@@ -107,6 +224,8 @@ export type CompanionStateReport = {
   plans: CompanionPlanSummary[]
   tools?: CompanionDynamicToolSpec[]
   entityBindings?: CompanionEntityBindingSyncItem[]
+  /** 可选：伴生上报的通用能力描述（≤4KiB 清洗 JSON，严禁含 Cookie / Token 明文）。 */
+  meta?: Record<string, unknown>
 }
 
 /** 投影到 `ShellSnapshot.app.companionStates` 的只读运行态摘要（不暴露控制密钥）。 */
@@ -121,16 +240,20 @@ export type CompanionRuntimeState = {
   lastError?: string
   plans: CompanionPlanSummary[]
   registeredTools?: string[]
+  /** 可选：经宿主清洗后的有界元数据（≤4KiB JSON）。 */
+  meta?: Record<string, unknown>
 }
 
 /** 人工经工作台下发给伴生进程的控制动作（`human-only`）。 */
-export type CompanionControlAction = 'run_now' | 'pause' | 'resume' | 'update_plan'
+export type CompanionControlAction = 'run_now' | 'pause' | 'resume' | 'update_plan' | 'sync_bindings' | 'invoke_action'
 
 export type CompanionControlRequest = {
   companionId: string
   action: CompanionControlAction
   planId?: string
   entityRef?: string
+  /** 可选：显式目标会话 id（`invoke_action` 对未绑定会话触发瞬时只读租约时必填）。 */
+  sessionId?: string
   payload?: Record<string, unknown>
 }
 
@@ -140,6 +263,8 @@ export type CompanionControlResult = {
   action: CompanionControlAction
   accepted: boolean
   message?: string
+  /** 可选：受控转发结果载荷（≤1MiB JSON，禁含密文）。 */
+  data?: unknown
 }
 
 /** `platform_identityProbe` 健康态闭集（I26：不可判定一律 `unknown`）。 */

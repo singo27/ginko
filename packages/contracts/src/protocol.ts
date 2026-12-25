@@ -19,6 +19,15 @@ import type {
   InstalledPackageView,
   PackageDraftInput,
   PackageDraftOutput,
+  PackageFeedAddInput,
+  PackageFeedAddOutput,
+  PackageFeedListOutput,
+  PackageFeedRemoveInput,
+  PackageFeedRemoveOutput,
+  PackageFeedResetOfficialInput,
+  PackageFeedResetOfficialOutput,
+  PackageFeedUpdateInput,
+  PackageFeedUpdateOutput,
   PackageInstallPreview,
   PackageStoreState,
   PackageTrialInput,
@@ -1357,7 +1366,7 @@ export type CommandMap = {
   // 平台包生命周期与官方托管商店（human-only，设置内人工操作；`decisions/0032`、`0064`）
   pkg_start: { input: { packageId: string }; output: { ok: true } }
   pkg_stop: { input: { packageId: string }; output: { ok: true } }
-  pkg_store_refresh: { input: { force?: boolean }; output: { store: PackageStoreState } }
+  pkg_store_refresh: { input: { force?: boolean; feedId?: string }; output: { store: PackageStoreState } }
   pkg_store_preview: { input: { packageId: string; version?: string }; output: { preview: PackageInstallPreview } }
   pkg_install: {
     input: { packageId: string; version?: string; expectedDirSha256?: string }
@@ -1372,6 +1381,12 @@ export type CommandMap = {
     output: { ok: true; installed: InstalledPackageView; previousVersion?: string }
   }
   pkg_uninstall: { input: { packageId: string }; output: { ok: true } }
+  // 插件商店多签名订阅源管理（全量 human-only，MCP 物理不可见，`0033` §2.1）
+  pkg_feed_list: { input: Record<string, never>; output: PackageFeedListOutput }
+  pkg_feed_add: { input: PackageFeedAddInput; output: PackageFeedAddOutput }
+  pkg_feed_update: { input: PackageFeedUpdateInput; output: PackageFeedUpdateOutput }
+  pkg_feed_remove: { input: PackageFeedRemoveInput; output: PackageFeedRemoveOutput }
+  pkg_feed_reset_official: { input: PackageFeedResetOfficialInput; output: PackageFeedResetOfficialOutput }
   // M3 本地插件草稿起草与只读试跑（零安装至生产包目录，守 I24）
   pkg_draft: { input: PackageDraftInput; output: PackageDraftOutput }
   pkg_trial: { input: PackageTrialInput; output: PackageTrialOutput }

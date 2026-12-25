@@ -9,6 +9,7 @@ import {
   parsePackageDeepLink,
   type CommandName,
   type InstalledPackageView,
+  type PackageFeedTrustMode,
 } from '@ginko/contracts'
 import { STARTED_PACKAGES_SETTING_KEY } from '../../bedrock/api'
 import { bindPackageLifecycleAndStoreCommands } from './bind-package-commands'
@@ -40,6 +41,11 @@ export const PACKAGES_CAPABILITIES: readonly CommandName[] = [
   'pkg_uninstall',
   'pkg_draft',
   'pkg_trial',
+  'pkg_feed_list',
+  'pkg_feed_add',
+  'pkg_feed_update',
+  'pkg_feed_remove',
+  'pkg_feed_reset_official',
   'platform_identityProbe',
   'platform_signedFetch',
   'platform_downloadFile',
@@ -66,6 +72,14 @@ export const packagesPlugin: Plugin.Object<PackagesPluginConfig | undefined> = {
     let store: PackageStoreService | undefined
     installPackageEntityBindings(ctx)
     const runtime = new PackageRuntime(() => ctx)
+    const getPackageTrustMode = (packageId: string): PackageFeedTrustMode | undefined => {
+      const item = installedPackages.find((pkg) => pkg.id === packageId)
+      if (item?.trustMode !== undefined) return item.trustMode
+      return item?.source === 'official-store' ? 'official' : undefined
+    }
+    const getPeerTargetPackageId = (packageId: string): string | undefined =>
+      runtime.getRunning(packageId)?.manifest.peerAccess?.targetPackageId ??
+      installedPackages.find((pkg) => pkg.id === packageId)?.peerAccess?.targetPackageId
     const appPath = typeof ctx.core.paths.appPath === 'string' ? ctx.core.paths.appPath : ''
     const companionHost = new CompanionHost({
       userDataDir: ctx.core.paths.userDataDir,
@@ -88,14 +102,24 @@ export const packagesPlugin: Plugin.Object<PackagesPluginConfig | undefined> = {
       registerCapability: (definition) => ctx.capabilities.register(definition),
       hasRegisteredCapability: (id) => ctx.core.registry?.has(id) ?? false,
       getMcpHttpUrl: () => (ctx.core.paths.mcpHttpUrl ? ctx.core.paths.mcpHttpUrl : null),
-      getPackageRegistryUrl: () => store?.getState().registryUrl ?? null,
+      getPackageRegistryUrl: (packageId) =>
+        store?.resolvePackageFeedUrl(packageId) ?? store?.getState().registryUrl ?? null,
+      getPeerTargetPackageId,
       issuePairingToken: async (manifest) => {
         const created = ctx.core.pairing.create({
           displayName: manifest.displayName ?? `Companion:${manifest.companionId}`,
           harnessKind: 'companion',
         })
         ctx.core.grants.createCompanionHeartbeatGrant(created.pairing.clientId)
-        ensureCompanionCollectGrantForBindings(ctx, runtime, created.pairing.clientId, manifest.packageId)
+        ensureCompanionCollectGrantForBindings(
+          ctx,
+          runtime,
+          created.pairing.clientId,
+          manifest.packageId,
+          undefined,
+          false,
+          getPackageTrustMode,
+        )
         return { clientId: created.pairing.clientId, token: created.token }
       },
       revokePairingToken: (clientId) => {
@@ -122,7 +146,7 @@ export const packagesPlugin: Plugin.Object<PackagesPluginConfig | undefined> = {
       'packages.companionHost',
     )
     ctx.on('ginko:packages/changed', (ids) => (void companionHost.syncStartedPackages(ids), syncSkills(ids)))
-    bindCompanionCapabilities(ctx, runtime, companionHost)
+    bindCompanionCapabilities(ctx, runtime, companionHost, { getPackageTrustMode })
     const getStartedPackageIds = (): string[] => {
       const allowed = installedPackages.length > 0 ? new Set(installedPackages.map((item) => item.id)) : undefined
       return normalizeStartedPackageIds(ctx.core.store.getSetting(STARTED_PACKAGES_SETTING_KEY), allowed)
@@ -234,6 +258,35 @@ export const packagesPlugin: Plugin.Object<PackagesPluginConfig | undefined> = {
       refreshInstalled,
       getStartedPackageIds,
       detachStoppedWorkspaceViews,
+    })
+
+    ctx.capabilities.bind('pkg_feed_list', async () => store!.listFeeds())
+    ctx.capabilities.bind('pkg_feed_add', async (input) => {
+      const res = await store!.addFeed(input)
+      ctx.core.onAudit({ type: 'package_feed_added', feedId: res.feed.id, trustMode: res.feed.trustMode })
+      ctx.windowManager.broadcastAll()
+      return res
+    })
+    ctx.capabilities.bind('pkg_feed_update', async (input) => {
+      const res = await store!.updateFeed(input)
+      await refreshInstalled()
+      ctx.core.onAudit({ type: 'package_feed_updated', feedId: res.feed.id, trustMode: res.feed.trustMode })
+      ctx.windowManager.broadcastAll()
+      return res
+    })
+    ctx.capabilities.bind('pkg_feed_remove', async (input) => {
+      const res = await store!.removeFeed(input)
+      await refreshInstalled()
+      ctx.core.onAudit({ type: 'package_feed_removed', feedId: input.feedId })
+      ctx.windowManager.broadcastAll()
+      return res
+    })
+    ctx.capabilities.bind('pkg_feed_reset_official', async () => {
+      const res = await store!.resetOfficialFeed()
+      await refreshInstalled()
+      ctx.core.onAudit({ type: 'package_feed_reset_official', feedId: res.feed.id })
+      ctx.windowManager.broadcastAll()
+      return res
     })
   },
 }

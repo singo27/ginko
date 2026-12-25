@@ -11,14 +11,21 @@ import {
   COMPANION_HEARTBEAT_STALE_MS,
   DEFAULT_COMPANION_MAX_OLD_SPACE_MB,
   isValidPackageId,
-  type CompanionControlRequest,
-  type CompanionControlResult,
   type CompanionEntityBindingSyncItem,
   type CompanionManifest,
   type CompanionPlanSummary,
   type CompanionRuntimeState,
 } from '@ginko/contracts'
+import type { CompanionControlFetchFn } from './companion-control'
 import { formatCompanionNodeOptions, injectCompanionV8Args } from './companion-v8'
+
+export {
+  assertLoopbackControlEndpoint,
+  COMPANION_CONTROL_TIMEOUT_MS,
+  INVOKE_ACTION_MAX_TIMEOUT_MS,
+  postCompanionControl,
+  type CompanionControlFetchFn,
+} from './companion-control'
 
 export {
   buildCompanionSpawnEnv,
@@ -46,6 +53,7 @@ export type ManagedCompanion = {
   stopping: boolean
   plans: CompanionPlanSummary[]
   registeredTools: string[]
+  meta?: Record<string, unknown>
 }
 
 export function toCompanionRuntimeState(entry: ManagedCompanion, now: number): CompanionRuntimeState {
@@ -64,10 +72,9 @@ export function toCompanionRuntimeState(entry: ManagedCompanion, now: number): C
     ...(entry.lastError === undefined ? {} : { lastError: entry.lastError }),
     plans: entry.plans,
     registeredTools: [...entry.registeredTools],
+    ...(entry.meta === undefined ? {} : { meta: entry.meta }),
   }
 }
-
-export const COMPANION_CONTROL_TIMEOUT_MS = 10_000
 
 export type CompanionChildHandle = {
   readonly pid?: number
@@ -82,18 +89,14 @@ export type CompanionSpawnFn = (
   options: { cwd: string; env: Record<string, string>; stdio: 'ignore' },
 ) => CompanionChildHandle
 
-export type CompanionControlFetchFn = (
-  url: string,
-  init: { method: 'POST'; headers: Record<string, string>; body: string; signal?: AbortSignal },
-) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>
-
 export type CompanionHostOptions = {
   readonly userDataDir: string
   readonly companionSearchRoots?: readonly string[]
   readonly getCompanionSearchRoots?: () => readonly string[]
   readonly nodeExecutable?: string
   readonly getMcpHttpUrl?: () => string | null
-  readonly getPackageRegistryUrl?: () => string | null
+  readonly getPackageRegistryUrl?: (packageId: string) => string | null
+  readonly getPeerTargetPackageId?: (packageId: string) => string | undefined
   readonly getLegacyBindingsJson?: (packageId: string) => string | null
   readonly onEntityBindingsReport?: (packageId: string, bindings: readonly CompanionEntityBindingSyncItem[]) => void
   readonly registerCapability?: (definition: CapabilityDefinition<string>) => () => void
@@ -141,45 +144,6 @@ export function resolveDefaultCompanionSearchRoots(input: {
   ]
 }
 
-/** 转发控制动作到本机伴生回环 HTTP 控制口。 */
-export async function postCompanionControl(
-  fetchFn: CompanionControlFetchFn,
-  controlEndpoint: string,
-  controlSecret: string | undefined,
-  request: CompanionControlRequest,
-): Promise<CompanionControlResult> {
-  const url = assertLoopbackControlEndpoint(controlEndpoint)
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), COMPANION_CONTROL_TIMEOUT_MS)
-  try {
-    const resp = await fetchFn(url.toString(), {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        ...(controlSecret === undefined ? {} : { 'x-ginko-control-secret': controlSecret }),
-      },
-      body: JSON.stringify({
-        action: request.action,
-        ...(request.planId === undefined ? {} : { planId: request.planId }),
-        ...(request.entityRef === undefined ? {} : { entityRef: request.entityRef }),
-        ...(request.payload === undefined ? {} : { payload: request.payload }),
-      }),
-      signal: controller.signal,
-    })
-    if (!resp.ok) throw new GinkoError('STAGE_UNAVAILABLE', `伴生控制转发失败：HTTP ${resp.status}`)
-    const body = (await resp.json().catch(() => ({}))) as { accepted?: boolean; message?: string }
-    return {
-      ok: true,
-      companionId: request.companionId,
-      action: request.action,
-      accepted: body.accepted !== false,
-      ...(typeof body.message === 'string' ? { message: body.message } : {}),
-    }
-  } finally {
-    clearTimeout(timer)
-  }
-}
-
 const ALLOWED_BASE_ENV_KEYS: readonly string[] = [
   'PATH',
   'HOME',
@@ -219,23 +183,6 @@ export function buildCompanionChildEnv(
   return out
 }
 
-/** 校验伴生控制口地址：仅允许本机回环 `http://127.0.0.1:<port>/...`（防 SSRF）。 */
-export function assertLoopbackControlEndpoint(rawUrl: string): URL {
-  let parsed: URL
-  try {
-    parsed = new URL(rawUrl)
-  } catch {
-    throw new GinkoError('INVALID_INPUT', '伴生控制地址 URL 非法')
-  }
-  if (parsed.protocol !== 'http:' || parsed.hostname !== '127.0.0.1' || parsed.port === '') {
-    throw new GinkoError('INVALID_INPUT', '伴生控制地址仅允许本机回环 http://127.0.0.1:<port>/...')
-  }
-  if (parsed.username !== '' || parsed.password !== '') {
-    throw new GinkoError('INVALID_INPUT', '伴生控制地址禁止携带凭据')
-  }
-  return parsed
-}
-
 function parseCompanionManifest(raw: unknown, rootDir: string): DiscoveredCompanion | null {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null
   const record = raw as Record<string, unknown>
@@ -248,9 +195,8 @@ function parseCompanionManifest(raw: unknown, rootDir: string): DiscoveredCompan
   if (
     rawMaxOldSpace !== undefined &&
     (typeof rawMaxOldSpace !== 'number' || !Number.isFinite(rawMaxOldSpace) || rawMaxOldSpace <= 0)
-  ) {
+  )
     return null
-  }
   const maxOldSpaceSizeMb = rawMaxOldSpace !== undefined ? clampCompanionMaxOldSpaceMb(rawMaxOldSpace) : undefined
 
   if (companionId === '' || !/^[a-z][a-z0-9_-]{1,48}$/.test(companionId)) return null
@@ -326,4 +272,57 @@ export function discoverCompanionManifests(searchRoots: readonly string[]): Disc
     }
   }
   return found
+}
+
+/** 对账已发现伴生清单与托管表（新增条目、更新停态版本、移除失联条目）。 */
+export function reconcileDiscoveredCompanions(
+  managed: Map<string, ManagedCompanion>,
+  roots: readonly string[],
+): DiscoveredCompanion[] {
+  const items = discoverCompanionManifests(roots)
+  const byId = new Map(items.map((item) => [item.manifest.companionId, item]))
+  for (const item of items) {
+    const { companionId, packageId, version } = item.manifest
+    const existing = managed.get(companionId)
+    if (existing === undefined) {
+      managed.set(companionId, {
+        restarts: 0,
+        stopping: false,
+        plans: [],
+        registeredTools: [],
+        discovered: item,
+        companionId,
+        packageId,
+        version,
+        processState: 'stopped',
+      })
+    } else {
+      existing.discovered = item
+      if (existing.processState === 'stopped') existing.version = version
+    }
+  }
+  for (const [id, entry] of managed) {
+    if (byId.has(id) || entry.discovered === undefined) continue
+    delete entry.discovered
+    if (entry.processState === 'stopped') managed.delete(id)
+  }
+  return items
+}
+
+/** 校验伴生上行调用方（`reportState` / `syncBindings`）归属该已托管且运行中的 `companionId` 与 `packageId`。 */
+export function verifyManagedCompanionCaller(
+  existing: ManagedCompanion | undefined,
+  companionId: string,
+  packageId: string,
+  callerClientId: string | undefined,
+): void {
+  if (existing === undefined) throw new GinkoError('GRANT_DENIED', `未托管的伴生实例：${companionId}`)
+  if (existing.packageId !== packageId)
+    throw new GinkoError('GRANT_DENIED', `伴生进程 ${companionId} 不属于平台包 ${packageId}`)
+  if (existing.stopping || existing.processState === 'stopped')
+    throw new GinkoError('GRANT_DENIED', `伴生进程 ${companionId} 已停止，禁止上行上报`)
+  if (existing.clientId !== undefined && callerClientId !== existing.clientId)
+    throw new GinkoError('GRANT_DENIED', `伴生调用 clientId 与已托管实例不匹配：${companionId}`)
+  if (existing.clientId === undefined && callerClientId !== undefined)
+    throw new GinkoError('GRANT_DENIED', `伴生实例 ${companionId} 未绑定客户端凭据，拒绝上行上报`)
 }

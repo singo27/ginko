@@ -1,4 +1,4 @@
-<!-- 分栏：平台包管理与官方托管插件商店（`decisions/0032`、`0064`：双标签 + 权限 Diff 确认 + 离线回滚）。 -->
+<!-- 分栏：平台包管理、多签名订阅源与插件商店（`decisions/0032`、`0064`、`specs/0033`）。 -->
 <template>
   <div class="flex flex-col gap-4" data-testid="package-manager">
     <section class="shell-settings-card">
@@ -94,6 +94,19 @@
                     {{ pkg.version }}
                   </span>
                   <span
+                    v-if="isCustomKeyTrust(pkg.trustMode)"
+                    data-testid="package-custom-source-badge"
+                    class="rounded-full bg-warning/15 px-2 py-0.5 text-2xs font-medium text-warning-ink"
+                  >
+                    自定义源
+                  </span>
+                  <span
+                    v-else-if="pkg.feedId && pkg.feedId !== OFFICIAL_PUBLIC_FEED_ID"
+                    class="rounded-full bg-well px-2 py-0.5 text-2xs text-text-secondary"
+                  >
+                    来源：{{ feedDisplayName(pkg.feedId) }}
+                  </span>
+                  <span
                     :class="
                       cn(
                         'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-2xs font-medium',
@@ -134,6 +147,56 @@
                   </span>
                 </div>
                 <p class="mt-0.5 text-xs text-text-secondary">{{ pkg.description }}</p>
+                <div
+                  v-if="pkg.author || isCustomKeyTrust(pkg.trustMode)"
+                  class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-2xs text-text-muted"
+                >
+                  <span v-if="pkg.author" data-testid="installed-package-author">
+                    作者：
+                    <a
+                      v-if="safeAuthorUrl(pkg.author.url)?.isHttp"
+                      :href="safeAuthorUrl(pkg.author.url)?.href"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="text-accent hover:underline"
+                      @click.prevent="openExternalUrl(safeAuthorUrl(pkg.author.url)!.href)"
+                    >
+                      {{ pkg.author.name }}
+                    </a>
+                    <a
+                      v-else-if="safeAuthorUrl(pkg.author.url)"
+                      :href="safeAuthorUrl(pkg.author.url)?.href"
+                      class="text-accent hover:underline"
+                    >
+                      {{ pkg.author.name }}
+                    </a>
+                    <span v-else>{{ pkg.author.name }}</span>
+                    <template v-if="contactInfo(pkg.author.contact)">
+                      · 联系：
+                      <a
+                        v-if="contactInfo(pkg.author.contact)?.href && contactInfo(pkg.author.contact)?.isHttp"
+                        :href="contactInfo(pkg.author.contact)!.href!"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="text-accent hover:underline"
+                        @click.prevent="openExternalUrl(contactInfo(pkg.author.contact)!.href!)"
+                      >
+                        {{ contactInfo(pkg.author.contact)!.text }}
+                      </a>
+                      <a
+                        v-else-if="contactInfo(pkg.author.contact)?.href"
+                        :href="contactInfo(pkg.author.contact)!.href!"
+                        class="text-accent hover:underline"
+                      >
+                        {{ contactInfo(pkg.author.contact)!.text }}
+                      </a>
+                      <span v-else>{{ contactInfo(pkg.author.contact)!.text }}</span>
+                    </template>
+                  </span>
+                  <span v-if="isCustomKeyTrust(pkg.trustMode) && pkg.feedId" class="text-warning-ink">
+                    源：{{ feedDisplayName(pkg.feedId) }}
+                  </span>
+                </div>
               </div>
             </div>
 
@@ -195,14 +258,14 @@
         </div>
       </template>
 
-      <!-- 页签 2：官方插件商店 -->
+      <!-- 页签 2：插件商店 -->
       <template v-else>
         <div class="shell-settings-row flex-wrap gap-2">
           <input
             v-model="searchQuery"
             type="search"
             data-testid="store-search-input"
-            placeholder="搜索平台包名称、分类或简介…"
+            placeholder="搜索平台包名称、作者、分类或简介…"
             class="shell-input h-8 min-w-[200px] flex-1"
           />
           <div class="flex flex-wrap items-center gap-1">
@@ -235,8 +298,8 @@
         <div v-if="filteredCatalog.length === 0" class="shell-settings-row py-6 text-xs text-text-muted">
           {{
             storeRefreshing
-              ? '正在从官方托管源拉取并验签目录…'
-              : '暂无匹配的官方插件，可点击右上角「检查更新」刷新目录。'
+              ? '正在从已启用订阅源拉取并验签目录…'
+              : '暂无匹配的插件，可点击右上角「检查更新」或在下方配置订阅源。'
           }}
         </div>
 
@@ -269,13 +332,123 @@
                     v{{ item.latest }}
                   </span>
                   <span
-                    v-if="!item.display.comingSoon && findInstalled(item.id)"
+                    v-if="isPrivateShowcaseEntry(item)"
+                    data-testid="store-showcase-badge"
+                    class="rounded-full bg-accent/15 px-2 py-0.5 text-2xs font-medium text-accent"
+                  >
+                    私有橱窗
+                  </span>
+                  <span
+                    v-else-if="item.access === 'private'"
+                    data-testid="store-private-unlocked-badge"
+                    class="rounded-full bg-success/15 px-2 py-0.5 text-2xs font-medium text-success"
+                  >
+                    私有源已解锁
+                  </span>
+                  <span
+                    v-if="isCustomKeyTrust(item.trustMode)"
+                    data-testid="store-custom-source-badge"
+                    class="rounded-full bg-warning/15 px-2 py-0.5 text-2xs font-medium text-warning-ink"
+                  >
+                    自定义源
+                  </span>
+                  <span
+                    v-else-if="item.feedId && item.feedId !== OFFICIAL_PUBLIC_FEED_ID"
+                    class="rounded-full bg-well px-2 py-0.5 text-2xs text-text-secondary"
+                  >
+                    来源：{{ feedDisplayName(item.feedId) }}
+                  </span>
+                  <span
+                    v-if="!item.display.comingSoon && !isPrivateShowcaseEntry(item) && findInstalled(item.id)"
                     class="rounded-full bg-success/15 px-2 py-0.5 text-2xs font-medium text-success"
                   >
                     已装 {{ findInstalled(item.id)?.activeVersion }}
                   </span>
                 </div>
+
                 <p class="mt-0.5 text-xs text-text-secondary">{{ item.display.description }}</p>
+
+                <div
+                  v-if="item.author || (isCustomKeyTrust(item.trustMode) && item.feedId)"
+                  data-testid="store-package-author"
+                  class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-2xs text-text-muted"
+                >
+                  <span v-if="item.author">
+                    作者：
+                    <a
+                      v-if="safeAuthorUrl(item.author.url)?.isHttp"
+                      :href="safeAuthorUrl(item.author.url)?.href"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="text-accent hover:underline"
+                      @click.prevent="openExternalUrl(safeAuthorUrl(item.author.url)!.href)"
+                    >
+                      {{ item.author.name }}
+                    </a>
+                    <a
+                      v-else-if="safeAuthorUrl(item.author.url)"
+                      :href="safeAuthorUrl(item.author.url)?.href"
+                      class="text-accent hover:underline"
+                    >
+                      {{ item.author.name }}
+                    </a>
+                    <span v-else>{{ item.author.name }}</span>
+                    <template v-if="contactInfo(item.author.contact)">
+                      · 联系：
+                      <a
+                        v-if="contactInfo(item.author.contact)?.href && contactInfo(item.author.contact)?.isHttp"
+                        :href="contactInfo(item.author.contact)!.href!"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="text-accent hover:underline"
+                        @click.prevent="openExternalUrl(contactInfo(item.author.contact)!.href!)"
+                      >
+                        {{ contactInfo(item.author.contact)!.text }}
+                      </a>
+                      <a
+                        v-else-if="contactInfo(item.author.contact)?.href"
+                        :href="contactInfo(item.author.contact)!.href!"
+                        class="text-accent hover:underline"
+                      >
+                        {{ contactInfo(item.author.contact)!.text }}
+                      </a>
+                      <span v-else>{{ contactInfo(item.author.contact)!.text }}</span>
+                    </template>
+                  </span>
+                  <span v-if="isCustomKeyTrust(item.trustMode) && item.feedId" class="text-warning-ink">
+                    自定义源：{{ feedDisplayName(item.feedId) }}
+                  </span>
+                </div>
+
+                <div
+                  v-if="isPrivateShowcaseEntry(item)"
+                  data-testid="store-showcase-guidance"
+                  class="mt-2 rounded-lg border border-border-subtle bg-well/70 px-2.5 py-2 text-2xs text-text-secondary"
+                >
+                  <div>私有分发插件，公开目录不提供直接下载；请在下方「多签名订阅源」配置对应私有源后解锁安装。</div>
+                  <div v-if="contactInfo(item.author?.contact)" class="mt-0.5 text-text-muted">
+                    获取方式 / 联系作者：
+                    <a
+                      v-if="contactInfo(item.author?.contact)?.href && contactInfo(item.author?.contact)?.isHttp"
+                      :href="contactInfo(item.author?.contact)!.href!"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="text-accent hover:underline"
+                      @click.prevent="openExternalUrl(contactInfo(item.author?.contact)!.href!)"
+                    >
+                      {{ contactInfo(item.author?.contact)!.text }}
+                    </a>
+                    <a
+                      v-else-if="contactInfo(item.author?.contact)?.href"
+                      :href="contactInfo(item.author?.contact)!.href!"
+                      class="text-accent hover:underline"
+                    >
+                      {{ contactInfo(item.author?.contact)!.text }}
+                    </a>
+                    <span v-else>{{ contactInfo(item.author?.contact)!.text }}</span>
+                  </div>
+                </div>
+
                 <div v-if="item.display.portals.length > 0" class="mt-1.5 flex flex-wrap gap-1.5">
                   <span
                     v-for="portal in item.display.portals"
@@ -297,6 +470,15 @@
                 disabled
               >
                 敬请期待
+              </button>
+              <button
+                v-else-if="isPrivateShowcaseEntry(item)"
+                type="button"
+                :data-testid="`store-configure-feed-${item.id}`"
+                class="shell-btn !h-[30px] !border-accent !text-accent"
+                @click="openPrivateFeedSetup"
+              >
+                配置私有源
               </button>
               <button
                 v-else-if="findInstalled(item.id)?.hasUpdate"
@@ -326,36 +508,55 @@
         </div>
       </template>
     </section>
+
+    <PackageFeedsPanel ref="feedsPanelRef" />
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { packageAccentBadgeClass, type InstalledPackageView, type PackageCategory } from '@ginko/contracts'
+import {
+  OFFICIAL_PUBLIC_FEED_ID,
+  packageAccentBadgeClass,
+  type InstalledPackageView,
+  type PackageCategory,
+} from '@ginko/contracts'
 import { cn } from '../../../cn'
+import {
+  isCustomKeyTrust,
+  isPrivateShowcaseEntry,
+  resolveAuthorContact,
+  resolveFeedDisplayName,
+  safeAuthorHref,
+} from '../../../composables/packageDisplay'
 import { usePackages } from '../../../composables/usePackages'
+import PackageFeedsPanel from './PackageFeedsPanel.vue'
 
 const {
   ui,
   installedPackages,
   packageStore,
   catalogPackages,
+  feeds,
   storeUpdateCount,
   storeRefreshing,
   previewLoading,
   isPackageStarted,
   findInstalled,
   packageRuntimeState,
+  loadFeeds,
   togglePackage,
   refreshStore,
   openInstallPreview,
   rollbackPackage,
   uninstallPackage,
+  openExternalUrl,
   openWebStore,
   openPackagePage,
   pendingPackageId,
 } = usePackages()
 
+const feedsPanelRef = ref<InstanceType<typeof PackageFeedsPanel> | null>(null)
 const activeTab = ref<'installed' | 'store'>('installed')
 const searchQuery = ref('')
 const selectedCategory = ref<'all' | PackageCategory>('all')
@@ -377,10 +578,24 @@ const filteredCatalog = computed(() => {
     return (
       item.id.toLowerCase().includes(q) ||
       item.display.name.toLowerCase().includes(q) ||
-      item.display.description.toLowerCase().includes(q)
+      item.display.description.toLowerCase().includes(q) ||
+      (item.author?.name.toLowerCase().includes(q) ?? false) ||
+      (item.author?.id.toLowerCase().includes(q) ?? false)
     )
   })
 })
+
+function feedDisplayName(feedId: string | undefined): string {
+  return resolveFeedDisplayName(feedId, feeds.value) ?? feedId ?? ''
+}
+
+function safeAuthorUrl(rawUrl: string | undefined) {
+  return safeAuthorHref(rawUrl)
+}
+
+function contactInfo(rawContact: string | undefined) {
+  return resolveAuthorContact(rawContact)
+}
 
 function previousLocalVersion(pkg: InstalledPackageView): string | null {
   return pkg.availableLocalVersions.find((ver) => ver !== pkg.activeVersion) ?? null
@@ -391,6 +606,10 @@ function switchToStoreTab(): void {
   if (catalogPackages.value.length === 0 && !storeRefreshing.value) {
     void refreshStore(false)
   }
+}
+
+function openPrivateFeedSetup(): void {
+  feedsPanelRef.value?.openCreateForm('official')
 }
 
 watch(
@@ -404,6 +623,7 @@ watch(
 )
 
 onMounted(() => {
+  void loadFeeds(false)
   if (packageStore.value?.status === 'idle' && installedPackages.value.length === 0) {
     void refreshStore(false)
   }

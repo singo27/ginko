@@ -241,7 +241,7 @@ export type GrantRecord = {
   constraintsJson: string
   presence: 'none' | 'watch'
   expiresAt: number | null
-  source: 'wizard' | 'template' | 'card' | 'manual' | 'plan'
+  source: 'wizard' | 'template' | 'card' | 'manual' | 'plan' | 'peer'
   createdAt: number
   revokedAt: number | null
 }

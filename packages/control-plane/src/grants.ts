@@ -13,6 +13,7 @@ import type { BrowserStore, Clock, GrantRecord } from '@ginko/browser-core'
 import {
   PLUGIN_READ_CAPABILITY,
   isPublicHostingDomain,
+  isStaticCapabilityId,
   isWriteTierCapability,
   normalizeOriginPattern,
   validateGrantShape,
@@ -92,6 +93,20 @@ export type CreateCompanionCollectGrantInput = {
   /** 显式目标业务实体引用（如 workspace.project:prj_1，至少 1 个）。 */
   entities: readonly string[]
   /** 过期时间（默认 30 天；null 表示直至伴生停止/人工吊销）。 */
+  expiresAt?: number | null
+}
+
+export type CreateCompanionPeerGrantInput = {
+  clientId: string
+  /** 双向交集（`caller.peerAccess.tools ∩ target.peerExports.tools`）后的显式动态工具名（至少 1 个，禁静态能力/通配符/platform.write/system/human-only）。 */
+  tools: readonly string[]
+  /** 命中绑定域的显式目标身份 sessionId 列表（严禁 '*' 或 allSessions；无实体绑定时可为空数组）。 */
+  sessions: readonly string[]
+  /** 命中绑定域的显式业务实体引用列表（可选，缺省空数组）。 */
+  entities?: readonly string[]
+  /** 可选允许的站点 origin 白名单（缺省空数组，严禁 'all'）。 */
+  origins?: readonly string[]
+  /** 过期时间（默认 `null`，由宿主在任一方停包或绑定变更时即时吊销）。 */
   expiresAt?: number | null
 }
 
@@ -566,6 +581,80 @@ export class GrantService {
       capabilities: [...COMPANION_HEARTBEAT_CAPABILITIES],
       expiresAt,
       source: 'template',
+    })
+  }
+
+  /**
+   * 为双向跨包伴生进程创建专用 `peer` Grant（`0033` §3.2）：
+   * 仅授予 `caller.peerAccess.tools ∩ target.peerExports.tools` 的显式动态工具与命中绑定域的显式
+   * `sessions`/`entities`（绝不含内置静态能力、通配符、`platform.write`、`system` 或 `human-only`）。
+   * 仅与 `policy.ts` 中 `clientRole === 'companion' && grant.source === 'peer' && tier === 'data.write'`
+   * 极窄特例配合使用，绝不开放给外部请求/卡片/预设。
+   */
+  createCompanionPeerGrant(input: CreateCompanionPeerGrantInput): Grant {
+    if (!Array.isArray(input.tools) || input.tools.length === 0) {
+      throw new GinkoError('INVALID_INPUT', '伴生跨包 Peer Grant 必须显式指定至少一个交集工具')
+    }
+    const tools: string[] = []
+    const seenTools = new Set<string>()
+    for (const rawTool of input.tools) {
+      if (typeof rawTool !== 'string' || rawTool.trim() === '') {
+        throw new GinkoError('INVALID_INPUT', '伴生跨包 Peer Grant 含空工具名')
+      }
+      const trimmed = rawTool.trim()
+      if (trimmed.includes('*') || trimmed.includes(':') || /\s/.test(trimmed)) {
+        throw new GinkoError('INVALID_INPUT', `伴生跨包 Peer Grant 禁止通配符或保留前缀工具：${trimmed}`)
+      }
+      const normalized = normalizeCapabilityId(trimmed)
+      if (isStaticCapabilityId(normalized) || isStaticCapabilityId(trimmed)) {
+        throw new GinkoError('INVALID_INPUT', `伴生跨包 Peer Grant 禁止授予内置静态能力：${trimmed}`)
+      }
+      if (
+        normalized === 'platform_write' ||
+        normalized.startsWith('platform_write_') ||
+        trimmed === 'platform.write' ||
+        trimmed.startsWith('platform.write.')
+      ) {
+        throw new GinkoError('INVALID_INPUT', `伴生跨包 Peer Grant 禁止授予 platform.write 能力：${trimmed}`)
+      }
+      const tier = this.lookupCapabilityTier?.(normalized) ?? this.lookupCapabilityTier?.(trimmed)
+      if (tier === 'platform.write' || tier === 'system' || tier === 'human-only') {
+        throw new GinkoError('INVALID_INPUT', `伴生跨包 Peer Grant 禁止授予 ${tier} 档位能力：${trimmed}`)
+      }
+      if (!seenTools.has(normalized)) {
+        seenTools.add(normalized)
+        tools.push(normalized)
+      }
+    }
+
+    const sessions: string[] = []
+    const seenSessions = new Set<string>()
+    for (const rawSession of input.sessions) {
+      if (typeof rawSession !== 'string' || rawSession.trim() === '' || rawSession.trim() === '*') {
+        throw new GinkoError('INVALID_INPUT', '伴生跨包 Peer Grant 的 sessions 含非法 sessionId 或通配符')
+      }
+      const sid = rawSession.trim()
+      if (!seenSessions.has(sid)) {
+        seenSessions.add(sid)
+        sessions.push(sid)
+      }
+    }
+
+    const rawEntities = input.entities ?? []
+    for (const rawEntity of rawEntities) {
+      if (typeof rawEntity !== 'string' || rawEntity.trim() === '' || rawEntity.trim() === '*') {
+        throw new GinkoError('INVALID_INPUT', '伴生跨包 Peer Grant 的 entities 含非法 entityRef 或通配符')
+      }
+    }
+    const entities = normalizeEntities(rawEntities.map((item) => item.trim()))
+    const origins = [...new Set((input.origins ?? []).map((origin) => normalizeOriginPattern(origin)))]
+
+    return this.persistGrant({
+      clientId: input.clientId,
+      scope: { sessions, origins, entities },
+      capabilities: tools,
+      expiresAt: input.expiresAt === undefined ? null : input.expiresAt,
+      source: 'peer',
     })
   }
 

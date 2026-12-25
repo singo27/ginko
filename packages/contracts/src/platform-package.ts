@@ -33,6 +33,43 @@ export const PACKAGE_CATEGORIES = ['ecommerce', 'social', 'marketing', 'analytic
 
 export type PackageCategory = (typeof PACKAGE_CATEGORIES)[number]
 
+/** 平台包可见性闭集（`0033`：缺省 `'public'`；`'private'` 公开橱窗不暴露 `.gpkg` 路径）。 */
+export const PACKAGE_ACCESS_MODES = ['public', 'private'] as const
+
+export type PackageAccess = (typeof PACKAGE_ACCESS_MODES)[number]
+
+export const DEFAULT_PACKAGE_ACCESS: PackageAccess = 'public'
+
+/** 跨包伴生信任策略闭集（`0033`：缺省 `'official'`，仅信任内置官方根公钥签名的调用包）。 */
+export const PEER_TRUST_POLICIES = ['official', 'any'] as const
+
+export type PeerTrustPolicy = (typeof PEER_TRUST_POLICIES)[number]
+
+export const DEFAULT_PEER_TRUST_POLICY: PeerTrustPolicy = 'official'
+
+/** 平台包作者声明（入 `package.yaml` 白名单与 I24 哈希）。 */
+export type PlatformPackageAuthor = {
+  id: string
+  name: string
+  contact?: string
+  url?: string
+}
+
+/** 跨包伴生提供方声明（`0033` §3.1；缺省全部拒绝）。 */
+export type PlatformPackagePeerExports = {
+  tools: readonly string[]
+  allowShareEntityBindings?: boolean
+  trustPolicy?: PeerTrustPolicy
+}
+
+/** 跨包伴生消费方声明（`0033` §3.1；`targetPackageId` 须合法且不能等于自身 `id`）。 */
+export type PlatformPackagePeerAccess = {
+  targetPackageId: string
+  tools: readonly string[]
+  shareEntityBindings?: boolean
+  bindingScopes?: readonly string[]
+}
+
 /** 激活三态（§10.3）。 */
 export const ACTIVATIONS = ['required', 'optional', 'gated'] as const
 
@@ -117,6 +154,10 @@ export type PackagePermissionDiff = {
   addedDependencies: readonly string[]
   removedDependencies: readonly string[]
   addedWriteActions: readonly string[]
+  addedPeerTools: readonly string[]
+  removedPeerTools: readonly string[]
+  addedPeerBindingScopes: readonly string[]
+  addedPeerExports: readonly string[]
   hasAdapterJsChange: boolean
   hasRiskExpansion: boolean
 }
@@ -127,6 +168,10 @@ export type PlatformPackageManifest = {
   version: string
   sdk: 1
   kind: 'platform'
+  /** 作者声明（入白名单与 I24 哈希）。 */
+  author?: PlatformPackageAuthor
+  /** 可见性：`'public'`（缺省）或 `'private'`。 */
+  access?: PackageAccess
   compatibility?: PlatformPackageCompatibility
   display?: PlatformPackageDisplay
   origins: readonly string[]
@@ -140,6 +185,10 @@ export type PlatformPackageManifest = {
   download?: PlatformPackageDownload
   /** 声明式身份探测字段提示（可选）。 */
   identityProbe?: PlatformPackageIdentityProbe
+  /** 跨包伴生提供方声明（可选；缺省拒绝一切跨包调用）。 */
+  peerExports?: PlatformPackagePeerExports
+  /** 跨包伴生消费方声明（可选）。 */
+  peerAccess?: PlatformPackagePeerAccess
 }
 
 /** 图问题码闭集。 */
@@ -209,6 +258,8 @@ const ACTIVATION_REASON_SET: ReadonlySet<string> = new Set<string>(ACTIVATION_RE
 const SCRIPT_PERMISSION_SET: ReadonlySet<string> = new Set<string>(SCRIPT_PERMISSIONS)
 const PACKAGE_ACCENT_SET: ReadonlySet<string> = new Set<string>(PACKAGE_ACCENTS)
 const PACKAGE_CATEGORY_SET: ReadonlySet<string> = new Set<string>(PACKAGE_CATEGORIES)
+const PACKAGE_ACCESS_SET: ReadonlySet<string> = new Set<string>(PACKAGE_ACCESS_MODES)
+const PEER_TRUST_POLICY_SET: ReadonlySet<string> = new Set<string>(PEER_TRUST_POLICIES)
 
 /** 清单顶层字段白名单：白名单外字段 fail-closed。 */
 const MANIFEST_FIELDS: ReadonlySet<string> = new Set([
@@ -216,6 +267,8 @@ const MANIFEST_FIELDS: ReadonlySet<string> = new Set([
   'version',
   'sdk',
   'kind',
+  'author',
+  'access',
   'compatibility',
   'display',
   'origins',
@@ -225,7 +278,21 @@ const MANIFEST_FIELDS: ReadonlySet<string> = new Set([
   'components',
   'download',
   'identityProbe',
+  'peerExports',
+  'peerAccess',
 ])
+const AUTHOR_FIELDS: ReadonlySet<string> = new Set(['id', 'name', 'contact', 'url'])
+const PEER_EXPORTS_FIELDS: ReadonlySet<string> = new Set(['tools', 'allowShareEntityBindings', 'trustPolicy'])
+const PEER_ACCESS_FIELDS: ReadonlySet<string> = new Set([
+  'targetPackageId',
+  'tools',
+  'shareEntityBindings',
+  'bindingScopes',
+])
+const AUTHOR_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/
+const MANIFEST_PACKAGE_ID_PATTERN = /^[a-z][a-z0-9-]*$/
+const PEER_TOOL_ID_PATTERN = /^[A-Za-z][A-Za-z0-9_.-]{0,127}$/
+const PEER_SCOPE_TAG_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$/
 const COMPATIBILITY_FIELDS: ReadonlySet<string> = new Set(['minAppVersion'])
 const DISPLAY_FIELDS: ReadonlySet<string> = new Set([
   'name',
@@ -279,6 +346,16 @@ export function gateSatisfactionKey(componentId: string): string {
   return `gate:${componentId}`
 }
 
+/** 返回清单解析后的可见性（缺省 `'public'`）。 */
+export function resolvePackageAccess(manifest: Pick<PlatformPackageManifest, 'access'>): PackageAccess {
+  return manifest.access ?? DEFAULT_PACKAGE_ACCESS
+}
+
+/** 返回 `peerExports` 生效信任策略（缺省 `'official'`）。 */
+export function resolvePeerTrustPolicy(peerExports: PlatformPackagePeerExports | undefined): PeerTrustPolicy {
+  return peerExports?.trustPolicy ?? DEFAULT_PEER_TRUST_POLICY
+}
+
 /**
  * 校验任意输入是否为合法平台包清单。
  *
@@ -313,6 +390,8 @@ export function validatePlatformPackageManifest(input: unknown): ManifestValidat
   if (input['kind'] !== 'platform') issues.push(issue('invalid-manifest', "清单 kind 必须为 'platform'"))
 
   const origins = readManifestOrigins(input['origins'], issues)
+  const author = readOptionalAuthor(input['author'], issues)
+  const access = readOptionalAccess(input['access'], issues)
   const compatibility = readOptionalCompatibility(input['compatibility'], issues)
   const display = readOptionalDisplay(input['display'], origins, issues)
   const platforms = readOptionalPlatforms(input['platforms'], issues)
@@ -320,6 +399,8 @@ export function validatePlatformPackageManifest(input: unknown): ManifestValidat
   const dependencies = readDependencies(input['dependencies'], issues)
   const download = readOptionalDownload(input['download'], issues)
   const identityProbe = readOptionalIdentityProbe(input['identityProbe'], issues)
+  const peerExports = readOptionalPeerExports(input['peerExports'], issues)
+  const peerAccess = readOptionalPeerAccess(input['peerAccess'], id, issues)
 
   const rawComponents = input['components']
   if (!Array.isArray(rawComponents)) {
@@ -355,6 +436,8 @@ export function validatePlatformPackageManifest(input: unknown): ManifestValidat
     version,
     sdk: 1,
     kind: 'platform',
+    ...(author === undefined ? {} : { author }),
+    ...(access === undefined ? {} : { access }),
     ...(compatibility === undefined ? {} : { compatibility }),
     ...(display === undefined ? {} : { display }),
     origins,
@@ -364,6 +447,8 @@ export function validatePlatformPackageManifest(input: unknown): ManifestValidat
     components,
     ...(download === undefined ? {} : { download }),
     ...(identityProbe === undefined ? {} : { identityProbe }),
+    ...(peerExports === undefined ? {} : { peerExports }),
+    ...(peerAccess === undefined ? {} : { peerAccess }),
   }
   return { ok: true, manifest }
 }
@@ -430,6 +515,26 @@ export function diffPackageManifests(
   const nextWrites = new Set(extras.nextWriteActions ?? [])
   const addedWriteActions = [...nextWrites].filter((item) => !prevWrites.has(item))
 
+  const prevPeerTools = new Set(peerAccessToolEntries(prev?.peerAccess))
+  const nextPeerTools = new Set(peerAccessToolEntries(next.peerAccess))
+  const addedPeerTools = [...nextPeerTools].filter((item) => !prevPeerTools.has(item))
+  const removedPeerTools = [...prevPeerTools].filter((item) => !nextPeerTools.has(item))
+
+  const prevPeerBindingScopes = new Set(peerAccessBindingScopeEntries(prev?.peerAccess))
+  const nextPeerBindingScopes = new Set(peerAccessBindingScopeEntries(next.peerAccess))
+  const addedPeerBindingScopes = [...nextPeerBindingScopes].filter((item) => !prevPeerBindingScopes.has(item))
+
+  const prevPeerExports = new Set(prev?.peerExports?.tools ?? [])
+  const nextPeerExports = new Set(next.peerExports?.tools ?? [])
+  const addedPeerExports = [...nextPeerExports].filter((item) => !prevPeerExports.has(item))
+
+  const widenedPeerExportBindings =
+    prev?.peerExports?.allowShareEntityBindings !== true && next.peerExports?.allowShareEntityBindings === true
+  const widenedPeerExportTrust =
+    resolvePeerTrustPolicy(prev?.peerExports) === 'official' &&
+    next.peerExports !== undefined &&
+    resolvePeerTrustPolicy(next.peerExports) === 'any'
+
   const prevAdapter = extras.prevAdapterHash ?? null
   const nextAdapter = extras.nextAdapterHash ?? null
   const hasAdapterJsChange = nextAdapter !== null && nextAdapter !== prevAdapter
@@ -439,6 +544,11 @@ export function diffPackageManifests(
     addedPermissions.length > 0 ||
     addedDownloadHosts.length > 0 ||
     addedWriteActions.length > 0 ||
+    addedPeerTools.length > 0 ||
+    addedPeerBindingScopes.length > 0 ||
+    addedPeerExports.length > 0 ||
+    widenedPeerExportBindings ||
+    widenedPeerExportTrust ||
     hasAdapterJsChange
 
   return {
@@ -452,8 +562,283 @@ export function diffPackageManifests(
     addedDependencies,
     removedDependencies,
     addedWriteActions,
+    addedPeerTools,
+    removedPeerTools,
+    addedPeerBindingScopes,
+    addedPeerExports,
     hasAdapterJsChange,
     hasRiskExpansion,
+  }
+}
+
+function peerAccessToolEntries(peerAccess: PlatformPackagePeerAccess | undefined): string[] {
+  if (peerAccess === undefined) return []
+  return peerAccess.tools.map((tool) => `${peerAccess.targetPackageId}:${tool}`)
+}
+
+function peerAccessBindingScopeEntries(peerAccess: PlatformPackagePeerAccess | undefined): string[] {
+  if (peerAccess === undefined || peerAccess.shareEntityBindings !== true) return []
+  if (peerAccess.bindingScopes !== undefined && peerAccess.bindingScopes.length > 0) {
+    return peerAccess.bindingScopes.map((scope) => `${peerAccess.targetPackageId}:${scope}`)
+  }
+  return [`${peerAccess.targetPackageId}:*`]
+}
+
+function readOptionalAuthor(value: unknown, issues: GraphIssue[]): PlatformPackageAuthor | undefined {
+  if (value === undefined) return undefined
+  if (!isRecord(value)) {
+    issues.push(issue('invalid-manifest', '清单 author 必须是对象', undefined, 'author'))
+    return undefined
+  }
+  const before = issues.length
+  rejectUnknownFields(value, AUTHOR_FIELDS, 'author', issues)
+
+  const id = nonEmptyString(value['id'])
+  if (id === undefined || !AUTHOR_ID_PATTERN.test(id) || id.includes('..')) {
+    issues.push(
+      issue(
+        'invalid-manifest',
+        '清单 author.id 必须是合法非空标识符（1–64 字符，仅允许字母数字与 . _ -，禁止 ..）',
+        undefined,
+        'author.id',
+      ),
+    )
+  }
+
+  const name = nonEmptyString(value['name'])
+  if (name === undefined || [...name].length > 128) {
+    issues.push(issue('invalid-manifest', '清单 author.name 必须是 1–128 字符的非空字符串', undefined, 'author.name'))
+  }
+
+  let contact: string | undefined
+  if (value['contact'] !== undefined) {
+    const parsedContact = nonEmptyString(value['contact'])
+    if (parsedContact === undefined || [...parsedContact].length > 256 || /[\0\r\n]/.test(parsedContact)) {
+      issues.push(
+        issue(
+          'invalid-manifest',
+          '清单 author.contact 若声明必须是 1–256 字符且不含控制字符的非空字符串',
+          undefined,
+          'author.contact',
+        ),
+      )
+    } else {
+      contact = parsedContact
+    }
+  }
+
+  let url: string | undefined
+  if (value['url'] !== undefined) {
+    const parsedUrlStr = nonEmptyString(value['url'])
+    if (parsedUrlStr === undefined) {
+      issues.push(issue('invalid-manifest', '清单 author.url 若声明必须是非空字符串', undefined, 'author.url'))
+    } else {
+      let parsed: URL | undefined
+      try {
+        parsed = new URL(parsedUrlStr)
+      } catch {
+        issues.push(issue('invalid-manifest', `清单 author.url 不可解析：${parsedUrlStr}`, undefined, 'author.url'))
+      }
+      if (parsed !== undefined) {
+        if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:' && parsed.protocol !== 'mailto:') {
+          issues.push(
+            issue(
+              'invalid-manifest',
+              `清单 author.url 只允许 https://、http:// 或 mailto:：${parsedUrlStr}`,
+              undefined,
+              'author.url',
+            ),
+          )
+        } else {
+          url = parsedUrlStr
+        }
+      }
+    }
+  }
+
+  if (issues.length > before || id === undefined || name === undefined) return undefined
+  return {
+    id,
+    name,
+    ...(contact === undefined ? {} : { contact }),
+    ...(url === undefined ? {} : { url }),
+  }
+}
+
+function readOptionalAccess(value: unknown, issues: GraphIssue[]): PackageAccess | undefined {
+  if (value === undefined) return undefined
+  if (typeof value !== 'string' || !PACKAGE_ACCESS_SET.has(value)) {
+    issues.push(
+      issue('invalid-manifest', `清单 access 必须是 ${PACKAGE_ACCESS_MODES.join(' / ')} 之一`, undefined, 'access'),
+    )
+    return undefined
+  }
+  return value as PackageAccess
+}
+
+function readPeerToolList(raw: unknown, fieldPath: string, issues: GraphIssue[]): string[] | undefined {
+  if (!Array.isArray(raw)) {
+    issues.push(issue('invalid-manifest', `清单 ${fieldPath} 必须是字符串数组`, undefined, fieldPath))
+    return undefined
+  }
+  const tools: string[] = []
+  const seen = new Set<string>()
+  let invalid = false
+  for (const [index, item] of raw.entries()) {
+    const itemPath = `${fieldPath}[${index}]`
+    if (typeof item !== 'string' || !PEER_TOOL_ID_PATTERN.test(item)) {
+      issues.push(
+        issue(
+          'invalid-manifest',
+          `清单 ${itemPath} 必须是合法工具名标识符（禁止通配符或空白）：${String(item)}`,
+          undefined,
+          itemPath,
+        ),
+      )
+      invalid = true
+    } else if (!seen.has(item)) {
+      seen.add(item)
+      tools.push(item)
+    }
+  }
+  return invalid ? undefined : tools
+}
+
+function readOptionalPeerExports(value: unknown, issues: GraphIssue[]): PlatformPackagePeerExports | undefined {
+  if (value === undefined) return undefined
+  if (!isRecord(value)) {
+    issues.push(issue('invalid-manifest', '清单 peerExports 必须是对象', undefined, 'peerExports'))
+    return undefined
+  }
+  const before = issues.length
+  rejectUnknownFields(value, PEER_EXPORTS_FIELDS, 'peerExports', issues)
+
+  const tools = readPeerToolList(value['tools'], 'peerExports.tools', issues)
+
+  let allowShareEntityBindings: boolean | undefined
+  if (value['allowShareEntityBindings'] !== undefined) {
+    if (typeof value['allowShareEntityBindings'] !== 'boolean') {
+      issues.push(
+        issue(
+          'invalid-manifest',
+          '清单 peerExports.allowShareEntityBindings 必须是布尔值',
+          undefined,
+          'peerExports.allowShareEntityBindings',
+        ),
+      )
+    } else {
+      allowShareEntityBindings = value['allowShareEntityBindings']
+    }
+  }
+
+  let trustPolicy: PeerTrustPolicy | undefined
+  if (value['trustPolicy'] !== undefined) {
+    if (typeof value['trustPolicy'] !== 'string' || !PEER_TRUST_POLICY_SET.has(value['trustPolicy'])) {
+      issues.push(
+        issue(
+          'invalid-manifest',
+          `清单 peerExports.trustPolicy 必须是 ${PEER_TRUST_POLICIES.join(' / ')} 之一`,
+          undefined,
+          'peerExports.trustPolicy',
+        ),
+      )
+    } else {
+      trustPolicy = value['trustPolicy'] as PeerTrustPolicy
+    }
+  }
+
+  if (issues.length > before || tools === undefined) return undefined
+  return {
+    tools,
+    ...(allowShareEntityBindings === undefined ? {} : { allowShareEntityBindings }),
+    ...(trustPolicy === undefined ? {} : { trustPolicy }),
+  }
+}
+
+function readOptionalPeerAccess(
+  value: unknown,
+  selfPackageId: string | undefined,
+  issues: GraphIssue[],
+): PlatformPackagePeerAccess | undefined {
+  if (value === undefined) return undefined
+  if (!isRecord(value)) {
+    issues.push(issue('invalid-manifest', '清单 peerAccess 必须是对象', undefined, 'peerAccess'))
+    return undefined
+  }
+  const before = issues.length
+  rejectUnknownFields(value, PEER_ACCESS_FIELDS, 'peerAccess', issues)
+
+  const targetPackageId = nonEmptyString(value['targetPackageId'])
+  if (targetPackageId === undefined || !MANIFEST_PACKAGE_ID_PATTERN.test(targetPackageId)) {
+    issues.push(
+      issue(
+        'invalid-manifest',
+        '清单 peerAccess.targetPackageId 必须是合法平台包 id（小写字母开头，允许小写字母、数字与连字符）',
+        undefined,
+        'peerAccess.targetPackageId',
+      ),
+    )
+  } else if (selfPackageId !== undefined && targetPackageId === selfPackageId) {
+    issues.push(
+      issue(
+        'invalid-manifest',
+        `清单 peerAccess.targetPackageId 不能指向自身包 id（${selfPackageId}）`,
+        undefined,
+        'peerAccess.targetPackageId',
+      ),
+    )
+  }
+
+  const tools = readPeerToolList(value['tools'], 'peerAccess.tools', issues)
+
+  let shareEntityBindings: boolean | undefined
+  if (value['shareEntityBindings'] !== undefined) {
+    if (typeof value['shareEntityBindings'] !== 'boolean') {
+      issues.push(
+        issue(
+          'invalid-manifest',
+          '清单 peerAccess.shareEntityBindings 必须是布尔值',
+          undefined,
+          'peerAccess.shareEntityBindings',
+        ),
+      )
+    } else {
+      shareEntityBindings = value['shareEntityBindings']
+    }
+  }
+
+  let bindingScopes: string[] | undefined
+  if (value['bindingScopes'] !== undefined) {
+    if (!Array.isArray(value['bindingScopes'])) {
+      issues.push(
+        issue(
+          'invalid-manifest',
+          '清单 peerAccess.bindingScopes 必须是字符串数组',
+          undefined,
+          'peerAccess.bindingScopes',
+        ),
+      )
+    } else {
+      bindingScopes = []
+      const seen = new Set<string>()
+      for (const [index, item] of value['bindingScopes'].entries()) {
+        const itemPath = `peerAccess.bindingScopes[${index}]`
+        if (typeof item !== 'string' || !PEER_SCOPE_TAG_PATTERN.test(item)) {
+          issues.push(issue('invalid-manifest', `清单 ${itemPath} 必须是合法绑定域标签标识符`, undefined, itemPath))
+        } else if (!seen.has(item)) {
+          seen.add(item)
+          bindingScopes.push(item)
+        }
+      }
+    }
+  }
+
+  if (issues.length > before || targetPackageId === undefined || tools === undefined) return undefined
+  return {
+    targetPackageId,
+    tools,
+    ...(shareEntityBindings === undefined ? {} : { shareEntityBindings }),
+    ...(bindingScopes === undefined ? {} : { bindingScopes }),
   }
 }
 

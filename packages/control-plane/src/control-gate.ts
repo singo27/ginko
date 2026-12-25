@@ -580,6 +580,9 @@ export class ControlGate {
                 {
                   clientId,
                   clientKind: clientKindOf(input.caller),
+                  ...(input.caller.kind === 'client' && input.caller.clientRole !== undefined
+                    ? { clientRole: input.caller.clientRole }
+                    : {}),
                   capability: definition.id,
                   tier: definition.tier as PolicyTier,
                   requiresTarget: toolRequiresTarget(definition),

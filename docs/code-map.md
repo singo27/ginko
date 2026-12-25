@@ -10,8 +10,8 @@
 | `packages/contracts/` | 45 | [packages/contracts/README.md](../packages/contracts/README.md) | `packages/contracts/src/index.ts` | 唯一跨仓/插件纯协议与清单校验（零运行时依赖） |
 | `packages/cordis/` | 15 | [packages/cordis/README.md](../packages/cordis/README.md) | `packages/cordis/src/index.ts` | 内聚组合运行时（Context/Fiber/effect/事件总线） |
 | `packages/browser-core/` | 43 | [packages/browser-core/README.md](../packages/browser-core/README.md) | `packages/browser-core/src/index.ts` | 浏览器纯领域层（会话/标签/租约/双锁/Schema/迁移） |
-| `packages/control-plane/` | 39 | [packages/control-plane/README.md](../packages/control-plane/README.md) | `packages/control-plane/src/index.ts` | 控制面内核（ControlGate/目录/Grant/确认卡/审计/写闸） |
-| `apps/desktop/` | 536 | [apps/desktop/README.md](../apps/desktop/README.md) | `apps/desktop/src/main/index.ts` | Electron 桌面宿主、壳层三渲染器、适配层、探针与 CLI |
+| `packages/control-plane/` | 40 | [packages/control-plane/README.md](../packages/control-plane/README.md) | `packages/control-plane/src/index.ts` | 控制面内核（ControlGate/目录/Grant/确认卡/审计/写闸） |
+| `apps/desktop/` | 553 | [apps/desktop/README.md](../apps/desktop/README.md) | `apps/desktop/src/main/index.ts` | Electron 桌面宿主、壳层三渲染器、适配层、探针与 CLI |
 | `apps/store-web/` | 3 | [apps/store-web/README.md](../apps/store-web/README.md) | `apps/store-web/store.js` | 网页版签名插件商店前端静态页 |
 | `examples/hello-plugin/` | 3 | [examples/README.md](../examples/README.md) | `examples/hello-plugin/hello@1.0.0/package.yaml` | 零依赖全栈参考插件样板 |
 | `scripts/` | 15 | — | `scripts/check.mjs` | 质量门禁编排、文档/能力/宿主/UI 静态校验与打包工具 |
@@ -20,15 +20,15 @@
 
 | 子目录 | 文件数 | 职责 |
 | --- | ---: | --- |
-| `apps/desktop/src/main/` | 163 | Electron 主进程：Bedrock 不可逆核、16+1 插件、会话/窗口运行态、事件与诊断 |
+| `apps/desktop/src/main/` | 174 | Electron 主进程：Bedrock 不可逆核、16+1 插件、会话/窗口运行态、事件与诊断 |
 | `apps/desktop/src/adapters/` | 57 | 基础设施适配：Electron 窗口/CDP/协议/自测、SQLite Store、MCP Server/HTTP/Tasks |
-| `apps/desktop/src/shell/` | 115 | Vue 3 壳层三渲染器（chrome / overlay / notice），纯快照驱动，禁引 electron/node |
+| `apps/desktop/src/shell/` | 117 | Vue 3 壳层三渲染器（chrome / overlay / notice），纯快照驱动，禁引 electron/node |
 | `apps/desktop/src/mcp/` | 5 | 零外部依赖 `ginko` CLI 与 stdio→UDS/Pipe 薄桥、Router Skill 同步 |
 | `apps/desktop/src/probe/` | 8 | 页面隔离沙箱探针（DOM 快照、正文提取、元素 ref 分配、密码辅助） |
 | `apps/desktop/src/preload/` | 3 | 沙箱 Preload 窄桥（shell / plugin / shield） |
 | `apps/desktop/src/pages/` | 11 | 内置零特权网页（start / error / crash / proxy-blocked） |
 
-## 2. 宿主插件与能力归属（8 required + 8 optional + 1 self-test，共 168 能力）
+## 2. 宿主插件与能力归属（8 required + 8 optional + 1 self-test，共 173 能力）
 
 真源：`apps/desktop/src/main/plugins/mount.ts` 与各插件目录 `index.ts`。
 
@@ -48,7 +48,7 @@
 | `history` | `optional` | `apps/desktop/src/main/plugins/history/` | 1 | 4 | Tier B history：会话隔离浏览历史落库与 search / clear / remove / 原生右键菜单（4 条能力） |
 | `downloads` | `optional` | `apps/desktop/src/main/plugins/downloads/` | 4 | 7 | Tier B downloads：分区下载接管、归属反查与 7 条下载能力（含原生右键菜单） |
 | `chrome-import` | `optional` | `apps/desktop/src/main/plugins/chrome-import/` | 1 | 3 | Tier B chrome-import：从 Chrome 导入书签 / 历史（2 条能力） |
-| `packages` | `optional` | `apps/desktop/src/main/plugins/packages/` | 35 | 17 | Tier B packages：平台包生命周期、官方托管签名商店（含 CRL）、M3 草稿/试跑、声明式只读三原语与伴生 RPA 托管桥（17… |
+| `packages` | `optional` | `apps/desktop/src/main/plugins/packages/` | 46 | 22 | Tier B packages：平台包生命周期、官方托管签名商店（含 CRL）、M3 草稿/试跑、声明式只读三原语与伴生 RPA 托管桥（17… |
 | `diagnostics` | `optional` | `apps/desktop/src/main/plugins/diagnostics/` | 2 | 5 | Tier B diagnostics：渲染错误上报、诊断查询/导出、审计时间线与按需客户端更新检查（5 条能力） |
 | `self-test` | `self-test` | `apps/desktop/src/main/plugins/self-test/` | 1 | 0 | 按需自测插件：向 runSelfTest 暴露受控探针（仅 GINKO_SELF_TEST=1 挂载） |
 
@@ -175,20 +175,20 @@
 | `apps/desktop/src/shell/components/overlay/` | 2 | PopoverSurface.vue, UnknownSurface.vue |
 | `apps/desktop/src/shell/components/package/` | 1 | PackageWorkspace.vue |
 | `apps/desktop/src/shell/components/passwords/` | 1 | PasswordsWorkspace.vue |
-| `apps/desktop/src/shell/components/settings/` | 13 | sections/AboutSection.vue, sections/AppearanceSection.vue, sections/DiagnosticsSection.vue, sections/GrantEditorPanel.vue, sections/IdentitiesSection.vue, sections/MigrationSection.vue, sections/PackagesSection.vue, sections/PairingOnboardingCard.vue, sections/PairingSection.vue, sections/RecordsSection.vue, sections/SkillsOverviewCard.vue, sections/SystemSection.vue, SettingsWorkspace.vue |
-| `apps/desktop/src/shell/composables/` | 16 | reset.ts, useCommandPalette.ts, useGrants.ts, useIdentities.ts, useInbox.ts, useMigration.ts, useNavigation.ts, useOmnibox.ts, usePackages.ts, usePairing.ts, usePermissions.ts, useProxyPool.ts …(+4) |
+| `apps/desktop/src/shell/components/settings/` | 14 | sections/AboutSection.vue, sections/AppearanceSection.vue, sections/DiagnosticsSection.vue, sections/GrantEditorPanel.vue, sections/IdentitiesSection.vue, sections/MigrationSection.vue, sections/PackageFeedsPanel.vue, sections/PackagesSection.vue, sections/PairingOnboardingCard.vue, sections/PairingSection.vue, sections/RecordsSection.vue, sections/SkillsOverviewCard.vue, sections/SystemSection.vue, SettingsWorkspace.vue |
+| `apps/desktop/src/shell/composables/` | 17 | packageDisplay.ts, reset.ts, useCommandPalette.ts, useGrants.ts, useIdentities.ts, useInbox.ts, useMigration.ts, useNavigation.ts, useOmnibox.ts, usePackages.ts, usePairing.ts, usePermissions.ts …(+5) |
 
 ### 5.4 测试套件目录（`apps/desktop/tests/`）
 
 | 测试目录 | 用例文件数 | 定向执行命令 |
 | --- | ---: | --- |
 | `apps/desktop/tests/adapters/` | 20 | `pnpm --filter @ginko/desktop exec vitest run tests/adapters` |
-| `apps/desktop/tests/main/` | 76 | `pnpm --filter @ginko/desktop exec vitest run tests/main` |
+| `apps/desktop/tests/main/` | 78 | `pnpm --filter @ginko/desktop exec vitest run tests/main` |
 | `apps/desktop/tests/mcp/` | 9 | `pnpm --filter @ginko/desktop exec vitest run tests/mcp` |
 | `apps/desktop/tests/parity/` | 1 | `pnpm --filter @ginko/desktop exec vitest run tests/parity` |
 | `apps/desktop/tests/perf/` | 2 | `pnpm --filter @ginko/desktop exec vitest run tests/perf` |
 | `apps/desktop/tests/probe/` | 9 | `pnpm --filter @ginko/desktop exec vitest run tests/probe` |
-| `apps/desktop/tests/shell/` | 28 | `pnpm --filter @ginko/desktop exec vitest run tests/shell` |
+| `apps/desktop/tests/shell/` | 30 | `pnpm --filter @ginko/desktop exec vitest run tests/shell` |
 
 ## 6. 公共包源文件索引（自动提取顶部摘要）
 
@@ -274,7 +274,7 @@
 | `packages/control-plane/src/audit-fields.ts` | 审计参数投影：按能力声明字段 + 字段级脱敏（单一真源） |
 | `packages/control-plane/src/audit-log.ts` | 只追加审计时间线（两阶段 + 哈希链 + 月度文件） |
 | `packages/control-plane/src/capabilities.ts` | 可逆能力注册表：静态目录绑定、动态注册、按 id 调用、统一错误信封 |
-| `packages/control-plane/src/capability-catalog.ts` | M1 能力纯静态目录：168 条声明的机器可解析真源（不含 handler） |
+| `packages/control-plane/src/capability-catalog.ts` | M1 能力纯静态目录：173 条声明的机器可解析真源（不含 handler） |
 | `packages/control-plane/src/cause.ts` | 受控因果帧：能力网关帧与原生被动源隔离帧（AsyncLocalStorage） |
 | `packages/control-plane/src/confirmations.ts` | 确认卡服务：机械六要素、冻结参数、单一执行者与渐进授权落地 |
 | `packages/control-plane/src/control-gate.ts` | 全进程唯一控制闸门：壳层 / 菜单 / 快捷键 / MCP / 调度器统一入口 |

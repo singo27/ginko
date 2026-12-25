@@ -1,10 +1,7 @@
 /**
  * 伴生进程动态 `<packageId>_*` 工具校验、注册与回环 HTTP 网关转发（守 `check:host` ≤350 行门禁）。
- *
- * 安全红线：
- * - 每个动态工具 `id` 必须严格以 `${packageId}.` 开头，且不得覆盖任何内置静态能力或其他伴生已注册能力；
- * - 档位禁止 `human-only`，一切调用均经宿主唯一 `ControlGate` 执行策略、审计与 `data.write` 预检确认卡；
- * - 重复 `reportState` 幂等对账更新，伴生进程停止 / 停包 / 停机时调用 disposer 彻底卸载动态工具。
+ * - `id` 必以 `${packageId}_` 开头且禁覆盖内置能力；档位禁 `human-only`，全程经 `ControlGate` 审计与预检；
+ * - 重复 `reportState` 幂等对账，停伴生/停包时调用 disposer 彻底卸载。
  */
 import { ERROR_META, GinkoError, type ErrorCode } from '@ginko/browser-core'
 import {
@@ -42,8 +39,16 @@ export type CompanionToolRegistrarDeps = {
   readonly hasRegisteredCapability: (id: string) => boolean
   readonly fetchFn: CompanionControlFetchFn
   readonly getEndpoint: (companionId: string) => CompanionToolEndpoint | undefined
+  /** 按 `clientId` 反查当前托管运行中伴生所属 `packageId`（用于跨包转发注入宿主签认 `peer_companion`）。 */
+  readonly resolveCompanionPackageId?: (clientId: string) => string | undefined
   readonly onWarning?: (message: string, details?: Record<string, unknown>) => void
 }
+
+export type CompanionToolCallerPayload =
+  | { kind: 'human' }
+  | { kind: 'scheduler' }
+  | { kind: 'client'; clientId: string }
+  | { kind: 'peer_companion'; clientId: string; peerPackageId: string }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -61,9 +66,17 @@ function specSignature(spec: CompanionDynamicToolSpec): string {
   })
 }
 
-function callerPayloadOf(invocation: InvocationContext): { kind: 'human' | 'client' | 'scheduler'; clientId?: string } {
+function callerPayloadOf(
+  invocation: InvocationContext,
+  targetPackageId: string,
+  resolveCompanionPackageId?: (clientId: string) => string | undefined,
+): CompanionToolCallerPayload {
   if (invocation.clientId === 'human') return { kind: 'human' }
   if (invocation.clientId.startsWith('scheduler:')) return { kind: 'scheduler' }
+  const peerPackageId = resolveCompanionPackageId?.(invocation.clientId)
+  if (peerPackageId !== undefined && peerPackageId !== '' && peerPackageId !== targetPackageId) {
+    return { kind: 'peer_companion', clientId: invocation.clientId, peerPackageId }
+  }
   return { kind: 'client', clientId: invocation.clientId }
 }
 
@@ -190,32 +203,19 @@ export class CompanionToolRegistrar {
 
   validateToolSpec(companionId: string, packageId: string, spec: CompanionDynamicToolSpec): string | null {
     const prefix = `${packageId}_`
-    if (typeof spec.id !== 'string' || !spec.id.startsWith(prefix)) {
+    if (typeof spec.id !== 'string' || !spec.id.startsWith(prefix))
       return `工具 id 必须以 "${prefix}" 开头：${String(spec.id)}`
-    }
-    const suffix = spec.id.slice(prefix.length)
-    if (!DYNAMIC_TOOL_SUFFIX_PATTERN.test(suffix)) {
-      return `工具 id 后缀非法：${spec.id}`
-    }
-    if (Object.hasOwn(ALL_CAPABILITY_SCHEMAS, spec.id)) {
-      return `禁止覆盖宿主静态内置能力：${spec.id}`
-    }
-    const owned = this.byCompanion.get(companionId)
-    if (!owned?.has(spec.id) && this.deps.hasRegisteredCapability(spec.id)) {
+    if (!DYNAMIC_TOOL_SUFFIX_PATTERN.test(spec.id.slice(prefix.length))) return `工具 id 后缀非法：${spec.id}`
+    if (Object.hasOwn(ALL_CAPABILITY_SCHEMAS, spec.id)) return `禁止覆盖宿主静态内置能力：${spec.id}`
+    if (!this.byCompanion.get(companionId)?.has(spec.id) && this.deps.hasRegisteredCapability(spec.id)) {
       return `能力已被注册（静态或其他伴生占用）：${spec.id}`
     }
-    if (!ALLOWED_DYNAMIC_TIERS.has(spec.tier)) {
-      return `非法动态工具档位：${String(spec.tier)}`
-    }
-    if (!ALLOWED_TARGET_KINDS.has(spec.targetKind)) {
-      return `非法动态工具 targetKind：${String(spec.targetKind)}`
-    }
-    if (typeof spec.description !== 'string' || spec.description.trim() === '') {
+    if (!ALLOWED_DYNAMIC_TIERS.has(spec.tier)) return `非法动态工具档位：${String(spec.tier)}`
+    if (!ALLOWED_TARGET_KINDS.has(spec.targetKind)) return `非法动态工具 targetKind：${String(spec.targetKind)}`
+    if (typeof spec.description !== 'string' || spec.description.trim() === '')
       return `动态工具缺少 description：${spec.id}`
-    }
-    if (!isRecord(spec.inputSchema) || spec.inputSchema['type'] !== 'object') {
+    if (!isRecord(spec.inputSchema) || spec.inputSchema['type'] !== 'object')
       return `动态工具缺少合法 object inputSchema：${spec.id}`
-    }
     return null
   }
 
@@ -288,7 +288,7 @@ export class CompanionToolRegistrar {
               kind: 'tool_invoke',
               toolId: spec.id,
               input,
-              caller: callerPayloadOf(invocation),
+              caller: callerPayloadOf(invocation, packageId, this.deps.resolveCompanionPackageId),
               phase: 'execute',
             },
             'execute',

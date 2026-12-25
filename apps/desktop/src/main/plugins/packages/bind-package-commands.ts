@@ -52,6 +52,7 @@ export function bindPackageLifecycleAndStoreCommands(env: BindPackageCommandsEnv
 
   ctx.capabilities.bind('pkg_stop', async (input) => {
     const id = assertValidPackageId(input.packageId)
+    companionHost.assertNoActiveTasksForPackage(id, '停止')
     await runtime.stop(id)
     const current = getStartedPackageIds()
     if (current.includes(id)) {
@@ -67,7 +68,10 @@ export function bindPackageLifecycleAndStoreCommands(env: BindPackageCommandsEnv
 
   ctx.capabilities.bind('pkg_store_refresh', async (input) => {
     try {
-      const nextState = await store.refreshCatalog({ force: input.force === true })
+      const nextState = await store.refreshCatalog({
+        force: input.force === true,
+        ...(input.feedId === undefined ? {} : { feedId: input.feedId }),
+      })
       await refreshInstalled()
       ctx.windowManager.broadcastAll()
       return { store: nextState }

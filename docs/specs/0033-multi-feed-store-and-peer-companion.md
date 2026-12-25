@@ -3,7 +3,7 @@
 > **定位**：开源底座多签名订阅源、`author`+`public/private` 橱窗与平台无关双向跨包伴生协议（`peerExports`/`peerAccess`）施工规格。
 > **不管**：行业插件实现、领域口径与商业定价（归外部插件仓）；既有单包验签与三原语正文（`docs/design/03-packages/packages.md`、`docs/design/03-packages/companion-rpa.md`）。
 
-状态：待开工（SDD 评审已闭环，按 P0→P1→P2 实施）。
+状态：进行中（P0–P2 已实施，正待最终联调验收与设计文档回写后退役归档）。
 
 ## 1. 背景与目标
 
