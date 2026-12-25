@@ -26,6 +26,14 @@ export async function startFixtureServer(): Promise<{ url: string; close: () => 
       response.end('ginko e2e download payload\n')
       return
     }
+    if (url.pathname === '/download-xls') {
+      response.writeHead(200, {
+        'content-type': 'application/vnd.ms-excel',
+        'content-disposition': 'attachment; filename="ginko-e2e-export.xls"',
+      })
+      response.end('col1\tcol2\n1\t2\n')
+      return
+    }
     if (url.pathname === '/download-slow') {
       // 分块慢速下载：给「下载取消 / 重新下载」自测留出可观测的 progressing 窗口。
       response.writeHead(200, {

@@ -125,6 +125,8 @@ export function wireTabPageEvents(host: TabPageHost, entry: TabViewEntry, _sessi
     const isStatusInternalPage = host.deps.isInternalPageUrl?.(url) === true && isErrorOrProxyOrCrashPath(url)
     current.url = url
     current.loading = false
+    current.closeOnInitialDownload = false
+    current.openerTabId = null
     if (!isCrashInternalPage) {
       current.crashed = false
       loadingCrashPage = false
@@ -196,6 +198,7 @@ export function wireTabPageEvents(host: TabPageHost, entry: TabViewEntry, _sessi
   })
 
   webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
+    if (host.peekEntry !== undefined && host.peekEntry(current.tabId) !== current) return
     if (!isMainFrame || errorCode === -3) return
     showErrorPage(host, current, validatedURL, errorCode, errorDescription, _sessionName)
   })
@@ -400,6 +403,8 @@ function loadInternalPageOrDataFallback(
       (isRecoverableExternalHttpUrl(entry.url, host.deps) ? entry.url.trim() : null))
   host.setRetryTargetUrl?.(entry.tabId, retryTarget)
   entry.loading = false
+  entry.closeOnInitialDownload = false
+  entry.openerTabId = null
   if (retryTarget !== null && (entry.url === '' || entry.url === 'about:blank' || entry.url.startsWith('data:'))) {
     entry.url = retryTarget
   }

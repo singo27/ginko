@@ -53,6 +53,10 @@ export type TabViewEntry = {
   createdAt: number
   /** 最近一次活跃或水合的时间戳（用于空闲视图 LRU / TTL 回收）。 */
   lastActiveAt?: number
+  /** 以外部 URL 打开且尚未提交任何页面导航；若首跳转为文件下载则自动关闭此临时空白标签。 */
+  closeOnInitialDownload?: boolean
+  /** 打开临时外链标签前的原活跃标签 ID，用于首跳下载自动关闭后把焦点归还原标签。 */
+  openerTabId?: string | null
 }
 
 export type SessionTabRuntimeDeps = {

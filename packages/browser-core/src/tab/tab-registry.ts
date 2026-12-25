@@ -848,7 +848,10 @@ export class TabRegistry {
    *   （`INVALID_INPUT` 提示先收回），客户端标签不进入最近关闭栈；
    * - 关闭一律 `revoke()` 围栏旧代次调用。
    */
-  closeTab(tabId: string, closedFlags: { pinned?: boolean; muted?: boolean } = {}): CloseTabResult {
+  closeTab(
+    tabId: string,
+    closedFlags: { pinned?: boolean; muted?: boolean; recordRecentlyClosed?: boolean } = {},
+  ): CloseTabResult {
     const record = this.requireTab(tabId)
     if (record.lend !== undefined && record.lend.status !== 'returned' && record.lend.status !== 'expired') {
       throw new GinkoError('INVALID_INPUT', '借出中的标签必须先 finishReclaim 收回后再关闭', {
@@ -869,7 +872,7 @@ export class TabRegistry {
     const now = this.clock.now()
     const snapshot = cloneTab(record)
     let recentlyClosedId: string | null = null
-    if (isHumanOwner(record.owner)) {
+    if (isHumanOwner(record.owner) && closedFlags.recordRecentlyClosed !== false) {
       const openRow = this.store.listSessionTabsState(record.sessionId, 'open').find((row) => row.id === tabId)
       if (openRow !== undefined) {
         this.closedPositions.set(tabId, { sessionId: record.sessionId, position: openRow.position })

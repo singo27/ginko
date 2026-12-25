@@ -11,7 +11,7 @@
 | `packages/cordis/` | 15 | [packages/cordis/README.md](../packages/cordis/README.md) | `packages/cordis/src/index.ts` | 内聚组合运行时（Context/Fiber/effect/事件总线） |
 | `packages/browser-core/` | 43 | [packages/browser-core/README.md](../packages/browser-core/README.md) | `packages/browser-core/src/index.ts` | 浏览器纯领域层（会话/标签/租约/双锁/Schema/迁移） |
 | `packages/control-plane/` | 39 | [packages/control-plane/README.md](../packages/control-plane/README.md) | `packages/control-plane/src/index.ts` | 控制面内核（ControlGate/目录/Grant/确认卡/审计/写闸） |
-| `apps/desktop/` | 535 | [apps/desktop/README.md](../apps/desktop/README.md) | `apps/desktop/src/main/index.ts` | Electron 桌面宿主、壳层三渲染器、适配层、探针与 CLI |
+| `apps/desktop/` | 536 | [apps/desktop/README.md](../apps/desktop/README.md) | `apps/desktop/src/main/index.ts` | Electron 桌面宿主、壳层三渲染器、适配层、探针与 CLI |
 | `apps/store-web/` | 3 | [apps/store-web/README.md](../apps/store-web/README.md) | `apps/store-web/store.js` | 网页版签名插件商店前端静态页 |
 | `examples/hello-plugin/` | 3 | [examples/README.md](../examples/README.md) | `examples/hello-plugin/hello@1.0.0/package.yaml` | 零依赖全栈参考插件样板 |
 | `scripts/` | 15 | — | `scripts/check.mjs` | 质量门禁编排、文档/能力/宿主/UI 静态校验与打包工具 |
@@ -183,7 +183,7 @@
 | 测试目录 | 用例文件数 | 定向执行命令 |
 | --- | ---: | --- |
 | `apps/desktop/tests/adapters/` | 20 | `pnpm --filter @ginko/desktop exec vitest run tests/adapters` |
-| `apps/desktop/tests/main/` | 75 | `pnpm --filter @ginko/desktop exec vitest run tests/main` |
+| `apps/desktop/tests/main/` | 76 | `pnpm --filter @ginko/desktop exec vitest run tests/main` |
 | `apps/desktop/tests/mcp/` | 9 | `pnpm --filter @ginko/desktop exec vitest run tests/mcp` |
 | `apps/desktop/tests/parity/` | 1 | `pnpm --filter @ginko/desktop exec vitest run tests/parity` |
 | `apps/desktop/tests/perf/` | 2 | `pnpm --filter @ginko/desktop exec vitest run tests/perf` |

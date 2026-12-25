@@ -24,6 +24,7 @@ export const downloadsPlugin: Plugin = {
     const liveDownloads = new Map<string, DownloadItem>()
     const reservedPaths = new Set<string>()
     const downloadCleanups = new Map<string, () => void>()
+    const pendingTabCloseTimers = new Set<NodeJS.Timeout>()
     const downloadWebContents = new WeakMap<DownloadItem, WebContents>()
     const trackedSessions = new WeakSet<object>()
     const sessionTrackCleanups: Array<() => void> = []
@@ -64,6 +65,8 @@ export const downloadsPlugin: Plugin = {
       () => () => {
         for (const cleanup of sessionTrackCleanups) cleanup()
         sessionTrackCleanups.length = 0
+        for (const timer of pendingTabCloseTimers) clearTimeout(timer)
+        pendingTabCloseTimers.clear()
         for (const cleanup of downloadCleanups.values()) cleanup()
         downloadCleanups.clear()
         reservedPaths.clear()
@@ -79,7 +82,17 @@ export const downloadsPlugin: Plugin = {
     ctx.downloadBroker.useProvider((sessionId, item) => {
       const webContents = downloadWebContents.get(item) ?? null
       downloadWebContents.delete(item)
-      handleWillDownload(ctx, sessionId, item, liveDownloads, reservedPaths, downloadCleanups, webContents)
+      handleWillDownload(
+        ctx,
+        sessionId,
+        item,
+        liveDownloads,
+        reservedPaths,
+        downloadCleanups,
+        webContents,
+        undefined,
+        pendingTabCloseTimers,
+      )
     })
     bindDownloadCommands(ctx, liveDownloads)
   },

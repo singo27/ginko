@@ -7,9 +7,79 @@ import type { Context } from '@ginko/cordis'
 import { classifyDownloadRisk, newId, sanitizeDownloadFileName } from '@ginko/browser-core'
 import type { DecisionResolution } from '@ginko/contracts'
 import { resolveDownloadSavePath } from '../../../adapters/electron/download-path'
+import type { TabViewEntry } from '../../session-runtime/types'
 import { evaluateControlledDownload, type ControlledDownloadPolicyOptions } from './controlled-policy'
 
 export type LiveDownloads = Map<string, DownloadItem>
+
+function isTabEligibleForDownloadAutoClose(ctx: Context, entry: TabViewEntry, webContentsId: number): boolean {
+  if (entry.closeOnInitialDownload !== true) return false
+  if (entry.owner !== 'human' || entry.render !== 'visible') return false
+  if (entry.pinned) return false
+  const wc = entry.view?.webContents
+  if (wc === undefined || wc.id !== webContentsId) return false
+  if (
+    ctx.sessionHost?.leases?.current?.(entry.tabId) !== null &&
+    ctx.sessionHost?.leases?.current?.(entry.tabId) !== undefined
+  ) {
+    return false
+  }
+  try {
+    const record = ctx.sessionHost?.tabs?.get?.(entry.tabId)
+    if (record?.lend !== undefined && record.lend.status !== 'returned' && record.lend.status !== 'expired') {
+      return false
+    }
+  } catch {
+    return false
+  }
+  return true
+}
+
+/**
+ * 若本次下载来自「打开新标签页直接下载文件」且尚未提交任何网页内容的临时空白人类标签，
+ * 在 `will-download` 同步返回之后（确保 Electron 已完成保存路径接管）自动关闭该标签并把焦点归还原标签，
+ * 且不污染「最近关闭标签」栈（对齐 Chrome 行为）。
+ */
+function scheduleCloseTransientDownloadTab(
+  ctx: Context,
+  sessionId: string,
+  webContents: Pick<WebContents, 'id'> | null | undefined,
+  pendingTimers?: Set<NodeJS.Timeout>,
+): void {
+  if (webContents === null || webContents === undefined || typeof webContents.id !== 'number') return
+  const runtime = ctx.sessionHost?.sessionRuntime?.get?.(sessionId)
+  if (runtime === null || runtime === undefined || runtime.disposed) return
+  const webContentsId = webContents.id
+  let matchedTabId: string | null = null
+  for (const entry of runtime.entries.values()) {
+    if (isTabEligibleForDownloadAutoClose(ctx, entry, webContentsId)) {
+      matchedTabId = entry.tabId
+      break
+    }
+  }
+  if (matchedTabId === null) return
+
+  const tabId = matchedTabId
+  const timer = setTimeout(() => {
+    pendingTimers?.delete(timer)
+    const currentRuntime = ctx.sessionHost?.sessionRuntime?.get?.(sessionId)
+    if (currentRuntime === null || currentRuntime === undefined || currentRuntime.disposed) return
+    const currentEntry = currentRuntime.peekEntry(tabId)
+    if (currentEntry === undefined || !isTabEligibleForDownloadAutoClose(ctx, currentEntry, webContentsId)) return
+    currentEntry.closeOnInitialDownload = false
+    const preferredNextTabId = currentEntry.openerTabId ?? null
+    ctx.writeGateSource?.supersedeForTab?.(tabId)
+    ctx.windowManager?.decisions?.supersedeByScope?.({ tabId }, 'tab_closed')
+    currentRuntime.closeTab(tabId, {
+      recordRecentlyClosed: false,
+      preferredNextTabId,
+    })
+    ctx.sessionHost?.tabGuard?.disposeTab?.(tabId)
+    ctx.core?.onAudit?.({ type: 'download_tab_auto_closed', sessionId, tabId })
+  }, 0)
+  timer.unref?.()
+  pendingTimers?.add(timer)
+}
 
 function downloadsDirectory(ctx: Context): string {
   return typeof app?.getPath === 'function' ? app.getPath('downloads') : join(ctx.core.paths.userDataDir, 'downloads')
@@ -132,6 +202,7 @@ export function handleWillDownload(
   downloadCleanups?: Map<string, () => void>,
   webContents?: Pick<WebContents, 'id'> | null,
   options?: ControlledDownloadPolicyOptions,
+  pendingTabCloseTimers?: Set<NodeJS.Timeout>,
 ): void {
   const controlledDecision = evaluateControlledDownload(ctx, sessionId, item, webContents, options)
   if (!controlledDecision.allowed) {
@@ -160,6 +231,7 @@ export function handleWillDownload(
   item.setSavePath(savePath)
   if (!classifyDownloadRisk(fileName).needsConfirmation) {
     beginDownload(ctx, sessionId, item, savePath, liveDownloads, reservedPaths, downloadCleanups)
+    scheduleCloseTransientDownloadTab(ctx, sessionId, webContents, pendingTabCloseTimers)
     return
   }
   const targetWindowId = ctx.windowManager.windowIdShowingSession(sessionId) ?? ctx.windowManager.focusedWindowId()
@@ -188,6 +260,7 @@ export function handleWillDownload(
   if (targetWindowId === null) {
     ctx.windowManager.decisions.create({ ...decision, scope: { sessionId } }, onResolved, audit)
     ctx.windowManager.broadcastAll()
+    scheduleCloseTransientDownloadTab(ctx, sessionId, webContents, pendingTabCloseTimers)
     return
   }
   ctx.windowManager.openDecision(
@@ -201,4 +274,5 @@ export function handleWillDownload(
     onResolved,
     audit,
   )
+  scheduleCloseTransientDownloadTab(ctx, sessionId, webContents, pendingTabCloseTimers)
 }

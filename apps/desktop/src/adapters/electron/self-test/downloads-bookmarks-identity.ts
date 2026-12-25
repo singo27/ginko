@@ -37,6 +37,50 @@ export async function runDownloadsBookmarksIdentitySuite(ctx: Phase1SelfTestCont
     )
   })
 
+  // 21b. 新标签页首跳直接触发文件下载（如 signed .xls URL）：下载成功后临时空白标签自动关闭，焦点回到原标签
+  await record('downloads.new-tab-auto-close', async () => {
+    const sessionId = snapshot().window.activeSessionId
+    assert(typeof sessionId === 'string', '没有活跃身份')
+    await invokeOk('nav_go', { input: `${fixture.url}/` })
+    await waitFor(() => {
+      const active = snapshot().window.tabs.find((t) => t.active)
+      return active !== undefined && active.title.includes(FIXTURE_HOME_TITLE)
+    })
+    const openerTabId = snapshot().window.tabs.find((t) => t.active)?.tabId
+    assert(typeof openerTabId === 'string', '找不到原激活标签')
+    const beforeTabCount = snapshot().window.tabs.length
+    const beforeDownloads = deps.store.listDownloads(sessionId).length
+    const beforeRecentlyClosed = deps.store.listSessionTabsState(sessionId, 'recently_closed').length
+
+    const opened = (await invokeOk('tab_open', {
+      sessionId,
+      url: `${fixture.url}/download-xls?sign=e2e_sig_123`,
+      activate: true,
+    })) as { tabId: string }
+
+    const downloaded = await waitFor(
+      () =>
+        deps.store.listDownloads(sessionId).length > beforeDownloads &&
+        deps.store.listDownloads(sessionId).some((dl) => dl.savePath.includes('ginko-e2e-export')),
+    )
+    assert(downloaded, '新标签页下载未落库')
+
+    const autoClosed = await waitFor(() => {
+      const tabs = snapshot().window.tabs
+      return (
+        tabs.length === beforeTabCount &&
+        !tabs.some((t) => t.tabId === opened.tabId) &&
+        tabs.some((t) => t.tabId === openerTabId && t.active)
+      )
+    })
+    assert(autoClosed, `新标签页下载后未自动关闭或未回到原标签：${JSON.stringify(snapshot().window.tabs)}`)
+    const afterRecentlyClosed = deps.store.listSessionTabsState(sessionId, 'recently_closed').length
+    assert(
+      afterRecentlyClosed === beforeRecentlyClosed,
+      `临时下载标签不应污染最近关闭栈：${beforeRecentlyClosed} -> ${afterRecentlyClosed}`,
+    )
+  })
+
   // 21a. 下载取消 / 重新下载：进行中的下载能从壳体收回，重试复用原 URL 的 will-download 链路
   await record('downloads.cancel-retry', async () => {
     const sessionId = snapshot().window.activeSessionId

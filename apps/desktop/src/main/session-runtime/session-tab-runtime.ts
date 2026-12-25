@@ -200,6 +200,7 @@ export class SessionTabRuntime {
   }
 
   openHumanTab(sessionId: string, url = 'about:blank', options: { activate?: boolean } = {}): TabViewEntry {
+    const previousActiveTabId = this.activeTabId
     const session = this.deps.sessions.get(sessionId)
     const record = this.deps.tabs.openHumanTab(sessionId, { url })
     const entry = createHumanTabView(this.deps, sessionId, record, this.deps.getElectronSession(sessionId))
@@ -217,6 +218,10 @@ export class SessionTabRuntime {
     ) {
       // 在异步 did-navigate / did-fail-load 返回前先写入外部目标地址，防止恢复期立刻 persistOpenTabs + SIGKILL 把活动标签洗成 about:blank。
       entry.url = requestedUrl
+      entry.closeOnInitialDownload = true
+      const prevEntry = previousActiveTabId !== null ? this.entries.get(previousActiveTabId) : undefined
+      entry.openerTabId =
+        prevEntry?.closeOnInitialDownload === true ? (prevEntry.openerTabId ?? null) : previousActiveTabId
     }
     if (options.activate !== false) {
       this.activateTab(entry.tabId)
@@ -314,12 +319,16 @@ export class SessionTabRuntime {
     return attachBoundView(this, host)
   }
 
-  closeTab(tabId: string): void {
+  closeTab(tabId: string, options: { recordRecentlyClosed?: boolean; preferredNextTabId?: string | null } = {}): void {
     const entry = this.getEntry(tabId)
     const wasMirroring = this.mirrorTabId === tabId
     const wasActive = this.activeTabId === tabId
     this.stopFind(false)
-    this.deps.tabs.closeTab(tabId, { pinned: entry.pinned, muted: entry.muted })
+    this.deps.tabs.closeTab(tabId, {
+      pinned: entry.pinned,
+      muted: entry.muted,
+      ...(options.recordRecentlyClosed !== undefined ? { recordRecentlyClosed: options.recordRecentlyClosed } : {}),
+    })
     invalidatePersistedTabsFingerprint(this, entry.sessionId)
     this.entries.delete(tabId)
     this.deps.onTabUnregistered?.(tabId)
@@ -342,7 +351,11 @@ export class SessionTabRuntime {
       this.activeTabId = null
       this.boundWindow?.detachPage()
       const remaining = this.listForSession(entry.sessionId)
-      const next = remaining[remaining.length - 1]
+      const preferred =
+        options.preferredNextTabId !== null && options.preferredNextTabId !== undefined
+          ? remaining.find((candidate) => candidate.tabId === options.preferredNextTabId)
+          : undefined
+      const next = preferred ?? remaining[remaining.length - 1]
       if (next) {
         this.activateTab(next.tabId)
       } else {
