@@ -1,5 +1,6 @@
-<!-- 分栏：系统与托盘（关闭行为与托盘可用性回退）。 -->
+<!-- 分栏：常规与系统（关闭行为与托盘可用性回退 / 系统默认浏览器）。 -->
 <template>
+  <!-- 1. 关闭窗口时 -->
   <div class="shell-settings-group">
     <div class="shell-settings-section-title">
       <h2 class="shell-settings-group-title">关闭窗口时</h2>
@@ -45,18 +46,47 @@
       </div>
     </section>
   </div>
+
+  <!-- 2. 系统集成 -->
+  <div class="shell-settings-group">
+    <div class="shell-settings-section-title">
+      <h2 class="shell-settings-group-title">系统集成</h2>
+    </div>
+
+    <section class="shell-settings-card" data-testid="default-browser-card">
+      <div class="shell-settings-row">
+        <div class="flex min-w-0 flex-1 items-center gap-2 pr-3">
+          <span class="shell-settings-label">默认浏览器</span>
+          <span :class="cn('shell-badge', isDefaultBrowser ? 'shell-badge-success' : 'shell-badge-muted')">
+            {{ isDefaultBrowser ? '已设为默认' : '未设为默认' }}
+          </span>
+        </div>
+        <button
+          type="button"
+          class="shell-btn shell-btn-sm shrink-0"
+          data-testid="default-browser-toggle"
+          @click="setDefaultBrowser(!isDefaultBrowser)"
+        >
+          {{ isDefaultBrowser ? '取消默认' : '设为默认' }}
+        </button>
+      </div>
+    </section>
+  </div>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
 import { type CloseBehavior } from '@ginko/desktop-contracts'
 import { cn } from '../../../cn'
+import { useMigration } from '../../../composables/useMigration'
 import { useNavigation } from '../../../composables/useNavigation'
 import { useShellStore } from '../../../store'
 
 const store = useShellStore()
 const { preferences } = useNavigation()
+const { setDefaultBrowser } = useMigration()
 const trayAvailable = computed(() => store.snapshot?.app.trayAvailable === true)
+const isDefaultBrowser = computed(() => store.isDefaultBrowser)
 
 const closeOptions: Array<{ id: CloseBehavior; label: string; hint?: string }> = [
   {

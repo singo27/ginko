@@ -60,69 +60,69 @@ export type CommandPaletteItem =
     }
 
 const SETTINGS_CATALOG: Readonly<Record<SettingsSectionView, { label: string; subtitle: string; keywords: string }>> = {
+  identities: {
+    label: '身份与网络',
+    subtitle: '设置 › 通用与身份',
+    keywords: 'identity session proxy socks5 useragent ua webrtc 身份 会话 代理 网络 节点 站点数据 权限',
+  },
+  appearance: {
+    label: '外观与搜索',
+    subtitle: '设置 › 通用与身份',
+    keywords: 'theme dark light scale zoom search home spellcheck 外观 主题 深色 浅色 缩放 搜索 主页 书签栏 拼写检查',
+  },
+  system: {
+    label: '常规与系统',
+    subtitle: '设置 › 通用与身份',
+    keywords: 'general system tray default browser close 常规 系统 托盘 默认浏览器 关闭行为',
+  },
   pairing: {
     label: 'Agent 配对与授权',
-    subtitle: '设置 › 连接与扩展',
+    subtitle: '设置 › AI 与扩展',
     keywords: 'mcp agent claude codex cursor pairing grant token 配对 授权 接入 技能',
   },
   packages: {
     label: '平台包',
-    subtitle: '设置 › 连接与扩展',
+    subtitle: '设置 › AI 与扩展',
     keywords: 'plugin package store workbench 插件 平台包 商店 扩展 工作台',
-  },
-  identities: {
-    label: '身份与网络',
-    subtitle: '设置 › 身份与浏览',
-    keywords: 'identity session proxy socks5 useragent ua webrtc 身份 会话 代理 网络 节点',
-  },
-  appearance: {
-    label: '外观与搜索',
-    subtitle: '设置 › 身份与浏览',
-    keywords: 'theme dark light scale zoom search home spellcheck 外观 主题 深色 浅色 缩放 搜索 主页 书签栏 拼写检查',
-  },
-  history: {
-    label: '浏览历史',
-    subtitle: '设置 › 当前身份数据',
-    keywords: 'history 历史 记录 访问',
   },
   bookmarks: {
     label: '书签管理器',
-    subtitle: '设置 › 当前身份数据',
+    subtitle: '设置 › 个人数据',
     keywords: 'bookmarks favorite 书签 收藏 文件夹 导入 导出',
   },
   passwords: {
     label: '密码',
-    subtitle: '设置 › 当前身份数据',
+    subtitle: '设置 › 个人数据',
     keywords: 'passwords credentials autofill 密码 凭据 自动填充 账号',
+  },
+  history: {
+    label: '浏览历史',
+    subtitle: '设置 › 个人数据',
+    keywords: 'history 历史 记录 访问',
   },
   downloads: {
     label: '下载内容',
-    subtitle: '设置 › 当前身份数据',
+    subtitle: '设置 › 个人数据',
     keywords: 'downloads files 下载 文件',
   },
   migration: {
     label: '从 Chrome 迁移',
-    subtitle: '设置 › 身份与浏览',
+    subtitle: '设置 › 个人数据',
     keywords: 'chrome import migrate 迁移 导入 浏览器',
   },
   records: {
     label: '动作记录',
-    subtitle: '设置 › 审计与排障',
+    subtitle: '设置 › 审计与关于',
     keywords: 'audit timeline log 动作 审计 时间线 安全记录',
   },
   diagnostics: {
     label: '诊断与日志',
-    subtitle: '设置 › 审计与排障',
+    subtitle: '设置 › 审计与关于',
     keywords: 'diagnostics logs trace export update check 诊断 日志 排障 导出 检查更新 版本更新',
-  },
-  system: {
-    label: '系统与托盘',
-    subtitle: '设置 › 系统',
-    keywords: 'system tray default browser close 系统 托盘 默认浏览器 关闭行为',
   },
   about: {
     label: '关于',
-    subtitle: '设置 › 系统',
+    subtitle: '设置 › 审计与关于',
     keywords: 'about version electron chromium license 关于 版本 许可证',
   },
 }

@@ -14,6 +14,8 @@ import {
   type ChromeProjection,
 } from '@ginko/desktop-contracts'
 import SettingsWorkspace from '../../../src/shell/components/settings/SettingsWorkspace.vue'
+import IdentitiesSection from '../../../src/shell/components/settings/sections/IdentitiesSection.vue'
+import SystemSection from '../../../src/shell/components/settings/sections/SystemSection.vue'
 import { useShellStore } from '../../../src/shell/store'
 import { installMockShellBridge, makeSession, type MockShellEnv } from './helpers'
 
@@ -151,5 +153,70 @@ describe('SettingsWorkspace.vue 作用域标签一致性', () => {
     expect(wrapper.find('[data-testid="settings-tab-about"]').exists()).toBe(true)
 
     wrapper.unmount()
+  })
+
+  it('按方案 B 展示 4 组 13 栏顺序，并将默认浏览器归入「常规与系统」', async () => {
+    const store = useShellStore()
+    store.applyProjection(makeChromeProjection('bookmarks', 1))
+
+    const wrapper = mount(SettingsWorkspace, {
+      props: { sectionOverride: 'system' },
+      global: {
+        plugins: [env.pinia],
+        stubs: {
+          SystemSection: true,
+          InboxCapsule: true,
+        },
+      },
+    })
+    await nextTick()
+
+    const groups = wrapper.findAll('[role="group"]').map((group) => ({
+      title: group.attributes('aria-label'),
+      items: group.findAll('button').map((btn) => btn.attributes('data-testid')),
+    }))
+    expect(groups).toEqual([
+      {
+        title: '通用与身份',
+        items: ['settings-tab-identities', 'settings-tab-appearance', 'settings-tab-system'],
+      },
+      {
+        title: 'AI 与扩展',
+        items: ['settings-tab-pairing', 'settings-tab-packages'],
+      },
+      {
+        title: '个人数据',
+        items: [
+          'settings-tab-bookmarks',
+          'settings-tab-passwords',
+          'settings-tab-history',
+          'settings-tab-downloads',
+          'settings-tab-migration',
+        ],
+      },
+      {
+        title: '审计与关于',
+        items: ['timeline-button', 'settings-tab-diagnostics', 'settings-tab-about'],
+      },
+    ])
+
+    await wrapper.find('[data-testid="settings-search-input"]').setValue('默认浏览器')
+    await nextTick()
+    expect(wrapper.find('[data-testid="settings-tab-system"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="settings-tab-identities"]').exists()).toBe(false)
+    wrapper.unmount()
+
+    const systemWrapper = mount(SystemSection, { global: { plugins: [env.pinia] } })
+    await nextTick()
+    expect(systemWrapper.find('[data-testid="default-browser-card"]').exists()).toBe(true)
+    await systemWrapper.find('[data-testid="default-browser-toggle"]').trigger('click')
+    expect(env.invokeSpy).toHaveBeenCalledWith('app_setDefaultBrowser', { enable: true })
+    systemWrapper.unmount()
+
+    const identitiesWrapper = mount(IdentitiesSection, { global: { plugins: [env.pinia] } })
+    await nextTick()
+    expect(identitiesWrapper.find('[data-testid="default-browser-card"]').exists()).toBe(false)
+    expect(identitiesWrapper.text()).not.toContain('默认浏览器')
+    identitiesWrapper.unmount()
   })
 })

@@ -56,7 +56,9 @@ export function useMigration() {
   async function setDefaultBrowser(enable: boolean): Promise<void> {
     const result = await store.invoke('app_setDefaultBrowser', { enable })
     if (result !== null) {
-      migrationMessages.value = [result.isDefault ? '已注册为默认浏览器（等待系统确认）' : '已撤销默认浏览器']
+      const text = result.isDefault ? '已注册为默认浏览器（等待系统确认）' : '已撤销默认浏览器'
+      migrationMessages.value = [text]
+      store.pushNotice('info', text)
     }
   }
 

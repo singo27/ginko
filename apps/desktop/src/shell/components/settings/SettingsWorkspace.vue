@@ -1,6 +1,6 @@
 <!--
   Layer 4 设置中心弹窗内主体（1200 × 820 固定弹窗收口，Option A/B 居中静谧骨架）：
-  - 左侧 224px 静谧侧导：顶部实时「搜索设置」输入框 + 5 组留白分段导航 + 克制中性激活胶囊；
+  - 左侧 224px 静谧侧导：顶部实时「搜索设置」输入框 + 4 组留白分段导航 + 克制中性激活胶囊；
   - 全 13 栏右上角同坐标固定悬浮 32×32 圆形关闭钮，切换分栏零跳动；
   - 卡片设置类 7 栏采用无顶栏 680px 居中阅读列（主标题与可选身份作用域自然融于首行）；
   - 个人数据/审计工作区 6 栏保持全宽与 60px 轻页头（承载双作用域提示、身份胶囊与收件箱），共用同一套细线语义底子。
@@ -303,7 +303,7 @@
                 <path d="m7 10 5 5 5-5" />
                 <path d="M5 21h14" />
               </svg>
-              <!-- 系统与托盘 -->
+              <!-- 常规与系统 -->
               <svg
                 v-else-if="item.id === 'system'"
                 class="shell-settings-nav-icon shrink-0"
@@ -536,7 +536,20 @@ const SECTION_META: Record<SettingsSection, SectionMeta> = {
     id: 'identities',
     testId: 'settings-tab-identities',
     label: '身份与网络',
-    keywords: ['身份', '会话', '代理', 'proxy', 'socks', '网络', 'ua', 'user-agent', '隐私', 'webrtc', '默认浏览器'],
+    keywords: [
+      '身份',
+      '会话',
+      '代理',
+      'proxy',
+      'socks',
+      '网络',
+      'ua',
+      'user-agent',
+      '隐私',
+      'webrtc',
+      '站点数据',
+      '权限',
+    ],
     scope: 'global',
   },
   appearance: {
@@ -618,8 +631,8 @@ const SECTION_META: Record<SettingsSection, SectionMeta> = {
   system: {
     id: 'system',
     testId: 'settings-tab-system',
-    label: '系统与托盘',
-    keywords: ['系统', '托盘', '关闭窗口', '退出', 'tray', 'system'],
+    label: '常规与系统',
+    keywords: ['常规', '系统', '托盘', '默认浏览器', '关闭窗口', '退出', 'tray', 'system', 'default browser'],
     scope: 'global',
   },
   about: {
@@ -693,24 +706,26 @@ function toNavItem(id: SettingsSection): NavItemView {
 
 const navGroups = computed(() => [
   {
-    title: '连接与扩展',
+    title: '通用与身份',
+    items: [toNavItem('identities'), toNavItem('appearance'), toNavItem('system')],
+  },
+  {
+    title: 'AI 与扩展',
     items: [toNavItem('pairing'), toNavItem('packages')],
   },
   {
-    title: '身份与浏览',
-    items: [toNavItem('identities'), toNavItem('appearance'), toNavItem('migration')],
-  },
-  {
     title: '个人数据',
-    items: [toNavItem('history'), toNavItem('bookmarks'), toNavItem('passwords'), toNavItem('downloads')],
+    items: [
+      toNavItem('bookmarks'),
+      toNavItem('passwords'),
+      toNavItem('history'),
+      toNavItem('downloads'),
+      toNavItem('migration'),
+    ],
   },
   {
-    title: '审计与排障',
-    items: [toNavItem('records'), toNavItem('diagnostics')],
-  },
-  {
-    title: '系统',
-    items: [toNavItem('system'), toNavItem('about')],
+    title: '审计与关于',
+    items: [toNavItem('records'), toNavItem('diagnostics'), toNavItem('about')],
   },
 ])
 

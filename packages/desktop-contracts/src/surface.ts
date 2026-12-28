@@ -14,20 +14,20 @@ import type { PackageInstallPreview } from './packages'
 
 export type { DecisionAction, DecisionView }
 
-/** 设置页分栏闭集（viewMode 与 Layer 4 `settings` 模态弹窗共用）。 */
+/** 设置页分栏闭集（viewMode、命令面板与 Layer 4 `settings` 模态弹窗共用）。 */
 export const SETTINGS_SECTIONS = [
-  'packages',
-  'pairing',
   'identities',
   'appearance',
-  'downloads',
-  'history',
+  'system',
+  'pairing',
+  'packages',
   'bookmarks',
   'passwords',
-  'records',
+  'history',
+  'downloads',
   'migration',
+  'records',
   'diagnostics',
-  'system',
   'about',
 ] as const
 

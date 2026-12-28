@@ -1,4 +1,4 @@
-<!-- 分栏：身份与网络（网络与代理 / 浏览器标识 / 身份管理 / 当前身份隐私与权限 / 系统默认浏览器）。 -->
+<!-- 分栏：身份与网络（网络与代理 / 浏览器标识 / 身份管理 / 当前身份隐私与权限）。 -->
 <template>
   <!-- 1. 网络与标识 -->
   <div class="shell-settings-group">
@@ -385,27 +385,6 @@
       </div>
     </section>
   </div>
-
-  <!-- 4. 系统集成 -->
-  <div class="shell-settings-group">
-    <div class="shell-settings-section-title">
-      <h2 class="shell-settings-group-title">系统集成</h2>
-    </div>
-
-    <section class="shell-settings-card">
-      <div class="shell-settings-row">
-        <div class="flex min-w-0 flex-1 items-center gap-2 pr-3">
-          <span class="shell-settings-label">默认浏览器</span>
-          <span :class="cn('shell-badge', isDefaultBrowser ? 'shell-badge-success' : 'shell-badge-muted')">
-            {{ isDefaultBrowser ? '已设为默认' : '未设为默认' }}
-          </span>
-        </div>
-        <button type="button" class="shell-btn shell-btn-sm shrink-0" @click="setDefaultBrowser(!isDefaultBrowser)">
-          {{ isDefaultBrowser ? '取消默认' : '设为默认' }}
-        </button>
-      </div>
-    </section>
-  </div>
 </template>
 
 <script setup lang="ts">
@@ -416,7 +395,6 @@ import { computeSessionDropPlan, healthLabel, identityClass } from '../../../ide
 import { onImeSafeEnter } from '../../../ime'
 import { identitySubtitle, proxyModeLabel } from '../../../labels'
 import { useIdentities } from '../../../composables/useIdentities'
-import { useMigration } from '../../../composables/useMigration'
 import { usePermissions } from '../../../composables/usePermissions'
 import { useProxyPool } from '../../../composables/useProxyPool'
 import { useShellStore } from '../../../store'
@@ -442,7 +420,6 @@ const {
 } = useProxyPool()
 const sessions = computed(() => store.sessions)
 const activeSession = computed(() => store.activeSession)
-const isDefaultBrowser = computed(() => store.isDefaultBrowser)
 const hideClientUserAgent = computed(() => store.snapshot?.app.preferences.hideClientUserAgent === true)
 const showProxyForm = ref(false)
 
@@ -521,7 +498,6 @@ function onSessionDragEnd(): void {
   dragSessionId.value = null
   dropTarget.value = null
 }
-const { setDefaultBrowser } = useMigration()
 const { grants, load: loadPermissions, ensureLoaded: ensurePermissionsLoaded, revoke } = usePermissions()
 
 onMounted(() => {
