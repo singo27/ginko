@@ -16,6 +16,7 @@
  *   并列入 `required`（`buildToolList` 启动自检）。
  */
 import { GinkoError, IDENTITY_COLOR_TOKENS } from '@ginko/browser-core'
+import { assertValidJsonSchema } from './json-schema'
 import {
   PACKAGE_ACCENTS,
   PACKAGE_CATEGORIES,
@@ -1286,13 +1287,14 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
           protocol: { type: 'string', enum: ['http', 'https', 'socks5'], description: '新协议' },
           host: { type: 'string', description: '新主机' },
           port: { type: 'integer', minimum: 1, maximum: 65535, description: '新端口' },
-          bypassList: { type: 'string', description: '新绕过列表；空串表示清空' },
+          bypassList: { type: 'string', nullable: true, description: '新绕过列表；空串或 null 表示清空' },
         },
         required: [],
         additionalProperties: false,
       },
       credential: {
         type: 'object',
+        nullable: true,
         description: '一次性账密；传 null 清密；响应不回显',
         properties: {
           username: { type: 'string', description: '代理用户名' },
@@ -1375,6 +1377,16 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
       tier: { type: 'string', description: '按能力档位过滤（all 或具体档位）' },
     },
     required: [],
+    additionalProperties: false,
+  },
+  audit_clearResultUnknown: {
+    type: 'object',
+    properties: {
+      clientId: { type: 'string', description: '需解除熔断的客户端 id' },
+      tabId: { type: 'string', description: '可选：仅解除指定标签上的熔断；省略则解除该客户端全部熔断' },
+      reason: { type: 'string', description: '可选：人工核对备注（记入审计链）' },
+    },
+    required: ['clientId'],
     additionalProperties: false,
   },
   needsHuman_list: emptyInputSchema(),
@@ -1881,6 +1893,7 @@ export function assertAllCapabilitySchemas(
     if (schema === undefined) {
       throw new GinkoError('INVALID_INPUT', `缺少能力 schema：${capability.id}`)
     }
+    assertValidJsonSchema(schema)
     for (const field of capability.auditFields ?? []) {
       if (!Object.hasOwn(schema.properties, field)) {
         throw new GinkoError(

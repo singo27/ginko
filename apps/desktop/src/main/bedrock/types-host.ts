@@ -28,13 +28,12 @@ import type {
   WindowRecord,
   WindowViewModeView,
 } from '@ginko/desktop-contracts'
-import type { AuditTier, ResolutionCenter, TabLookup, WindowActiveTarget } from '@ginko/control-plane'
+import type { AuditTier, DecisionService, TabLookup, WindowActiveTarget } from '@ginko/control-plane'
 import type { BaseWindow, Session as ElectronSession, WebContents } from 'electron'
 import type { ChromeImporter } from '../../adapters/electron/chrome-import'
 import type { KeepaliveHost } from '../../adapters/electron/keepalive-host'
 import type { ShellEntry, ShieldStatePayload, WindowGeometry, WindowHost } from '../../adapters/electron/window-host'
 import type { SessionPartitionHost } from '../../adapters/partition'
-import type { DecisionService } from '../decision/service'
 import type { NoticeCenter } from '../notice-center'
 import type { BoundWindowHost, ControlledTabGuard, FoundTab, SessionRuntimeManager } from '../session-runtime'
 import type { SurfaceManager } from '../surface-model'
@@ -163,6 +162,10 @@ export interface SessionHostService {
   handleActiveTabChanged(windowId: string, tabId: string): void
   isTabLentTo(clientId: string, tabId: string): boolean
   isControlledWebContents(webContentsId: number): boolean
+  findControlledRequestOwner(
+    sessionId: string,
+    webContentsId?: number,
+  ): { tabId: string; clientId: string; isWorker: boolean } | null
   ensureCdp(tabId: string, webContents: WebContents, controlled?: boolean): Promise<unknown>
   setControlledPolicy(tabId: string, controlled: boolean): Promise<void>
   findTab(tabId: string): FoundHostTab | null
@@ -188,7 +191,6 @@ export interface WindowManagerService {
   readonly surfaces: SurfaceManager
   readonly notices: NoticeCenter
   readonly decisions: DecisionService
-  readonly resolution: ResolutionCenter | null
   readonly snapshotTimers: Map<string, NodeJS.Timeout>
   readonly windowPersistTimers: Map<string, NodeJS.Timeout>
   readonly revealDeadlineTimers: Map<string, NodeJS.Timeout>

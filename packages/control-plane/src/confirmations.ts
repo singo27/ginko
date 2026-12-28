@@ -27,8 +27,7 @@ import { isWriteTierCapability, type PolicyTier } from './policy'
 import { canonicalJson, type AuditLog, type AuditTier } from './audit-log'
 import { REDACTED_AUDIT_FIELDS, isRedactedAuditField, projectAuditParams } from './audit-fields'
 import { getCurrentCause, newRootCause } from './cause'
-import { fastDomainHmacSha256Hex, fastSha256Hex } from './fast-sha256'
-import { randomBytes } from 'node:crypto'
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 
 export type ConfirmationTarget = {
   sessionId?: string | null
@@ -128,21 +127,24 @@ export type ConfirmationServiceOptions = {
 const WRITE_TIERS: ReadonlySet<PolicyTier> = new Set(['platform.write', 'data.write'])
 const SENSITIVE_PARAM_DOMAIN = 'ginko:sensitive-param:v1\0'
 const PARAMS_HASH_DOMAIN = 'ginko:params-hash:v1\0'
-const SENSITIVE_PARAM_DOMAIN_BYTES = Uint8Array.from(Buffer.from(SENSITIVE_PARAM_DOMAIN, 'utf8'))
-const PARAMS_HASH_DOMAIN_BYTES = Uint8Array.from(Buffer.from(PARAMS_HASH_DOMAIN, 'utf8'))
 
 export function sha256HexOf(value: string): string {
-  return fastSha256Hex(value)
+  return createHash('sha256').update(value, 'utf8').digest('hex')
+}
+
+function domainHmacSha256Hex(hmacKey: Buffer | string, domain: string, value: string): string {
+  return createHmac('sha256', hmacKey).update(domain, 'utf8').update(value, 'utf8').digest('hex')
+}
+
+function timingSafeHexEquals(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, 'utf8')
+  const bufB = Buffer.from(b, 'utf8')
+  return bufA.length === bufB.length && timingSafeEqual(bufA, bufB)
 }
 
 /** 敏感字段不可逆摘要：域分隔 HMAC-SHA256，输出 64 位 hex。 */
 export function hmacSensitiveParam(hmacKey: Buffer | string, value: unknown): string {
-  return fastDomainHmacSha256Hex(
-    hmacKey,
-    SENSITIVE_PARAM_DOMAIN_BYTES,
-    SENSITIVE_PARAM_DOMAIN,
-    typeof value === 'string' ? value : String(value),
-  )
+  return domainHmacSha256Hex(hmacKey, SENSITIVE_PARAM_DOMAIN, typeof value === 'string' ? value : String(value))
 }
 
 function stripConfirmationIdField(args: Record<string, unknown>): Record<string, unknown> {
@@ -163,9 +165,8 @@ export function paramsHashOf(
 ): string {
   const cleanArgs =
     args.confirmationId !== undefined || Object.hasOwn(args, 'confirmationId') ? stripConfirmationIdField(args) : args
-  // { capability, args, target } 排序后键序恒为 args, capability, target
   const payload = `{"args":${canonicalJson(cleanArgs)},"capability":${JSON.stringify(capability)},"target":${canonicalJson(target)}}`
-  return fastDomainHmacSha256Hex(hmacKey, PARAMS_HASH_DOMAIN_BYTES, PARAMS_HASH_DOMAIN, payload)
+  return domainHmacSha256Hex(hmacKey, PARAMS_HASH_DOMAIN, payload)
 }
 
 function resolveHmacKey(key: Buffer | string | undefined): Buffer {
@@ -686,7 +687,7 @@ export class ConfirmationService {
     if (
       frozen.capability !== input.capability ||
       frozen.clientId !== input.clientId ||
-      paramsHashOf(input.capability, input.args, input.target, this.hmacKey) !== frozen.paramsHash ||
+      !timingSafeHexEquals(paramsHashOf(input.capability, input.args, input.target, this.hmacKey), frozen.paramsHash) ||
       canonicalJson(input.target) !== canonicalJson(frozen.target)
     ) {
       throw new GinkoError('PARAMS_MISMATCH', '重调参数 / 目标与冻结值不一致')

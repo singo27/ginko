@@ -62,9 +62,10 @@ export function buildDownloadMenuTemplate(options: {
 }
 
 export function bindDownloadCommands(ctx: Context, liveDownloads: Map<string, DownloadItem>): void {
-  ctx.capabilities.bind('download_list', async (input) => {
+  ctx.capabilities.bind('download_list', async (input, invocation) => {
     const sessionId = requireSessionId(input)
     ctx.sessionHost.sessions.get(sessionId)
+    const includeSavePath = invocation.clientId === 'human'
     return {
       downloads: ctx.core.store.listDownloads(sessionId).map((record) => ({
         id: record.id,
@@ -74,7 +75,7 @@ export function bindDownloadCommands(ctx: Context, liveDownloads: Map<string, Do
         state: record.state,
         receivedBytes: record.receivedBytes,
         totalBytes: record.totalBytes,
-        savePath: record.savePath,
+        ...(includeSavePath ? { savePath: record.savePath } : {}),
         startedAt: record.startedAt,
       })),
     }

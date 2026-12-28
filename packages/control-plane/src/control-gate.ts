@@ -6,7 +6,7 @@
  * 固定八步管线，无旁路。
  */
 import { asGinkoError, GinkoError, newCallId, tryNormalizeOrigin } from '@ginko/browser-core'
-import type { Clock } from '@ginko/browser-core'
+import type { BrowserStore, Clock } from '@ginko/browser-core'
 import type {
   CapabilityTargetKind,
   Cause,
@@ -27,6 +27,7 @@ import { validateAgainstJsonSchema } from './json-schema'
 import {
   assertAllowedGrantOriginPattern,
   evaluatePolicy,
+  GrantRateLimiter,
   isWriteTierCapability,
   SAFE_DEGRADE_CAPABILITIES,
   type PolicyTier,
@@ -114,6 +115,9 @@ export const PRECHECK_TIMEOUT_MS = 5_000
 const LENT_ACT_CAPABILITIES = new Set(['page_act', 'page_navigate', 'page_back', 'page_forward', 'page_reload'])
 const SAFE_DEGRADE_SET = new Set(SAFE_DEGRADE_CAPABILITIES)
 
+/** 持久化的 result_unknown 熔断记录键（重启后仍保持阻断，仅人工 `audit_clearResultUnknown` 解除）。 */
+export const RESULT_UNKNOWN_BLOCKS_SETTING_KEY = 'control.resultUnknownBlocks' as const
+
 export type ControlGateOptions = {
   registry: CapabilityRegistry
   grants: GrantService
@@ -121,6 +125,8 @@ export type ControlGateOptions = {
   audit: AuditLog
   clock: Clock
   lookups: ControlGateLookups
+  /** 可选存储：持久化 `result_unknown` 熔断集合以跨重启生效（I17）。 */
+  store?: BrowserStore
   isTabLentTo?: (clientId: string, tabId: string) => boolean
   onExecuted?: (info: { caller: ControlCaller; capabilityId: string; windowId: string | null }) => void
   onDeferredDecision?: (decisionId: string, ctx: { intentAuditId: string; capability: string; tier: AuditTier }) => void
@@ -265,8 +271,10 @@ export class ControlGate {
   private readonly onConfirmationsChanged?: () => void
   private readonly onAlert?: ControlGateOptions['onAlert']
   private readonly precheckTimeoutMs: number
+  private readonly store?: BrowserStore
+  private readonly rateLimiter = new GrantRateLimiter()
   readonly writeLocks: EntityWriteLockRegistry
-  /** I17：result 落盘失败后的 (clientId, tabId) 熔断集合，人工核对前阻断非只读重试。 */
+  /** I17：result 落盘失败后的 (clientId, tabId) 熔断集合，人工核对前阻断非只读重试（可选持久化到 store）。 */
   private readonly resultUnknownBlocked = new Set<string>()
 
   constructor(options: ControlGateOptions) {
@@ -276,6 +284,7 @@ export class ControlGate {
     this.audit = options.audit
     this.clock = options.clock
     this.lookups = options.lookups
+    if (options.store !== undefined) this.store = options.store
     if (options.isTabLentTo !== undefined) this.isTabLentTo = options.isTabLentTo
     if (options.onExecuted !== undefined) this.onExecuted = options.onExecuted
     if (options.onDeferredDecision !== undefined) this.onDeferredDecision = options.onDeferredDecision
@@ -283,6 +292,7 @@ export class ControlGate {
     if (options.onAlert !== undefined) this.onAlert = options.onAlert
     this.precheckTimeoutMs = options.precheckTimeoutMs ?? PRECHECK_TIMEOUT_MS
     this.writeLocks = options.writeLocks ?? new EntityWriteLockRegistry()
+    this.hydrateResultUnknownBlocks()
     const lookupTier = (capabilityId: string): PolicyTier | undefined =>
       this.registry?.tierOf?.(capabilityId) as PolicyTier | undefined
     this.grants?.setCapabilityTierLookup?.(lookupTier)
@@ -292,15 +302,54 @@ export class ControlGate {
     }
   }
 
-  /** 人工核对后解除 (clientId, tabId) 的 result_unknown 熔断。 */
-  clearResultUnknownBlock(clientId: string, tabId?: string | null): void {
+  private hydrateResultUnknownBlocks(): void {
+    const stored = this.store?.getSetting?.(RESULT_UNKNOWN_BLOCKS_SETTING_KEY)
+    if (!Array.isArray(stored)) return
+    for (const item of stored) {
+      if (typeof item === 'string' && item.includes('::')) {
+        this.resultUnknownBlocked.add(item)
+      }
+    }
+  }
+
+  private persistResultUnknownBlocks(): void {
+    if (this.store === undefined) return
+    try {
+      this.store.setSetting(RESULT_UNKNOWN_BLOCKS_SETTING_KEY, [...this.resultUnknownBlocked].sort(), this.clock.now())
+    } catch {
+      // 落盘失败保留内存熔断态，绝不解除阻断
+    }
+  }
+
+  /** 列出当前处于 result_unknown 熔断的 (clientId, tabId) 列表。 */
+  listResultUnknownBlocks(): Array<{ clientId: string; tabId: string | null }> {
+    const out: Array<{ clientId: string; tabId: string | null }> = []
+    for (const key of this.resultUnknownBlocked) {
+      const idx = key.indexOf('::')
+      if (idx < 0) continue
+      const clientId = key.slice(0, idx)
+      const tabPart = key.slice(idx + 2)
+      out.push({ clientId, tabId: tabPart === '*' ? null : tabPart })
+    }
+    return out
+  }
+
+  /** 人工核对后解除 (clientId, tabId) 的 result_unknown 熔断，返回清除条数。 */
+  clearResultUnknownBlock(clientId: string, tabId?: string | null): number {
+    let cleared = 0
     if (tabId === undefined) {
       for (const key of [...this.resultUnknownBlocked]) {
-        if (key.startsWith(`${clientId}::`)) this.resultUnknownBlocked.delete(key)
+        if (key.startsWith(`${clientId}::`)) {
+          this.resultUnknownBlocked.delete(key)
+          cleared += 1
+        }
       }
-      return
+    } else {
+      const exactKey = `${clientId}::${tabId ?? '*'}`
+      if (this.resultUnknownBlocked.delete(exactKey)) cleared += 1
     }
-    this.resultUnknownBlocked.delete(`${clientId}::${tabId ?? '*'}`)
+    if (cleared > 0) this.persistResultUnknownBlocks()
+    return cleared
   }
 
   private isResultUnknownBlocked(clientId: string, tabId: string | null): boolean {
@@ -571,6 +620,7 @@ export class ControlGate {
         (this.isTabLentTo?.(clientId, tabId) ?? false)
       const now = this.clock.now()
       let clientGrants: ReturnType<GrantService['listForClient']> | null = null
+      const requiresOrigin = definition.id.startsWith('page_') || definition.id.startsWith('platform_')
       const decision =
         input.caller.kind === 'human'
           ? { decision: 'allow' as const, reason: 'human_client' as const, grantId: undefined as string | undefined }
@@ -586,17 +636,31 @@ export class ControlGate {
                   capability: definition.id,
                   tier: definition.tier as PolicyTier,
                   requiresTarget: toolRequiresTarget(definition),
+                  requiresOrigin,
                   isDynamicCapability: this.registry.isDynamic(definition.id),
                   // resolved 直接包含全部 PolicyTarget 所需字段，免额外对象构造
                   target: resolved,
                   now,
                 },
                 (clientGrants = this.grants.listForClient(clientId)),
+                { rateLimiter: this.rateLimiter },
               )
 
       if (decision.decision === 'deny') {
         if (decision.reason === 'no_target') {
           throw new GinkoError('INVALID_INPUT', '该能力必须显式传目标（sessionId / tabId / origin / entityRef）')
+        }
+        if (decision.reason === 'constraint_rate_limited') {
+          throw new GinkoError('CAPACITY', '触发授权频率上限（rate limit），请稍后重试', {
+            reason: 'constraint_rate_limited',
+            ...(decision.grantId !== undefined ? { grantId: decision.grantId } : {}),
+          })
+        }
+        if (decision.reason === 'constraint_time_window') {
+          throw new GinkoError('GRANT_DENIED', '当前不在该授权允许的时间窗口内', {
+            reason: 'constraint_time_window',
+            ...(decision.grantId !== undefined ? { grantId: decision.grantId } : {}),
+          })
         }
         throw new GinkoError('GRANT_DENIED', '授权不足，当前客户端没有覆盖该范围的有效 Grant')
       }
@@ -1348,6 +1412,7 @@ export class ControlGate {
       if (ctx.clientId !== 'human') {
         const blockKey = `${ctx.clientId}::${ctx.tabId ?? '*'}`
         this.resultUnknownBlocked.add(blockKey)
+        this.persistResultUnknownBlocks()
         this.onAlert?.({
           clientId: ctx.clientId,
           tabId: ctx.tabId ?? null,

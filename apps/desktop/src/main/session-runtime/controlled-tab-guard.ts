@@ -8,7 +8,6 @@ import type { WebContents } from 'electron'
 import { GinkoError, NETWORK_IDLE_QUIET_MS, RECLAIM_NETSETTLE_MS, SESSION_LOCK_WAIT_MS } from '@ginko/browser-core'
 import type { Clock } from '@ginko/browser-core'
 import type { CommandOutput, PageConsoleEntry, PageConsoleLevel, PageWaitUntil } from '@ginko/desktop-contracts'
-import type { GateRequestDetails } from '@ginko/control-plane'
 import { CdpSession } from '../../adapters/electron/cdp-session'
 import { ProbeBridge } from '../../adapters/electron/probe-bridge'
 import {
@@ -23,7 +22,6 @@ export type ControlledTabGuardDeps = {
   onDetach: (tabId: string, reason: string) => void
   onAudit: (event: { type: string; [key: string]: unknown }) => void
   onFileChooser: (tabId: string) => void
-  onGatedRequest: (tabId: string, details: GateRequestDetails) => Promise<'continue' | 'hold'>
   /** 测试注入用：覆盖 `page_wait` 轮询休眠实现（注入时同步使用 `clock.now()` 计超时）。 */
   sleep?: (ms: number) => Promise<void>
   /** 测试注入用：覆盖 `page_wait` 轮询间隔（默认 80ms）。 */
@@ -125,24 +123,6 @@ export class ControlledTabGuard {
     if (controlled) wireGuards(session)
     this.cdpSessions.set(tabId, session)
     return session
-  }
-
-  async enableWriteGate(tabId: string): Promise<void> {
-    // fail-closed（control-plane.md §6）：闸门挂不上就不得交出控制权，绝不静默吞错。
-    const session = this.cdpSessions.get(tabId)
-    if (session === undefined) {
-      throw new GinkoError('STAGE_UNAVAILABLE', '写端点闸门挂载失败：标签未附加 CDP', { tabId })
-    }
-    try {
-      await session.enableRequestInterception((details) => this.deps.onGatedRequest(tabId, details))
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error)
-      this.deps.onAudit({ type: 'write_gate_enable_failed', tabId, message })
-      throw new GinkoError('STAGE_UNAVAILABLE', '写端点闸门挂载失败，已拒绝交出标签控制权', {
-        tabId,
-        reason: 'fetch_enable_failed',
-      })
-    }
   }
 
   disposeTab(tabId: string): void {

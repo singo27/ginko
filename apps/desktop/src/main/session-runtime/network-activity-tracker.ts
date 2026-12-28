@@ -156,6 +156,7 @@ export class NetworkActivityTracker {
   /** `requestId -> webContentsId` 反向索引：即使 `onErrorOccurred` 缺失 `webContentsId` 也能及时清理。 */
   private readonly requestToTab = new Map<number, number>()
   private readonly idleWaiters = new Map<number, Set<IdleWaiter>>()
+  private readonly settledListeners = new Set<(details: WebRequestEndDetails, isError: boolean) => void>()
 
   constructor(options: NetworkActivityTrackerOptions) {
     this.clock = options.clock
@@ -380,6 +381,14 @@ export class NetworkActivityTracker {
     waiter.timer.unref?.()
   }
 
+  /** 订阅 `onCompleted` / `onErrorOccurred` 终态回调（覆盖无 `webContentsId` 的 Worker/SW 请求，供写锁释放）。 */
+  onRequestSettled(listener: (details: WebRequestEndDetails, isError: boolean) => void): () => void {
+    this.settledListeners.add(listener)
+    return () => {
+      this.settledListeners.delete(listener)
+    }
+  }
+
   clearTab(webContentsId: number): void {
     const state = this.tabs.get(webContentsId)
     if (state !== undefined) {
@@ -404,6 +413,7 @@ export class NetworkActivityTracker {
       for (const waiter of [...set]) waiter.resolve(false)
     }
     this.idleWaiters.clear()
+    this.settledListeners.clear()
   }
 
   private detachWebRequest(webRequest: WebRequestLike): void {
@@ -470,6 +480,15 @@ export class NetworkActivityTracker {
   }
 
   private handleRequestEnd(details: WebRequestEndDetails, isError = false, skipHistory = false): void {
+    if (!skipHistory && this.settledListeners.size > 0) {
+      for (const listener of [...this.settledListeners]) {
+        try {
+          listener(details, isError)
+        } catch {
+          // 隔离外部终态回调异常，不打断网络追踪
+        }
+      }
+    }
     const tabId = typeof details.webContentsId === 'number' ? details.webContentsId : this.requestToTab.get(details.id)
     this.requestToTab.delete(details.id)
     if (tabId === undefined) return

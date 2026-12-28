@@ -1,5 +1,4 @@
 import { createHash, createHmac } from 'node:crypto'
-import { getPreparedHmacKey } from '../src/fast-sha256'
 import { ManualClock, MemoryBrowserStore, GinkoError } from '@ginko/browser-core'
 import type { BrowserStore, GrantRecord } from '@ginko/browser-core'
 import type { JsonSchema } from '@ginko/desktop-contracts'
@@ -55,7 +54,7 @@ function createMemAuditWriter(): AuditWriter {
 }
 
 describe('control-plane hot-path optimizations & cryptographic equivalence', () => {
-  it('fast-sha256 & domain HMAC match node:crypto bit-for-bit across all block boundaries, UTF-8, and mutated Buffer keys', () => {
+  it('standard node:crypto SHA-256 & domain HMAC match reference bit-for-bit across all block boundaries, UTF-8, and mutated Buffer keys', () => {
     const lengths = [0, 1, 27, 54, 55, 56, 57, 63, 64, 65, 92, 93, 94, 118, 119, 120, 127, 128, 129, 512, 1500, 3000]
     for (const len of lengths) {
       const ascii = 'a'.repeat(len)
@@ -294,14 +293,6 @@ describe('control-plane hot-path optimizations & cryptographic equivalence', () 
         normalizeRequest({ requestId: 'r', method: 'post', url: u, resourceType: 'fetch', postData: 'x' }),
       ).toEqual(referenceNormalize(u, 'post', 'x'))
     }
-
-    // I20: PreparedHmacKey never retains plaintext secret memo entries or unscrubbed scratch bytes
-    const secretKey = Buffer.alloc(32, 0x77)
-    hmacSensitiveParam(secretKey, 'SuperSecretOtp_991122!')
-    hmacSensitiveParam(secretKey, 'SuperSecretLongUnicodePass_密码_'.repeat(8))
-    const prepared = getPreparedHmacKey(secretKey) as Record<string, unknown>
-    expect(prepared['memoByDomain']).toBeUndefined()
-    expect(prepared['ipadScratch'] instanceof Buffer && prepared['ipadScratch'].includes('SuperSecret')).toBe(false)
 
     const urls = [
       'https://trade.example.com/api/v1/submit/',

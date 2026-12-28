@@ -381,7 +381,8 @@ export type DownloadSummary = {
   state: DownloadStateView
   receivedBytes: number
   totalBytes: number
-  savePath: string
+  /** 仅人类本地壳层返回；外部 MCP 通道一律剥离以防泄漏宿主机目录结构。 */
+  savePath?: string
   startedAt: number
 }
 
@@ -961,6 +962,11 @@ export type CommandMap = {
       hasMore?: boolean
       nextBeforeSeq?: number
     }
+  }
+  /** 人工核对后解除持久化 result_unknown 熔断（human-only）。 */
+  audit_clearResultUnknown: {
+    input: { clientId: string; tabId?: string; reason?: string }
+    output: { ok: true; cleared: number }
   }
   /** 壳层渲染错误经受控窄通道上报（viewAction；main 侧限流 + 二次脱敏）。 */
   shell_reportError: {

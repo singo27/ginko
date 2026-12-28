@@ -19,6 +19,7 @@
  * - 包内不执行任意 JS：registrar 由宿主提供，P1 可以是占位实现，但 effect 的真实清理由测试断言。
  */
 import { FiberState, type Context, type Fiber, type Plugin } from '../../bedrock/api'
+import { writeGateRulesFromEndpoints, type WriteGateRule } from '@ginko/control-plane'
 import {
   resolveComponentGraph,
   type GraphIssue,
@@ -60,14 +61,20 @@ export function createPackagePlugin(
   manifest: PlatformPackageManifest,
   resolution: GraphResolution,
   registrar?: PackageNodeRegistrar,
+  writeGateRules: readonly WriteGateRule[] = [],
 ): Plugin {
   return {
     name: `platform-package:${manifest.id}@${manifest.version}`,
     apply(ctx: Context) {
+      if (writeGateRules.length > 0) {
+        const writeGateSource = typeof ctx.get === 'function' ? ctx.get('writeGateSource') : undefined
+        if (writeGateSource !== undefined) {
+          writeGateSource.addRules(writeGateRules)
+        }
+      }
       for (const node of resolution.active) {
         ctx.effect(() => {
           const dispose = registrar?.(node)
-          // Cordis 运行期接受空 effect，但类型只接受 disposer；用 no-op 显式表达。
           return dispose ?? (() => undefined)
         })
       }
@@ -202,7 +209,11 @@ export class PackageRuntime {
     resolution: GraphResolution,
     externalKeys: ReadonlySet<string>,
   ): Promise<RunningPackage> {
-    const plugin = createPackagePlugin(loaded.manifest, resolution, this.registrar)
+    const writeGateRules =
+      loaded.declarations !== undefined
+        ? writeGateRulesFromEndpoints(loaded.manifest.id, loaded.declarations.endpoints)
+        : []
+    const plugin = createPackagePlugin(loaded.manifest, resolution, this.registrar, writeGateRules)
     const fiber = this.getContext().plugin(plugin)
     try {
       await fiber.await()

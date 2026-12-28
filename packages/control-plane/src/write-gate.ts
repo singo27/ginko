@@ -1,40 +1,62 @@
 /**
- * CDP 写端点闸门（Write Gate）：网络层兜底拦截客户端受控标签发起的未授权写请求。
+ * 网络层写端点闸门（Write Gate）：基于 Electron `session.webRequest` 拦截受控标签 / Worker / Service Worker / WebSocket 的未授权写请求。
  *
- * 权威出处：`docs/design/02-control/control-plane.md` §6、`docs/design/invariants.md` I18、
- * `decisions/0024`、`0028`（端点级能力与精确 requestId 票据）。
- *
- * M1b 边界：
- * - 规则来自「平台包声明的写端点」（M2）；M1b 用内置**夹具规则**（`GINKO_WRITE_GATE_FIXTURE=1`
- *   时启用：任何发往 `127.0.0.1` 的非 GET 请求）验证「挂起 → 确认卡 → 票据 → 放行/拒绝」全链路；
- * - 票据只对**精确 `requestId`** 生效，`continueRequest` 前 CAS 原子消费；
- * - 拒绝 / 收回 / 超时一律 `Fetch.failRequest({errorReason: 'BlockedByClient'})`，服务端零请求到达。
+ * 纪律（`docs/design/02-control/control-plane.md` §6、`docs/design/invariants.md` I18）：
+ * - 规则由平台包 `endpoints.yaml`（`effect === 'write'`）加载；开发自测夹具可通过 `GINKO_WRITE_GATE_FIXTURE=1` 附加本地夹具规则；
+ * - 未授权写请求立即快速拒绝（`cancel: true`）并生成确认卡，绝不挂起网络线程 60s；
+ * - 人批准后发放短时一次性放行凭证（`WriteGatePass`），重试时原子消费凭证并在实际请求在途期间持有 `EntityWriteLockHandle`，
+ *   于 `onCompleted` / `onErrorOccurred` 立即释放。
  */
+import { createHash, randomBytes } from 'node:crypto'
 import { GinkoError } from '@ginko/browser-core'
-import { fastSha256Hex } from './fast-sha256'
 
 /** S12：平台写动作需要人工在场观看但当前未被观看的稳定原因码。 */
 export const WATCH_REQUIRED_REASON = 'WATCH_REQUIRED' as const
 export const WRITE_LOCK_HELD_REASON = 'WRITE_LOCK_HELD' as const
 export const DEFAULT_ENTITY_WRITE_LOCK_TTL_MS = 60_000
+export const DEFAULT_WRITE_GATE_PASS_TTL_MS = 60_000
+
+export type WriteGateWsPolicy = 'allow' | 'confirm' | 'deny'
 
 export type WriteGateRule = {
-  /** 端点级授权单位 `endpoint:<pkg>.<endpointId>`（M1b 夹具为 `endpoint:fixture.write`）。 */
+  /** 端点级授权单位 `endpoint:<pkg>.<endpointId>`。 */
   capability: string
   endpointId: string
+  /** 来源平台包 ID（由 `endpoints.yaml` 派生时填入）。 */
+  packageId?: string
   /** 精确 method 列表（大写）。 */
   methods: string[]
-  /** origin 模式（支持 `http://127.0.0.1:*` 端口通配，仅用于本地夹具）。 */
+  /** origin 模式（支持 `http://127.0.0.1:*` 端口通配，其余按精确 origin 匹配）。 */
   originPatterns: string[]
+  /**
+   * 路径模板或通配模式（如 `/api/v1/goods/{id}/price`、`/api/write/*`、`/**`）。
+   * 省略或为空数组时匹配对应 origin 下的任意路径。
+   */
+  pathPatterns?: readonly string[]
+  /** WebSocket 升级请求策略（默认 `'allow'`；`'deny'` / `'confirm'` 时拦截对应 origin 的 `ws:`/`wss:` 握手）。 */
+  wsPolicy?: WriteGateWsPolicy
   /** S12：该写端点是否要求人工在场观看（watch-mode）。 */
   requiresWatch?: boolean
+}
+
+export type EndpointDeclLike = {
+  id: string
+  method: string
+  origin: string
+  pathTemplate: string
+  effect: string
+  gate?: {
+    capability?: string
+    requiresWatch?: boolean
+    presence?: string
+  }
 }
 
 export type NormalizedRequest = {
   method: string
   origin: string
   path: string
-  /** sha256(原始 body + 规范化 query)。 */
+  /** sha256(字节长度前缀 + 原始 body + 规范化 query)。 */
   bodyHash: string
   resourceType: string
 }
@@ -47,20 +69,27 @@ export type GateRequestDetails = {
   postData?: string
 }
 
-export type GateTicket = {
-  ticketId: string
-  confirmationId?: string
-  requestId: string
-  endpointId: string
-  capability: string
-  method: string
-  origin: string
-  path: string
-  bodyHash: string
-  expiresAt: number
+export type WriteGatePass = {
+  readonly passId: string
+  readonly confirmationId: string
+  readonly sessionId: string
+  readonly tabId?: string
+  readonly capability: string
+  readonly method: string
+  readonly origin: string
+  readonly path: string
+  readonly bodyHash?: string
+  readonly strictBodyHash?: boolean
+  readonly expiresAt: number
 }
 
 const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
+const MAX_PATH_REGEX_CACHE = 512
+const PATH_REGEX_CACHE = new Map<string, RegExp>()
+
+function sha256Hex(input: string): string {
+  return createHash('sha256').update(input, 'utf8').digest('hex')
+}
 
 /** 是否只读方法（闸门只拦写）。 */
 export function isReadMethod(method: string): boolean {
@@ -84,228 +113,123 @@ function normalizeUpperMethod(method: string): string {
   }
 }
 
-/**
- * 快速检查纯安全 ASCII 主机名（小写、无端口、无 `xn--`、末段纯字母因此非 IPv4），
- * 返回主机结束位置；不满足则回退标准 `new URL`。
- */
-function scanSafeAsciiOriginEnd(raw: string): number {
-  const len = raw.length
-  let hostStart = 0
-  if (len > 8 && raw.startsWith('https://')) {
-    hostStart = 8
-  } else if (len > 7 && raw.startsWith('http://')) {
-    hostStart = 7
-  } else {
-    return -1
-  }
-  let hostEnd = hostStart
-  while (hostEnd < len) {
-    const c = raw.charCodeAt(hostEnd)
-    if (c === 47 || c === 63 || c === 35) break
-    hostEnd += 1
-  }
-  const hostLen = hostEnd - hostStart
-  if (hostLen < 1 || hostLen > 253) return -1
-  if (raw.charCodeAt(hostStart) === 46 || raw.charCodeAt(hostEnd - 1) === 46) return -1
-  let labelStart = hostStart
-  let lastAlphaOnly = true
-  for (let i = hostStart; i < hostEnd; i += 1) {
-    const c = raw.charCodeAt(i)
-    if (c === 46) {
-      if (i === labelStart) return -1
-      if (
-        i - labelStart >= 4 &&
-        raw.charCodeAt(labelStart) === 120 &&
-        raw.charCodeAt(labelStart + 1) === 110 &&
-        raw.charCodeAt(labelStart + 2) === 45 &&
-        raw.charCodeAt(labelStart + 3) === 45
-      ) {
-        return -1
+function normalizePathNoTrailingSlash(rawPath: string): string {
+  const trimmed = rawPath.trim()
+  if (trimmed === '' || trimmed === '/') return '/'
+  const prefixed = trimmed.startsWith('/') ? trimmed : `/${trimmed}`
+  const stripped = prefixed.replace(/\/+$/, '')
+  return stripped === '' ? '/' : stripped
+}
+
+function compilePathPattern(pattern: string): RegExp {
+  const normalized = normalizePathNoTrailingSlash(pattern)
+  const cached = PATH_REGEX_CACHE.get(normalized)
+  if (cached !== undefined) return cached
+
+  let source = '^'
+  for (let i = 0; i < normalized.length;) {
+    const ch = normalized[i]!
+    if (ch === '{') {
+      const close = normalized.indexOf('}', i + 1)
+      if (close > i + 1) {
+        source += '[^/]+'
+        i = close + 1
+        continue
       }
-      labelStart = i + 1
-      lastAlphaOnly = true
+    }
+    if (ch === '*') {
+      if (normalized[i + 1] === '*') {
+        source += '.*'
+        i += 2
+        continue
+      }
+      source += '[^/]*'
+      i += 1
       continue
     }
-    const isLower = c >= 97 && c <= 122
-    const isDigit = c >= 48 && c <= 57
-    if (!isLower && !isDigit && c !== 45) return -1
-    if (!isLower) lastAlphaOnly = false
-  }
-  if (!lastAlphaOnly) return -1
-  if (
-    hostEnd - labelStart >= 4 &&
-    raw.charCodeAt(labelStart) === 120 &&
-    raw.charCodeAt(labelStart + 1) === 110 &&
-    raw.charCodeAt(labelStart + 2) === 45 &&
-    raw.charCodeAt(labelStart + 3) === 45
-  ) {
-    return -1
-  }
-  return hostEnd
-}
-
-function isUnreservedWordChar(c: number): boolean {
-  return (
-    (c >= 97 && c <= 122) || // a-z
-    (c >= 65 && c <= 90) || // A-Z
-    (c >= 48 && c <= 57) || // 0-9
-    c === 45 || // -
-    c === 95 || // _
-    c === 46 || // .
-    c === 126 // ~
-  )
-}
-
-/**
- * 严格 RFC 3986 `pchar` + `/` 白名单（不含 `%`、不含 `{` `}` `^` `|` `\` 引号等 WHATWG 会重写或解码的字符）：
- * 仅命中白名单且不含 `/.` 时，WHATWG `new URL(...).pathname` 恒等于原始切片。
- */
-function isSafeWhatwgPathChar(c: number): boolean {
-  if (isUnreservedWordChar(c)) return true
-  return (
-    c === 47 || // /
-    c === 33 || // !
-    c === 36 || // $
-    c === 38 || // &
-    c === 40 || // (
-    c === 41 || // )
-    c === 42 || // *
-    c === 43 || // +
-    c === 44 || // ,
-    c === 58 || // :
-    c === 59 || // ;
-    c === 61 || // =
-    c === 64 // @
-  )
-}
-
-/**
- * 快速规范化纯安全 ASCII 查询串（无 `%`、`+`、值内额外 `=` 或需百分号转义的特殊字符）；
- * 遇到需转义字符返回 `null` 回退标准 `URLSearchParams`。
- */
-function tryFastCanonicalQuery(rawQuery: string): string | null {
-  const len = rawQuery.length
-  if (len === 0) return ''
-  for (let i = 0; i < len; i += 1) {
-    const c = rawQuery.charCodeAt(i)
-    if (c === 38 || c === 61) continue // '&', '='
-    if (!isUnreservedWordChar(c)) return null
-  }
-  // 统计非空段；若仅 1 段可直接输出 key=val（若含第二个 '=' 则 value 需转义为 %3D，回退慢路径）
-  const firstAmp = rawQuery.indexOf('&')
-  if (firstAmp < 0) {
-    const eq = rawQuery.indexOf('=')
-    if (eq >= 0 && rawQuery.indexOf('=', eq + 1) >= 0) return null
-    return eq >= 0 ? rawQuery : `${rawQuery}=`
-  }
-
-  const pairs: Array<{ key: string; formatted: string }> = []
-  let segStart = 0
-  while (segStart <= len) {
-    const amp = rawQuery.indexOf('&', segStart)
-    const segEnd = amp < 0 ? len : amp
-    if (segEnd > segStart) {
-      const seg = rawQuery.slice(segStart, segEnd)
-      const eq = seg.indexOf('=')
-      if (eq < 0) {
-        pairs.push({ key: seg, formatted: `${seg}=` })
-      } else {
-        if (seg.indexOf('=', eq + 1) >= 0) return null
-        pairs.push({ key: seg.slice(0, eq), formatted: seg })
-      }
+    if (/[.+?^$()|[\]\\]/.test(ch)) {
+      source += `\\${ch}`
+    } else {
+      source += ch
     }
-    if (amp < 0) break
-    segStart = amp + 1
+    i += 1
   }
-  if (pairs.length === 0) return ''
-  if (pairs.length === 1) return pairs[0]!.formatted
-  pairs.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
-  let out = pairs[0]!.formatted
-  for (let i = 1; i < pairs.length; i += 1) {
-    out += `&${pairs[i]!.formatted}`
-  }
-  return out
+  source += '$'
+  const regex = new RegExp(source)
+  if (PATH_REGEX_CACHE.size >= MAX_PATH_REGEX_CACHE) PATH_REGEX_CACHE.clear()
+  PATH_REGEX_CACHE.set(normalized, regex)
+  return regex
 }
 
-function fastUtf8ByteLength(str: string): number {
-  const len = str.length
-  for (let i = 0; i < len; i += 1) {
-    if (str.charCodeAt(i) >= 0x80) return Buffer.byteLength(str, 'utf8')
+/** 路径模板 / 通配模式匹配（支持 `{param}`、`*`、`**`，首尾斜杠归一化）。 */
+export function matchWriteGatePathPattern(pattern: string, path: string): boolean {
+  const normPattern = normalizePathNoTrailingSlash(pattern)
+  const normPath = normalizePathNoTrailingSlash(path)
+  if (!normPattern.includes('{') && !normPattern.includes('*')) {
+    return normPattern === normPath
   }
-  return len
+  return compilePathPattern(normPattern).test(normPath)
+}
+
+/** 判断请求是否为 WebSocket 升级握手（`ws://`、`wss://` 或 `resourceType === 'webSocket'`）。 */
+export function isWebSocketUpgrade(details: { url: string; resourceType?: string }): boolean {
+  if (details.resourceType?.toLowerCase() === 'websocket') return true
+  return /^wss?:\/\//i.test(details.url)
+}
+
+/** 从平台包的 `endpoints.yaml` 派生写端点闸门规则（仅 `effect === 'write'`）。 */
+export function writeGateRulesFromEndpoints(
+  packageId: string,
+  endpoints: ReadonlyMap<string, EndpointDeclLike> | Iterable<EndpointDeclLike>,
+): WriteGateRule[] {
+  const rules: WriteGateRule[] = []
+  const list = endpoints instanceof Map ? endpoints.values() : endpoints
+  for (const endpoint of list) {
+    if (endpoint.effect !== 'write') continue
+    const method = normalizeUpperMethod(endpoint.method)
+    if (READ_METHODS.has(method)) continue
+    const capability =
+      typeof endpoint.gate?.capability === 'string' && endpoint.gate.capability.trim() !== ''
+        ? endpoint.gate.capability.trim()
+        : `endpoint:${packageId}.${endpoint.id}`
+    const requiresWatch = endpoint.gate?.requiresWatch === true || endpoint.gate?.presence === 'watch'
+    rules.push({
+      capability,
+      endpointId: endpoint.id,
+      packageId,
+      methods: [method],
+      originPatterns: [endpoint.origin],
+      pathPatterns: [endpoint.pathTemplate],
+      ...(requiresWatch ? { requiresWatch: true } : {}),
+    })
+  }
+  return rules
 }
 
 /** 规范化请求（origin 小写去默认端口、path 去尾斜杠、query 规范化后参与 bodyHash）。 */
 export function normalizeRequest(details: GateRequestDetails): NormalizedRequest | null {
-  const rawUrl = details.url
-  const hostEnd = scanSafeAsciiOriginEnd(rawUrl)
-  let origin: string | null = null
-  let path = '/'
-  let query: string | null = null
-
-  if (hostEnd > 0) {
-    const urlLen = rawUrl.length
-    const hashIdx = rawUrl.indexOf('#', hostEnd)
-    const effectiveEnd = hashIdx < 0 ? urlLen : hashIdx
-    const qIdx = rawUrl.indexOf('?', hostEnd)
-    const pathEnd = qIdx >= 0 && qIdx < effectiveEnd ? qIdx : effectiveEnd
-
-    let safePath = true
-    if (pathEnd > hostEnd) {
-      if (rawUrl.charCodeAt(hostEnd) !== 47) {
-        safePath = false
-      } else {
-        for (let i = hostEnd; i < pathEnd; i += 1) {
-          const c = rawUrl.charCodeAt(i)
-          if (!isSafeWhatwgPathChar(c) || (c === 47 && i + 1 < pathEnd && rawUrl.charCodeAt(i + 1) === 46)) {
-            safePath = false
-            break
-          }
-        }
-      }
-    }
-
-    if (safePath) {
-      const rawQuery = qIdx >= 0 && qIdx < effectiveEnd ? rawUrl.slice(qIdx + 1, effectiveEnd) : ''
-      const fastQ = tryFastCanonicalQuery(rawQuery)
-      if (fastQ !== null) {
-        origin = hostEnd === urlLen ? rawUrl : rawUrl.slice(0, hostEnd)
-        let trimEnd = pathEnd
-        while (trimEnd > hostEnd && rawUrl.charCodeAt(trimEnd - 1) === 47) {
-          trimEnd -= 1
-        }
-        path = trimEnd <= hostEnd ? '/' : rawUrl.slice(hostEnd, trimEnd)
-        query = fastQ
-      }
-    }
+  let url: URL
+  try {
+    url = new URL(details.url)
+  } catch {
+    return null
   }
-
-  if (origin === null || query === null) {
-    let url: URL
-    try {
-      url = new URL(rawUrl)
-    } catch {
-      return null
-    }
-    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null
-    const stripped = url.pathname.replace(/\/+$/, '')
-    path = stripped === '' ? '/' : stripped
-    origin = url.origin
-    if (url.search === '' || url.search === '?') {
-      query = ''
-    } else {
-      // control-plane.md §6：query 按 key 稳定排序，同 key 保持原始出现顺序；
-      // 百分号编码 key/value 并对 postData 加字节长度前缀定界，防止 query 与 body 碰撞。
-      query = [...url.searchParams.entries()]
-        .sort(([aKey], [bKey]) => (aKey < bKey ? -1 : aKey > bKey ? 1 : 0))
-        .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`)
-        .join('&')
-    }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return null
+  const stripped = url.pathname.replace(/\/+$/, '')
+  const path = stripped === '' ? '/' : stripped
+  const origin = url.origin.toLowerCase()
+  let query = ''
+  if (url.search !== '' && url.search !== '?') {
+    // control-plane.md §6：query 按 key 稳定排序，同 key 保持原始出现顺序；
+    // 百分号编码 key/value 并对 postData 加字节长度前缀定界，防止 query 与 body 碰撞。
+    query = [...url.searchParams.entries()]
+      .sort(([aKey], [bKey]) => (aKey < bKey ? -1 : aKey > bKey ? 1 : 0))
+      .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`)
+      .join('&')
   }
-
   const postData = details.postData ?? ''
-  const postByteLen = postData.length === 0 ? 0 : fastUtf8ByteLength(postData)
-  const bodyHash = fastSha256Hex(`${postByteLen}:${postData}\n${query}`)
+  const postByteLen = postData.length === 0 ? 0 : Buffer.byteLength(postData, 'utf8')
+  const bodyHash = sha256Hex(`${postByteLen}:${postData}\n${query}`)
   return {
     method: normalizeUpperMethod(details.method),
     origin,
@@ -316,17 +240,8 @@ export function normalizeRequest(details: GateRequestDetails): NormalizedRequest
 }
 
 function normalizeGateHttpOrigin(raw: string): string | null {
-  const len = raw.length
-  if (len === 0) return null
-  const trimmed = raw.charCodeAt(0) <= 32 || raw.charCodeAt(len - 1) <= 32 ? raw.trim() : raw
+  const trimmed = raw.trim()
   if (trimmed === '') return null
-  const hostEnd = scanSafeAsciiOriginEnd(trimmed)
-  if (hostEnd > 0) {
-    if (hostEnd === trimmed.length) return trimmed
-    if (hostEnd + 1 === trimmed.length && trimmed.charCodeAt(hostEnd) === 47) {
-      return trimmed.slice(0, hostEnd)
-    }
-  }
   try {
     const parsed = new URL(trimmed)
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null
@@ -345,7 +260,7 @@ function normalizeGateHttpOrigin(raw: string): string | null {
   }
 }
 
-/** origin 模式匹配（仅夹具用到端口通配；其余按精确 origin，默认端口 :80/:443 归一化）。与 `policy` 的子域通配语义不同，故独立命名。 */
+/** origin 模式匹配（仅夹具用到端口通配；其余按精确 origin，默认端口 :80/:443 归一化）。 */
 export function matchGateOriginPattern(pattern: string, origin: string): boolean {
   const normalizedOrigin = normalizeGateHttpOrigin(origin)
   if (normalizedOrigin === null) return false
@@ -363,19 +278,23 @@ export function matchGateOriginPattern(pattern: string, origin: string): boolean
 type CompiledGateRule = {
   readonly methodsLen: number
   readonly originsLen: number
+  readonly pathsLen: number
   readonly methods: ReadonlySet<string>
   readonly exactOrigins: ReadonlySet<string>
   readonly wildcardBases: readonly string[]
+  readonly pathPatterns: readonly string[]
 }
 
 const COMPILED_GATE_RULES = new WeakMap<WriteGateRule, CompiledGateRule>()
 
 function getCompiledGateRule(rule: WriteGateRule): CompiledGateRule {
+  const pathsLen = rule.pathPatterns?.length ?? 0
   let compiled = COMPILED_GATE_RULES.get(rule)
   if (
     compiled !== undefined &&
     compiled.methodsLen === rule.methods.length &&
-    compiled.originsLen === rule.originPatterns.length
+    compiled.originsLen === rule.originPatterns.length &&
+    compiled.pathsLen === pathsLen
   ) {
     return compiled
   }
@@ -399,15 +318,36 @@ function getCompiledGateRule(rule: WriteGateRule): CompiledGateRule {
   compiled = {
     methodsLen: rule.methods.length,
     originsLen: rule.originPatterns.length,
+    pathsLen,
     methods,
     exactOrigins,
     wildcardBases,
+    pathPatterns: rule.pathPatterns !== undefined ? [...rule.pathPatterns] : [],
   }
   COMPILED_GATE_RULES.set(rule, compiled)
   return compiled
 }
 
-/** 命中写端点规则（返回规则；未命中返回 null）。 */
+function originMatchesCompiled(compiled: CompiledGateRule, normalizedOrigin: string): boolean {
+  if (compiled.exactOrigins.has(normalizedOrigin)) return true
+  for (let w = 0; w < compiled.wildcardBases.length; w += 1) {
+    const base = compiled.wildcardBases[w]!
+    if (normalizedOrigin === base || normalizedOrigin.startsWith(`${base}:`)) {
+      return true
+    }
+  }
+  return false
+}
+
+function pathMatchesCompiled(compiled: CompiledGateRule, path: string): boolean {
+  if (compiled.pathPatterns.length === 0) return true
+  for (let p = 0; p < compiled.pathPatterns.length; p += 1) {
+    if (matchWriteGatePathPattern(compiled.pathPatterns[p]!, path)) return true
+  }
+  return false
+}
+
+/** 命中写端点规则（同时校验 method、origin 与可选 pathPatterns；未命中返回 null）。 */
 export function matchWriteGateRule(
   rules: readonly WriteGateRule[],
   normalized: NormalizedRequest,
@@ -421,39 +361,149 @@ export function matchWriteGateRule(
     const rule = rules[i]!
     const compiled = getCompiledGateRule(rule)
     if (!compiled.methods.has(method)) continue
-    if (compiled.exactOrigins.has(normalizedOrigin)) return rule
-    if (compiled.wildcardBases.length > 0) {
-      for (let w = 0; w < compiled.wildcardBases.length; w += 1) {
-        const base = compiled.wildcardBases[w]!
-        if (normalizedOrigin === base || normalizedOrigin.startsWith(`${base}:`)) {
-          return rule
-        }
-      }
-    }
+    if (!originMatchesCompiled(compiled, normalizedOrigin)) continue
+    if (!pathMatchesCompiled(compiled, normalized.path)) continue
+    return rule
   }
   return null
 }
 
-/** 生成闸门票据（只对精确 requestId 有效）。 */
-export function createGateTicket(input: {
-  confirmationId?: string
-  requestId: string
-  rule: WriteGateRule
-  normalized: NormalizedRequest
-  now: number
-  ttlMs: number
-}): GateTicket {
-  return {
-    ticketId: `ticket_${fastSha256Hex(`${input.requestId}:${input.now}`).slice(0, 24)}`,
-    ...(input.confirmationId !== undefined ? { confirmationId: input.confirmationId } : {}),
-    requestId: input.requestId,
-    endpointId: input.rule.endpointId,
-    capability: input.rule.capability,
-    method: input.normalized.method,
-    origin: input.normalized.origin,
-    path: input.normalized.path,
-    bodyHash: input.normalized.bodyHash,
-    expiresAt: input.now + input.ttlMs,
+/** 命中 WebSocket 升级拦截规则（`wsPolicy` 为 `'deny'` 或 `'confirm'`）。 */
+export function matchWriteGateWebSocketRule(rules: readonly WriteGateRule[], rawUrl: string): WriteGateRule | null {
+  let httpEquiv: string
+  if (/^wss:\/\//i.test(rawUrl)) {
+    httpEquiv = `https://${rawUrl.slice(6)}`
+  } else if (/^ws:\/\//i.test(rawUrl)) {
+    httpEquiv = `http://${rawUrl.slice(5)}`
+  } else {
+    httpEquiv = rawUrl
+  }
+  let parsed: URL
+  try {
+    parsed = new URL(httpEquiv)
+  } catch {
+    return null
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null
+  const normalizedOrigin = parsed.origin.toLowerCase()
+  const path = normalizePathNoTrailingSlash(parsed.pathname)
+
+  for (let i = 0; i < rules.length; i += 1) {
+    const rule = rules[i]!
+    if (rule.wsPolicy !== 'deny' && rule.wsPolicy !== 'confirm') continue
+    const compiled = getCompiledGateRule(rule)
+    if (!originMatchesCompiled(compiled, normalizedOrigin)) continue
+    if (!pathMatchesCompiled(compiled, path)) continue
+    return rule
+  }
+  return null
+}
+
+/**
+ * 一次性写端点放行凭证表（配合快速取消型 `session.webRequest` WriteGate）：
+ * - 用户批准确认卡后发放短时一次性 pass；
+ * - 客户端/页面重试同 `(sessionId, capability, method, origin, path)` 写请求时原子消费；
+ * - 标签收回/关闭或超时自动吊销，禁止重复复用。
+ */
+export class WriteGatePassRegistry {
+  private readonly passes = new Map<string, WriteGatePass>()
+
+  issue(input: Omit<WriteGatePass, 'passId'>): WriteGatePass {
+    const pass: WriteGatePass = {
+      passId: `wgpass_${randomBytes(12).toString('hex')}`,
+      confirmationId: input.confirmationId,
+      sessionId: input.sessionId,
+      ...(input.tabId !== undefined ? { tabId: input.tabId } : {}),
+      capability: input.capability,
+      method: normalizeUpperMethod(input.method),
+      origin: input.origin.toLowerCase(),
+      path: normalizePathNoTrailingSlash(input.path),
+      ...(input.bodyHash !== undefined ? { bodyHash: input.bodyHash } : {}),
+      ...(input.strictBodyHash === true ? { strictBodyHash: true } : {}),
+      expiresAt: input.expiresAt,
+    }
+    this.passes.set(pass.passId, pass)
+    return pass
+  }
+
+  consume(query: {
+    sessionId: string
+    capability: string
+    method: string
+    origin: string
+    path: string
+    bodyHash?: string
+    now?: number
+  }): WriteGatePass | null {
+    const now = query.now ?? Date.now()
+    this.sweep(now)
+    const method = normalizeUpperMethod(query.method)
+    const origin = query.origin.toLowerCase()
+    const path = normalizePathNoTrailingSlash(query.path)
+
+    for (const [passId, pass] of this.passes.entries()) {
+      if (pass.sessionId !== query.sessionId) continue
+      if (pass.capability !== query.capability) continue
+      if (pass.method !== method) continue
+      if (pass.origin !== origin) continue
+      if (pass.path !== path) continue
+      if (pass.strictBodyHash === true && pass.bodyHash !== undefined && pass.bodyHash !== query.bodyHash) {
+        continue
+      }
+      this.passes.delete(passId)
+      return pass
+    }
+    return null
+  }
+
+  revokeForTab(tabId: string): number {
+    let removed = 0
+    for (const [passId, pass] of this.passes.entries()) {
+      if (pass.tabId === tabId) {
+        this.passes.delete(passId)
+        removed += 1
+      }
+    }
+    return removed
+  }
+
+  revokeForSession(sessionId: string): number {
+    let removed = 0
+    for (const [passId, pass] of this.passes.entries()) {
+      if (pass.sessionId === sessionId) {
+        this.passes.delete(passId)
+        removed += 1
+      }
+    }
+    return removed
+  }
+
+  revokeByConfirmationId(confirmationId: string): number {
+    let removed = 0
+    for (const [passId, pass] of this.passes.entries()) {
+      if (pass.confirmationId === confirmationId) {
+        this.passes.delete(passId)
+        removed += 1
+      }
+    }
+    return removed
+  }
+
+  sweep(now: number = Date.now()): void {
+    for (const [passId, pass] of this.passes.entries()) {
+      if (pass.expiresAt <= now) {
+        this.passes.delete(passId)
+      }
+    }
+  }
+
+  clear(): void {
+    this.passes.clear()
+  }
+
+  size(now: number = Date.now()): number {
+    this.sweep(now)
+    return this.passes.size
   }
 }
 
@@ -500,18 +550,18 @@ type HeldWriteLockEntry = {
   readonly expiresAt: number
 }
 
-/**
- * 会话与绑定业务实体级互斥在途写锁（S12）：
- * - 同时锁定涉及的 `entity:<entityRef>` 与全部关联 `session:<sessionId>`，防止跨关联会话或并发工具对同一实体发起 `platform.write` 竞态；
- * - 发现同实体/同会话已有在途写请求时立即 fail-fast 抛 `SESSION_BUSY(reason='WRITE_LOCK_HELD')`；
- * - 释放函数带不可伪造 token 幂等校验，并带安全 TTL 自动兜底防僵尸死锁。
- */
 function fastTrimNonEmpty(value: string | undefined): string {
   if (typeof value !== 'string' || value.length === 0) return ''
   if (value.charCodeAt(0) > 32 && value.charCodeAt(value.length - 1) > 32) return value
   return value.trim()
 }
 
+/**
+ * 会话与绑定业务实体级互斥在途写锁（S12）：
+ * - 同时锁定涉及的 `entity:<entityRef>` 与全部关联 `session:<sessionId>`，防止跨关联会话或并发工具对同一实体发起 `platform.write` 竞态；
+ * - 发现同实体/同会话已有在途写请求时立即 fail-fast 抛 `SESSION_BUSY(reason='WRITE_LOCK_HELD')`；
+ * - 释放函数带不可伪造 token 幂等校验，并带安全 TTL 自动兜底防僵尸死锁。
+ */
 export class EntityWriteLockRegistry {
   private readonly heldByKey = new Map<string, HeldWriteLockEntry>()
   private earliestExpiry = Number.POSITIVE_INFINITY
@@ -525,7 +575,6 @@ export class EntityWriteLockRegistry {
       const entity = fastTrimNonEmpty(target.entityRef)
       const session = fastTrimNonEmpty(target.sessionId)
       if (entity !== '' && session !== '') {
-        // 'entity:...' 字典序恒小于 'session:...'（'e' < 's'），天然已排序且不重复
         return [`entity:${entity}`, `session:${session}`]
       }
       if (entity !== '') return [`entity:${entity}`]

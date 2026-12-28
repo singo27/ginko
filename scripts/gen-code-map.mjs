@@ -417,7 +417,6 @@ function renderDesktopDetails() {
         'apps/desktop/src/main/bedrock',
         'apps/desktop/src/main/session-runtime',
         'apps/desktop/src/main/window-runtime',
-        'apps/desktop/src/main/decision',
         'apps/desktop/src/main/event',
         'apps/desktop/src/main/diagnostics',
         'apps/desktop/src/main/system-integration',

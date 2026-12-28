@@ -329,7 +329,7 @@ export class ProjectionComposer implements ProjectionComposerService {
   private inboxCountOf(windowId: string): number {
     const windows = this.ctx.windowManager
     const host = this.ctx.sessionHost
-    const resolutionCount = windows.resolution?.pendingCount() ?? windows.decisions.listPending().length
+    const resolutionCount = this.ctx.core.confirmations.listPending().length + windows.decisions.listPending().length
     const presentedHere = windows.decisions
       .listPending()
       .filter((record) => record.presentation?.windowId === windowId).length

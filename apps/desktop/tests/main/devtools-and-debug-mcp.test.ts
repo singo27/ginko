@@ -449,7 +449,6 @@ describe('零 CDP 开发者观测 — 脱敏加固、跨站点隔离、未水合
       onDetach: () => {},
       onAudit: () => {},
       onFileChooser: () => {},
-      onGatedRequest: async () => 'continue',
     })
     let onSend: ((d: Record<string, unknown>) => void) | null = null
     let onCompleted: ((d: Record<string, unknown>) => void) | null = null

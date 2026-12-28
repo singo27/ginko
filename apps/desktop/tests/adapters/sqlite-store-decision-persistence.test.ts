@@ -13,7 +13,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { GinkoError, ManualClock, SCHEMA_VERSION, statementsForVersion } from '@ginko/browser-core'
 import { AuditLog } from '@ginko/control-plane'
 import { SqliteBrowserStore } from '../../src/adapters/sqlite-store'
-import { DecisionService } from '../../src/main/decision/service'
+import { DecisionService } from '@ginko/control-plane'
 
 const tempDirs: string[] = []
 

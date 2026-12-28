@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { GinkoError, ManualClock } from '@ginko/browser-core'
 import type { AuditLog } from '@ginko/control-plane'
-import { DecisionService } from '../../src/main/decision/service'
+import { DecisionService } from '@ginko/control-plane'
 
 function mockAudit(options: { failIntent?: boolean; failResult?: boolean } = {}) {
   const lines: Array<{ phase: string; originAuditId?: string; resultState?: string }> = []

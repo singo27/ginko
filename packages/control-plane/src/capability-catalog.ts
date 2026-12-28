@@ -417,6 +417,13 @@ export const M1_CAPABILITY_SPECS = [
     description: '动作时间线：最近非只读调用 / 闸门拦截 / 人工收回审计行（只读）',
   },
   {
+    id: 'audit_clearResultUnknown',
+    tier: 'human-only',
+    humanOnly: true,
+    targetKind: 'none',
+    description: '人工核对后解除持久化 result_unknown 熔断并记审计',
+  },
+  {
     id: 'ui_setScale',
     tier: 'read',
     viewAction: true,

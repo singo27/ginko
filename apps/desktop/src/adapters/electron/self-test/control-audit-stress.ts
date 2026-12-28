@@ -74,15 +74,20 @@ export async function runControlAuditStressSuite(ctx: Phase1SelfTestContext): Pr
     assert(cardCreated, '写请求未生成闸门确认卡')
     assert((await writeCount()) === 0, '闸门挂起期间服务端不应收到请求')
 
-    // 2) 人在按需浮现的待确认提示条打开收件箱批准「仅这次」-> 放行精确 requestId，服务端收到 1 次
+    // 2) 人在按需浮现的待确认提示条打开收件箱批准「仅这次」-> 发放一次性 pass -> 重试提交放行，服务端收到 1 次
     await waitFor(async () => Boolean(await exec(`Boolean(document.querySelector('[data-testid="inbox-button"]'))`)))
     await exec(`document.querySelector('[data-testid="inbox-button"]')?.click()`)
     await waitFor(async () =>
       Boolean(await execOverlay(`Boolean(document.querySelector('[data-testid="approve-once"]'))`)),
     )
     await execOverlay(`document.querySelector('[data-testid="approve-once"]')?.click()`)
+    await waitFor(() => deps.harness.auditTypes().includes('write_gate_approved'), 10_000)
+    await mcp.request('tools/call', {
+      name: 'page_act',
+      arguments: { tabId, kind: 'click', ref: writeButton.ref },
+    })
     const approvedArrived = await waitFor(async () => (await writeCount()) === 1, 10_000)
-    assert(approvedArrived, '批准后请求未放行到服务端')
+    assert(approvedArrived, '批准后重试请求未放行到服务端')
     assert(deps.harness.auditTypes().includes('write_gate_approved'), '缺少 write_gate_approved 审计')
     await execOverlay(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`)
     await waitFor(async () => Boolean(await execOverlay(`!document.querySelector('[data-testid="inbox-panel"]')`)))

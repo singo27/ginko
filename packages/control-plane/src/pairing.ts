@@ -9,7 +9,7 @@
  * - 每个 harness 独立令牌、可单独吊销；吊销后下一次调用返回 `PAIRING_INVALID`；
  * - 令牌不进入审计 / 日志 / 数据目录。
  */
-import { createHash, randomBytes } from 'node:crypto'
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { GinkoError } from '@ginko/browser-core'
 import type { BrowserStore, Clock, PairingRecord } from '@ginko/browser-core'
 
@@ -93,8 +93,12 @@ export class PairingService {
   /** 校验令牌并返回配对身份；未知 / 已吊销一律返回 null（调用方转 PAIRING_INVALID）。 */
   authenticate(token: string): PairingRecord | null {
     if (typeof token !== 'string' || !token.startsWith('ginko_pat_')) return null
-    const pairing = this.store.getPairingByTokenHash(sha256Hex(token))
+    const expectedHash = sha256Hex(token)
+    const pairing = this.store.getPairingByTokenHash(expectedHash)
     if (pairing === null || pairing.revokedAt !== null) return null
+    const actualBuf = Buffer.from(pairing.tokenSha256, 'utf8')
+    const expectedBuf = Buffer.from(expectedHash, 'utf8')
+    if (actualBuf.length !== expectedBuf.length || !timingSafeEqual(actualBuf, expectedBuf)) return null
     const now = this.clock.now()
     this.store.markPairingSeen(pairing.clientId, now)
     return { ...pairing, lastSeenAt: now }

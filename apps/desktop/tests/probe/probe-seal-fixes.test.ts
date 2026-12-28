@@ -569,7 +569,6 @@ describe('3. 多帧 & refGone 事件驱动 observeMs 与消除 80ms 盲睡（pro
       onDetach: () => {},
       onAudit: () => {},
       onFileChooser: () => {},
-      onGatedRequest: async () => 'continue',
       pollIntervalMs: 80,
     })
 

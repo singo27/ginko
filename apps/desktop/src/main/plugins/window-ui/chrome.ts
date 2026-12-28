@@ -204,7 +204,7 @@ export function bindChrome(ctx: Context): void {
     throw new GinkoError('INVALID_INPUT', `未知应用路由：${String(route)}`)
   })
   ctx.capabilities.bind('decision_listPending', () => {
-    const summaries = windows.resolution?.pendingSummaries() ?? windows.decisions.listPendingSummaries()
+    const summaries = windows.decisions.listPendingSummaries()
     const decisions = []
     for (const summary of summaries) {
       if (summary.kind !== 'decision') continue

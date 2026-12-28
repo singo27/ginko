@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { GinkoError } from '@ginko/browser-core'
 import type { JsonSchema } from '@ginko/desktop-contracts'
 import { validateAgainstJsonSchema } from '../src/json-schema'
-import { TOOL_INPUT_SCHEMAS } from '../src/tool-schemas'
+import { ALL_CAPABILITY_SCHEMAS, TOOL_INPUT_SCHEMAS } from '../src/tool-schemas'
 
 const schema: JsonSchema = {
   type: 'object',
@@ -73,9 +73,18 @@ describe('validateAgainstJsonSchema', () => {
     ).not.toThrow()
   })
 
-  it('可选对象字段允许显式 null（proxy_profile_update credential: null 清密）', () => {
-    expect(() => validateAgainstJsonSchema(schema, { sessionId: 'ses_1', patch: null })).not.toThrow()
+  it('未声明 nullable: true 的可选对象字段拒绝 null；显式 nullable: true 才允许 null（如 proxy_profile_update.credential）', () => {
+    expectInvalid({ sessionId: 'ses_1', patch: null }, '类型应为 object')
     expectInvalid({ sessionId: 'ses_1', enable: null }, '类型应为 boolean')
+    const proxyUpdateSchema = ALL_CAPABILITY_SCHEMAS['proxy_profile_update']
+    expect(proxyUpdateSchema).toBeDefined()
+    expect(() =>
+      validateAgainstJsonSchema(proxyUpdateSchema!, {
+        profileId: 'pxp_1',
+        patch: { bypassList: null },
+        credential: null,
+      }),
+    ).not.toThrow()
   })
 
   it('标有 nullable: true 的标量或嵌套对象字段允许显式 null', () => {

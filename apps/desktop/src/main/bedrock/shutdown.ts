@@ -30,7 +30,7 @@ export function runSyncShutdown(target: ShutdownTarget): void {
   target.systemIntegration?.dispose()
   target.systemIntegration = undefined
   globalShortcut.unregisterAll()
-  target.windowManager.resolution?.expireAll('app_exit')
+  target.windowManager.decisions?.expireAll('app_exit')
   target.sessionHost.sessionRuntime.persistAll()
   target.windowManager.persistAllWindowStates()
   try {

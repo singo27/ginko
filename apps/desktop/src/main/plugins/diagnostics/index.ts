@@ -18,6 +18,7 @@ export const DIAGNOSTICS_CAPABILITIES: readonly CommandName[] = [
   'diagnostic_export',
   'app_checkUpdate',
   'audit_list',
+  'audit_clearResultUnknown',
 ]
 
 function downloadsDirectory(ctx: Context): string {
@@ -91,6 +92,24 @@ export const diagnosticsPlugin: PluginObject<DiagnosticsUpdateConfig | undefined
         hasMore: page.hasMore,
         ...(page.nextBeforeSeq !== undefined ? { nextBeforeSeq: page.nextBeforeSeq } : {}),
       }
+    })
+    ctx.capabilities.bind('audit_clearResultUnknown', (input) => {
+      const cleared = ctx.core.controlGate.clearResultUnknownBlock(input.clientId, input.tabId)
+      ctx.core.auditLog.appendEvent({
+        clientId: 'human',
+        capability: 'event.audit_result_unknown_cleared',
+        tier: 'human-only',
+        sessionId: null,
+        tabId: input.tabId ?? null,
+        paramsRedacted: {
+          targetClientId: input.clientId,
+          ...(input.tabId !== undefined ? { targetTabId: input.tabId } : {}),
+          cleared,
+          ...(input.reason !== undefined ? { reason: input.reason } : {}),
+        },
+        authBasis: 'human',
+      })
+      return { ok: true, cleared }
     })
   },
 }

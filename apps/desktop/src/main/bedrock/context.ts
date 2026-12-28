@@ -183,6 +183,7 @@ export function createBedrockContext(deps: CreateBedrockContextDeps): BedrockHan
     store: deps.store,
     clock: deps.clock,
     grants,
+    audit: auditLog,
     ...(deps.hmacKey !== undefined ? { hmacKey: deps.hmacKey } : {}),
   })
   confirmations.expireAllOnStartup()
@@ -216,6 +217,7 @@ export function createBedrockContext(deps: CreateBedrockContextDeps): BedrockHan
     confirmations,
     audit: auditLog,
     clock: deps.clock,
+    store: deps.store,
     lookups: {
       resolveWindowActiveTarget: (windowId) => windowManager.windowActiveTarget(windowId),
       lookupTab: (tabId) => sessionHost.lookupTab(tabId),
@@ -241,7 +243,9 @@ export function createBedrockContext(deps: CreateBedrockContextDeps): BedrockHan
       },
       lookupWriteGateStatus: (sessionId) => sessionHost.getWriteGateStatus(sessionId).status,
       lookupConfirmationTraceId: (id) => confirmations.traceIdOf(id) ?? null,
-      lookupDecisionTraceId: (id) => windowManager.resolution?.traceIdOf(id) ?? null,
+      lookupDecisionTraceId: (id) => windowManager.decisions.getTraceId(id),
+      isTargetWatched: (target) => isTargetActivelyWatched(windowManager, target),
+      lookupBoundEntitiesForSession: (sessionId) => boundEntityRefsForSession(deps.store, sessionId),
     },
     isTabLentTo: (clientId, tabId) => sessionHost.isTabLentTo(clientId, tabId),
     onExecuted: ({ windowId, capabilityId, caller }) => {
@@ -333,4 +337,44 @@ export function createBedrockContext(deps: CreateBedrockContextDeps): BedrockHan
   }
 
   return { ctx, core, sessionHost, windowManager }
+}
+
+/** S12：判定目标会话/标签是否处于人工可见激活态或后台镜像观看态（watch-mode）。 */
+function isTargetActivelyWatched(
+  windowManager: WindowManager,
+  target: { sessionId?: string; tabId?: string; entityRef?: string },
+): boolean {
+  for (const win of windowManager.windows.values()) {
+    if (win.hiddenByClose) continue
+    if (target.tabId !== undefined && windowManager.mirroringTabId(win.host.windowId) === target.tabId) {
+      return true
+    }
+    if (win.viewMode?.kind === 'browse' && target.sessionId !== undefined && win.sessionId === target.sessionId) {
+      if (target.tabId === undefined) return true
+      const activeTarget = windowManager.windowActiveTarget(win.host.windowId)
+      if (activeTarget?.tabId === target.tabId) return true
+    }
+  }
+  return false
+}
+
+/** S12：反查会话绑定的全部 `entityRef`，供会话级平台写动作与实体共享互斥写锁。 */
+function boundEntityRefsForSession(store: BrowserStore, sessionId: string): string[] {
+  const raw = store.getSetting('pkg.entityBindings')
+  if (!Array.isArray(raw)) return []
+  const out: string[] = []
+  for (const item of raw) {
+    if (item === null || typeof item !== 'object' || Array.isArray(item)) continue
+    const rec = item as Record<string, unknown>
+    const entityRef = typeof rec['entityRef'] === 'string' ? rec['entityRef'].trim() : ''
+    if (entityRef === '') continue
+    const primary = typeof rec['primarySessionId'] === 'string' ? rec['primarySessionId'].trim() : ''
+    const sessions = Array.isArray(rec['sessionIds'])
+      ? rec['sessionIds'].filter((s): s is string => typeof s === 'string')
+      : []
+    if (primary === sessionId || sessions.includes(sessionId)) {
+      out.push(entityRef)
+    }
+  }
+  return out
 }

@@ -33,6 +33,7 @@ import type {
 } from './types'
 import { createSessionInternalOf, ensurePartitionOf } from './session-host-mount'
 import {
+  findControlledRequestOwnerOf,
   findTabOf,
   getWriteGateStatusOf,
   hasEntityBindingOf,
@@ -129,7 +130,6 @@ export class SessionHost implements SessionHostService {
       onDetach: (tabId, reason) => this.onWarningFn('CDP 被外部断开（崩溃 / 抢占）', { tabId, reason }),
       onAudit: (event) => this.onAuditFn(event),
       onFileChooser: (tabId) => this.sessionRuntime.findTab(tabId)?.runtime.markNeedsHuman(tabId, 'file_chooser'),
-      onGatedRequest: (tabId, details) => this.ctx.writeGateSource.handleGatedRequest(tabId, details),
     })
     this.sessionRuntime = new SessionRuntimeManager(buildSessionRuntimeHostDeps(this, this.ctx, deps))
     registerSessionHostLifecycle(this, this.ctx)
@@ -214,10 +214,15 @@ export class SessionHost implements SessionHostService {
     return isControlledWebContentsOf(this, webContentsId)
   }
 
+  findControlledRequestOwner(
+    sessionId: string,
+    webContentsId?: number,
+  ): { tabId: string; clientId: string; isWorker: boolean } | null {
+    return findControlledRequestOwnerOf(this, sessionId, webContentsId)
+  }
+
   async ensureCdp(tabId: string, webContents: WebContents, controlled = false): Promise<unknown> {
-    const session = await this.tabGuard.ensureCdp(tabId, webContents, controlled)
-    if (controlled && this.ctx.writeGateSource.getRules().length > 0) await this.tabGuard.enableWriteGate(tabId)
-    return session
+    return this.tabGuard.ensureCdp(tabId, webContents, controlled)
   }
 
   async setControlledPolicy(tabId: string, controlled: boolean): Promise<void> {

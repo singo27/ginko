@@ -21,6 +21,7 @@ import type {
   JsonSchema,
   TabAccess,
 } from '@ginko/desktop-contracts'
+import { assertValidJsonSchema } from './json-schema'
 import { ALL_CAPABILITY_SCHEMAS, assertTargetFieldInSchema } from './tool-schemas'
 
 export type { CapabilitySpec, CapabilityTargetKind, CapabilityTier, TabAccess }
@@ -287,6 +288,7 @@ export class CapabilityRegistry {
         )
       }
       if (spec.inputSchema !== undefined) {
+        assertValidJsonSchema(spec.inputSchema)
         assertTargetFieldInSchema(spec, spec.inputSchema)
       }
     }

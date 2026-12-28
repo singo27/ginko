@@ -65,6 +65,33 @@ function writeWarning(logger: LogSink | undefined, message: string, details?: Re
   console.error('[warn]', message, details ?? {})
 }
 
+const SAFE_DIAGNOSTIC_SETTING_KEYS = [
+  'preferences',
+  'closeBehavior',
+  'startedPackages',
+  'lastRunClean',
+  'mcp.httpPort',
+] as const
+
+function snapshotRedactedDiagnosticSettings(store: SqliteBrowserStore | null): Record<string, unknown> {
+  if (store === null) return {}
+  const out: Record<string, unknown> = {}
+  for (const key of SAFE_DIAGNOSTIC_SETTING_KEYS) {
+    try {
+      const value = store.getSetting(key)
+      if (value !== undefined) out[key] = value
+    } catch {
+      // 单项读取失败跳过
+    }
+  }
+  try {
+    out.sessionCount = store.listSessions().length
+  } catch {
+    // 忽略统计异常
+  }
+  return out
+}
+
 /**
  * 串行启动门：日志 → `browser.db` → 确认卡 / 下载对账 → 构造分区宿主（0 挂载）→ 墓碑清理。
  * 调用方必须已 `await app.whenReady()`。
@@ -75,9 +102,10 @@ export async function bootBedrock(options: BootBedrockOptions): Promise<BootBedr
   const logger = options.logger ?? new DiagnosticLogger({ dir: join(userDataDir, 'logs') })
   const onAudit = options.onAudit ?? defaultAudit
   const onWarning = options.onWarning ?? ((message, details) => writeWarning(logger, message, details))
+  let storeRef: SqliteBrowserStore | null = null
   const diagnostics = createDiagnosticService(logger, {
     ...(process.env.GINKO_GIT_SHA !== undefined ? { gitSha: process.env.GINKO_GIT_SHA } : {}),
-    settings: () => ({}),
+    settings: () => snapshotRedactedDiagnosticSettings(storeRef),
   })
 
   if (options.isolateDownloads === true) {
@@ -125,6 +153,7 @@ export async function bootBedrock(options: BootBedrockOptions): Promise<BootBedr
       )
     },
   })
+  storeRef = store
   logger.write(
     logRecord({
       level: 'info',

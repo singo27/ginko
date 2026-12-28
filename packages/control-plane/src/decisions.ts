@@ -1,28 +1,268 @@
 /**
- * 决定服务：内核 + TTL 定时器 + 呈现绑定 + 跨重启持久化对账 + 终态审计。
- *
- * 权威出处：`docs/design/01-browser/window-and-surface.md` §6、`docs/design/invariants.md` I19。
+ * 统一决定引擎（原 `apps/desktop/src/main/decision/{kernel,service}.ts` 迁入 `@ginko/control-plane`）：
+ * 状态机 + CAS + TTL + 跨重启 SQLite 持久化对账 + I19 终态审计闭合，与 `ConfirmationService` 同属唯一 SQLite 审批层。
  */
-import type { AuditLog, AuditTier, DecisionPort } from '@ginko/control-plane'
-import { getCurrentCause, newRootCause } from '../event/cause'
 import {
   GinkoError,
+  newId,
   type BrowserStore,
   type Clock,
   type DecisionAuditMeta,
   type DecisionListFilter,
   type PersistedDecisionRecord,
 } from '@ginko/browser-core'
-import type {
-  Cause,
-  DecisionInput,
-  DecisionKind,
-  DecisionRecord,
-  DecisionResolution,
-  DecisionView,
-  ResolutionSummary,
+import {
+  SURFACE_DECISION_TTL_MS,
+  type Cause,
+  type DecisionInput,
+  type DecisionKind,
+  type DecisionPresentation,
+  type DecisionRecord,
+  type DecisionResolution,
+  type DecisionState,
+  type DecisionView,
+  type ResolutionSummary,
 } from '@ginko/desktop-contracts'
-import { DECISION_TERMINAL_RECORD_LIMIT, DecisionKernel } from './kernel'
+import type { AuditLog, AuditTier } from './audit-log'
+import { getCurrentCause, newRootCause } from './cause'
+
+export type DecisionKernelOptions = {
+  clock: Clock
+  newId?: () => string
+  ttlMs?: number
+}
+
+const TERMINAL: ReadonlySet<DecisionState> = new Set(['resolved', 'cancelled', 'expired', 'superseded'])
+
+/** 终态记录有界上限；pending 永不淘汰。 */
+export const DECISION_TERMINAL_RECORD_LIMIT = 512
+
+export class DecisionKernel {
+  private readonly clock: Clock
+  private readonly nextId: () => string
+  private readonly ttlMs: number
+  private readonly records = new Map<string, DecisionRecord>()
+  private readonly terminal = new Map<string, DecisionState>()
+
+  constructor(options: DecisionKernelOptions) {
+    this.clock = options.clock
+    this.nextId = options.newId ?? (() => newId('dec'))
+    this.ttlMs = options.ttlMs ?? SURFACE_DECISION_TTL_MS
+  }
+
+  create(input: DecisionInput, cause: Cause): DecisionRecord {
+    if (input.actions.length === 0) {
+      throw new GinkoError('INVALID_INPUT', '决定必须至少有一个动作')
+    }
+    const now = this.clock.now()
+    const decisionId = this.nextId()
+    const kind: DecisionKind = input.kind ?? 'ui'
+    const defaultAction = input.actions.find((action) => action.isDefault === true)
+    const record: DecisionRecord = {
+      decisionId,
+      kind,
+      scope: input.scope ?? {},
+      state: 'pending',
+      title: input.title,
+      actions: input.actions,
+      cancelable: input.cancelable !== false,
+      presentation: null,
+      audit: {},
+      cause,
+      createdAt: now,
+      expiresAt: now + (input.timeoutMs ?? this.ttlMs),
+      ...(input.message !== undefined ? { message: input.message } : {}),
+      ...(input.detail !== undefined ? { detail: input.detail } : {}),
+      ...(defaultAction !== undefined ? { defaultActionId: defaultAction.id } : {}),
+      ...(input.actions.some((action) => action.requiresReason === true) ? { reasonRequired: true } : {}),
+    }
+    this.records.set(decisionId, record)
+    return record
+  }
+
+  get(decisionId: string): DecisionRecord | null {
+    return this.records.get(decisionId) ?? null
+  }
+
+  viewOf(decisionId: string): DecisionView | null {
+    const record = this.records.get(decisionId)
+    if (record === undefined) return null
+    return toView(record)
+  }
+
+  listPending(): DecisionRecord[] {
+    return [...this.records.values()].filter((record) => record.state === 'pending')
+  }
+
+  listPendingViews(): DecisionView[] {
+    return this.listPending().map(toView)
+  }
+
+  bindPresentation(decisionId: string, presentation: DecisionPresentation): void {
+    const record = this.requirePending(decisionId)
+    record.presentation = presentation
+  }
+
+  unbindPresentation(decisionId: string): void {
+    const record = this.records.get(decisionId)
+    if (record === undefined || record.state !== 'pending') return
+    record.presentation = null
+  }
+
+  resolve(decisionId: string, actionId: string, reason?: string): DecisionResolution {
+    this.assertNotTerminal(decisionId)
+    const record = this.requirePending(decisionId)
+    this.assertNotExpired(record)
+    const action = record.actions.find((item) => item.id === actionId)
+    if (action === undefined) throw new GinkoError('INVALID_INPUT', `未知动作：${actionId}`)
+    if (action.requiresReason === true && (reason === undefined || reason.trim() === '')) {
+      throw new GinkoError('INVALID_INPUT', '该动作必须填写理由')
+    }
+    return this.finish(record, 'resolved', actionId, reason)
+  }
+
+  cancel(decisionId: string, reason = 'cancelled'): DecisionResolution {
+    this.assertNotTerminal(decisionId)
+    const record = this.requirePending(decisionId)
+    if (!record.cancelable) {
+      throw new GinkoError('INVALID_INPUT', '该决定必须从动作按钮回答，不能关闭取消')
+    }
+    return this.finish(record, 'cancelled', null, reason)
+  }
+
+  expire(decisionId: string, reason = 'expired'): DecisionResolution | null {
+    const record = this.records.get(decisionId)
+    if (record === undefined || record.state !== 'pending') return null
+    return this.finish(record, 'expired', null, reason)
+  }
+
+  supersede(decisionId: string, reason = 'superseded'): DecisionResolution | null {
+    const record = this.records.get(decisionId)
+    if (record === undefined || record.state !== 'pending') return null
+    return this.finish(record, 'superseded', null, reason)
+  }
+
+  expireAll(reason: string): DecisionResolution[] {
+    const out: DecisionResolution[] = []
+    for (const record of [...this.records.values()]) {
+      if (record.state !== 'pending') continue
+      out.push(this.finish(record, 'expired', null, reason))
+    }
+    return out
+  }
+
+  traceIdOf(decisionId: string): string | null {
+    return this.records.get(decisionId)?.cause.traceId ?? null
+  }
+
+  attachAudit(decisionId: string, patch: { intentAuditId?: string; terminalAuditId?: string }): void {
+    const record = this.records.get(decisionId)
+    if (record === undefined) return
+    record.audit = { ...record.audit, ...patch }
+  }
+
+  hydrate(record: DecisionRecord): void {
+    const copy: DecisionRecord = {
+      ...record,
+      scope: { ...record.scope },
+      actions: record.actions.map((action) => ({ ...action })),
+      presentation: record.presentation === null ? null : { ...record.presentation },
+      audit: { ...record.audit },
+      cause: { ...record.cause },
+      ...(record.resolution !== undefined ? { resolution: { ...record.resolution } } : {}),
+    }
+    this.records.set(copy.decisionId, copy)
+    if (TERMINAL.has(copy.state)) {
+      this.terminal.set(copy.decisionId, copy.state)
+      if (this.terminal.size > DECISION_TERMINAL_RECORD_LIMIT) {
+        const oldest = this.terminal.keys().next().value
+        if (oldest !== undefined) this.terminal.delete(oldest)
+      }
+      this.evictTerminalRecords()
+    } else {
+      this.terminal.delete(copy.decisionId)
+    }
+  }
+
+  private requirePending(decisionId: string): DecisionRecord {
+    const record = this.records.get(decisionId)
+    if (record === undefined) throw new GinkoError('NOT_FOUND', `决定不存在：${decisionId}`)
+    if (record.state !== 'pending') this.throwTerminal(decisionId)
+    return record
+  }
+
+  private assertNotExpired(record: DecisionRecord): void {
+    if (record.expiresAt > this.clock.now()) return
+    this.finish(record, 'expired', null, 'expired')
+    throw new GinkoError('CONFIRMATION_EXPIRED', '该决定已过期')
+  }
+
+  private assertNotTerminal(decisionId: string): void {
+    const state = this.terminal.get(decisionId) ?? this.records.get(decisionId)?.state
+    if (state !== undefined && TERMINAL.has(state)) this.throwTerminal(decisionId, state)
+  }
+
+  private throwTerminal(decisionId: string, state?: DecisionState): never {
+    const actual = state ?? this.terminal.get(decisionId)
+    if (actual === 'expired') throw new GinkoError('CONFIRMATION_EXPIRED', '该决定已过期')
+    throw new GinkoError('CONFIRMATION_ALREADY_CONSUMED', '该决定已结束，不能重复消费')
+  }
+
+  private finish(
+    record: DecisionRecord,
+    state: Exclude<DecisionState, 'pending'>,
+    actionId: string | null,
+    reason?: string,
+  ): DecisionResolution {
+    const now = this.clock.now()
+    const resolution: DecisionResolution = {
+      decisionId: record.decisionId,
+      actionId,
+      at: now,
+      ...(reason !== undefined ? { reason } : {}),
+      ...(record.presentation?.windowId !== undefined ? { windowId: record.presentation.windowId } : {}),
+      ...(record.presentation?.surfaceId !== undefined ? { surfaceId: record.presentation.surfaceId } : {}),
+    }
+    record.state = state
+    record.resolvedAt = now
+    record.resolution = resolution
+    record.presentation = null
+    this.terminal.set(record.decisionId, state)
+    if (this.terminal.size > DECISION_TERMINAL_RECORD_LIMIT) {
+      const oldest = this.terminal.keys().next().value
+      if (oldest !== undefined) this.terminal.delete(oldest)
+    }
+    this.evictTerminalRecords()
+    return resolution
+  }
+
+  private evictTerminalRecords(): void {
+    const overflow =
+      [...this.records.values()].filter((record) => TERMINAL.has(record.state)).length - DECISION_TERMINAL_RECORD_LIMIT
+    if (overflow <= 0) return
+    let removed = 0
+    for (const [id, record] of this.records) {
+      if (!TERMINAL.has(record.state)) continue
+      this.records.delete(id)
+      removed += 1
+      if (removed >= overflow) break
+    }
+  }
+}
+
+function toView(record: DecisionRecord): DecisionView {
+  return {
+    decisionId: record.decisionId,
+    kind: record.kind,
+    title: record.title,
+    actions: record.actions,
+    expiresAt: record.expiresAt,
+    cancelable: record.cancelable,
+    state: record.state,
+    ...(record.message !== undefined ? { message: record.message } : {}),
+    ...(record.detail !== undefined ? { detail: record.detail } : {}),
+  }
+}
 
 export type DecisionServiceOptions = {
   clock: Clock
@@ -44,7 +284,11 @@ function stripPersistedMeta(record: PersistedDecisionRecord): DecisionRecord {
   return pure
 }
 
-export class DecisionService implements DecisionPort {
+export function isSecurityKind(kind: DecisionKind): boolean {
+  return kind === 'security' || kind === 'grant' || kind === 'gate'
+}
+
+export class DecisionService {
   private readonly kernel: DecisionKernel
   private readonly clock: Clock
   private store?: BrowserStore
@@ -72,13 +316,6 @@ export class DecisionService implements DecisionPort {
     }
   }
 
-  /**
-   * 绑定持久化 `BrowserStore` 并执行启动期跨重启恢复与 I19 终态对账：
-   * 1. 回填最近终态决定记录（重启后 `get`/`resolve` 返回精确 `CONFIRMATION_EXPIRED`/`CONFIRMATION_ALREADY_CONSUMED` 而非 `NOT_FOUND`）；
-   * 2. 已逾期的 `pending` 决定置 `expired` 并闭合审计链；
-   * 3. 绑定进程内内存 `continuation` 闭包、因上次非正常退出残留的孤儿 `pending` 决定按 `I19` 置 `expired`（`reason: 'restart_orphaned'`）并闭合审计链；
-   * 4. 未逾期且无内存闭包依赖的待决决定解绑旧窗口呈现（`presentation: null` 进入全局收件箱）并重挂剩余 TTL 定时器。
-   */
   attachStore(store: BrowserStore): DecisionBootReconcileResult {
     if (this.store === store) {
       return { rehydrated: 0, expiredOverdue: 0, expiredOrphaned: 0 }
@@ -182,7 +419,6 @@ export class DecisionService implements DecisionPort {
     return this.kernel.listPending()
   }
 
-  /** 查询持久化决定记录（含跨重启终态历史）。 */
   listHistory(filter?: DecisionListFilter): DecisionRecord[] {
     if (this.store !== undefined) {
       return this.store.listDecisions(filter).map(stripPersistedMeta)
@@ -224,7 +460,6 @@ export class DecisionService implements DecisionPort {
 
   unbindPresentation(decisionId: string): void {
     const record = this.kernel.get(decisionId)
-    // BR-DEC2：先捕获解绑前的呈现窗口 ID，避免 kernel.unbindPresentation 清空后再读恒为 undefined。
     const windowId = record?.presentation?.windowId ?? record?.scope.windowId ?? null
     this.kernel.unbindPresentation(decisionId)
     const after = this.kernel.get(decisionId)
@@ -237,6 +472,9 @@ export class DecisionService implements DecisionPort {
   }
 
   resolve(decisionId: string, actionId: string, reason?: string): DecisionResolution {
+    if (!decisionId.startsWith('dec_')) {
+      throw new GinkoError('INVALID_INPUT', 'ui_resolveDecision 只接受决定 id')
+    }
     this.ensureHydratedIfKnown(decisionId)
     this.expireIfDue(decisionId)
     const before = this.kernel.get(decisionId)
@@ -266,7 +504,6 @@ export class DecisionService implements DecisionPort {
     return resolution
   }
 
-  /** 按标签 / 会话作用域批量取代未决决定（如删会话、关标签或顶层导航时，window-and-surface.md §6）。 */
   supersedeByScope(filter: { tabId?: string; sessionId?: string }, reason = 'superseded'): DecisionResolution[] {
     if (filter.tabId === undefined && filter.sessionId === undefined) return []
     const out: DecisionResolution[] = []
@@ -324,9 +561,6 @@ export class DecisionService implements DecisionPort {
     }))
   }
 
-  /**
-   * 窗口关闭：安全类决定解绑呈现、保留 pending；纯 UI 决定取消。
-   */
   onWindowClosed(windowId: string): void {
     for (const record of this.kernel.listPending()) {
       if (record.presentation?.windowId !== windowId && record.scope.windowId !== windowId) continue
@@ -339,17 +573,14 @@ export class DecisionService implements DecisionPort {
       try {
         this.cancel(record.decisionId, 'window_closed')
       } catch {
-        // BR-DEC2：不可取消的 UI 决定也必须解绑已关闭窗口的呈现。
         this.kernel.unbindPresentation(record.decisionId)
         const after = this.kernel.get(record.decisionId)
         if (after !== null) this.persistRecord(after)
       }
     }
-    // 窗口已销毁，通知全部存活窗口（null）刷新收件箱/决定状态。
     this.onChanged?.(null)
   }
 
-  /** overlay 崩溃：drop 浮层的 UI 决定转无呈现 pending，安全决定保留。 */
   onOverlayCrashed(windowId: string, dropDecisionIds: string[]): void {
     for (const decisionId of dropDecisionIds) {
       const record = this.kernel.get(decisionId)
@@ -440,7 +671,7 @@ export class DecisionService implements DecisionPort {
       try {
         void Promise.resolve(continuation(resolution)).catch(() => {})
       } catch {
-        // BR-DEC2：隔离 continuation 同步抛错，避免中断 emitTerminal / expireAll 循环。
+        // 隔离 continuation 同步抛错
       }
     }
     this.onChanged?.(resolution.windowId ?? finalRecord?.scope.windowId ?? null)
@@ -505,8 +736,4 @@ export class DecisionService implements DecisionPort {
     if (timer !== undefined) clearTimeout(timer)
     this.timers.delete(decisionId)
   }
-}
-
-export function isSecurityKind(kind: DecisionKind): boolean {
-  return kind === 'security' || kind === 'grant' || kind === 'gate'
 }

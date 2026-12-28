@@ -45,6 +45,7 @@ import type { SessionHostService, ViewBinding, WindowManagerService, WindowState
 
 export type { ShellEntry, ViewBinding, WindowState }
 export type { CreateWindowOptions, SessionHostService, WindowManagerService } from './types-host'
+export type { BeforeRequestDetails } from '../../adapters/partition'
 
 export type ProxySource = 'session' | 'software' | 'system'
 

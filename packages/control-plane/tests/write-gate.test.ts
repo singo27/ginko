@@ -6,14 +6,18 @@ import { GinkoError } from '@ginko/browser-core'
 import { describe, expect, it } from 'vitest'
 import {
   assertWriteWatchSatisfied,
-  createGateTicket,
   EntityWriteLockRegistry,
   isReadMethod,
+  isWebSocketUpgrade,
   matchGateOriginPattern,
+  matchWriteGatePathPattern,
   matchWriteGateRule,
+  matchWriteGateWebSocketRule,
   normalizeRequest,
   WATCH_REQUIRED_REASON,
   WRITE_LOCK_HELD_REASON,
+  WriteGatePassRegistry,
+  writeGateRulesFromEndpoints,
   type WriteGateRule,
 } from '../src/write-gate'
 
@@ -135,28 +139,105 @@ describe('写端点闸门：请求规范化与规则匹配', () => {
     expect(matchWriteGateRule([RULE], otherOrigin!)).toBeNull()
   })
 
-  it('票据绑定精确 requestId 与请求指纹', () => {
-    const normalized = normalizeRequest({
+  it('支持 pathPatterns 精确/模板/通配匹配、endpoints.yaml 规则派生、WebSocket 策略与一次性 WriteGatePass', () => {
+    expect(matchWriteGatePathPattern('/api/v1/goods/{id}/price', '/api/v1/goods/12345/price/')).toBe(true)
+    expect(matchWriteGatePathPattern('/api/v1/goods/{id}/price', '/api/v1/goods/12345/stock')).toBe(false)
+    expect(matchWriteGatePathPattern('/api/write/*', '/api/write/order')).toBe(true)
+    expect(matchWriteGatePathPattern('/api/write/*', '/api/write/order/1')).toBe(false)
+    expect(matchWriteGatePathPattern('/api/write/**', '/api/write/order/1')).toBe(true)
+
+    const derived = writeGateRulesFromEndpoints('demo', [
+      {
+        id: 'goods.read',
+        method: 'GET',
+        origin: 'https://portal.example.com',
+        pathTemplate: '/api/v1/goods/{id}',
+        effect: 'read',
+      },
+      {
+        id: 'goods.price',
+        method: 'POST',
+        origin: 'https://portal.example.com',
+        pathTemplate: '/api/v1/goods/{id}/price',
+        effect: 'write',
+        gate: { capability: 'endpoint:demo.goods.price', requiresWatch: true },
+      },
+    ])
+    expect(derived).toHaveLength(1)
+    expect(derived[0]).toMatchObject({
+      capability: 'endpoint:demo.goods.price',
+      endpointId: 'goods.price',
+      packageId: 'demo',
+      methods: ['POST'],
+      originPatterns: ['https://portal.example.com'],
+      pathPatterns: ['/api/v1/goods/{id}/price'],
+      requiresWatch: true,
+    })
+
+    const matchedReq = normalizeRequest({
       requestId: 'r1',
       method: 'POST',
-      url: 'http://127.0.0.1:8080/api/write',
+      url: 'https://portal.example.com/api/v1/goods/sku_9/price',
       resourceType: 'fetch',
-      postData: 'a=1',
     })!
-    const ticket = createGateTicket({
+    const otherPathReq = normalizeRequest({
+      requestId: 'r2',
+      method: 'POST',
+      url: 'https://portal.example.com/api/v1/goods/sku_9/notes',
+      resourceType: 'fetch',
+    })!
+    expect(matchWriteGateRule(derived, matchedReq)?.endpointId).toBe('goods.price')
+    expect(matchWriteGateRule(derived, otherPathReq)).toBeNull()
+
+    // WebSocket 策略匹配
+    expect(isWebSocketUpgrade({ url: 'wss://portal.example.com/ws/bid', resourceType: 'other' })).toBe(true)
+    expect(isWebSocketUpgrade({ url: 'https://portal.example.com/api', resourceType: 'webSocket' })).toBe(true)
+    const wsRule: WriteGateRule = {
+      capability: 'endpoint:demo.ws',
+      endpointId: 'ws',
+      methods: ['POST'],
+      originPatterns: ['https://portal.example.com'],
+      pathPatterns: ['/ws/**'],
+      wsPolicy: 'deny',
+    }
+    expect(matchWriteGateWebSocketRule([wsRule], 'wss://portal.example.com/ws/bid')).toEqual(wsRule)
+    expect(matchWriteGateWebSocketRule([wsRule], 'wss://other.example.com/ws/bid')).toBeNull()
+
+    // WriteGatePassRegistry 一次性消费与 TTL / revoke
+    const passes = new WriteGatePassRegistry()
+    const pass = passes.issue({
       confirmationId: 'conf_1',
-      requestId: 'r1',
-      rule: RULE,
-      normalized,
-      now: 1_000,
-      ttlMs: 60_000,
+      sessionId: 'ses_1',
+      tabId: 'tab_1',
+      capability: 'endpoint:fixture.write',
+      method: 'POST',
+      origin: 'http://127.0.0.1:8080',
+      path: '/api/write',
+      bodyHash: 'hash_1',
+      expiresAt: 61_000,
     })
-    expect(ticket.requestId).toBe('r1')
-    expect(ticket.confirmationId).toBe('conf_1')
-    expect(ticket.endpointId).toBe('fixture.write')
-    expect(ticket.bodyHash).toBe(normalized.bodyHash)
-    expect(ticket.expiresAt).toBe(61_000)
-    expect(ticket.ticketId.startsWith('ticket_')).toBe(true)
+    expect(pass.passId.startsWith('wgpass_')).toBe(true)
+    expect(
+      passes.consume({
+        sessionId: 'ses_1',
+        capability: 'endpoint:fixture.write',
+        method: 'POST',
+        origin: 'http://127.0.0.1:8080',
+        path: '/api/write/',
+        now: 2_000,
+      })?.passId,
+    ).toBe(pass.passId)
+    // 第二次消费必失败（一次性）
+    expect(
+      passes.consume({
+        sessionId: 'ses_1',
+        capability: 'endpoint:fixture.write',
+        method: 'POST',
+        origin: 'http://127.0.0.1:8080',
+        path: '/api/write',
+        now: 2_001,
+      }),
+    ).toBeNull()
   })
 
   it('S12 assertWriteWatchSatisfied 未观看时抛 PRESENCE_REQUIRED(WATCH_REQUIRED)', () => {

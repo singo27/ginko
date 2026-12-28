@@ -19,10 +19,9 @@ import {
   type WindowContentMode,
   type WindowRecord,
 } from '@ginko/desktop-contracts'
-import { ResolutionCenter, type AuditLog, type AuditTier, type ConfirmationService } from '@ginko/control-plane'
+import { DecisionService, type AuditLog, type AuditTier, type ConfirmationService } from '@ginko/control-plane'
 import type { BaseWindow, WebContents } from 'electron'
 import type { EventHub } from '../event/hub'
-import { DecisionService } from '../decision/service'
 import { NoticeCenter } from '../notice-center'
 import { SurfaceManager } from '../surface-model'
 import { setBaseFocus } from '../window-focus'
@@ -61,7 +60,6 @@ export class WindowManager implements WindowManagerService {
   readonly surfaces: SurfaceManager
   readonly notices: NoticeCenter
   readonly decisions: DecisionService
-  readonly resolution: ResolutionCenter | null
   effectiveTheme: EffectiveTheme = 'light'
   trayAvailable = false
   /** 有序提供者栈：支持任意乱序 dispose，绝不复活已卸载提供者（BR-SH6）。 */
@@ -101,7 +99,6 @@ export class WindowManager implements WindowManagerService {
         this.closeDecisionSurface(resolution.decisionId)
       },
     })
-    this.resolution = new ResolutionCenter({ confirmations: deps.confirmations, decisions: this.decisions })
     // BR-WM4：任意浮层关闭 / 替换 / 互不相交清退时，自动释放或取消所绑定的 DecisionRecord。
     const disposeSurfaceClose = this.surfaces.onDidClose((surface, reason) => {
       if (surface.decisionId === undefined) return

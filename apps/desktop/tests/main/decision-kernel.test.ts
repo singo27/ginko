@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { GinkoError, ManualClock } from '@ginko/browser-core'
-import { DECISION_TERMINAL_RECORD_LIMIT, DecisionKernel } from '../../src/main/decision/kernel'
+import { DECISION_TERMINAL_RECORD_LIMIT, DecisionKernel } from '@ginko/control-plane'
 
 const cause = { traceId: 'call_root', callId: 'call_root' }
 

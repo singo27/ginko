@@ -8,7 +8,14 @@
  */
 export { Context, FiberState, HostContainer, HostScope } from './container'
 export type { Disposer, Fiber, Plugin, PluginFunction, PluginObject, ServiceName } from './container'
-export type { EffectiveProxy, McpServerService, TestHarnessService, WindowState, WriteGateCardResolver } from './types'
+export type {
+  BeforeRequestDetails,
+  EffectiveProxy,
+  McpServerService,
+  TestHarnessService,
+  WindowState,
+  WriteGateCardResolver,
+} from './types'
 export {
   DEFAULT_PREFERENCES,
   HOME_URL_MAX_CHARS,

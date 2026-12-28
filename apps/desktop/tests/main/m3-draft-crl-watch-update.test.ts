@@ -46,7 +46,7 @@ import {
 } from '../../src/main/plugins/packages/companion-host'
 import type { StoreFetchFn } from '../../src/main/plugins/packages/store'
 import { canonicalReleaseMetaPayload } from '../../src/main/plugins/packages/trust-roots'
-import { createWriteGateResolver, type GatePending } from '../../src/main/plugins/write-gate/resolver'
+import { createWriteGateController, type GatePending } from '../../src/main/plugins/write-gate/resolver'
 
 vi.mock('electron', () => ({
   app: { getPath: () => '/tmp', getVersion: () => '0.3.0', setName: () => {} },
@@ -984,11 +984,12 @@ describe('4. S12 观看态写闸门（WATCH_REQUIRED）与会话/业务实体互
       },
     } as unknown as Context
 
-    const resolver = createWriteGateResolver(ctx, pending)
+    const controller = createWriteGateController(ctx, pending)
+    const resolver = controller.resolver
 
-    // 1) tab_primary 命中需观看写端点 → 挂起请求、占住实体写锁并记录 write_gate_watch_required
+    // 1) tab_primary 命中需观看写端点 → 快速取消并生成确认卡、记录 write_gate_watch_required（等待人审批期间不占实体写锁）
     const disp1 = await resolver.handleGatedRequest('tab_primary', {
-      requestId: 'req_1',
+      requestId: 'wr_101',
       method: 'POST',
       url: 'https://portal.example.com/api/price',
       resourceType: 'fetch',
@@ -1000,34 +1001,43 @@ describe('4. S12 观看态写闸门（WATCH_REQUIRED）与会话/业务实体互
     )
     const [confirmationId] = [...pending.keys()]
     expect(confirmationId).toBeDefined()
+    expect(sharedLocks.isLocked({ entityRef: 'shop:alpha-1' }, clock.now())).toBe(false)
 
-    // 2) 关联同一 shop:alpha-1 的 tab_sub 并发写请求立即被互斥写锁拒绝（failPausedRequest + write_gate_busy_rejected）
+    // 2) 窗口尚未观看/镜像 tab_primary 时点「仅这次」批准：抛 PRESENCE_REQUIRED 且确认卡回滚保持 pending
+    await expect(approveConfirmation(ctx, confirmationId!, 'once')).rejects.toMatchObject({
+      code: 'PRESENCE_REQUIRED',
+      details: { reason: WATCH_REQUIRED_REASON },
+    })
+    expect(confirmations.get(confirmationId!)?.status).toBe('pending')
+
+    // 3) 开启后台实时镜像观看 tab_primary 后再次批准：发放一次性 pass，重试放行并在真实请求在途期持有实体写锁
+    mirroredTab = 'tab_primary'
+    await expect(approveConfirmation(ctx, confirmationId!, 'once')).resolves.toEqual({ ok: true })
+    const dispRetry = await resolver.handleGatedRequest('tab_primary', {
+      requestId: 'wr_102',
+      method: 'POST',
+      url: 'https://portal.example.com/api/price',
+      resourceType: 'fetch',
+      postData: '{"price":99}',
+    })
+    expect(dispRetry).toBe('continue')
+    expect(sharedLocks.isLocked({ entityRef: 'shop:alpha-1' }, clock.now())).toBe(true)
+
+    // 4) 请求在途期间，关联同一 shop:alpha-1 的 tab_sub 并发写请求立即被互斥写锁拒绝（write_gate_busy_rejected）
     const disp2 = await resolver.handleGatedRequest('tab_sub', {
-      requestId: 'req_2',
+      requestId: 'wr_103',
       method: 'POST',
       url: 'https://portal.example.com/api/price',
       resourceType: 'fetch',
       postData: '{"price":88}',
     })
     expect(disp2).toBe('hold')
-    expect(failedRequests).toContain('req_2')
     expect(audits.some((a) => a['type'] === 'write_gate_busy_rejected' && a['reason'] === WRITE_LOCK_HELD_REASON)).toBe(
       true,
     )
 
-    // 3) 窗口尚未观看/镜像 tab_primary 时点「仅这次」批准：抛 PRESENCE_REQUIRED 且确认卡回滚保持 pending、写锁仍持有
-    await expect(approveConfirmation(ctx, confirmationId!, 'once')).rejects.toMatchObject({
-      code: 'PRESENCE_REQUIRED',
-      details: { reason: WATCH_REQUIRED_REASON },
-    })
-    expect(confirmations.get(confirmationId!)?.status).toBe('pending')
-    expect(continuedRequests).toEqual([])
-    expect(sharedLocks.isLocked({ entityRef: 'shop:alpha-1' }, clock.now())).toBe(true)
-
-    // 4) 开启后台实时镜像观看 tab_primary 后再次批准：放行精确 req_1 并释放实体写锁
-    mirroredTab = 'tab_primary'
-    await expect(approveConfirmation(ctx, confirmationId!, 'once')).resolves.toEqual({ ok: true })
-    expect(continuedRequests).toEqual(['req_1'])
+    // 5) onCompleted / onErrorOccurred 结算后立即释放实体写锁
+    controller.handleRequestSettled({ id: 102 })
     expect(sharedLocks.isLocked({ entityRef: 'shop:alpha-1' }, clock.now())).toBe(false)
   })
 })

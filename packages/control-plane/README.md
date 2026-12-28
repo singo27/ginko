@@ -20,7 +20,7 @@
 | `src/confirmations.ts` & `src/resolution-center.ts` | `ConfirmationService`（6 字段单次 CAS 确认卡）与收件箱决议中心 |
 | `src/audit-log.ts` & `src/audit-fields.ts` | 只追加 JSONL 哈希链两阶段审计（`intent` / `result`）与脱敏字段裁剪 |
 | `src/write-gate.ts` | 写端点闸门规则匹配与高风险请求挂起判定 |
-| `src/pairing.ts` & `src/fast-sha256.ts` | `PairingService`（`ginko_pat_*` 令牌签发、sha256 校验与伴生凭据识别） |
+| `src/pairing.ts` | `PairingService`（`ginko_pat_*` 令牌签发、标准 `node:crypto` sha256/`timingSafeEqual` 校验与伴生凭据识别） |
 | `src/json-schema.ts` & `src/cause.ts` | 运行时 JSON Schema 校验与因果链路追踪 |
 
 > 逐文件顶部摘要与 50 工具归属见 [docs/code-map.md](../../docs/code-map.md) §3 与 §6.4；设计契约见 [control-plane.md](../../docs/design/02-control/control-plane.md) 与 [mcp-protocol.md](../../docs/design/02-control/mcp-protocol.md)。

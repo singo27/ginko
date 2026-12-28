@@ -70,6 +70,45 @@ export const ADMIN_GRANT_PRESET_CAPABILITIES: Readonly<Record<'readonly' | 'oper
     ],
   })
 
+/** 单站点范围（`scopeKind: 'site'`）专用预设：剔除整会话无过滤个人元数据（书签/历史/下载），仅保留页面与标签能力。 */
+export const ADMIN_SITE_GRANT_PRESET_CAPABILITIES: Readonly<Record<'readonly' | 'operate', readonly string[]>> =
+  Object.freeze({
+    readonly: [
+      'session_list',
+      'session_status',
+      'tab_list',
+      'tab_requestLend',
+      'page_snapshot',
+      'page_read',
+      'page_console',
+      'page_network',
+      'page_screenshot',
+      'page_findInPage',
+      'page_wait',
+    ],
+    operate: [
+      'session_list',
+      'session_status',
+      'tab_list',
+      'tab_requestLend',
+      'page_snapshot',
+      'page_read',
+      'page_console',
+      'page_network',
+      'page_screenshot',
+      'page_findInPage',
+      'page_wait',
+      'tab_open',
+      'tab_close',
+      'tab_activate',
+      'page_navigate',
+      'page_back',
+      'page_forward',
+      'page_reload',
+      'page_act',
+    ],
+  })
+
 export type CreateAdminPresetGrantInput = {
   clientId: string
   scopeKind: 'site' | 'session' | 'all_sessions'
@@ -79,6 +118,7 @@ export type CreateAdminPresetGrantInput = {
   allowSubdomains?: boolean
   excludeSessions?: readonly string[]
   entities?: readonly string[]
+  constraints?: GrantConstraints
   ttl: 'today' | '30d' | 'forever'
 }
 
@@ -463,7 +503,8 @@ export class GrantService {
    * 仅 `source: 'manual'` 允许 `allSessions: true`；不含 `page_evaluate` / 系统写 / 资金写闸门。
    */
   createAdminPreset(input: CreateAdminPresetGrantInput): Grant {
-    const capabilities = ADMIN_GRANT_PRESET_CAPABILITIES[input.depth]
+    const table = input.scopeKind === 'site' ? ADMIN_SITE_GRANT_PRESET_CAPABILITIES : ADMIN_GRANT_PRESET_CAPABILITIES
+    const capabilities = table[input.depth]
     if (capabilities === undefined) {
       throw new GinkoError('INVALID_INPUT', `未知权限深度：${String(input.depth)}`)
     }
@@ -539,6 +580,7 @@ export class GrantService {
       clientId: input.clientId,
       scope,
       capabilities: grantedCapabilities,
+      ...(input.constraints !== undefined ? { constraints: input.constraints } : {}),
       expiresAt,
       source: 'manual',
     })
@@ -696,6 +738,7 @@ export class GrantService {
     clientId: string
     scope: GrantScope
     capabilities: string[]
+    constraints?: GrantConstraints
     expiresAt: number | null
     source: Grant['source']
   }): Grant {
@@ -705,7 +748,7 @@ export class GrantService {
       clientId: input.clientId,
       scope: input.scope,
       capabilities: input.capabilities,
-      constraints: {},
+      constraints: input.constraints ?? {},
       presence: 'none',
       expiresAt: input.expiresAt,
       source: input.source,

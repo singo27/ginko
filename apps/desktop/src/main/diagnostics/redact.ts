@@ -10,6 +10,13 @@ import type { LogErrorSummary, LogRecord } from '@ginko/desktop-contracts'
 const SENSITIVE_KEY_PATTERN = /(cookie|authorization|password|passwd|secret|token|credential|api[-_]?key|ginko_pat)/i
 const SENSITIVE_VALUE_PREFIX = /^(bearer\s+|basic\s+|ginko_pat_|sk-|ghp_|xox[baprs]-)/i
 const URL_PATTERN = /https?:\/\/[^\s"'<>]+/g
+const URL_USERINFO_PATTERN = /(\bhttps?:\/\/)[^/\s@]+@/gi
+const INLINE_AUTH_HEADER_PATTERN = /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{6,}/gi
+const INLINE_GINKO_PAT_PATTERN = /\bginko_pat_[A-Za-z0-9_-]{6,}/gi
+const INLINE_PROVIDER_TOKEN_PATTERN = /\b(?:sk|pk|ghp|gho|github_pat|xox[baprs])[-_][A-Za-z0-9_-]{8,}/g
+const INLINE_JWT_PATTERN = /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{6,}\b/g
+const INLINE_KV_SECRET_PATTERN =
+  /(["']?)([A-Za-z0-9_-]{0,24}(?:password|passwd|pwd|secret|token|api[-_]?key|apikey|credential|authorization|cookie|private[_-]?key)[A-Za-z0-9_-]{0,24})\1(\s*[:=]\s*)(?:"[^"\r\n]{1,512}"|'[^'\r\n]{1,512}'|[^\s"',;}\])]{2,512})/gi
 const UUID_PATTERN = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi
 const LONG_HEX_PATTERN = /\b[0-9a-f]{32,}\b/gi
 const LONG_DIGITS_PATTERN = /\b\d{6,}\b/g
@@ -34,9 +41,18 @@ function maskUrl(raw: string): string {
   }
 }
 
-/** 文本级脱敏（不做键名判断）；`maskUrls=false` 时用于已剥离 query 的兜底。 */
+/** 文本级脱敏（不做键名判断）；覆盖行中凭据/令牌/URL 账密与长标识符。 */
 export function maskSensitiveText(input: string, maskUrls = true): string {
-  let output = maskUrls ? input.replace(URL_PATTERN, (raw) => maskUrl(raw)) : input
+  let output = input
+    .replace(URL_USERINFO_PATTERN, '$1[REDACTED]@')
+    .replace(INLINE_AUTH_HEADER_PATTERN, `$1 ${REDACTED}`)
+    .replace(INLINE_GINKO_PAT_PATTERN, REDACTED)
+    .replace(INLINE_PROVIDER_TOKEN_PATTERN, REDACTED)
+    .replace(INLINE_JWT_PATTERN, REDACTED)
+    .replace(INLINE_KV_SECRET_PATTERN, `$1$2$1$3${REDACTED}`)
+  if (maskUrls) {
+    output = output.replace(URL_PATTERN, (raw) => maskUrl(raw))
+  }
   output = output.replace(UUID_PATTERN, MASK).replace(LONG_HEX_PATTERN, MASK).replace(LONG_DIGITS_PATTERN, MASK)
   return output
 }

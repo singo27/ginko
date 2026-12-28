@@ -66,7 +66,7 @@
             </button>
           </div>
           <button
-            v-if="row.view.canReveal"
+            v-if="row.view.canReveal && row.savePath"
             data-testid="download-copy-path"
             class="text-2xs text-text-muted hover:text-text-primary"
             :title="row.savePath"

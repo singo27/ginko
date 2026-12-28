@@ -216,6 +216,53 @@ export function isControlledWebContentsOf(host: SessionHostService, webContentsI
   return false
 }
 
+/**
+ * 识别 `session.webRequest.onBeforeRequest` 的请求是否归属受控标签、借出标签或受控会话内的 Worker / Service Worker。
+ * - 若有合法 `webContentsId > 0`：精确匹配对应标签；未借出人标签返回 `null`；
+ * - 若无 `webContentsId`（或 `< 0`，即 Worker / SharedWorker / Service Worker）：只要该会话内存在任一受控或活跃借出标签即按受控拦截。
+ */
+export function findControlledRequestOwnerOf(
+  host: SessionHostService,
+  sessionId: string,
+  webContentsId?: number,
+): { tabId: string; clientId: string; isWorker: boolean } | null {
+  const runtime = host.sessionRuntime.get(sessionId)
+  const runtimes = runtime !== null ? [runtime] : [...host.sessionRuntime.allRuntimes()]
+
+  const controlledClientForEntry = (entry: { tabId: string; owner: 'human' | { clientId: string } }): string | null => {
+    if (entry.owner !== 'human') return entry.owner.clientId
+    if (!host.tabs.has(entry.tabId)) return null
+    const lend = host.tabs.get(entry.tabId).lend
+    if (lend !== undefined && (lend.status === 'active' || lend.status === 'reclaiming')) {
+      return lend.clientId
+    }
+    return null
+  }
+
+  if (typeof webContentsId === 'number' && webContentsId > 0) {
+    for (const rt of runtimes) {
+      for (const entry of rt.entries.values()) {
+        const target = entry.view?.webContents ?? entry.osrWindow?.webContents
+        if (target === undefined || target.id !== webContentsId) continue
+        const clientId = controlledClientForEntry(entry)
+        return clientId !== null ? { tabId: entry.tabId, clientId, isWorker: false } : null
+      }
+    }
+    return null
+  }
+
+  // Worker / Service Worker（无绑定 webContentsId）：按会话内活跃受控标签兜底归属
+  if (runtime !== null) {
+    for (const entry of runtime.entries.values()) {
+      const clientId = controlledClientForEntry(entry)
+      if (clientId !== null) {
+        return { tabId: entry.tabId, clientId, isWorker: true }
+      }
+    }
+  }
+  return null
+}
+
 export function findTabOf(host: SessionHostService, ctx: Context, tabId: string): FoundHostTab | null {
   const found = host.sessionRuntime.findTab(tabId)
   if (found === null) return null

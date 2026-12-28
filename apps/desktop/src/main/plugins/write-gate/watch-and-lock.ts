@@ -1,5 +1,5 @@
 /**
- * S12 写端点闸门在场观看（watch-mode）检测与会话/业务实体互斥在途写锁辅助。
+ * S12 写端点闸门在场观看（watch-mode）检测、会话/业务实体互斥写锁与确认卡生命周期清理辅助。
  *
  * 零横向插件 import：直接经 `ctx.windowManager` 与 `ctx.core.store.getSetting('pkg.entityBindings')`
  * 读取可见窗口激活态/镜像态及实体会话关联表。
@@ -12,12 +12,18 @@ import {
   EntityWriteLockRegistry,
   getCurrentCause,
   type EntityWriteLockHandle,
+  type WriteGatePassRegistry,
 } from '@ginko/control-plane'
 
 export type GatePendingEntry = {
   tabId: string
+  sessionId: string
   requestId: string
-  writeLock?: EntityWriteLockHandle
+  capability: string
+  method: string
+  origin: string
+  path: string
+  bodyHash: string
 }
 
 export type GatePending = Map<string, GatePendingEntry>
@@ -103,10 +109,11 @@ export function assertGateApprovalWatched(
   assertWriteWatchSatisfied(isTabOrSessionActivelyWatched(ctx, sessionId, tabId), { sessionId, tabId })
 }
 
-export function sweepGateCardsImpl(ctx: Context, gatePending: GatePending): void {
+export function sweepGateCardsImpl(ctx: Context, gatePending: GatePending, passRegistry: WriteGatePassRegistry): void {
   const now = ctx.core.clock.now()
+  passRegistry.sweep(now)
   const expired: Array<{ record: ConfirmationRecord; traceId?: string }> = []
-  for (const [confirmationId, pending] of [...gatePending.entries()]) {
+  for (const [confirmationId] of [...gatePending.entries()]) {
     const record = ctx.core.confirmations.get(confirmationId)
     const stale =
       record === null || record.status === 'expired' || record.status === 'rejected' || record.status === 'superseded'
@@ -116,8 +123,6 @@ export function sweepGateCardsImpl(ctx: Context, gatePending: GatePending): void
       const traceId = ctx.core.confirmations.traceIdOf(confirmationId)
       expired.push(traceId !== undefined ? { record, traceId } : { record })
     }
-    pending.writeLock?.release()
-    void ctx.sessionHost.tabGuard.cdp(pending.tabId)?.failPausedRequest(pending.requestId)
     gatePending.delete(confirmationId)
   }
   ctx.core.confirmations.expireStale(now)
@@ -132,11 +137,15 @@ export function sweepGateCardsImpl(ctx: Context, gatePending: GatePending): void
   }
 }
 
-export function supersedeGateCardsForTabImpl(ctx: Context, gatePending: GatePending, tabId: string): void {
+export function supersedeGateCardsForTabImpl(
+  ctx: Context,
+  gatePending: GatePending,
+  passRegistry: WriteGatePassRegistry,
+  tabId: string,
+): void {
+  passRegistry.revokeForTab(tabId)
   for (const [confirmationId, pending] of [...gatePending.entries()]) {
     if (pending.tabId !== tabId) continue
-    pending.writeLock?.release()
-    void ctx.sessionHost.tabGuard.cdp(tabId)?.failPausedRequest(pending.requestId)
     gatePending.delete(confirmationId)
     const record = ctx.core.confirmations.get(confirmationId)
     const traceId = ctx.core.confirmations.traceIdOf(confirmationId)

@@ -111,7 +111,6 @@ function createGuard(clock: ManualClock, onSleep?: (ms: number) => void): Contro
     onDetach: () => {},
     onAudit: () => {},
     onFileChooser: () => {},
-    onGatedRequest: async () => 'continue',
     pollIntervalMs: 50,
     sleep: async (ms) => {
       clock.advance(ms)

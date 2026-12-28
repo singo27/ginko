@@ -1,34 +1,37 @@
 /**
- * 只追加审计时间线（两阶段 + 哈希链 + 月度文件）。
+ * 只追加审计时间线（两阶段 + 哈希链 + 串行异步持久化 + 断电 EOF 截断隔离 + 媒体轮转）。
  *
  * 权威出处：`docs/design/02-control/control-plane.md` §7、`docs/design/invariants.md` I19、
  * `docs/design/02-control/security.md` S7。
  *
  * 铁律：
- * - **只追加**：全系统（含 `human`）没有单条修改 / 删除 API；
- * - **两阶段**：非 `read` 动作先写 `audit.intent` 并 fsync，落盘失败则拒绝执行；
- *   执行后写 `audit.result`；result 落盘失败置 `result_unknown` 并停止自动重试（由调用方保证）；
- * - **哈希链**：每行 `prevHash` + `hash = sha256(canonicalJson(除 hash 外的整行))`，
- *   任何一行被改动都会导致其后链断裂；`auditSeq` 安装级单调递增，跨月不重置；
- * - **敏感数据零落盘**：本模块只写调用方给的脱敏参数（`paramsRedacted`），
- *   绝不接受明文密码 / OTP / 支付信息（由注册表 `sensitiveParams` 在生卡前脱敏）。
+ * - 使用标准 `node:crypto` SHA-256（彻底移除手写查表）；
+ * - 异步 `appendIntentAsync` 经单一串行队列落盘，写入/fdatasync 异常时回滚磁盘截断并保持链头不分叉；
+ * - 断电导致的 EOF 截断尾行自动隔离至 `quarantine-*.corrupt` 并向链尾追加显式恢复标记行；
+ * - `rotate()` 按保留天数清理 `audit/media` 过期媒体（`mediaPurged`）。
  */
-import { fastSha256Hex } from './fast-sha256'
+import { createHash } from 'node:crypto'
 import {
   closeSync,
+  createReadStream,
   existsSync,
   fdatasync,
   fstatSync,
+  ftruncateSync,
   fsyncSync,
+  lstatSync,
   mkdirSync,
   openSync,
   readFileSync,
   readSync,
   readdirSync,
+  truncateSync,
+  unlinkSync,
+  writeFileSync,
   writeSync,
 } from 'node:fs'
 import { join } from 'node:path'
-import { Worker } from 'node:worker_threads'
+import { createInterface } from 'node:readline'
 import { GinkoError, newId } from '@ginko/browser-core'
 import type { Clock } from '@ginko/browser-core'
 
@@ -59,11 +62,8 @@ export type AuditLine = {
   authBasis: string
   resultCode: string | null
   resultState: string
-  /** 跨确认卡 / 决定轮次延续的根因果 ID（旧 JSONL 可缺省）。 */
   traceId?: string | null
-  /** 单次网关调用帧 ID（旧 JSONL 可缺省）。 */
   callId?: string | null
-  /** 越界出卡 / 人侧决定关联 ID（旧 JSONL 可缺省）。 */
   decisionId?: string | null
   [extra: string]: unknown
 }
@@ -85,7 +85,6 @@ export type AuditRecordInput = {
 
 export type AuditResultInput = {
   originAuditId: string
-  /** 可选透传：便于审计查询按能力 / 客户端过滤（真正权威仍是 originAuditId 指向的 intent）。 */
   clientId?: string
   capability?: string
   tier?: AuditTier
@@ -99,19 +98,11 @@ export type AuditResultInput = {
   extra?: Record<string, unknown>
 }
 
-/** 文件写入最小面（测试可注入失败 / 篡改场景）。 */
 export type AuditWriter = {
   ensureDir(path: string): void
-  /** 追加一行（含换行）；`options?.sync !== false` 时必须执行 fsync（intent 阶段语义）。 */
   appendLine(filePath: string, line: string, options?: { sync?: boolean }): void
-  /**
-   * 可选 Group Commit 批量落盘（见 `docs/design/02-control/control-plane.md` §7）：
-   * 同 tick 多条 intent 先同步顺序写入内核页缓存，再由单次异步 `fdatasync` 刷盘；
-   * 落盘失败必须拒绝 Promise，严守 `I19`。
-   */
   appendLinesDurably?(filePath: string, lines: readonly string[]): Promise<void>
   readFile(filePath: string): string
-  /** 可选尾部反向读取：仅读取末尾最多 `maxLines` 条非空行，避免全量扫盘。 */
   readTailLines?(filePath: string, maxLines: number): string[]
   readdir(dir: string): string[]
   exists(filePath: string): boolean
@@ -122,6 +113,12 @@ const GENESIS_HASH = '0'.repeat(64)
 const TAIL_READ_CHUNK_BYTES = 64 * 1024
 const RECENT_RING_CAPACITY = 2_000
 const ASYNC_FSYNC_COALESCE_MS = 120
+const DEFAULT_MEDIA_RETENTION_DAYS = 30
+const DAY_MS = 24 * 60 * 60 * 1000
+
+function sha256HexUtf8(value: string): string {
+  return createHash('sha256').update(value, 'utf8').digest('hex')
+}
 
 function readFileTailLines(filePath: string, maxLines: number): string[] {
   return readFileTailMappedLines(filePath, maxLines, (raw) => raw)
@@ -143,7 +140,6 @@ function readFileTailMappedLines<T>(filePath: string, maxLines: number, map: (ra
       const bytesRead = readSync(fd, buf, 0, readLen, position)
       const combined =
         carry.length > 0 ? Buffer.concat([buf.subarray(0, bytesRead), carry]) : buf.subarray(0, bytesRead)
-      // 若 position > 0，首个换行符之前可能是不完整的前半行或 UTF-8 多字节截断边界，留入下一轮 carry
       const firstNewline = position > 0 ? combined.indexOf(0x0a) : -1
       const decodeSlice = firstNewline >= 0 ? combined.subarray(firstNewline + 1) : position > 0 ? null : combined
       carry = firstNewline >= 0 ? combined.subarray(0, firstNewline) : position > 0 ? combined : Buffer.alloc(0)
@@ -221,7 +217,7 @@ function nodeWriter(): AuditWriter {
   const ensureActiveFd = (filePath: string): number => {
     if (activePath !== filePath || activeFd === null) {
       flushAndCloseActive()
-      activeFd = openSync(filePath, 'a')
+      activeFd = openSync(filePath, 'a+')
       activePath = filePath
     }
     return activeFd
@@ -231,14 +227,22 @@ function nodeWriter(): AuditWriter {
     if (fsyncTimer !== null) return
     fsyncTimer = setTimeout(() => {
       fsyncTimer = null
-      if (activeFd !== null && dirtyUnfsynced) {
-        try {
-          fsyncSync(activeFd)
-          dirtyUnfsynced = false
-        } catch {
-          // 后台合并刷盘异常留待下一次 intent 同步暴露
+      const fd = activeFd
+      if (fd === null || !dirtyUnfsynced) return
+      const targetGen = writeGen
+      inFlightSyncByFd.set(fd, (inFlightSyncByFd.get(fd) ?? 0) + 1)
+      fdatasync(fd, (err) => {
+        const nextCount = (inFlightSyncByFd.get(fd) ?? 1) - 1
+        if (nextCount <= 0) {
+          inFlightSyncByFd.delete(fd)
+          if (deferredCloseFds.has(fd)) closeFdSafely(fd)
+        } else {
+          inFlightSyncByFd.set(fd, nextCount)
         }
-      }
+        if (err === null && activeFd === fd && writeGen === targetGen) {
+          dirtyUnfsynced = false
+        }
+      })
     }, ASYNC_FSYNC_COALESCE_MS)
     fsyncTimer.unref?.()
   }
@@ -249,6 +253,7 @@ function nodeWriter(): AuditWriter {
     },
     appendLine(filePath, line, options) {
       const fd = ensureActiveFd(filePath)
+      const preSize = fstatSync(fd).size
       try {
         writeSync(fd, line)
         writeGen += 1
@@ -261,6 +266,11 @@ function nodeWriter(): AuditWriter {
           scheduleCoalescedFsync()
         }
       } catch (error) {
+        try {
+          ftruncateSync(fd, preSize)
+        } catch {
+          // 忽略截断回滚异常
+        }
         resetBrokenActive()
         throw error
       }
@@ -268,11 +278,17 @@ function nodeWriter(): AuditWriter {
     appendLinesDurably(filePath, lines) {
       if (lines.length === 0) return Promise.resolve()
       const fd = ensureActiveFd(filePath)
+      const preSize = fstatSync(fd).size
       const payload = lines.length === 1 ? lines[0]! : lines.join('')
       try {
         writeSync(fd, payload)
         writeGen += 1
       } catch (error) {
+        try {
+          ftruncateSync(fd, preSize)
+        } catch {
+          // 忽略截断回滚异常
+        }
         resetBrokenActive()
         throw error
       }
@@ -289,7 +305,17 @@ function nodeWriter(): AuditWriter {
             inFlightSyncByFd.set(fd, nextCount)
           }
           if (error !== null) {
-            if (activeFd === fd) resetBrokenActive()
+            // 若期间无新写入追加到同一 fd，回滚截断未落盘字节，防止磁盘与内存链分叉
+            if (activeFd === fd && writeGen === syncGen) {
+              try {
+                ftruncateSync(fd, preSize)
+              } catch {
+                // 忽略截断回滚异常
+              }
+              resetBrokenActive()
+            } else if (activeFd === fd) {
+              resetBrokenActive()
+            }
             reject(error)
             return
           }
@@ -315,74 +341,6 @@ function nodeWriter(): AuditWriter {
     },
   }
 }
-
-const INLINE_VERIFY_CHAIN_WORKER_SOURCE = `
-'use strict';
-const { createHash } = require('node:crypto');
-const { createReadStream } = require('node:fs');
-const { createInterface } = require('node:readline');
-const { parentPort, workerData } = require('node:worker_threads');
-
-function isUnserializable(value) {
-  return value === undefined || typeof value === 'function' || typeof value === 'symbol';
-}
-function canonicalJson(value) {
-  if (value !== null && typeof value === 'object' && typeof value.toJSON === 'function') {
-    return canonicalJson(value.toJSON());
-  }
-  if (value === null || typeof value !== 'object') {
-    return isUnserializable(value) ? 'null' : JSON.stringify(value);
-  }
-  if (Array.isArray(value)) return '[' + value.map(canonicalJson).join(',') + ']';
-  const keys = Object.keys(value).sort();
-  const parts = [];
-  for (const k of keys) {
-    let v = value[k];
-    if (v !== null && typeof v === 'object' && typeof v.toJSON === 'function') {
-      v = v.toJSON();
-    }
-    if (isUnserializable(v)) continue;
-    parts.push(JSON.stringify(k) + ':' + canonicalJson(v));
-  }
-  return '{' + parts.join(',') + '}';
-}
-function hashOf(rest) {
-  return createHash('sha256').update(canonicalJson(rest)).digest('hex');
-}
-async function run() {
-  let expectedPrev = workerData.genesisHash;
-  let expectedSeq = 1;
-  for (const filePath of workerData.filePaths) {
-    const stream = createReadStream(filePath, { encoding: 'utf8' });
-    const rl = createInterface({ input: stream, crlfDelay: Infinity });
-    try {
-      for await (const raw of rl) {
-        const trimmed = raw.trim();
-        if (trimmed === '') continue;
-        const line = JSON.parse(trimmed);
-        if (line.auditSeq !== expectedSeq || line.prevHash !== expectedPrev) {
-          parentPort.postMessage({ ok: false, brokenAtSeq: typeof line.auditSeq === 'number' ? line.auditSeq : expectedSeq });
-          return;
-        }
-        const { hash, ...rest } = line;
-        if (hashOf(rest) !== hash) {
-          parentPort.postMessage({ ok: false, brokenAtSeq: line.auditSeq });
-          return;
-        }
-        expectedPrev = hash;
-        expectedSeq += 1;
-      }
-    } finally {
-      rl.close();
-      stream.destroy();
-    }
-  }
-  parentPort.postMessage({ ok: true, brokenAtSeq: null });
-}
-run().catch((error) => {
-  parentPort.postMessage({ error: error && error.message ? error.message : String(error) });
-});
-`
 
 function isJsonUnserializable(value: unknown): boolean {
   return value === undefined || typeof value === 'function' || typeof value === 'symbol'
@@ -508,7 +466,7 @@ export function canonicalJson(value: unknown): string {
 }
 
 function hashOf(lineWithoutHash: Record<string, unknown>): string {
-  return fastSha256Hex(canonicalJson(lineWithoutHash))
+  return sha256HexUtf8(canonicalJson(lineWithoutHash))
 }
 
 let cachedMonthStartMs = 0
@@ -537,20 +495,18 @@ export function auditMonthKey(timestamp: number): string {
 const AUDIT_FILE_PATTERN = /^audit-(\d{4})-(\d{2})\.jsonl$/
 
 export type AuditLogOptions = {
-  /** 审计目录（通常 `<userData>/audit`）。 */
   dir: string
   clock: Clock
   writer?: AuditWriter
-  /** 安装级 id（写入 `authBasis` 等扩展字段时使用；可选）。 */
   installId?: string
-  /** auditId 生成器（测试注入确定性实现）。 */
   idGenerator?: (now: number) => string
 }
 
-/**
- * 审计时间线。构造时扫描既有文件恢复 `auditSeq` 与链头；支持同步落盘（`appendIntent`/`appendResult`/`appendEvent`）、
- * 同 tick 异步 Group Commit（`appendIntentAsync`）及离主线程流式校验（`verifyChainAsync`）。
- */
+export type AuditRotateResult = {
+  purgedFiles: number
+  mediaPurged: number
+}
+
 export class AuditLog {
   private readonly dir: string
   private readonly mediaDir: string
@@ -565,11 +521,9 @@ export class AuditLog {
   private cachedJoinedFile: string | null = null
   private cachedJoinedPath = ''
   private readonly listeners = new Set<(line: AuditLine) => void>()
-  /** 最近落盘行的头指针环形尾部缓存（避免满容后每次 shift 搬移 2,000 个元素）。 */
   private recentBuf: AuditLine[] = []
   private recentStart = 0
   private recentComplete = false
-  /** 同 tick 并发 intent Group Commit 队列（见 `docs/design/02-control/control-plane.md` §7）。 */
   private pendingIntentBatch: Array<{
     input: AuditRecordInput
     ts: number
@@ -596,7 +550,6 @@ export class AuditLog {
     this.recoverChainHead()
   }
 
-  /** 审计目录（媒体目录为其下 `media/`）。 */
   get directory(): string {
     return this.dir
   }
@@ -605,12 +558,10 @@ export class AuditLog {
     return this.mediaDir
   }
 
-  /** 当前链头与序号（诊断用）。 */
   get state(): { auditSeq: number; headHash: string; lastFile: string | null } {
     return { auditSeq: this.seq, headHash: this.headHash, lastFile: this.lastFile }
   }
 
-  /** 非 `read` 动作执行前调用；落盘（fsync）失败抛 `STAGE_UNAVAILABLE`，调用方必须拒绝执行。 */
   appendIntent(input: AuditRecordInput): AuditLine {
     return this.append({
       phase: 'intent',
@@ -620,11 +571,6 @@ export class AuditLog {
     })
   }
 
-  /**
-   * 异步 Group Commit 写 `intent`（见 `docs/design/02-control/control-plane.md` §7）：
-   * 同 tick 内并发 `intent` 合并为单次异步 `fdatasync`，主线程零同步磁盘阻塞；
-   * 严守 `I19`：未落盘确认前绝不 resolve，任一环节失败全部拒绝并抛 `STAGE_UNAVAILABLE`。
-   */
   appendIntentAsync(input: AuditRecordInput): Promise<AuditLine> {
     if (this.closed) {
       return Promise.reject(this.closedError('intent'))
@@ -655,7 +601,6 @@ export class AuditLog {
     })
   }
 
-  /** 单行安全/只读审计事件（I12/I19：未借出读取、原生 UI 拒绝、闸门未分类、reclaim_stuck 等）。 */
   appendEvent(input: AuditRecordInput): AuditLine {
     return this.append({
       phase: 'result',
@@ -665,7 +610,6 @@ export class AuditLog {
     })
   }
 
-  /** 执行完成后调用；落盘失败抛 `STAGE_UNAVAILABLE`，调用方必须置 `result_unknown` 并停止自动重试。 */
   appendResult(input: AuditResultInput): AuditLine {
     return this.append({
       phase: 'result',
@@ -687,10 +631,6 @@ export class AuditLog {
     })
   }
 
-  /**
-   * result 落盘失败后的尽力补写（引用同一 auditId）。
-   * 仍失败返回 false：调用方保留告警与内存标记直到可写。
-   */
   markResultUnknown(originAuditId: string, reason: string): boolean {
     try {
       this.append({
@@ -708,9 +648,50 @@ export class AuditLog {
   }
 
   /**
-   * 订阅新落盘的审计行（`system.audit_events` 只读投影用；只追加通知，无回放）。
-   * 返回取消订阅函数；监听器抛错不影响审计写入（审计是权威路径）。
+   * 轮转清理过期审计媒体附件（`audit/media/*`）与历史隔离文件，不删改只追加 JSONL 审计链。
    */
+  rotate(options: { retentionDays?: number } = {}): AuditRotateResult {
+    const retentionDays = Math.max(1, Math.floor(options.retentionDays ?? DEFAULT_MEDIA_RETENTION_DAYS))
+    const cutoffMs = this.clock.now() - retentionDays * DAY_MS
+    let mediaPurged = 0
+    let purgedFiles = 0
+
+    if (this.usingDefaultFsWriter && existsSync(this.mediaDir)) {
+      for (const name of readdirSync(this.mediaDir)) {
+        const full = join(this.mediaDir, name)
+        try {
+          const st = lstatSync(full)
+          if (!st.isFile() || st.isSymbolicLink()) continue
+          if (st.mtimeMs < cutoffMs) {
+            unlinkSync(full)
+            mediaPurged += 1
+          }
+        } catch {
+          // 跳过并发消失的单个文件
+        }
+      }
+    }
+
+    if (this.usingDefaultFsWriter && existsSync(this.dir)) {
+      for (const name of readdirSync(this.dir)) {
+        if (!name.startsWith('quarantine-') || !name.endsWith('.corrupt')) continue
+        const full = join(this.dir, name)
+        try {
+          const st = lstatSync(full)
+          if (!st.isFile() || st.isSymbolicLink()) continue
+          if (st.mtimeMs < cutoffMs) {
+            unlinkSync(full)
+            purgedFiles += 1
+          }
+        } catch {
+          // 跳过并发消失的文件
+        }
+      }
+    }
+
+    return { purgedFiles, mediaPurged }
+  }
+
   onAppend(listener: (line: AuditLine) => void): () => void {
     this.listeners.add(listener)
     return () => {
@@ -718,12 +699,10 @@ export class AuditLog {
     }
   }
 
-  /** 读取最近 N 行（动作时间线 UI 用；优先命中内存尾部缓存或按文件逆序尾部块读取，绝不全量扫盘）。 */
   readRecent(limit = 200): AuditLine[] {
     return this.readPage(limit).lines
   }
 
-  /** 按 `beforeSeq` 游标与 `tier` 跨月逆序分页读取（读满 `limit + 1` 条即早停）。 */
   readPage(
     limit = 200,
     options: { beforeSeq?: number; tier?: string } = {},
@@ -752,7 +731,6 @@ export class AuditLog {
 
     const activeLen = this.recentBuf.length - this.recentStart
 
-    // 无过滤快速路径：直接从环形尾部切片，避免对整段缓存做 .filter()
     if (beforeSeq === undefined && tier === undefined && (this.recentComplete || activeLen >= clamped + 1)) {
       const end = this.recentBuf.length
       const hasMore = activeLen > clamped
@@ -793,14 +771,12 @@ export class AuditLog {
         const rawLines = this.writer.readTailLines(filePath, remaining)
         for (const raw of rawLines) parsed.push(JSON.parse(raw) as AuditLine)
       } else if (this.usingDefaultFsWriter) {
-        // 默认文件系统路径：反向扫描并每行只 JSON.parse 一次，直接返回命中记录。
         const matchedLines = readFileTailMappedLines(filePath, remaining, (raw) => {
           const item = JSON.parse(raw) as AuditLine
           return matches(item) ? item : null
         })
         parsed.push(...matchedLines)
       } else {
-        // 自定义 AuditWriter：严格通过注入接口读取，避免绕过 writer 直读磁盘。
         const text = this.writer.readFile(filePath)
         const matched: AuditLine[] = []
         for (const raw of text.split('\n')) {
@@ -824,7 +800,6 @@ export class AuditLog {
     return finalize(combined)
   }
 
-  /** 关闭底层持久文件句柄并同步落盘未刷新的尾部缓冲；拒绝所有尚未落盘的异步 intent，防止关闭后重开句柄。 */
   close(): void {
     this.closed = true
     if (this.pendingIntentBatch.length > 0) {
@@ -835,7 +810,6 @@ export class AuditLog {
     this.writer.close?.()
   }
 
-  /** 读取全部审计行（按文件与行序；验证/测试用）。 */
   readAll(): AuditLine[] {
     const files = this.listAuditFiles()
     const lines: AuditLine[] = []
@@ -849,7 +823,6 @@ export class AuditLog {
     return lines
   }
 
-  /** 校验哈希链与序号连续性；返回第一处断裂的序号（无断裂返回 null）。 */
   verifyChain(): { ok: boolean; brokenAtSeq: number | null } {
     let expectedPrev = GENESIS_HASH
     let expectedSeq = 1
@@ -865,9 +838,7 @@ export class AuditLog {
   }
 
   /**
-   * 离主线程流式校验哈希链（见 `docs/design/02-control/control-plane.md` §7）：
-   * 真实文件系统路径走 `worker_threads` + `createReadStream` 逐行流式校验（恒定内存、零主线程阻塞）；
-   * 自定义内存测试 writer 自动回退 `verifyChain()`。
+   * 异步流式校验哈希链（恒定内存 `createReadStream` + `readline`，零内联 eval 字符串 worker）。
    */
   async verifyChainAsync(): Promise<{ ok: boolean; brokenAtSeq: number | null }> {
     while (this.intentFlushScheduled || this.pendingIntentBatch.length > 0) {
@@ -878,34 +849,33 @@ export class AuditLog {
     if (!this.usingDefaultFsWriter) return this.verifyChain()
     const filePaths = this.listAuditFiles().map((file) => join(this.dir, file))
     if (filePaths.length === 0) return { ok: true, brokenAtSeq: null }
-    return await new Promise<{ ok: boolean; brokenAtSeq: number | null }>((resolve, reject) => {
-      const worker = new Worker(INLINE_VERIFY_CHAIN_WORKER_SOURCE, {
-        eval: true,
-        workerData: { filePaths, genesisHash: GENESIS_HASH },
-      })
-      let settled = false
-      const settle = (fn: () => void) => {
-        if (settled) return
-        settled = true
-        void worker.terminate().catch(() => undefined)
-        fn()
+
+    let expectedPrev = GENESIS_HASH
+    let expectedSeq = 1
+    for (const filePath of filePaths) {
+      const stream = createReadStream(filePath, { encoding: 'utf8' })
+      const rl = createInterface({ input: stream, crlfDelay: Infinity })
+      try {
+        for await (const raw of rl) {
+          const trimmed = raw.trim()
+          if (trimmed === '') continue
+          const line = JSON.parse(trimmed) as AuditLine
+          if (line.auditSeq !== expectedSeq || line.prevHash !== expectedPrev) {
+            return { ok: false, brokenAtSeq: typeof line.auditSeq === 'number' ? line.auditSeq : expectedSeq }
+          }
+          const { hash, ...rest } = line
+          if (hashOf(rest) !== hash) {
+            return { ok: false, brokenAtSeq: line.auditSeq }
+          }
+          expectedPrev = hash
+          expectedSeq += 1
+        }
+      } finally {
+        rl.close()
+        stream.destroy()
       }
-      worker.on('message', (msg: { ok?: boolean; brokenAtSeq?: number | null; error?: string }) => {
-        if (typeof msg?.error === 'string') {
-          settle(() => reject(new Error(msg.error)))
-          return
-        }
-        settle(() => resolve({ ok: msg?.ok === true, brokenAtSeq: msg?.brokenAtSeq ?? null }))
-      })
-      worker.on('error', (error: unknown) => {
-        settle(() => reject(error instanceof Error ? error : new Error(String(error))))
-      })
-      worker.on('exit', (code) => {
-        if (!settled) {
-          settle(() => reject(new Error(`audit_verify_worker_exited_${code}`)))
-        }
-      })
-    })
+    }
+    return { ok: true, brokenAtSeq: null }
   }
 
   // ── 内部 ─────────────────────────────────────────────────────────────────
@@ -915,6 +885,48 @@ export class AuditLog {
       .readdir(this.dir)
       .filter((name) => AUDIT_FILE_PATTERN.test(name))
       .sort()
+  }
+
+  /**
+   * 断电 EOF 截断尾行隔离恢复：仅当最新审计文件末尾出现未写完的半截 JSON 行时，
+   * 将截断残片隔离到 `quarantine-<file>-<ts>.corrupt`，将文件截断回上一条合法完整行，
+   * 并追加显式恢复审计标记（`event.audit_eof_recovered`）；若非 EOF 残行或前序行损坏则仍 fail-closed。
+   */
+  private tryQuarantineTornEof(file: string): { seq: number; hash: string; quarantinedBytes: number } | null {
+    if (!this.usingDefaultFsWriter) return null
+    const filePath = join(this.dir, file)
+    const rawBuf = readFileSync(filePath)
+    if (rawBuf.length === 0) return null
+    const text = rawBuf.toString('utf8')
+    const lines = text.split('\n')
+    // 剔除末尾因 trailing newline 产生的空元素
+    while (lines.length > 0 && lines[lines.length - 1] === '') lines.pop()
+    if (lines.length === 0) return null
+
+    // 只允许修复末尾 1 行（断电截断写入 EOF 特征）；若前序行已损坏则不误吞，fail-closed
+    lines.pop()
+    let validText = ''
+    let recoveredSeq = 0
+    let recoveredHash = GENESIS_HASH
+    if (lines.length > 0) {
+      const prevRaw = lines[lines.length - 1]!.trim()
+      try {
+        const parsedPrev = JSON.parse(prevRaw) as Partial<AuditLine>
+        if (typeof parsedPrev.auditSeq !== 'number' || typeof parsedPrev.hash !== 'string') return null
+        recoveredSeq = parsedPrev.auditSeq
+        recoveredHash = parsedPrev.hash
+        validText = `${lines.join('\n')}\n`
+      } catch {
+        return null
+      }
+    }
+
+    const validByteLen = Buffer.byteLength(validText, 'utf8')
+    const quarantinedBuf = rawBuf.subarray(validByteLen)
+    const quarantinePath = join(this.dir, `quarantine-${file}-${this.clock.now()}.corrupt`)
+    writeFileSync(quarantinePath, quarantinedBuf)
+    truncateSync(filePath, validByteLen)
+    return { seq: recoveredSeq, hash: recoveredHash, quarantinedBytes: quarantinedBuf.byteLength }
   }
 
   private recoverChainHead(): void {
@@ -937,18 +949,41 @@ export class AuditLog {
       if (lastRaw === undefined) continue
       try {
         const last = JSON.parse(lastRaw) as AuditLine
+        if (typeof last.auditSeq !== 'number' || typeof last.hash !== 'string') {
+          throw new Error('missing_seq_or_hash')
+        }
         this.seq = last.auditSeq
         this.headHash = last.hash
         this.lastFile = file
         return
       } catch {
+        // 仅对最新一个非空文件尝试 EOF 截断隔离；历史月度文件损坏直接 fail-closed
+        if (index === files.length - 1) {
+          const recovered = this.tryQuarantineTornEof(file)
+          if (recovered !== null) {
+            this.seq = recovered.seq
+            this.headHash = recovered.hash
+            this.lastFile = recovered.seq > 0 ? file : null
+            this.appendEvent({
+              clientId: 'system',
+              capability: 'event.audit_eof_recovered',
+              tier: 'system',
+              authBasis: 'recovery',
+              paramsRedacted: {
+                file,
+                quarantinedBytes: recovered.quarantinedBytes,
+                recoveredAtSeq: recovered.seq,
+              },
+            })
+            return
+          }
+        }
         throw new GinkoError('STAGE_UNAVAILABLE', '审计文件损坏，无法恢复链头', {
           reason: 'audit_corrupt',
           file,
         })
       }
     }
-    // 所有已有月度文件均为 0 字节空文件：按空日志启动，不误重置已有非空链。
     this.recentComplete = true
   }
 
@@ -960,7 +995,6 @@ export class AuditLog {
     return full
   }
 
-  /** 返回保证月度文件名单调不倒退的目标文件，防止异步跨月交错或时钟回拨打乱字典序链。 */
   private targetFileFor(timestamp: number): string {
     const candidate = `audit-${auditMonthKey(timestamp)}.jsonl`
     if (this.lastFile !== null && candidate < this.lastFile) {
@@ -990,7 +1024,6 @@ export class AuditLog {
     const hasInputExtra = input.extra !== undefined
     const hasOptionsExtra = options.extra !== undefined
 
-    // 快速单态路径（无动态 extra 扩展字段时，按固定字典序直拼 canonicalJson 与落盘行，避免 Object.keys.sort + delete 字典降级 + 二次 JSON.stringify）
     if (!hasInputExtra && !hasOptionsExtra) {
       const authBasis = input.authBasis ?? 'policy'
       const callId = input.callId
@@ -1022,7 +1055,7 @@ export class AuditLog {
       if (traceId !== undefined) body += `,"traceId":${fastJsonNullableString(traceId)}`
       body += `,"ts":${now}`
 
-      const hash = fastSha256Hex(`{${body}}`)
+      const hash = sha256HexUtf8(`{${body}}`)
       const line: AuditLine = {
         auditId,
         auditSeq: seq,
@@ -1070,11 +1103,9 @@ export class AuditLog {
       ...(input.callId !== undefined ? { callId: input.callId } : {}),
       ...(input.decisionId !== undefined ? { decisionId: input.decisionId } : {}),
       ...(this.installId !== undefined ? { installId: this.installId } : {}),
-      // intent 的 `extra`（如决定终态关联的 originAuditId）与 result 的 extra 同口径展开
       ...(input.extra ?? {}),
       ...(options.extra ?? {}),
     }
-    // 禁止 extra 注入保留字段 hash 污染链哈希计算。
     if ('hash' in base) delete base.hash
     const hash = hashOf(base)
     const line = { ...base, hash } as AuditLine
@@ -1180,7 +1211,6 @@ export class AuditLog {
       return
     }
 
-    // 单条 intent 快速通道（免除分组与数组映射开销）
     if (batch.length === 1) {
       const entry = batch[0]!
       if (this.closed) {
@@ -1224,6 +1254,12 @@ export class AuditLog {
         await pendingSync
       } catch (error) {
         this.inFlightIntentSyncs -= 1
+        // 若挂起期间未发生交错同步写入，回滚链头至失败前状态（与 nodeWriter 的 ftruncate 回滚严格一致，杜绝链分叉）
+        if (this.seq === nextSeq) {
+          this.seq = prevSeq
+          this.headHash = prevHash
+          this.lastFile = prevFile
+        }
         this.recentBuf = []
         this.recentStart = 0
         this.recentComplete = false
@@ -1243,8 +1279,7 @@ export class AuditLog {
       this.flushDeferredListeners()
       return
     }
-    // 先按月度目标文件顺序分组，但不预先固化 auditSeq/prevHash；
-    // 每组在真正落盘前基于实时链头构造，避免跨月批次 await 期间并发同步写入引起链头冲突。
+
     type PendingEntry = {
       input: AuditRecordInput
       ts: number
@@ -1295,8 +1330,6 @@ export class AuditLog {
       const lastItem = builtItems[builtItems.length - 1]!
       let pendingSync: Promise<void>
       try {
-        // appendLinesDurably 的同步写页缓存段在返回 Promise 前完成；先行推进链头，
-        // 保证并发同步 appendResult 写入同一文件时顺序与哈希链严格一致。
         pendingSync = appendLinesDurably(
           this.resolveFilePath(targetFile),
           builtItems.map((item) => item.serialized),
@@ -1323,8 +1356,11 @@ export class AuditLog {
         await pendingSync
       } catch (error) {
         this.inFlightIntentSyncs -= 1
-        // 严守 I19：fdatasync 失败时拒绝全部等待中的 intent，绝不放行任何动作；
-        // 清空内存尾部缓存避免链头已前移但 recentLines 缺口导致后续 readRecent/readPage 返回陈旧视图。
+        if (this.seq === lastItem.line.auditSeq) {
+          this.seq = prevSeq
+          this.headHash = prevHash
+          this.lastFile = prevFile
+        }
         this.recentBuf = []
         this.recentStart = 0
         this.recentComplete = false

@@ -10,8 +10,8 @@
 | `packages/plugin-sdk/` | 9 | [packages/plugin-sdk/README.md](../packages/plugin-sdk/README.md) | `packages/plugin-sdk/src/index.ts` | 跨仓公共插件契约（独立 semver，零运行时依赖） |
 | `packages/desktop-contracts/` | 45 | [packages/desktop-contracts/README.md](../packages/desktop-contracts/README.md) | `packages/desktop-contracts/src/index.ts` | 桌面端内部私有共享协议（壳层/探针/IPC，零运行时依赖） |
 | `packages/browser-core/` | 43 | [packages/browser-core/README.md](../packages/browser-core/README.md) | `packages/browser-core/src/index.ts` | 浏览器纯领域层（会话/标签/租约/双锁/Schema/迁移） |
-| `packages/control-plane/` | 40 | [packages/control-plane/README.md](../packages/control-plane/README.md) | `packages/control-plane/src/index.ts` | 控制面内核（ControlGate/目录/Grant/确认卡/审计/写闸） |
-| `apps/desktop/` | 568 | [apps/desktop/README.md](../apps/desktop/README.md) | `apps/desktop/src/main/index.ts` | Electron 桌面宿主、壳层三渲染器、适配层、探针与 CLI |
+| `packages/control-plane/` | 39 | [packages/control-plane/README.md](../packages/control-plane/README.md) | `packages/control-plane/src/index.ts` | 控制面内核（ControlGate/目录/Grant/确认卡/审计/写闸） |
+| `apps/desktop/` | 567 | [apps/desktop/README.md](../apps/desktop/README.md) | `apps/desktop/src/main/index.ts` | Electron 桌面宿主、壳层三渲染器、适配层、探针与 CLI |
 | `apps/store-web/` | 3 | [apps/store-web/README.md](../apps/store-web/README.md) | `apps/store-web/store.js` | 网页版签名插件商店前端静态页 |
 | `examples/hello-plugin/` | 3 | [examples/README.md](../examples/README.md) | `examples/hello-plugin/hello@1.0.0/package.yaml` | 零依赖全栈参考插件样板 |
 | `scripts/` | 15 | — | `scripts/check.mjs` | 质量门禁编排、文档/能力/宿主/UI 静态校验与打包工具 |
@@ -20,7 +20,7 @@
 
 | 子目录 | 文件数 | 职责 |
 | --- | ---: | --- |
-| `apps/desktop/src/main/` | 175 | Electron 主进程：Bedrock 不可逆核、16+1 插件、会话/窗口运行态、事件与诊断 |
+| `apps/desktop/src/main/` | 173 | Electron 主进程：Bedrock 不可逆核、16+1 插件、会话/窗口运行态、事件与诊断 |
 | `apps/desktop/src/adapters/` | 70 | 基础设施适配：Electron 窗口/CDP/协议/自测、SQLite Store、MCP Server/HTTP/Tasks |
 | `apps/desktop/src/shell/` | 117 | Vue 3 壳层三渲染器（chrome / overlay / notice），纯快照驱动，禁引 electron/node |
 | `apps/desktop/src/mcp/` | 5 | 零外部依赖 `ginko` CLI 与 stdio→UDS/Pipe 薄桥、Router Skill 同步 |
@@ -28,7 +28,7 @@
 | `apps/desktop/src/preload/` | 3 | 沙箱 Preload 窄桥（shell / plugin / shield） |
 | `apps/desktop/src/pages/` | 11 | 内置零特权网页（start / error / crash / proxy-blocked） |
 
-## 2. 宿主插件与能力归属（8 required + 8 optional + 1 self-test，共 173 能力）
+## 2. 宿主插件与能力归属（8 required + 8 optional + 1 self-test，共 174 能力）
 
 真源：`apps/desktop/src/main/plugins/mount.ts` 与各插件目录 `index.ts`。
 
@@ -38,7 +38,7 @@
 | `sessions` | `required` | `apps/desktop/src/main/plugins/sessions/` | 3 | 11 | Tier A sessions：身份列表 / 状态 / 创建更新删除 / 切换 / 固定排序菜单 / 暴露面自检（11 条能力） |
 | `tabs-navigation` | `required` | `apps/desktop/src/main/plugins/tabs-navigation/` | 9 | 39 | Tier A tabs-navigation：标签条、人的导航查找与地址栏菜单、开发者工具、受控 page.*（39 条能力） |
 | `tab-lending` | `required` | `apps/desktop/src/main/plugins/tab-lending/` | 4 | 12 | 标签借出 / 镜像 / 在此处理（Tier A，12 条能力） |
-| `write-gate` | `required` | `apps/desktop/src/main/plugins/write-gate/` | 3 | 0 | 写端点闸门（Tier A，0 条独立能力）：向 ctx.writeGateSource 注册卡核销 |
+| `write-gate` | `required` | `apps/desktop/src/main/plugins/write-gate/` | 3 | 0 | 写端点闸门（Tier A，0 条独立能力） |
 | `permissions` | `required` | `apps/desktop/src/main/plugins/permissions/` | 1 | 2 | 设备权限裁决（Tier A，2 条能力）：本次运行 / 仅这次 / 5 分钟拒绝 TTL |
 | `control-mcp` | `required` | `apps/desktop/src/main/plugins/control-mcp/` | 7 | 23 | 控制面配对 / 确认卡 / Grant 与本机 MCP Server（Tier A，23 条能力，provide: mcpServer） |
 | `proxy-pool` | `required` | `apps/desktop/src/main/plugins/proxy-pool/` | 6 | 4 | Tier A proxy-pool：命名代理配置池 + inherit 解析 + 凭据金库 + SOCKS5 loopback（0014 D） |
@@ -49,7 +49,7 @@
 | `downloads` | `optional` | `apps/desktop/src/main/plugins/downloads/` | 4 | 7 | Tier B downloads：分区下载接管、归属反查与 7 条下载能力（含原生右键菜单） |
 | `chrome-import` | `optional` | `apps/desktop/src/main/plugins/chrome-import/` | 1 | 3 | Tier B chrome-import：从 Chrome 导入书签 / 历史（2 条能力） |
 | `packages` | `optional` | `apps/desktop/src/main/plugins/packages/` | 46 | 22 | Tier B packages：平台包生命周期、官方托管签名商店（含 CRL）、M3 草稿/试跑、声明式只读三原语与伴生 RPA 托管桥（17… |
-| `diagnostics` | `optional` | `apps/desktop/src/main/plugins/diagnostics/` | 2 | 5 | Tier B diagnostics：渲染错误上报、诊断查询/导出、审计时间线与按需客户端更新检查（5 条能力） |
+| `diagnostics` | `optional` | `apps/desktop/src/main/plugins/diagnostics/` | 2 | 6 | Tier B diagnostics：渲染错误上报、诊断查询/导出、审计时间线与按需客户端更新检查（5 条能力） |
 | `self-test` | `self-test` | `apps/desktop/src/main/plugins/self-test/` | 1 | 0 | 按需自测插件：向 runSelfTest 暴露受控探针（仅 GINKO_SELF_TEST=1 挂载） |
 
 ## 3. 静态 MCP 工具代码落点（共 50 工具：外部 45 + 伴生专用 5）
@@ -149,7 +149,6 @@
 | `apps/desktop/src/main/bedrock/` | 28 | api.ts, boot-gate.ts, container.ts, context.ts, index.ts, projection-cache.ts, projection-composer.ts, seams.ts, session-host-mount.ts, session-host-queries.ts, session-host-reclaim.ts, session-host-runtime-deps.ts …(+16) |
 | `apps/desktop/src/main/session-runtime/` | 14 | controlled-tab-guard.ts, history-visit.ts, index.ts, internal-url.ts, network-activity-tracker.ts, session-runtime-manager.ts, session-tab-runtime.ts, tab-favicon.ts, tab-features.ts, tab-hydration.ts, tab-page-events.ts, tab-view-factory.ts …(+2) |
 | `apps/desktop/src/main/window-runtime/` | 1 | plan.ts |
-| `apps/desktop/src/main/decision/` | 2 | kernel.ts, service.ts |
 | `apps/desktop/src/main/event/` | 3 | cause.ts, handshake.ts, hub.ts |
 | `apps/desktop/src/main/diagnostics/` | 7 | context.ts, export.ts, index.ts, logger.ts, redact.ts, service.ts, zip.ts |
 | `apps/desktop/src/main/system-integration/` | 4 | index.ts, launch-command.ts, menu-model.ts, taskbar-menu.ts |
@@ -183,7 +182,7 @@
 | 测试目录 | 用例文件数 | 定向执行命令 |
 | --- | ---: | --- |
 | `apps/desktop/tests/adapters/` | 20 | `pnpm --filter @ginko/desktop exec vitest run tests/adapters` |
-| `apps/desktop/tests/main/` | 79 | `pnpm --filter @ginko/desktop exec vitest run tests/main` |
+| `apps/desktop/tests/main/` | 80 | `pnpm --filter @ginko/desktop exec vitest run tests/main` |
 | `apps/desktop/tests/mcp/` | 9 | `pnpm --filter @ginko/desktop exec vitest run tests/mcp` |
 | `apps/desktop/tests/parity/` | 1 | `pnpm --filter @ginko/desktop exec vitest run tests/parity` |
 | `apps/desktop/tests/perf/` | 2 | `pnpm --filter @ginko/desktop exec vitest run tests/perf` |
@@ -264,23 +263,22 @@
 | `packages/browser-core/src/time.ts` | 时间来源抽象：所有领域逻辑通过注入 Clock 取时间，保证单测可确定性复现 |
 | `packages/browser-core/src/url.ts` | URL / Origin 规范化与小工具 |
 
-### 6.4 `packages/control-plane/src/`（16 文件）
+### 6.4 `packages/control-plane/src/`（15 文件）
 
 | 文件 | 摘要 |
 | --- | --- |
 | `packages/control-plane/src/audit-fields.ts` | 审计参数投影：按能力声明字段 + 字段级脱敏（单一真源） |
-| `packages/control-plane/src/audit-log.ts` | 只追加审计时间线（两阶段 + 哈希链 + 月度文件） |
+| `packages/control-plane/src/audit-log.ts` | 只追加审计时间线（两阶段 + 哈希链 + 串行异步持久化 + 断电 EOF 截断隔离 + 媒体轮转） |
 | `packages/control-plane/src/capabilities.ts` | 可逆能力注册表：静态目录绑定、动态注册、按 id 调用、统一错误信封 |
 | `packages/control-plane/src/capability-catalog.ts` | M1 能力纯静态目录：173 条声明的机器可解析真源（不含 handler） |
 | `packages/control-plane/src/cause.ts` | 受控因果帧：能力网关帧与原生被动源隔离帧（AsyncLocalStorage） |
 | `packages/control-plane/src/confirmations.ts` | 确认卡服务：机械六要素、冻结参数、单一执行者与渐进授权落地 |
 | `packages/control-plane/src/control-gate.ts` | 全进程唯一控制闸门：壳层 / 菜单 / 快捷键 / MCP / 调度器统一入口 |
-| `packages/control-plane/src/fast-sha256.ts` | 自适应混合 SHA-256 与 RFC 2104 预计算中间态 / 预置缓冲 HMAC-SHA256 |
+| `packages/control-plane/src/decisions.ts` | 统一决定引擎（原 apps/desktop/src/main/decision/{kernel,service}.ts 迁入 @ginko/c… |
 | `packages/control-plane/src/grants.ts` | Grant 服务：授权的落库形态、四套默认模板（M1 可用两套）与卡片渐进授权落地 |
-| `packages/control-plane/src/index.ts` | @ginko/control-plane 入口：纯 TypeScript 控制面（能力注册表、Grant 策略、配对、确认卡、审计、写端点闸门） |
-| `packages/control-plane/src/json-schema.ts` | 运行期 JSON Schema 子集校验（无外部依赖） |
+| `packages/control-plane/src/index.ts` | @ginko/control-plane 入口：纯 TypeScript 控制面（能力注册表、Grant 策略、配对、统一审批引擎、审计、写端… |
+| `packages/control-plane/src/json-schema.ts` | 严格预编译 JSON Schema 校验器（零 eval / new Function / 外部依赖，注册期 fail-closed） |
 | `packages/control-plane/src/pairing.ts` | 配对服务：harness 接入的唯一凭证发放 / 校验入口 |
-| `packages/control-plane/src/policy.ts` | 授权策略引擎（Grant 匹配 + 档位决策），M1 语义 |
-| `packages/control-plane/src/resolution-center.ts` | 统一人工裁决门面：确认卡（落库）与瞬态决定（内存）按 ID 前缀路由 |
+| `packages/control-plane/src/policy.ts` | 授权策略引擎（Grant 匹配 + 档位决策 + 域无关 GrantConstraints 求值 + PSL 公共托管域规则） |
 | `packages/control-plane/src/tool-schemas.ts` | MCP 工具输入 Schema 与「是否需要显式目标」元数据（tools/list 的唯一生成源） |
-| `packages/control-plane/src/write-gate.ts` | CDP 写端点闸门（Write Gate）：网络层兜底拦截客户端受控标签发起的未授权写请求 |
+| `packages/control-plane/src/write-gate.ts` | 网络层写端点闸门（Write Gate）：基于 Electron session.webRequest 拦截受控标签 / Worker / S… |

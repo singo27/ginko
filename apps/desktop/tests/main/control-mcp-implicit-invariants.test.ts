@@ -203,7 +203,7 @@ describe('CP-C9（control-mcp 与 write-gate）：approved_grant 与 supersedeGa
   })
 
   it('write-gate supersedeGateCardsForTab 作废挂起闸门卡时写入闭合 audit.result（无孤儿 intent）', async () => {
-    const { ctx, confirmations, auditLog, failedRequests } = setupPluginCtx()
+    const { ctx, confirmations, auditLog } = setupPluginCtx()
     const gatePending: GatePending = new Map()
     const resolver = createWriteGateResolver(ctx, gatePending)
 
@@ -221,7 +221,6 @@ describe('CP-C9（control-mcp 与 write-gate）：approved_grant 与 supersedeGa
     expect(record.originAuditId).not.toBe('')
 
     resolver.supersedeForTab(TAB_1)
-    expect(failedRequests).toEqual(['req_gate_1'])
     expect(confirmations.get(confId!)?.status).toBe('superseded')
 
     const results = auditLog.readAll().filter((l) => l.phase === 'result' && l.originAuditId === record.originAuditId)

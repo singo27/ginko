@@ -50,6 +50,19 @@ export type ProxyConfigLike =
  * 只声明 M1a 分区挂载真正需要的方法，避免适配器依赖完整 Electron 类型；
  * `webRequest` 在 Electron 45 的 `Session` 上可能不可用，因此按可选接口处理（缺失时告警）。
  */
+export type BeforeRequestDetails = {
+  id?: number
+  method?: string
+  url: string
+  resourceType: string
+  referrer?: string
+  webContentsId?: number
+  webContents?: { getURL?: () => string }
+  uploadData?: ReadonlyArray<{ bytes?: Uint8Array; file?: string; blobUUID?: string }>
+}
+
+export type BeforeRequestInterceptor = (sessionId: string, details: BeforeRequestDetails) => { cancel: boolean }
+
 export interface ElectronSessionLike {
   getStoragePath(): string
   clearData(): Promise<void>
@@ -66,15 +79,7 @@ export interface ElectronSessionLike {
   webRequest?: {
     onBeforeRequest(
       filter: { urls: string[] },
-      listener: (
-        details: {
-          url: string
-          resourceType: string
-          referrer?: string
-          webContents?: { getURL?: () => string }
-        },
-        callback: (result: { cancel: boolean }) => void,
-      ) => void,
+      listener: (details: BeforeRequestDetails, callback: (result: { cancel: boolean }) => void) => void,
     ): void
   }
   /**
@@ -273,6 +278,7 @@ export class SessionPartitionHost {
   private readonly onAudit: (event: SessionPartitionAuditEvent) => void
   private readonly onWarning: (message: string, details?: Record<string, unknown>) => void
   private readonly mounted = new Map<string, MountedPartition>()
+  private beforeRequestInterceptor: BeforeRequestInterceptor | null = null
 
   constructor(options: SessionPartitionHostOptions) {
     if (typeof options.sessionDataDir !== 'string' || !isAbsoluteStoragePath(options.sessionDataDir)) {
@@ -577,14 +583,25 @@ export class SessionPartitionHost {
     }
   }
 
+  /**
+   * 挂载可组合的 `onBeforeRequest` 拦截器（写端点闸门用）：
+   * 在 S3 导航协议白名单放行后同步调用，避免重复注册 `session.webRequest.onBeforeRequest` 静默覆盖 S3 守卫。
+   */
+  useBeforeRequestInterceptor(interceptor: BeforeRequestInterceptor): () => void {
+    const previous = this.beforeRequestInterceptor
+    this.beforeRequestInterceptor = interceptor
+    return () => {
+      if (this.beforeRequestInterceptor === interceptor) {
+        this.beforeRequestInterceptor = previous
+      }
+    }
+  }
+
   // ── 内部：导航白名单 ─────────────────────────────────────────────────────
 
   /**
-   * 挂载 `onBeforeRequest` 导航协议白名单：顶层 / 子框架导航仅放行 http(s)（S3）。
-   *
-   * 只拦截导航类请求：子资源（data: 图片、ws: / wss: 等）不在 S3 的「导航协议」边界内，
-   * 一律放行，避免误伤正常页面。Electron 45 的 `Session.webRequest` 可能不可用，
-   * 此时只告警（由 `webContents` 层兜底，见 main 接线）。
+   * 挂载 `onBeforeRequest` 导航协议白名单：顶层 / 子框架导航仅放行 http(s)（S3），
+   * 随后同步执行已注册的写端点闸门拦截器（异常时 fail-closed 拦截）。
    */
   private attachNavigationGuard(sessionId: string, electronSession: ElectronSessionLike): void {
     const webRequest = electronSession.webRequest
@@ -595,21 +612,36 @@ export class SessionPartitionHost {
       return
     }
     webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, (details, callback) => {
-      if (!NAVIGATION_RESOURCE_TYPES.has(details.resourceType)) {
-        callback({ cancel: false })
-        return
+      if (NAVIGATION_RESOURCE_TYPES.has(details.resourceType)) {
+        if (!isAllowedNavigationUrl(details.url) && !isBundledDevToolsFrontend(details)) {
+          this.emitAudit({
+            type: 'navigation_blocked',
+            sessionId,
+            url: details.url.slice(0, 2_000),
+            resourceType: details.resourceType,
+          })
+          callback({ cancel: true })
+          return
+        }
       }
-      if (isAllowedNavigationUrl(details.url) || isBundledDevToolsFrontend(details)) {
-        callback({ cancel: false })
-        return
+      const interceptor = this.beforeRequestInterceptor
+      if (interceptor !== null) {
+        try {
+          const decision = interceptor(sessionId, details)
+          if (decision.cancel) {
+            callback({ cancel: true })
+            return
+          }
+        } catch (error) {
+          this.warn('onBeforeRequest 写端点闸门拦截器异常，已按 fail-closed 拦截', {
+            sessionId,
+            cause: errorMessageOf(error),
+          })
+          callback({ cancel: true })
+          return
+        }
       }
-      this.emitAudit({
-        type: 'navigation_blocked',
-        sessionId,
-        url: details.url.slice(0, 2_000),
-        resourceType: details.resourceType,
-      })
-      callback({ cancel: true })
+      callback({ cancel: false })
     })
   }
 
