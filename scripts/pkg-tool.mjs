@@ -230,13 +230,14 @@ function readJsonIfExists(filePath) {
 }
 
 function collectPluginDistEntries(pkgDir, manifest, pluginsRoot) {
-  if (!pluginsRoot) return { entries: [], hasUi: false, hasCompanion: false }
+  if (!pluginsRoot) return { entries: [], hasUi: false, hasCompanion: false, hasExtension: false }
   const pluginDir = join(pluginsRoot, manifest.id)
-  if (!existsSync(pluginDir)) return { entries: [], hasUi: false, hasCompanion: false }
+  if (!existsSync(pluginDir)) return { entries: [], hasUi: false, hasCompanion: false, hasExtension: false }
 
   const entries = []
   let hasUi = false
   let hasCompanion = false
+  let hasExtension = false
 
   const pluginPkg = readJsonIfExists(join(pluginDir, 'package.json'))
   const pluginPkgVersion = typeof pluginPkg?.version === 'string' ? pluginPkg.version.trim() : null
@@ -277,21 +278,56 @@ function collectPluginDistEntries(pkgDir, manifest, pluginsRoot) {
     }
   }
 
-  return { entries, hasUi, hasCompanion }
+  const extensionDistDir = join(pluginDir, 'dist', 'extension')
+  if (
+    manifest.extendsPackage &&
+    !existsSync(join(pkgDir, 'extension')) &&
+    pluginPkgVersion === manifest.version &&
+    existsSync(extensionDistDir)
+  ) {
+    const extEntries = collectFilesSorted(extensionDistDir, 'extension', { skipDot: true, skipMaps: true })
+    if (extEntries.length > 0) {
+      entries.push(...extEntries)
+      hasExtension = true
+    }
+  }
+
+  return { entries, hasUi, hasCompanion, hasExtension }
 }
 
 function collectMergedPackageEntries(pkgDir, manifest, pluginsRoot, includePluginAssets) {
   const baseEntries = collectFilesSorted(pkgDir)
   const pluginAssets = includePluginAssets
     ? collectPluginDistEntries(pkgDir, manifest, pluginsRoot)
-    : { entries: [], hasUi: false, hasCompanion: false }
+    : { entries: [], hasUi: false, hasCompanion: false, hasExtension: false }
   const merged = [...baseEntries, ...pluginAssets.entries].sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0))
   const seen = new Set()
   for (const item of merged) {
     if (seen.has(item.rel)) throw new Error(`包内出现重复路径：${item.rel}`)
     seen.add(item.rel)
   }
-  return { entries: merged, hasUi: pluginAssets.hasUi, hasCompanion: pluginAssets.hasCompanion }
+  if (includePluginAssets) {
+    if (manifest.extendsPackage && manifest.extensionEntry && !seen.has(manifest.extensionEntry)) {
+      throw new Error(
+        `扩展包 ${manifest.id}@${manifest.version} 声明了 extensionEntry=${manifest.extensionEntry}，但打包产物中未找到该文件`,
+      )
+    }
+    if (Array.isArray(manifest.nativeRuntimes)) {
+      for (const ref of manifest.nativeRuntimes) {
+        if (!seen.has(ref.manifestPath)) {
+          throw new Error(
+            `平台包 ${manifest.id}@${manifest.version} 声明了 nativeRuntimes[].manifestPath=${ref.manifestPath}，但打包产物中未找到该文件`,
+          )
+        }
+      }
+    }
+  }
+  return {
+    entries: merged,
+    hasUi: pluginAssets.hasUi,
+    hasCompanion: pluginAssets.hasCompanion,
+    hasExtension: pluginAssets.hasExtension,
+  }
 }
 
 function computeEntriesHash(entries) {

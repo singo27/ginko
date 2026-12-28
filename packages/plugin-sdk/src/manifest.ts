@@ -117,7 +117,7 @@ export type PluginManifestIssue = {
   message: string
 }
 
-/** 轻量外部插件清单（v0.6.0 契约：支持 `extendsPackage` 与 `nativeRuntimes`；旧组件图/peer 字段在 L4/L6 清退）。 */
+/** 轻量外部插件清单（v0.6.0 纯净契约：支持 `extendsPackage` 与 `nativeRuntimes`，零旧组件图/跨进程 peer 字段）。 */
 export type PluginManifest = {
   id: string
   version: string
@@ -129,29 +129,14 @@ export type PluginManifest = {
   display: PlatformPackageDisplay
   origins: readonly string[]
   platforms?: readonly PlatformPackagePlatform[]
-  /** @deprecated 过渡字段，L4 清退。 */
-  permissions?: readonly string[]
-  /** @deprecated 过渡字段，L4 清退。 */
-  dependencies?: Readonly<Record<string, string>>
   download?: PlatformPackageDownload
   identityProbe?: PlatformPackageIdentityProbe
   /** 可选：声明本包为目标主插件的官方进程内纯 JS 扩展模块（无需独立伴生进程）。 */
   extendsPackage?: string
-  /** 当声明 `extendsPackage` 时，模块入口的包内相对路径（如 `module/index.cjs`）。 */
+  /** 当声明 `extendsPackage` 时，模块入口的包内相对路径（如 `extension/index.cjs`）。 */
   extensionEntry?: string
   /** 可选：伴生进程依赖的通用旁路原生运行时声明（由宿主按平台代理下载与验签）。 */
   nativeRuntimes?: readonly NativeRuntimeManifestRef[]
-  /** @deprecated 过渡字段，L4 清退。 */
-  components?: readonly unknown[]
-  /** @deprecated 过渡字段，L4/L6 清退。 */
-  peerExports?: { tools: readonly string[]; allowShareEntityBindings?: boolean; trustPolicy?: 'official' | 'any' }
-  /** @deprecated 过渡字段，L4/L6 清退。 */
-  peerAccess?: {
-    targetPackageId: string
-    tools: readonly string[]
-    shareEntityBindings?: boolean
-    bindingScopes?: readonly string[]
-  }
 }
 
 export type PluginManifestValidationResult =
@@ -183,7 +168,7 @@ function isValidHttpOrigin(raw: string): boolean {
 
 /**
  * 校验外部插件清单（纯函数，零 Node/Electron 依赖）。
- * 同时接受过渡期的 `permissions`/`dependencies`/`components`/`peerExports`/`peerAccess` 键（将在 L4 移除后收紧）。
+ * 严格拒绝已退役的 `permissions`/`dependencies`/`components`/`peerExports`/`peerAccess` 键。
  */
 export function validatePlatformPackageManifest(raw: unknown): PluginManifestValidationResult {
   const issues: PluginManifestIssue[] = []
@@ -207,12 +192,6 @@ export function validatePlatformPackageManifest(raw: unknown): PluginManifestVal
     'extendsPackage',
     'extensionEntry',
     'nativeRuntimes',
-    // 过渡兼容字段（L4/L6 清退）
-    'permissions',
-    'dependencies',
-    'components',
-    'peerExports',
-    'peerAccess',
   ])
   for (const key of Object.keys(raw)) {
     if (!allowedTopKeys.has(key)) {
@@ -496,16 +475,11 @@ export function validatePlatformPackageManifest(raw: unknown): PluginManifestVal
       display,
       origins,
       ...(platforms !== undefined ? { platforms } : {}),
-      ...(Array.isArray(raw['permissions']) ? { permissions: raw['permissions'] as string[] } : {}),
-      ...(isPlainObj(raw['dependencies']) ? { dependencies: raw['dependencies'] as Record<string, string> } : {}),
       ...(download !== undefined ? { download } : {}),
       ...(identityProbe !== undefined ? { identityProbe } : {}),
       ...(extendsPackage !== undefined ? { extendsPackage } : {}),
       ...(extensionEntry !== undefined ? { extensionEntry } : {}),
       ...(nativeRuntimes !== undefined ? { nativeRuntimes } : {}),
-      ...(Array.isArray(raw['components']) ? { components: raw['components'] as unknown[] } : {}),
-      ...(isPlainObj(raw['peerExports']) ? { peerExports: raw['peerExports'] as PluginManifest['peerExports'] } : {}),
-      ...(isPlainObj(raw['peerAccess']) ? { peerAccess: raw['peerAccess'] as PluginManifest['peerAccess'] } : {}),
     },
   }
 }

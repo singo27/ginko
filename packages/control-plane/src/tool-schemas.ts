@@ -83,7 +83,7 @@ const COMPANION_ENTITY_BINDING_ITEM: JsonSchemaObjectProperty = {
     },
     scopeTag: {
       type: 'string',
-      description: '可选：绑定域标签（供双向 peerAccess.bindingScopes 过滤隔离）',
+      description: '可选：绑定域标签（供扩展或业务域隔离）',
     },
   },
   required: ['entityRef', 'primarySessionId', 'sessionIds'],

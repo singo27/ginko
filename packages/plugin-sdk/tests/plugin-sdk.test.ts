@@ -76,7 +76,7 @@ describe('@ginko/plugin-sdk 纯契约与校验', () => {
       sdk: 1,
       kind: 'extension',
       extendsPackage: 'demo-connector',
-      extensionEntry: 'module/index.cjs',
+      extensionEntry: 'extension/index.cjs',
       display: {
         name: '示例连接器',
         shortBadge: '示例',
@@ -87,6 +87,31 @@ describe('@ginko/plugin-sdk 纯契约与校验', () => {
       origins: [],
     })
     expect(badSelfExt.ok).toBe(false)
+
+    for (const retired of [
+      { components: [] },
+      { peerExports: { tools: ['a'] } },
+      { peerAccess: { targetPackageId: 'hub', tools: ['a'] } },
+      { permissions: ['read'] },
+      { dependencies: { hub: '^1.0.0' } },
+    ]) {
+      const res = validatePlatformPackageManifest({
+        id: 'analytics-hub',
+        version: '1.0.0',
+        sdk: 1,
+        kind: 'platform',
+        display: {
+          name: '分析工作台',
+          shortBadge: '分析',
+          accent: 'slate',
+          description: '本地分析插件',
+          portals: [],
+        },
+        origins: [],
+        ...retired,
+      })
+      expect(res.ok).toBe(false)
+    }
   })
 
   it('parseSkillMarkdown 校验命名空间与必填 Frontmatter', () => {

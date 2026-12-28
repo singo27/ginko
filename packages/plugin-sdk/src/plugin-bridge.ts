@@ -41,19 +41,6 @@ export type ExtensionPackageRuntimeView = {
   platforms: readonly PlatformPackagePlatform[]
 }
 
-/** @deprecated 过渡别名，将在 L6 切换为 `ExtensionPackageRuntimeView` 后移除。 */
-export type PeerPackageRuntimeView = {
-  packageId: string
-  display: {
-    name?: string
-    shortBadge?: string
-    portals: readonly PlatformPackageDisplayPortal[]
-  }
-  origins: readonly string[]
-  platforms: readonly PlatformPackagePlatform[]
-  companion: CompanionRuntimeState | null
-}
-
 export type PluginHostState = {
   packageId: string
   theme: ThemeMode
@@ -65,8 +52,6 @@ export type PluginHostState = {
   companion: CompanionRuntimeState | null
   /** 已启动且扩展本主包的官方进程内扩展模块列表。 */
   extensionPackages?: readonly ExtensionPackageRuntimeView[]
-  /** @deprecated 过渡字段，将在 L6 移除。 */
-  peerPackages?: readonly PeerPackageRuntimeView[]
   activeRoute: string | null
 }
 

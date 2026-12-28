@@ -744,4 +744,50 @@ describe('CompanionHost 最小环境白名单、0600 令牌、3x 退避降级、
     expect(revokedClientIds).toHaveLength(issuedSeq)
     expect(new Set(revokedClientIds).size).toBe(issuedSeq)
   })
+
+  it('主插件伴生允许代理调用已启动官方 extendsPackage 扩展包的只读原语，拒绝未关联包冒充', async () => {
+    const extPkg = makeLoadedPackage()
+    const runsDir = await makeTempDir('ginko-ext-auth-')
+    const baseDeps = {
+      getRunningPackage: (pkgId: string) => (pkgId === 'alpha' ? extPkg : undefined),
+      isExtensionOf: (candidate: string, hostPkg: string) => candidate === 'alpha' && hostPkg === 'hub',
+      resolveTab: () => ({
+        tabId: 'tab_owned',
+        sessionId: 'ses_1',
+        currentUrl: 'https://compass.portal-alpha.com/dashboard',
+        owner: 'client' as const,
+        ownerClientId: 'harness:hub',
+      }),
+      readCsrfCookie: async () => 'csrf_tok',
+      runInMainWorld: async () => ({
+        ok: true,
+        status: 200,
+        finalUrl: 'https://compass.portal-alpha.com/ecomauth/loginv1/get_account_info',
+        contentType: 'application/json',
+        bytes: 42,
+        text: JSON.stringify({ data: { shop_id: 's1', account_id: 'a1' } }),
+      }),
+      runsRoot: () => runsDir,
+    }
+
+    const okRes = await executeSignedFetch(
+      baseDeps,
+      { tabId: 'tab_owned', packageId: 'alpha', endpointId: 'compass.account_info', params: { login_source: 'web' } },
+      { kind: 'client', clientId: 'harness:hub', packageId: 'hub' },
+    )
+    expect(okRes.status).toBe(200)
+
+    await expect(
+      executeSignedFetch(
+        baseDeps,
+        {
+          tabId: 'tab_owned',
+          packageId: 'alpha',
+          endpointId: 'compass.account_info',
+          params: { login_source: 'web' },
+        },
+        { kind: 'client', clientId: 'harness:hub', packageId: 'stranger' },
+      ),
+    ).rejects.toMatchObject({ code: 'GRANT_DENIED' })
+  })
 })
