@@ -17,7 +17,7 @@ import {
   PKG_ENTITY_BINDINGS_SETTING_KEY,
   readAllEntityBindings,
   syncPackageEntityBindings,
-} from '../../src/main/plugins/packages/entity-bindings'
+} from '../../src/main/plugins/packages/primitives'
 
 vi.mock('electron', () => {
   const nativeTheme = {
@@ -272,7 +272,6 @@ describe('伴生动态 <packageId>_* 工具注册、ControlGate 预检/转发与
       companionSearchRoots: [join(root, 'installed-pkg')],
       registerCapability: (def) => handle.ctx.capabilities.register(def),
       hasRegisteredCapability: (id) => handle.core.registry.has(id),
-      onEntityBindingsReport: (pkgId, bindings) => syncPackageEntityBindings(handle.ctx, pkgId, bindings),
       onWarning: (msg) => warnings.push(msg),
       spawnFn: (_cmd, _args, opts) => {
         spawnedEnvs.push(opts.env)
@@ -381,6 +380,11 @@ describe('伴生动态 <packageId>_* 工具注册、ControlGate 预检/转发与
       },
     ]
 
+    // 人侧同步实体绑定（伴生心跳 reportState 不再拥有写绑定特权）
+    syncPackageEntityBindings(handle.ctx, 'alpha', [
+      { entityRef: 'workspace.shop:shp_01', primarySessionId: sPrimary.id, sessionIds: [sPrimary.id] },
+    ])
+
     host.reportState(undefined, {
       companionId: 'alpha-rpa',
       packageId: 'alpha',
@@ -388,9 +392,6 @@ describe('伴生动态 <packageId>_* 工具注册、ControlGate 预检/转发与
       heartbeatAt: 1_765_500_000_000,
       controlEndpoint: 'http://127.0.0.1:48999/control',
       plans: [],
-      entityBindings: [
-        { entityRef: 'workspace.shop:shp_01', primarySessionId: sPrimary.id, sessionIds: [sPrimary.id] },
-      ],
       tools: dynamicTools,
     })
 

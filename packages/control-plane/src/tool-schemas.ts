@@ -18,9 +18,6 @@
 import { GinkoError, IDENTITY_COLOR_TOKENS } from '@ginko/browser-core'
 import { assertValidJsonSchema } from './json-schema'
 import {
-  PACKAGE_ACCENTS,
-  PACKAGE_CATEGORIES,
-  SCRIPT_PERMISSIONS,
   TARGET_ID_FIELD,
   type CapabilityTargetKind,
   type CapabilityTier,
@@ -763,31 +760,12 @@ export const TOOL_INPUT_SCHEMAS: Record<string, JsonSchema> = {
           additionalProperties: false,
         },
       },
-      entityBindings: {
-        type: 'array',
-        description: '可选：伴生同步的业务实体与浏览器会话关联列表',
-        items: COMPANION_ENTITY_BINDING_ITEM,
-      },
       meta: {
         type: 'object',
         description: '可选：伴生上报的通用能力描述（≤4KiB 清洗 JSON，严禁含 Cookie / Token 明文）',
       },
     },
     required: ['companionId', 'packageId', 'version', 'heartbeatAt', 'plans'],
-    additionalProperties: false,
-  },
-  rpa_companion_syncBindings: {
-    type: 'object',
-    properties: {
-      companionId: { type: 'string', description: '伴生采集器 id' },
-      packageId: { type: 'string', description: '归属官方平台包 id' },
-      bindings: {
-        type: 'array',
-        description: '业务实体与浏览器会话关联列表（空数组表示当前无已绑定实体）',
-        items: COMPANION_ENTITY_BINDING_ITEM,
-      },
-    },
-    required: ['companionId', 'packageId', 'bindings'],
     additionalProperties: false,
   },
 }
@@ -1527,50 +1505,6 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
     required: ['packageId'],
     additionalProperties: false,
   },
-  pkg_draft: {
-    type: 'object',
-    properties: {
-      packageId: { type: 'string', description: '草稿平台包 id' },
-      version: { type: 'string' },
-      name: { type: 'string' },
-      shortBadge: { type: 'string' },
-      accent: { type: 'string', enum: [...PACKAGE_ACCENTS] },
-      category: { type: 'string', enum: [...PACKAGE_CATEGORIES] },
-      description: { type: 'string' },
-      origins: { type: 'array', items: { type: 'string' } },
-      permissions: { type: 'array', items: { type: 'string', enum: [...SCRIPT_PERMISSIONS] } },
-      downloadHosts: { type: 'array', items: { type: 'string' } },
-      manifest: { type: 'object' },
-      endpoints: { type: 'array', items: { type: 'object' } },
-      schemas: { type: 'object' },
-      skill: {
-        type: 'object',
-        properties: {
-          slug: { type: 'string' },
-          name: { type: 'string' },
-          whenToUse: { type: 'string' },
-          avoidWhen: { type: 'string' },
-          tools: { type: 'array', items: { type: 'string' } },
-          samplePrompts: { type: 'array', items: { type: 'string' } },
-          body: { type: 'string' },
-        },
-        required: [],
-        additionalProperties: false,
-      },
-      overwrite: { type: 'boolean' },
-    },
-    required: ['packageId'],
-    additionalProperties: false,
-  },
-  pkg_trial: {
-    type: 'object',
-    properties: {
-      packageId: { type: 'string', description: '草稿包 id' },
-      dryRunSamples: { type: 'object' },
-    },
-    required: ['packageId'],
-    additionalProperties: false,
-  },
   pkg_feed_list: emptyInputSchema(),
   pkg_feed_add: {
     type: 'object',
@@ -1580,23 +1514,13 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
       url: { type: 'string', description: '订阅源根地址（https://，本机回环 http://127.0.0.1 / localhost 例外）' },
       trustMode: {
         type: 'string',
-        enum: ['official', 'custom-key'],
-        description: '验签信任模式：official（内置官方公钥）或 custom-key（自定义公钥）',
-      },
-      customTrustRoot: {
-        type: 'object',
-        description: 'trustMode=custom-key 时必填的专属 Ed25519 公钥信任根（禁覆盖官方 keyId）',
-        properties: {
-          keyId: { type: 'string', description: '自定义公钥标识' },
-          publicKeyPem: { type: 'string', description: 'Ed25519 公钥 PEM 文本' },
-        },
-        required: ['keyId', 'publicKeyPem'],
-        additionalProperties: false,
+        enum: ['official'],
+        description: '验签信任模式（仅支持 official 内置官方公钥）',
       },
       authToken: { type: 'string', description: '可选一次性 Bearer Token（经 safeStorage 加密保存，不回显）' },
       enabled: { type: 'boolean', description: '是否启用该订阅源（默认 true）' },
     },
-    required: ['name', 'url', 'trustMode'],
+    required: ['name', 'url'],
     additionalProperties: false,
   },
   pkg_feed_update: {
@@ -1612,19 +1536,8 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
           enabled: { type: 'boolean', description: '是否启用' },
           trustMode: {
             type: 'string',
-            enum: ['official', 'custom-key'],
-            description: '验签信任模式',
-          },
-          customTrustRoot: {
-            type: 'object',
-            nullable: true,
-            description: '自定义公钥信任根；传 null 清除',
-            properties: {
-              keyId: { type: 'string', description: '自定义公钥标识' },
-              publicKeyPem: { type: 'string', description: 'Ed25519 公钥 PEM 文本' },
-            },
-            required: ['keyId', 'publicKeyPem'],
-            additionalProperties: false,
+            enum: ['official'],
+            description: '验签信任模式（仅 official）',
           },
           authToken: {
             type: 'string',
@@ -1697,6 +1610,20 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
       payload: { type: 'object', description: '可选：附加动作参数' },
     },
     required: ['companionId', 'action'],
+    additionalProperties: false,
+  },
+  rpa_companion_syncBindings: {
+    type: 'object',
+    properties: {
+      companionId: { type: 'string', description: '可选：伴生采集器 id' },
+      packageId: { type: 'string', description: '归属官方平台包 id' },
+      bindings: {
+        type: 'array',
+        description: '业务实体与浏览器会话关联列表（空数组表示当前无已绑定实体）',
+        items: COMPANION_ENTITY_BINDING_ITEM,
+      },
+    },
+    required: ['packageId', 'bindings'],
     additionalProperties: false,
   },
   rpa_companion_status: {

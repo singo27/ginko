@@ -20,16 +20,3 @@ display:
 origins:
   - https://example.com
   - https://example.org
-components:
-  - id: hello.platform
-    kind: platform
-    activation: required
-    provides:
-      - platform:hello
-  - id: hello.ui
-    kind: ui
-    activation: optional
-    requires:
-      - platform:hello
-    provides:
-      - ui:hello.workbench

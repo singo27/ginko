@@ -1,14 +1,9 @@
 /**
  * 平台包展示辅助函数（纯函数，零 DOM/Electron 依赖）：
  * - 严格白名单校验作者链接与联系方式（阻断 `javascript:` / `data:` / `ginko:` 协议）；
- * - 统一识别私有橱窗条目、自定义公钥源与订阅源展示名称。
+ * - 统一识别私有橱窗条目与订阅源展示名称。
  */
-import {
-  OFFICIAL_PUBLIC_FEED_ID,
-  type PackageFeedConfig,
-  type PackageFeedTrustMode,
-  type StorePackageEntry,
-} from '@ginko/desktop-contracts'
+import { OFFICIAL_PUBLIC_FEED_ID, type PackageFeedConfig, type StorePackageEntry } from '@ginko/desktop-contracts'
 
 const SIMPLE_EMAIL_PATTERN = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/
 
@@ -80,11 +75,6 @@ export function resolveAuthorContact(rawContact: string | undefined): SafeAuthor
 /** 是否为公开目录中的「私有橱窗」条目（`access === 'private'` 且 `versions` 为空，禁直下）。 */
 export function isPrivateShowcaseEntry(entry: Pick<StorePackageEntry, 'access' | 'versions'>): boolean {
   return entry.access === 'private' && entry.versions.length === 0
-}
-
-/** 是否为自定义公钥信任模式（需在 UI 明确标注「自定义源」告警）。 */
-export function isCustomKeyTrust(trustMode: PackageFeedTrustMode | undefined): boolean {
-  return trustMode === 'custom-key'
 }
 
 /** 是否为内置默认官方公开订阅源（不可删除，可编辑 URL 或一键重置默认）。 */

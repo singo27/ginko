@@ -12,11 +12,10 @@ import { diffPackageManifests } from '@ginko/desktop-contracts'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { resolvePluginUiRoot } from '../../src/adapters/electron/plugin-protocol'
-import { unpackGpkgSafely } from '../../src/main/plugins/packages/archive'
-import { discoverCompanionManifests } from '../../src/main/plugins/packages/companion-discovery'
-import { loadPackageDirectory } from '../../src/main/plugins/packages/loader'
-import { PackageRuntime } from '../../src/main/plugins/packages/runtime'
-import { buildDeclaredEndpointUrl } from '../../src/main/plugins/packages/signed-fetch'
+import { discoverCompanionManifests } from '../../src/main/plugins/packages/companion-host'
+import { buildDeclaredEndpointUrl } from '../../src/main/plugins/packages/primitives'
+import { PackageRuntime } from '../../src/main/plugins/packages/registry'
+import { loadPackageDirectory, unpackGpkgSafely } from '../../src/main/plugins/packages/verify-archive'
 
 const execFileAsync = promisify(execFile)
 const REPO_ROOT = resolve(__dirname, '../../../..')
@@ -34,19 +33,19 @@ afterEach(async () => {
 })
 
 describe('examples/hello-plugin/hello@1.0.0 与 pkg-tool 打包验签', () => {
-  it('加载、交叉校验与组件图激活全闭合：platform + ui 节点 + 自包含伴生清单', async () => {
+  it('加载、交叉校验与轻量运行时激活全闭合：自包含伴生清单与 hasCompanion 探测', async () => {
     const loaded = await loadPackageDirectory(HELLO_100_DIR)
     expect(loaded.manifest.id).toBe('hello')
     expect(loaded.manifest.version).toBe('1.0.0')
     expect(loaded.manifest.origins).toEqual(['https://example.com', 'https://example.org'])
+    expect(loaded.hasCompanion).toBe(true)
 
     const ctx = new Context()
     const runtime = new PackageRuntime(ctx)
     const started = await runtime.start(loaded)
     expect(started.ok).toBe(true)
     if (started.ok) {
-      expect(started.snapshot.activeNodes).toEqual(['hello.platform', 'hello.ui'])
-      expect(started.snapshot.inactiveNodes).toEqual([])
+      expect(started.summary).toMatchObject({ id: 'hello', version: '1.0.0', status: 'active' })
     }
     await runtime.stop('hello')
 
@@ -103,16 +102,6 @@ sdk: 1
 kind: platform
 origins:
   - https://console.example.com
-components:
-  - id: acme.platform
-    kind: platform
-    activation: required
-    provides: [platform:acme]
-  - id: acme.endpoints
-    kind: endpoints
-    activation: required
-    requires: [platform:acme]
-    provides: [endpoint:acme.console.account_info]
 `
     writeFileSync(join(pkg100, 'package.yaml'), baseManifest)
     writeFileSync(
@@ -127,11 +116,6 @@ origins:
 download:
   allowedHosts:
     - cdn.example.com
-components:
-  - id: acme.platform
-    kind: platform
-    activation: required
-    provides: [platform:acme]
 `,
     )
 
@@ -235,16 +219,6 @@ display:
       url: https://console.example.com/home
 origins:
   - https://console.example.com
-components:
-  - id: acme.platform
-    kind: platform
-    activation: required
-    provides: [platform:acme]
-  - id: acme.ui
-    kind: ui
-    activation: optional
-    requires: [platform:acme]
-    provides: [ui:acme.workbench]
 `,
     )
 

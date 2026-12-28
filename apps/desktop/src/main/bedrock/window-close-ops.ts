@@ -259,7 +259,6 @@ export function contentModeOf(state: WindowState): WindowContentMode {
   if (state.viewMode.kind === 'browse') return { kind: 'browse' }
   if (state.viewMode.kind === 'workspace') return { kind: 'app', route: `pkg:${state.viewMode.packageId}` }
   if (state.viewMode.kind === 'settings') return { kind: 'app', route: `settings:${state.viewMode.section}` }
-  if (state.viewMode.kind === 'data') return { kind: 'app', route: 'data' }
   return { kind: 'app', route: state.viewMode.kind }
 }
 

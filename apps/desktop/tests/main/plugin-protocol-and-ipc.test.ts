@@ -77,7 +77,7 @@ function makeSnapshot(overrides?: Partial<ShellSnapshot['app']>): ShellSnapshot 
           portals: [{ name: '甲工作台后台', url: 'https://console.alpha.example', desc: '管理后台' }],
           scripts: [],
           origins: ['https://console.alpha.example', 'https://analytics.alpha.example'],
-          permissions: [],
+          hasCompanion: true,
           hasUpdate: false,
         },
       ],
@@ -227,9 +227,10 @@ describe('IPC_PLUGIN_* 窄桥白名单、冷启等待与宿主状态投影', () 
     expect(state.sessions).toHaveLength(1)
   })
 
-  it('严格实施五类窄白名单、tab_open origin 校验 + activate 切回浏览态，以及伴生冷启动等待', async () => {
-    const humanCalls: Array<{ cap: string; payload: unknown }> = []
+  it('严格实施窄白名单（plugin_ui 身份、禁 tab_list/tab_close）、tab_open origin 校验 + activate 切回浏览态，以及伴生冷启动等待', async () => {
+    const pluginCalls: Array<{ cap: string; payload: unknown; packageId: string }> = []
     let dynamicBound = false
+    let started = true
     const snap = makeSnapshot({
       companionStates: [
         {
@@ -247,38 +248,34 @@ describe('IPC_PLUGIN_* 窄桥白名单、冷启等待与宿主状态投影', () 
       resolveSender: () => ({ windowId: 'win_1', packageId: 'alpha' }),
       snapshotFor: () => snap,
       isCapabilityBound: (id) => id === 'alpha_query' && dynamicBound,
-      isPackageStarted: (pkg) => pkg === 'alpha',
-      invokeHuman: async (cap, payload) => {
-        humanCalls.push({ cap, payload })
+      isPackageStarted: (pkg) => pkg === 'alpha' && started,
+      invokePluginUi: async (cap, payload, _windowId, pkgId) => {
+        pluginCalls.push({ cap, payload, packageId: pkgId })
         if (cap === 'tab_open') return { ok: true, data: { tabId: 'tab_99' } }
         return { ok: true, data: { executed: cap } }
       },
       windowHandleFor: () => null,
-      showOpenDialog: async () => ({ canceled: false, filePaths: ['/tmp/收支分析.xlsx'] }),
+      showOpenDialog: async () => ({ canceled: false, filePaths: ['/tmp/export-data.csv'] }),
       coldStartWaitMs: 500,
     }
     const binding = { windowId: 'win_1', packageId: 'alpha' }
 
-    // 1) 冷启动等待：120ms 后伴生注册 alpha_query，调用零报错等待就绪后直通
+    // 1) 冷启动等待：100ms 后伴生注册 alpha_query，调用零报错等待就绪后经 plugin_ui 通道直通
     setTimeout(() => {
       dynamicBound = true
     }, 100)
     const coldRes = await handlePluginInvoke(port, binding, 'alpha_query', { entityRef: 'workspace.shop:1' })
     expect(coldRes).toEqual({ ok: true, data: { executed: 'alpha_query' } })
+    expect(pluginCalls.at(-1)?.packageId).toBe('alpha')
 
-    // 2) 越权调用其他包动态工具 / 高危宿主能力 → 一律 GRANT_DENIED
-    const otherPkg = await handlePluginInvoke(port, binding, 'mentor.query', {})
-    expect(otherPkg.ok).toBe(false)
-    if (!otherPkg.ok) expect(otherPkg.error.code).toBe('GRANT_DENIED')
+    // 2) 越权调用其他包动态工具 / 高危宿主能力 / tab_list / tab_close → 一律 GRANT_DENIED
+    for (const denied of ['mentor_query', 'page_evaluate', 'settings_update', 'tab_list', 'tab_close']) {
+      const res = await handlePluginInvoke(port, binding, denied, {})
+      expect(res.ok, denied).toBe(false)
+      if (!res.ok) expect(res.error.code).toBe('GRANT_DENIED')
+    }
 
-    const evalDenied = await handlePluginInvoke(port, binding, 'page_evaluate', { expression: '1+1' })
-    expect(evalDenied.ok).toBe(false)
-    if (!evalDenied.ok) expect(evalDenied.error.code).toBe('GRANT_DENIED')
-
-    const settingsDenied = await handlePluginInvoke(port, binding, 'settings_update', {})
-    expect(settingsDenied.ok).toBe(false)
-
-    // 3) platform.* 必须锁定 packageId === 'alpha'
+    // 3) platform.* 与 rpa_companion_syncBindings 必须锁定 packageId === 'alpha'
     const probeWrongPkg = await handlePluginInvoke(port, binding, 'platform_identityProbe', {
       packageId: 'mentor',
       sessionId: 'ses_1',
@@ -292,6 +289,17 @@ describe('IPC_PLUGIN_* 窄桥白名单、冷启等待与宿主状态投影', () 
     })
     expect(probeRightPkg.ok).toBe(true)
 
+    const syncWrongPkg = await handlePluginInvoke(port, binding, 'rpa_companion_syncBindings', {
+      packageId: 'mentor',
+      bindings: [],
+    })
+    expect(syncWrongPkg.ok).toBe(false)
+    const syncRightPkg = await handlePluginInvoke(port, binding, 'rpa_companion_syncBindings', {
+      packageId: 'alpha',
+      bindings: [],
+    })
+    expect(syncRightPkg.ok).toBe(true)
+
     // 4) tab_open 强制校验 manifest.origins 白名单；activate: true 时自动切回 browse 视图
     const evilTab = await handlePluginInvoke(port, binding, 'tab_open', {
       sessionId: 'ses_1',
@@ -300,26 +308,33 @@ describe('IPC_PLUGIN_* 窄桥白名单、冷启等待与宿主状态投影', () 
     })
     expect(evilTab.ok).toBe(false)
 
-    humanCalls.length = 0
+    pluginCalls.length = 0
     const goodTab = await handlePluginInvoke(port, binding, 'tab_open', {
       sessionId: 'ses_1',
       url: 'https://console.alpha.example/dashboard',
       activate: true,
     })
     expect(goodTab).toEqual({ ok: true, data: { tabId: 'tab_99' } })
-    expect(humanCalls.map((c) => c.cap)).toEqual(['tab_open', 'ui_setViewMode'])
-    expect(humanCalls[1]?.payload).toEqual({ mode: { kind: 'browse' } })
+    expect(pluginCalls.map((c) => c.cap)).toEqual(['tab_open', 'ui_setViewMode'])
+    expect(pluginCalls[1]?.payload).toEqual({ mode: { kind: 'browse' } })
 
     // 5) 安全浏览器联动白名单放行只读 proxy_profile_list（新建身份选代理，零账密字段）
     const proxyRes = await handlePluginInvoke(port, binding, 'proxy_profile_list', {})
     expect(proxyRes).toEqual({ ok: true, data: { executed: 'proxy_profile_list' } })
 
-    // 6) pickFile 与 toggleInbox
+    // 6) pickFile（无硬编码电商后缀过滤）与 toggleInbox
     const picked = await handlePluginPickFile(port, binding, {})
-    expect(picked).toEqual({ canceled: false, path: '/tmp/收支分析.xlsx', name: '收支分析.xlsx' })
+    expect(picked).toEqual({ canceled: false, path: '/tmp/export-data.csv', name: 'export-data.csv' })
 
-    humanCalls.length = 0
+    pluginCalls.length = 0
     await handlePluginToggleInbox(port, binding)
-    expect(humanCalls[0]?.cap).toBe('ui_openSurface')
+    expect(pluginCalls[0]?.cap).toBe('ui_openSurface')
+
+    // 7) 停包后所有通道拒绝
+    started = false
+    const stoppedInvoke = await handlePluginInvoke(port, binding, 'session_list', {})
+    expect(stoppedInvoke.ok).toBe(false)
+    await expect(handlePluginPickFile(port, binding, {})).rejects.toThrow('未启动')
+    await expect(handlePluginToggleInbox(port, binding)).rejects.toThrow('未启动')
   })
 })

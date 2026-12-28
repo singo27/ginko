@@ -58,11 +58,11 @@ peerAccess:
 
 ### 3.2 契约扩展、控制面特例、临时探测租约与窄桥
 
-1. **按 `scopeTag` 隔离共享绑定**：`packages/desktop-contracts/src/companion-rpa.ts` 的 `CompanionEntityBindingSyncItem` 与 `apps/desktop/src/main/plugins/packages/entity-bindings.ts`（`pkg.entityBindings`）增可选 `scopeTag?: string`；`companion-capabilities.ts` 按 `peerAccess.bindingScopes` 过滤 `scopeTag`，仅授命中会话 × 本包 `manifest.origins` 的最小采集 Grant。
+1. **按 `scopeTag` 隔离共享绑定**：`packages/desktop-contracts/src/companion-rpa.ts` 的 `CompanionEntityBindingSyncItem` 与 `apps/desktop/src/main/plugins/packages/primitives.ts`（`pkg.entityBindings`）增可选 `scopeTag?: string`；v0.6.0 起退役 `peerAccess` 双进程互调，改由官方同源 `extendsPackage` 纯 JS 扩展在宿主伴生进程内加载并合并已启动扩展的 `manifest.origins` 授最小采集 Grant。
 2. **专用 `peer` Grant、`ControlGate` 极窄特例与宿主签认**：
    - `packages/control-plane/src/grants.ts` 增 `createCompanionPeerGrant`（`source: 'peer'`）授交集工具与命中 `sessions`/`entities`（外部请求/卡片/预设仍禁写档长期 Grant）；
    - `packages/control-plane/src/policy.ts` 仅对 `clientRole === 'companion' && grant.source === 'peer' && tier === 'data.write'` 命中显式工具与作用域时免确认卡（**严禁**放宽 `platform.write`/`system`/外部客户端），两阶段审计照常；
-   - `apps/desktop/src/main/plugins/packages/companion-tools.ts` 经 `x-ginko-control-secret` 转发时注入宿主签认 `caller: { kind: 'peer_companion', clientId, peerPackageId }`，供目标伴生校验落盘位于 `<userData>/runs/rpa-<caller.clientId>/`；任一方停包即吊销（fail-closed）。
+   - `apps/desktop/src/main/plugins/packages/companion-host.ts` 经 `x-ginko-control-secret` 转发动态工具调用并校验 `callerPackageId`；v0.6.0 起通过 `GINKO_PLUGIN_EXTENSIONS_JSON` 注入已验签官方扩展模块路径，任一方停包即吊销（fail-closed）。
 3. **受控交互动作与未绑定会话临时只读租约（`rpa_companion_control`）**：
    - `CompanionControlAction` 扩展为 `'run_now' | 'pause' | 'resume' | 'update_plan' | 'sync_bindings' | 'invoke_action'`；`CompanionControlRequest` 增可选顶层 `sessionId?: string`；`CompanionControlResult` 增可选 `data?: unknown`（受控转发 ≤1MiB JSON，禁含密文）；
    - 当人经工作台发起 `action: 'invoke_action'` 并显式指定 `sessionId`（如在绑店前对新会话做身份探测或拉取子账号）时，`companion-capabilities.ts` 在调用期间为该伴生签发**瞬时单会话只读 Grant**（仅限 `[sessionId] × peer.manifest.origins`，能力闭集仅 `tab_{list,open,close}`/`page_wait`/`platform_{identityProbe,signedFetch}`，零写/零 `page_act`/零 `page_evaluate`），并在 `finally` 立即吊销（绝不持久化，超时 ≤30s）。

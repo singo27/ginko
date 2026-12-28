@@ -3,14 +3,8 @@
  */
 import type { Context } from '../../bedrock/api'
 import { GinkoError } from '@ginko/browser-core'
-import {
-  DEFAULT_DATA_PANEL_ID,
-  isDataPanelId,
-  isValidPackageId,
-  normalizeStartedPackageIds,
-  type WindowViewModeView,
-} from '@ginko/desktop-contracts'
-import { isSettingsSection, offsetGeometry, STARTED_PACKAGES_SETTING_KEY } from '../../bedrock/api'
+import { isValidPackageId, type WindowViewModeView } from '@ginko/desktop-contracts'
+import { isSettingsSection, offsetGeometry } from '../../bedrock/api'
 import { logRecord } from '../../diagnostics'
 import { routeDesktopNotification, routeInboxUpgrade, routeNotice } from '../../notice-router'
 import { markWindowReady, setBaseFocus } from '../../window-focus'
@@ -51,15 +45,6 @@ export async function setViewMode(
   if (mode.kind === 'settings' && !isSettingsSection(mode.section)) {
     throw new GinkoError('INVALID_INPUT', `未知设置分栏：${String(mode.section)}`)
   }
-  if (mode.kind === 'data') {
-    if (!isDataPanelId(mode.panel)) {
-      throw new GinkoError('INVALID_INPUT', `未知数据面板：${String(mode.panel)}`)
-    }
-    const started = normalizeStartedPackageIds(ctx.core.store.getSetting(STARTED_PACKAGES_SETTING_KEY))
-    if (started.length === 0) {
-      throw new GinkoError('INVALID_INPUT', '没有已启动的平台包，无法打开看板')
-    }
-  }
   if (viewportBridgeTimers !== undefined) clearViewportBridgeTimer(viewportBridgeTimers, windowId)
   state.viewportBridging = false
   state.viewMode = mode
@@ -98,8 +83,7 @@ export function bindChrome(ctx: Context): void {
       const canBridge =
         state.contentRect !== null &&
         ((state.viewMode.kind === 'browse' && windows.mirroringTabId(windowId) === null) ||
-          state.viewMode.kind === 'workspace' ||
-          state.viewMode.kind === 'data')
+          state.viewMode.kind === 'workspace')
       const snapshotDataUrl = canBridge
         ? await state.host.capturePageSnapshot(VIEWPORT_BRIDGE_CAPTURE_TIMEOUT_MS)
         : null
@@ -199,9 +183,6 @@ export function bindChrome(ctx: Context): void {
       )
     }
     if (route === 'theatre') throw new GinkoError('INVALID_INPUT', '沉浸模式（theatre）尚未实现')
-    if (route === 'data') {
-      return setViewMode(ctx, invocation.windowId, { kind: 'data', panel: DEFAULT_DATA_PANEL_ID }, viewportBridgeTimers)
-    }
     if (typeof route === 'string' && route.startsWith('pkg:')) {
       return setViewMode(
         ctx,

@@ -1,23 +1,18 @@
 /**
  * 插件随包 `skills/*.md` 自动扫描器（0032 / 决策 0067）。
- *
- * 从已启用平台包根目录的 `skills/*.md` 读取并校验 Frontmatter（L1）与正文（L2）；
- * 单个非法文件仅记告警并跳过，不阻断包启动或宿主浏览。
  */
 import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { Context } from '../../bedrock/api'
 import {
   parseSkillMarkdown,
   type InstalledPackageView,
   type PackageSkillEntry,
   type SkillDocument,
 } from '@ginko/desktop-contracts'
-import type { PackageRuntime } from './runtime'
-import { packagesRoot } from './start'
-import { isNotFound } from './utils'
+import type { Context } from '../../bedrock/api'
+import { packagesRoot, type PackageRuntime } from './registry'
+import { isNotFound } from './verify-archive'
 
-/** 扫描单个平台包根目录下的 `skills/*.md`（强制命名空间校验 `${packageId}/`）。 */
 export async function loadPackageSkills(
   packageRootDir: string,
   packageId: string,
@@ -58,17 +53,11 @@ export async function loadPackageSkills(
       continue
     }
     seenIds.add(parsed.frontmatter.id)
-    docs.push({
-      ...parsed.frontmatter,
-      source: 'package',
-      packageId,
-      body: parsed.body,
-    })
+    docs.push({ ...parsed.frontmatter, source: 'package', packageId, body: parsed.body })
   }
   return docs
 }
 
-/** 按当前已启用包集合加载全部随包技能条目，供 `McpServerService.syncPackageSkills` 热更新。 */
 export async function loadStartedPackagesSkills(
   packagesRootDir: string,
   installedPackages: readonly InstalledPackageView[],
@@ -94,7 +83,6 @@ export async function loadStartedPackagesSkills(
 
 export type PackageSkillsLoader = typeof loadStartedPackagesSkills
 
-/** 构造防竞态的异步随包技能同步器（卸载或过期代次自动忽略迟到结果，仅同步 runtime 实际运行中的包）。 */
 export function createPackageSkillsSyncer(
   ctx: Context,
   getInstalled: () => readonly InstalledPackageView[],

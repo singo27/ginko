@@ -28,19 +28,20 @@ export const DEFAULT_COMPANION_MAX_OLD_SPACE_MB = 1024
 export const MIN_COMPANION_MAX_OLD_SPACE_MB = 256
 export const MAX_COMPANION_MAX_OLD_SPACE_MB = 4096
 
-/** 通用签名旁路原生运行时单平台目标声明（由宿主商店代理下载并验签解包至 `<pluginDataDir>/runtime/`）。 */
+/** 通用签名旁路原生运行时单平台目标声明（由宿主商店代理下载并验签解包至 `<userData>/plugin-runtimes/<packageId>/`）。 */
 export type NativeRuntimeTarget = {
   readonly fileName: string
   readonly archiveSha256: string
   readonly unpackedBytes: number
   readonly entryRelPath: string
   readonly integrity: Readonly<Record<string, string>>
+  readonly extract?: 'tar.gz' | 'raw'
 }
 
 /** 通用签名旁路原生运行时清单（随插件 `.gpkg` 一起过 Ed25519 + dirSha256 验签；底座零具体引擎耦合）。 */
 export type NativeRuntimeManifest = {
   readonly schemaVersion: 1
-  readonly runtimeId?: string
+  readonly runtimeId: string
   readonly version: string
   readonly targets: Readonly<Record<string, NativeRuntimeTarget>>
 }
@@ -52,6 +53,7 @@ export type PluginExtensionModuleRef = {
   readonly rootDir: string
   readonly entryPath: string
   readonly origins: readonly string[]
+  readonly platforms?: readonly { readonly id: string; readonly label?: string }[]
   readonly displayName?: string
 }
 
@@ -232,7 +234,7 @@ export type CompanionEntityBindingSyncItem = {
 }
 
 export type CompanionSyncBindingsInput = {
-  companionId: string
+  companionId?: string
   packageId: string
   bindings: CompanionEntityBindingSyncItem[]
 }

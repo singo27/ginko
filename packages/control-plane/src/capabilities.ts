@@ -30,6 +30,8 @@ export type { CapabilitySpec, CapabilityTargetKind, CapabilityTier, TabAccess }
 export type InvocationContext = {
   clientId: string
   windowId: string
+  /** 若由 `plugin_ui` 视图发起，由 `ControlGate` 注入的宿主签认包 ID（不可由载荷伪造）。 */
+  readonly callerPackageId?: string
   /**
    * 只读预检的中止信号（`data.write` 生卡前钩子）：闸门超时会 abort，钩子必须立刻
    * `stream.destroy()` / 取消内核请求，禁止「超时只抛错、读流继续跑」。

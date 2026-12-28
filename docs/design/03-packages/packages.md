@@ -32,7 +32,7 @@
 
 ## 5. 工具档位推导与 WebMCP
 
-`tools.yaml` 禁自定档位，由 `uses` 强推：`endpoint(read)`/`identity`→`read`、`script`→`act`、`action`→`platform.write`（`packages/desktop-contracts/src/tool-derivation.ts`，仅从 active 节点派生；重名 `tool.name` 二次出现记入 `issues` 不覆写）。WebMCP 按「会话+Origin」挂 `webmcp_<sessionId>_<tool>`，单向收紧档位，返回 `untrusted:true` 并受写闸门监管。
+v0.6.0 起退役静态 `tools.yaml` / `components` 派生；插件通过伴生动态 `<packageId>_*` 工具注册（见 `apps/desktop/src/main/plugins/packages/companion-host.ts`）与声明式只读端点（`packages/desktop-contracts/src/platform-declarations.ts`）对外暴露能力。WebMCP 按「会话+Origin」挂 `webmcp_<sessionId>_<tool>`，单向收紧档位，返回 `untrusted:true` 并受写闸门监管。
 
 ## 6. 页外脚本运行时边界（草案，保留契约）
 

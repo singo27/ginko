@@ -1,34 +1,39 @@
 /**
- * Tier B `packages`：平台包生命周期、官方托管签名商店（含 CRL）、M3 草稿/试跑、声明式只读三原语与伴生 RPA 托管桥（17 条能力）。
- *
- * 权威出处：`docs/decisions/0032`、`0048`、`0064`、`docs/design/03-packages/packages.md` §4 / §10.4。
+ * Tier B `packages`：平台包生命周期、官方签名商店（含 CRL 与通用 `nativeRuntimes`）、声明式只读三原语、
+ * 伴生进程托管与官方进程内扩展模块（`extendsPackage`）编排（20 条能力，v0.6.0）。
  */
-import type { PluginObject } from '../../bedrock/api'
+import { GinkoError } from '@ginko/browser-core'
 import {
+  isValidPackageId,
   normalizeStartedPackageIds,
   parsePackageDeepLink,
   type CommandName,
   type InstalledPackageView,
-  type PackageFeedTrustMode,
 } from '@ginko/desktop-contracts'
-import { STARTED_PACKAGES_SETTING_KEY } from '../../bedrock/api'
-import { bindPackageLifecycleAndStoreCommands } from './bind-package-commands'
-import { bindCompanionCapabilities, ensureCompanionCollectGrantForBindings } from './companion-capabilities'
-import { resolveDefaultCompanionSearchRoots } from './companion-discovery'
-import { CompanionHost, type CompanionHostOptions } from './companion-host'
-import { enforceCatalogRevocations } from './crl'
+import { invalidatePluginUiRootCache } from '../../../adapters/electron/plugin-protocol'
+import { STARTED_PACKAGES_SETTING_KEY, type PluginObject } from '../../bedrock/api'
 import {
+  CompanionHost,
+  resolveDefaultCompanionSearchRoots,
+  resolveVerifiedExtensionModules,
+  type CompanionHostOptions,
+} from './companion-host'
+import {
+  bindCompanionCapabilities,
+  ensureCompanionCollectGrantForBindings,
   installPackageEntityBindings,
   readLegacyBindingsJsonForPackage,
-  syncPackageEntityBindings,
-} from './entity-bindings'
-import { scanInstalledPackages } from './installed'
-import { replayStartedPackages } from './replay'
-import { PackageRuntime } from './runtime'
+} from './primitives'
+import {
+  enforceCatalogRevocations,
+  PackageRuntime,
+  packagesRoot,
+  replayStartedPackages,
+  scanInstalledPackages,
+  startPackageFromDisk,
+} from './registry'
 import { createPackageSkillsSyncer } from './skills-loader'
-import { packagesRoot } from './start'
-import { PackageStoreService, type PackageStoreConfig } from './store'
-import { startSilentCatalogCheckTimer } from './store-helpers'
+import { PackageStoreService, startSilentCatalogCheckTimer, type PackageStoreConfig } from './store'
 
 export const PACKAGES_CAPABILITIES: readonly CommandName[] = [
   'pkg_start',
@@ -39,8 +44,6 @@ export const PACKAGES_CAPABILITIES: readonly CommandName[] = [
   'pkg_upgrade',
   'pkg_rollback',
   'pkg_uninstall',
-  'pkg_draft',
-  'pkg_trial',
   'pkg_feed_list',
   'pkg_feed_add',
   'pkg_feed_update',
@@ -58,6 +61,13 @@ export const PACKAGES_CAPABILITIES: readonly CommandName[] = [
 const UPDATE_CHECK_INITIAL_DELAY_MS = 15_000
 const UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000
 
+function assertValidPackageId(packageId: unknown): string {
+  if (typeof packageId !== 'string' || !isValidPackageId(packageId)) {
+    throw new GinkoError('INVALID_INPUT', `非法平台包 id：${String(packageId)}`)
+  }
+  return packageId
+}
+
 export type PackagesPluginConfig = {
   store?: PackageStoreConfig
   companion?: Partial<CompanionHostOptions>
@@ -72,15 +82,8 @@ export const packagesPlugin: PluginObject<PackagesPluginConfig | undefined> = {
     let store: PackageStoreService | undefined
     installPackageEntityBindings(ctx)
     const runtime = new PackageRuntime(() => ctx)
-    const getPackageTrustMode = (packageId: string): PackageFeedTrustMode | undefined => {
-      const item = installedPackages.find((pkg) => pkg.id === packageId)
-      if (item?.trustMode !== undefined) return item.trustMode
-      return item?.source === 'official-store' ? 'official' : undefined
-    }
-    const getPeerTargetPackageId = (packageId: string): string | undefined =>
-      runtime.getRunning(packageId)?.manifest.peerAccess?.targetPackageId ??
-      installedPackages.find((pkg) => pkg.id === packageId)?.peerAccess?.targetPackageId
     const appPath = typeof ctx.core.paths.appPath === 'string' ? ctx.core.paths.appPath : ''
+
     const companionHost = new CompanionHost({
       userDataDir: ctx.core.paths.userDataDir,
       ...(config?.companion?.companionSearchRoots === undefined
@@ -98,28 +101,20 @@ export const packagesPlugin: PluginObject<PackagesPluginConfig | undefined> = {
         : {}),
       now: () => ctx.core.clock.now(),
       getLegacyBindingsJson: (packageId) => readLegacyBindingsJsonForPackage(ctx, packageId),
-      onEntityBindingsReport: (packageId, bindings) => syncPackageEntityBindings(ctx, packageId, bindings),
+      getExtensionModulesForHost: (hostPackageId) =>
+        resolveVerifiedExtensionModules(runtime.listRunningExtensionsFor(hostPackageId)),
       registerCapability: (definition) => ctx.capabilities.register(definition),
       hasRegisteredCapability: (id) => ctx.core.registry?.has(id) ?? false,
       getMcpHttpUrl: () => (ctx.core.paths.mcpHttpUrl ? ctx.core.paths.mcpHttpUrl : null),
       getPackageRegistryUrl: (packageId) =>
         store?.resolvePackageFeedUrl(packageId) ?? store?.getState().registryUrl ?? null,
-      getPeerTargetPackageId,
       issuePairingToken: async (manifest) => {
         const created = ctx.core.pairing.create({
           displayName: manifest.displayName ?? `Companion:${manifest.companionId}`,
           harnessKind: 'companion',
         })
         ctx.core.grants.createCompanionHeartbeatGrant(created.pairing.clientId)
-        ensureCompanionCollectGrantForBindings(
-          ctx,
-          runtime,
-          created.pairing.clientId,
-          manifest.packageId,
-          undefined,
-          false,
-          getPackageTrustMode,
-        )
+        ensureCompanionCollectGrantForBindings(ctx, runtime, created.pairing.clientId, manifest.packageId, false)
         return { clientId: created.pairing.clientId, token: created.token }
       },
       revokePairingToken: (clientId) => {
@@ -134,6 +129,7 @@ export const packagesPlugin: PluginObject<PackagesPluginConfig | undefined> = {
       onWarning: (message, details) => !pluginDisposed && ctx.core.onWarning(message, details),
       ...config?.companion,
     })
+
     const syncSkills = createPackageSkillsSyncer(
       ctx,
       () => installedPackages,
@@ -146,22 +142,26 @@ export const packagesPlugin: PluginObject<PackagesPluginConfig | undefined> = {
       'packages.companionHost',
     )
     ctx.on('ginko:packages/changed', (ids) => (void companionHost.syncStartedPackages(ids), syncSkills(ids)))
-    bindCompanionCapabilities(ctx, runtime, companionHost, { getPackageTrustMode })
+    bindCompanionCapabilities(ctx, runtime, companionHost)
+
     const getStartedPackageIds = (): string[] => {
       const allowed = installedPackages.length > 0 ? new Set(installedPackages.map((item) => item.id)) : undefined
       return normalizeStartedPackageIds(ctx.core.store.getSetting(STARTED_PACKAGES_SETTING_KEY), allowed)
     }
 
-    const detachStoppedWorkspaceViews = (id: string, nextStarted: readonly string[]): void => {
+    const detachStoppedWorkspaceViews = (id: string, _nextStarted: readonly string[]): void => {
       for (const state of ctx.windowManager.windows.values()) {
-        if (
-          (state.viewMode.kind === 'workspace' && state.viewMode.packageId === id) ||
-          (state.viewMode.kind === 'data' && nextStarted.length === 0)
-        ) {
+        if (state.viewMode.kind === 'workspace' && state.viewMode.packageId === id) {
           state.viewMode = { kind: 'browse' }
           ctx.windowManager.applyPlan(state.host.windowId)
         }
       }
+    }
+
+    const reloadUiViewsForPackage = (packageId: string): void => {
+      invalidatePluginUiRootCache(packageId, ctx.core.paths.userDataDir)
+      const wm = ctx.windowManager as { reloadPackageViews?: (pkgId: string) => void }
+      wm.reloadPackageViews?.(packageId)
     }
 
     store = new PackageStoreService(ctx, runtime, {
@@ -212,7 +212,6 @@ export const packagesPlugin: PluginObject<PackagesPluginConfig | undefined> = {
       )
       .catch(() => undefined)
 
-    // 后台延迟 15s + 每 6h 静默检查官方目录更新（零影响启动 readyMs；测试态默认关闭）。
     const enableAutoCheck =
       config?.store?.autoCheck ?? (process.env['VITEST'] === undefined && process.env['GINKO_SELF_TEST'] !== '1')
     if (enableAutoCheck) {
@@ -246,18 +245,155 @@ export const packagesPlugin: PluginObject<PackagesPluginConfig | undefined> = {
       installedPackages,
       packageStore: store.getState(),
       startedPackageIds: getStartedPackageIds(),
-      packageGraphs: runtime.snapshot(),
       companionStates: companionHost.snapshot(),
     }))
 
-    bindPackageLifecycleAndStoreCommands({
-      ctx,
-      runtime,
-      store,
-      companionHost,
-      refreshInstalled,
-      getStartedPackageIds,
-      detachStoppedWorkspaceViews,
+    // ── 平台包生命周期与官方商店能力绑定 ──────────────────────────────────
+
+    const reloadAfterVersionSwitch = async (id: string, wasStarted: boolean): Promise<void> => {
+      const extendsHost =
+        runtime.getRunning(id)?.manifest.extendsPackage ?? installedPackages.find((p) => p.id === id)?.extendsPackage
+      await refreshInstalled()
+      reloadUiViewsForPackage(id)
+      await companionHost.reloadPackage(id, wasStarted)
+      if (extendsHost !== undefined && getStartedPackageIds().includes(extendsHost)) {
+        await companionHost.reloadPackage(extendsHost, true)
+      }
+      ctx.emit('ginko:packages/changed', getStartedPackageIds())
+    }
+
+    ctx.capabilities.bind('pkg_start', async (input) => {
+      const id = assertValidPackageId(input.packageId)
+      const started = await startPackageFromDisk(ctx, runtime, id)
+      if (started === undefined) throw new GinkoError('NOT_FOUND', `未安装平台包：${id}（请先从插件商店安装）`)
+      try {
+        await refreshInstalled()
+        const current = getStartedPackageIds()
+        if (!current.includes(id)) {
+          const next = normalizeStartedPackageIds([...current, id])
+          ctx.core.store.setSetting(STARTED_PACKAGES_SETTING_KEY, next, ctx.core.clock.now())
+          ctx.core.onAudit({ type: 'package_started', packageId: id })
+          ctx.emit('ginko:packages/changed', next)
+        }
+        ctx.windowManager.broadcastAll()
+      } catch (error) {
+        await runtime.stop(id).catch(() => undefined)
+        throw error
+      }
+      return { ok: true }
+    })
+
+    ctx.capabilities.bind('pkg_stop', async (input) => {
+      const id = assertValidPackageId(input.packageId)
+      companionHost.assertNoActiveTasksForPackage(id, '停止')
+      await runtime.stop(id)
+      const current = getStartedPackageIds()
+      if (current.includes(id)) {
+        const next = normalizeStartedPackageIds(current.filter((startedId) => startedId !== id))
+        ctx.core.store.setSetting(STARTED_PACKAGES_SETTING_KEY, next, ctx.core.clock.now())
+        ctx.core.onAudit({ type: 'package_stopped', packageId: id })
+        ctx.emit('ginko:packages/changed', next)
+        detachStoppedWorkspaceViews(id, next)
+        ctx.windowManager.broadcastAll()
+      }
+      return { ok: true }
+    })
+
+    ctx.capabilities.bind('pkg_store_refresh', async (input) => {
+      try {
+        const nextState = await store!.refreshCatalog({
+          force: input.force === true,
+          ...(input.feedId === undefined ? {} : { feedId: input.feedId }),
+        })
+        await refreshInstalled()
+        ctx.windowManager.broadcastAll()
+        return { store: nextState }
+      } catch (error) {
+        ctx.windowManager.broadcastAll()
+        throw error
+      }
+    })
+
+    ctx.capabilities.bind('pkg_store_preview', async (input) => ({
+      preview: await store!.previewInstall(assertValidPackageId(input.packageId), input.version),
+    }))
+
+    ctx.capabilities.bind('pkg_install', async (input) => {
+      const id = assertValidPackageId(input.packageId)
+      const wasStarted = getStartedPackageIds().includes(id)
+      const result = await store!.installOrUpgrade(id, input.version, {
+        ...(input.expectedDirSha256 === undefined ? {} : { expectedDirSha256: input.expectedDirSha256 }),
+        mode: 'install',
+        isCurrentlyStarted: wasStarted,
+      })
+      if (wasStarted && result.upgradedFrom !== result.installed.activeVersion) {
+        await reloadAfterVersionSwitch(id, true)
+      } else {
+        await refreshInstalled()
+        reloadUiViewsForPackage(id)
+      }
+      ctx.core.onAudit({ type: 'package_installed', packageId: id, version: result.installed.activeVersion })
+      ctx.windowManager.broadcastAll()
+      return { ok: true, installed: result.installed }
+    })
+
+    ctx.capabilities.bind('pkg_upgrade', async (input) => {
+      const id = assertValidPackageId(input.packageId)
+      const wasStarted = getStartedPackageIds().includes(id)
+      const result = await store!.installOrUpgrade(id, input.version, {
+        ...(input.expectedDirSha256 === undefined ? {} : { expectedDirSha256: input.expectedDirSha256 }),
+        mode: 'upgrade',
+        isCurrentlyStarted: wasStarted,
+      })
+      await reloadAfterVersionSwitch(id, wasStarted)
+      ctx.core.onAudit({
+        type: 'package_upgraded',
+        packageId: id,
+        version: result.installed.activeVersion,
+        ...(result.upgradedFrom === undefined ? {} : { fromVersion: result.upgradedFrom }),
+      })
+      ctx.windowManager.broadcastAll()
+      const { installed, upgradedFrom } = result
+      return upgradedFrom === undefined ? { ok: true, installed } : { ok: true, installed, upgradedFrom }
+    })
+
+    ctx.capabilities.bind('pkg_rollback', async (input) => {
+      const id = assertValidPackageId(input.packageId)
+      const wasStarted = getStartedPackageIds().includes(id)
+      const result = await store!.rollback(id, input.targetVersion, { isCurrentlyStarted: wasStarted })
+      await reloadAfterVersionSwitch(id, wasStarted)
+      ctx.core.onAudit({
+        type: 'package_rolled_back',
+        packageId: id,
+        version: result.installed.activeVersion,
+        ...(result.previousVersion === undefined ? {} : { fromVersion: result.previousVersion }),
+      })
+      ctx.windowManager.broadcastAll()
+      const { installed, previousVersion } = result
+      return previousVersion === undefined ? { ok: true, installed } : { ok: true, installed, previousVersion }
+    })
+
+    ctx.capabilities.bind('pkg_uninstall', async (input) => {
+      const id = assertValidPackageId(input.packageId)
+      const extendsHost =
+        runtime.getRunning(id)?.manifest.extendsPackage ?? installedPackages.find((p) => p.id === id)?.extendsPackage
+      await store!.uninstall(id)
+      const current = getStartedPackageIds()
+      const next = normalizeStartedPackageIds(current.filter((startedId) => startedId !== id))
+      if (current.includes(id)) {
+        ctx.core.store.setSetting(STARTED_PACKAGES_SETTING_KEY, next, ctx.core.clock.now())
+        ctx.emit('ginko:packages/changed', next)
+        detachStoppedWorkspaceViews(id, next)
+      }
+      reloadUiViewsForPackage(id)
+      await refreshInstalled()
+      companionHost.refreshDiscovered()
+      if (extendsHost !== undefined && next.includes(extendsHost)) {
+        await companionHost.reloadPackage(extendsHost, true)
+      }
+      ctx.core.onAudit({ type: 'package_uninstalled', packageId: id })
+      ctx.windowManager.broadcastAll()
+      return { ok: true }
     })
 
     ctx.capabilities.bind('pkg_feed_list', async () => store!.listFeeds())

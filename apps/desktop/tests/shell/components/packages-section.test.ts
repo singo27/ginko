@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 /**
- * `PackagesSection.vue` + `PackageFeedsPanel.vue` 无头组件挂载测试（`specs/0033` P2）：
- * - 多签名订阅源管理面板（内置 `official-public` 编辑/重置不可删、官方私有源令牌不回显、自定义公钥源校验与警示）；
- * - 商店目录私有橱窗卡片（禁直下、展示作者联系与配置私有源入口）与自定义源警示标签；
- * - 已安装包卡片作者与自定义源警示渲染。
+ * `PackagesSection.vue` + `PackageFeedsPanel.vue` 无头组件挂载测试：
+ * - 官方多源订阅管理面板（内置 `official-public` 编辑/重置不可删、官方私有源令牌不回显与清除）；
+ * - 商店目录私有橱窗卡片（禁直下、展示作者联系与配置私有源入口）及安全外链过滤；
+ * - 已安装包卡片作者与来源信息渲染。
  */
 import { mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
@@ -25,8 +25,6 @@ import PackagesSection from '../../../src/shell/components/settings/sections/Pac
 import { useShellStore } from '../../../src/shell/store'
 import { installMockShellBridge, makeSession, type MockShellEnv } from './helpers'
 
-const SAMPLE_PUBLIC_KEY = '-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAexamplekey\n-----END PUBLIC KEY-----'
-
 const BUILTIN_FEED: PackageFeedConfig = {
   id: OFFICIAL_PUBLIC_FEED_ID,
   name: '官方公开源',
@@ -45,18 +43,6 @@ const OFFICIAL_PRIVATE_FEED: PackageFeedConfig = {
   hasAuthToken: true,
 }
 
-const CUSTOM_KEY_FEED: PackageFeedConfig = {
-  id: 'community-custom',
-  name: '社区自定义源',
-  url: 'https://community.example.com/store/v1',
-  enabled: true,
-  trustMode: 'custom-key',
-  customTrustRoot: {
-    keyId: 'community-key-1',
-    publicKeyPem: SAMPLE_PUBLIC_KEY,
-  },
-}
-
 function makeChromeProjection(
   installedPackages: InstalledPackageView[],
   packageStore: PackageStoreState,
@@ -66,7 +52,7 @@ function makeChromeProjection(
     revision: 1,
     app: {
       name: 'Ginko',
-      version: '0.4.2',
+      version: '0.6.0',
       platform: 'linux',
       effectiveTheme: 'light',
       mcpSocketPath: '/tmp/ginko.sock',
@@ -109,7 +95,7 @@ function makeChromeProjection(
   }
 }
 
-describe('PackagesSection.vue 多源管理、私有橱窗与自定义源警示', () => {
+describe('PackagesSection.vue 官方多源管理与私有橱窗', () => {
   let env: MockShellEnv
 
   beforeEach(() => {
@@ -121,9 +107,9 @@ describe('PackagesSection.vue 多源管理、私有橱窗与自定义源警示',
     document.body.innerHTML = ''
   })
 
-  it('渲染多订阅源列表：内置官方源不可删可重置、官方私有源无警示标已配置令牌、自定义源标警示且表单提交后清空 Token', async () => {
+  it('渲染官方多源列表：内置官方源不可删可重置、官方私有源标已配置令牌且表单提交后清空 Token', async () => {
     const store = useShellStore()
-    const feeds = [BUILTIN_FEED, OFFICIAL_PRIVATE_FEED, CUSTOM_KEY_FEED]
+    const feeds = [BUILTIN_FEED, OFFICIAL_PRIVATE_FEED]
     env.invokeSpy.mockImplementation(async (channel: string) => {
       if (channel === 'pkg_feed_list') {
         return {
@@ -173,19 +159,13 @@ describe('PackagesSection.vue 多源管理、私有橱窗与自定义源警示',
 
     const officialRow = wrapper.find(`[data-feed-id="${OFFICIAL_PUBLIC_FEED_ID}"]`)
     expect(officialRow.find('[data-testid="feed-trust-official"]').exists()).toBe(true)
-    expect(officialRow.find('[data-testid="feed-trust-custom"]').exists()).toBe(false)
     expect(officialRow.find(`[data-testid="feed-remove-${OFFICIAL_PUBLIC_FEED_ID}"]`).exists()).toBe(false)
     expect(officialRow.find('[data-testid="feed-reset-official"]').exists()).toBe(true)
 
     const privateRow = wrapper.find('[data-feed-id="official-private"]')
     expect(privateRow.find('[data-testid="feed-trust-official"]').exists()).toBe(true)
-    expect(privateRow.find('[data-testid="feed-trust-custom"]').exists()).toBe(false)
     expect(privateRow.find('[data-testid="feed-has-token"]').text()).toContain('已配置令牌')
-
-    const customRow = wrapper.find('[data-feed-id="community-custom"]')
-    expect(customRow.find('[data-testid="feed-trust-custom"]').text()).toContain('自定义源')
-    expect(customRow.text()).toContain('community-key-1')
-    expect(customRow.find('[data-testid="feed-remove-community-custom"]').exists()).toBe(true)
+    expect(privateRow.find('[data-testid="feed-remove-official-private"]').exists()).toBe(true)
 
     // 重置官方公开源
     await officialRow.find('[data-testid="feed-reset-official"]').trigger('click')
@@ -194,18 +174,11 @@ describe('PackagesSection.vue 多源管理、私有橱窗与自定义源警示',
       expect(wrapper.find('[data-testid="feed-add-open"]').attributes('disabled')).toBeUndefined()
     })
 
-    // 添加自定义公钥源校验：缺 keyId/publicKeyPem 阻止提交
+    // 添加官方私有源 + Bearer Token 提交，验证提交后不回显/不保留明文 Token
     await wrapper.find('[data-testid="feed-add-open"]').trigger('click')
     await nextTick()
-    await wrapper.find('[data-testid="feed-form-name"]').setValue('测试源')
-    await wrapper.find('[data-testid="feed-form-url"]').setValue('https://new-private.example.com/store/v1')
-    await wrapper.find('[data-testid="feed-form-trust-custom"]').trigger('click')
-    await wrapper.find('[data-testid="feed-form-submit"]').trigger('click')
-    expect(wrapper.find('[data-testid="feed-form-validation-error"]').text()).toContain('keyId')
-
-    // 切回官方信任根 + Bearer Token 提交，验证提交后不回显/不保留明文 Token
-    await wrapper.find('[data-testid="feed-form-trust-official"]').trigger('click')
     await wrapper.find('[data-testid="feed-form-name"]').setValue('新私有源')
+    await wrapper.find('[data-testid="feed-form-url"]').setValue('https://new-private.example.com/store/v1')
     const tokenValue = 'ephemeral_token_12345'
     await wrapper.find('[data-testid="feed-form-token"]').setValue(tokenValue)
     await wrapper.find('[data-testid="feed-form-submit"]').trigger('click')
@@ -232,51 +205,51 @@ describe('PackagesSection.vue 多源管理、私有橱窗与自定义源警示',
     wrapper.unmount()
   })
 
-  it('商店目录渲染私有橱窗（禁直下 + 引导配置私有源 + 作者联系）、自定义源警示及已安装包作者/源信息', async () => {
+  it('商店目录渲染私有橱窗（禁直下 + 引导配置私有源 + 作者联系）、拦截 javascript: 链接及已安装包作者信息', async () => {
     const store = useShellStore()
-    const installedCustom: InstalledPackageView = {
-      id: 'community-helper',
-      version: 'community-helper@1.0.0',
+    const installedOfficial: InstalledPackageView = {
+      id: 'official-helper',
+      version: 'official-helper@1.0.0',
       activeVersion: '1.0.0',
       availableLocalVersions: ['1.0.0'],
       hash: 'a'.repeat(64),
       source: 'official-store',
-      feedId: 'community-custom',
-      trustMode: 'custom-key',
+      feedId: 'official-private',
+      trustMode: 'official',
       author: {
-        id: 'community-dev',
-        name: '社区开发者',
+        id: 'official-dev',
+        name: '官方开发者',
         contact: 'dev@example.org',
-        url: 'https://community.example.com',
+        url: 'https://official.example.com',
       },
       installedAt: '2026-12-25T00:00:00Z',
-      name: '社区辅助插件',
-      shortBadge: '社区',
+      name: '官方辅助插件',
+      shortBadge: '辅助',
       accent: 'amber',
       badgeClass: 'shell-package-badge-amber',
-      description: '来自自定义源的示例插件',
+      description: '来自官方私有源的示例插件',
       category: 'tools',
       portals: [],
       scripts: [],
       origins: ['https://example.com'],
-      permissions: [],
+      hasCompanion: false,
       hasUpdate: false,
     }
 
     env.invokeSpy.mockImplementation(async (channel: string) => {
       if (channel === 'pkg_feed_list') {
-        return { ok: true, data: { feeds: [BUILTIN_FEED, CUSTOM_KEY_FEED], statuses: [] } }
+        return { ok: true, data: { feeds: [BUILTIN_FEED, OFFICIAL_PRIVATE_FEED], statuses: [] } }
       }
       return { ok: true, data: {} }
     })
 
     store.applyProjection(
-      makeChromeProjection([installedCustom], {
+      makeChromeProjection([installedOfficial], {
         status: 'ready',
         registryUrl: DEFAULT_PACKAGE_REGISTRY_URL,
         webStoreUrl: 'https://ginko.tapi.fun/store',
         updateCount: 0,
-        feeds: [BUILTIN_FEED, CUSTOM_KEY_FEED],
+        feeds: [BUILTIN_FEED, OFFICIAL_PRIVATE_FEED],
         catalog: {
           schemaVersion: 1,
           seq: 4,
@@ -306,22 +279,22 @@ describe('PackagesSection.vue 多源管理、私有橱窗与自定义源警示',
               versions: [],
             },
             {
-              id: 'community-tool',
+              id: 'public-tool',
               kind: 'platform',
               latest: '1.3.0',
               access: 'public',
-              feedId: 'community-custom',
-              trustMode: 'custom-key',
+              feedId: OFFICIAL_PUBLIC_FEED_ID,
+              trustMode: 'official',
               author: {
-                id: 'community-dev',
-                name: '社区开发者',
+                id: 'official-dev',
+                name: '官方开发者',
                 contact: 'javascript:alert(1)',
               },
               display: {
-                name: '社区自定义工具',
+                name: '官方示例工具',
                 shortBadge: '工具',
                 accent: 'sky',
-                description: '自定义公钥签名的扩展工具',
+                description: '官方签名的示例扩展工具',
                 category: 'tools',
                 portals: [],
               },
@@ -331,17 +304,16 @@ describe('PackagesSection.vue 多源管理、私有橱窗与自定义源警示',
                   sdk: 1,
                   publishedAt: '2026-12-25T00:00:00Z',
                   changelog: '初始版本',
-                  artifactUrl: 'packages/community-tool/1.3.0.gpkg',
-                  metaUrl: 'packages/community-tool/1.3.0.meta.json',
+                  artifactUrl: 'packages/public-tool/1.3.0.gpkg',
+                  metaUrl: 'packages/public-tool/1.3.0.meta.json',
                   sizeBytes: 1024,
                   archiveSha256: 'c'.repeat(64),
                   dirSha256: 'd'.repeat(64),
                   summary: {
                     origins: ['https://example.com'],
-                    permissions: [],
                     downloadHosts: [],
                     writeActions: [],
-                    hasAdapterJs: false,
+                    hasCompanion: false,
                   },
                 },
               ],
@@ -354,10 +326,10 @@ describe('PackagesSection.vue 多源管理、私有橱窗与自定义源警示',
     const wrapper = mount(PackagesSection, { global: { plugins: [env.pinia] } })
     await nextTick()
 
-    // 已安装页签展示作者与自定义源警示
-    const installedRow = wrapper.find('[data-testid="package-row"][data-package-id="community-helper"]')
-    expect(installedRow.find('[data-testid="package-custom-source-badge"]').text()).toContain('自定义源')
-    expect(installedRow.find('[data-testid="installed-package-author"]').text()).toContain('社区开发者')
+    // 已安装页签展示作者与官方私有源标识
+    const installedRow = wrapper.find('[data-testid="package-row"][data-package-id="official-helper"]')
+    expect(installedRow.text()).toContain('官方私有订阅源')
+    expect(installedRow.find('[data-testid="installed-package-author"]').text()).toContain('官方开发者')
     expect(installedRow.find('[data-testid="installed-package-author"]').text()).toContain('dev@example.org')
 
     // 切换到插件商店页签
@@ -377,11 +349,10 @@ describe('PackagesSection.vue 多源管理、私有橱窗与自定义源警示',
     await nextTick()
     expect(wrapper.find('[data-testid="feed-editor-form"]').exists()).toBe(true)
 
-    // 自定义源商店卡片：标自定义源警示，且不渲染 javascript: 链接
-    const customStoreRow = wrapper.find('[data-testid="store-package-row"][data-package-id="community-tool"]')
-    expect(customStoreRow.find('[data-testid="store-custom-source-badge"]').text()).toContain('自定义源')
-    expect(customStoreRow.find('[data-testid="store-install-community-tool"]').exists()).toBe(true)
-    expect(customStoreRow.find('a[href^="javascript:"]').exists()).toBe(false)
+    // 公开包卡片拦截 javascript: 链接
+    const publicStoreRow = wrapper.find('[data-testid="store-package-row"][data-package-id="public-tool"]')
+    expect(publicStoreRow.find('[data-testid="store-install-public-tool"]').exists()).toBe(true)
+    expect(publicStoreRow.find('a[href^="javascript:"]').exists()).toBe(false)
 
     wrapper.unmount()
   })

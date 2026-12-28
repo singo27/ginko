@@ -23,11 +23,14 @@ import type {
 } from '@ginko/desktop-contracts'
 import { afterEach, describe, expect, it } from 'vitest'
 import { packagesPlugin, type PackagesPluginConfig } from '../../src/main/plugins/packages'
-import { packDirectoryToGpkg, unpackGpkgSafely } from '../../src/main/plugins/packages/archive'
 import type { CompanionChildHandle } from '../../src/main/plugins/packages/companion-host'
 import { readPackageRegistry } from '../../src/main/plugins/packages/registry'
 import type { StoreFetchFn } from '../../src/main/plugins/packages/store'
-import { canonicalReleaseMetaPayload } from '../../src/main/plugins/packages/trust-roots'
+import {
+  canonicalReleaseMetaPayload,
+  packDirectoryToGpkg,
+  unpackGpkgSafely,
+} from '../../src/main/plugins/packages/verify-archive'
 
 const tempDirs: string[] = []
 
@@ -48,24 +51,26 @@ function makeManifest(opts: {
   id: string
   version: string
   origins: string[]
-  permissions?: string[]
+  downloadHosts?: string[]
   minAppVersion?: string
-  extraRequiredService?: string
+  brokenExtensionEntry?: string
 }): string {
   const originsYaml = opts.origins.map((o) => `  - ${o}`).join('\n')
-  const permsYaml =
-    opts.permissions && opts.permissions.length > 0
-      ? `permissions:\n${opts.permissions.map((p) => `  - ${p}`).join('\n')}\n`
+  const dlYaml =
+    opts.downloadHosts && opts.downloadHosts.length > 0
+      ? `download:\n  allowedHosts:\n${opts.downloadHosts.map((h) => `    - ${h}`).join('\n')}\n`
       : ''
   const compatYaml = opts.minAppVersion ? `compatibility:\n  minAppVersion: "${opts.minAppVersion}"\n` : ''
-  const requiresYaml = opts.extraRequiredService ? `    requires:\n      - ${opts.extraRequiredService}\n` : ''
+  const extYaml = opts.brokenExtensionEntry
+    ? `extendsPackage: missing-host\nextensionEntry: ${opts.brokenExtensionEntry}\n`
+    : ''
   return `id: ${opts.id}
 version: ${opts.version}
 sdk: 1
 kind: platform
-${compatYaml}display:
+${compatYaml}${extYaml}display:
   name: 示例甲
-  shortBadge: 抖
+  shortBadge: 甲
   accent: slate
   description: 甲工作台后台入口
   category: ecommerce
@@ -75,13 +80,7 @@ ${compatYaml}display:
       url: ${opts.origins[0]}/shop
 origins:
 ${originsYaml}
-${permsYaml}components:
-  - id: ${opts.id}.platform
-    kind: platform
-    activation: required
-${requiresYaml}    provides:
-      - platform:${opts.id}
-`
+${dlYaml}`
 }
 
 type MockRegistryBuilder = {
@@ -96,10 +95,10 @@ type MockRegistryBuilder = {
       id: string
       version: string
       origins: string[]
-      permissions?: string[]
+      downloadHosts?: string[]
       minAppVersion?: string
       changelog?: string
-      extraRequiredService?: string
+      brokenExtensionEntry?: string
       companion?: { companionId: string; version: string }
     }>
   }): void
@@ -188,10 +187,10 @@ function createMockRegistry(): MockRegistryBuilder {
           dirSha256,
           summary: {
             origins: item.origins,
-            permissions: item.permissions ?? [],
-            downloadHosts: [],
+            downloadHosts: item.downloadHosts ?? [],
             writeActions: [],
-            hasAdapterJs: false,
+            hasCompanion: item.companion !== undefined,
+            ...(item.brokenExtensionEntry ? { extendsPackage: 'missing-host' } : {}),
           },
         })
         grouped.set(item.id, entry)
@@ -355,7 +354,7 @@ describe('官方托管签名插件商店（0064）', () => {
     const registry = createMockRegistry()
     registry.publish({
       seq: 1,
-      versions: [{ id: 'alpha', version: '1.2.0', origins: ['https://fxg.portal-alpha.com'], permissions: ['nav'] }],
+      versions: [{ id: 'alpha', version: '1.2.0', origins: ['https://fxg.portal-alpha.com'] }],
     })
     const host = createHost(root, registry)
 
@@ -391,19 +390,18 @@ describe('官方托管签名插件商店（0064）', () => {
     // 3. 显式启动
     await call(host, 'pkg_start', { packageId: 'alpha' })
     expect(host.readProjection().startedPackageIds).toEqual(['alpha'])
-    expect(host.readProjection().packageGraphs?.[0]?.version).toBe('1.2.0')
 
-    // 4. 商店发布 1.3.0（新增 origin 与 download 权限），刷新检测到更新
+    // 4. 商店发布 1.3.0（新增 origin 与 downloadHosts），刷新检测到更新
     registry.publish({
       seq: 2,
       versions: [
-        { id: 'alpha', version: '1.2.0', origins: ['https://fxg.portal-alpha.com'], permissions: ['nav'] },
+        { id: 'alpha', version: '1.2.0', origins: ['https://fxg.portal-alpha.com'] },
         {
           id: 'alpha',
           version: '1.3.0',
           origins: ['https://fxg.portal-alpha.com', 'https://compass.portal-alpha.com'],
-          permissions: ['nav', 'download'],
-          changelog: '新增甲看板站点与下载权限',
+          downloadHosts: ['cdn.portal-alpha.com'],
+          changelog: '新增甲看板站点与下载白名单域名',
         },
       ],
     })
@@ -421,7 +419,7 @@ describe('官方托管签名插件商店（0064）', () => {
     expect(preview2.preview.diff.isFirstInstall).toBe(false)
     expect(preview2.preview.diff.hasRiskExpansion).toBe(true)
     expect(preview2.preview.diff.addedOrigins).toEqual(['https://compass.portal-alpha.com'])
-    expect(preview2.preview.diff.addedPermissions).toEqual(['download'])
+    expect(preview2.preview.diff.addedDownloadHosts).toEqual(['cdn.portal-alpha.com'])
 
     // 6. 升级运行中包（热切并保留 1.2.0）
     const upgraded = await call<{ ok: true; installed: InstalledPackageView; upgradedFrom?: string }>(
@@ -432,7 +430,7 @@ describe('官方托管签名插件商店（0064）', () => {
     expect(upgraded.upgradedFrom).toBe('1.2.0')
     expect(upgraded.installed.activeVersion).toBe('1.3.0')
     expect(upgraded.installed.availableLocalVersions).toEqual(['1.3.0', '1.2.0'])
-    expect(host.readProjection().packageGraphs?.[0]?.version).toBe('1.3.0')
+    expect(host.readProjection().installedPackages?.[0]?.activeVersion).toBe('1.3.0')
 
     // 7. 离线一键回滚到 1.2.0
     const rolled = await call<{ ok: true; installed: InstalledPackageView; previousVersion?: string }>(
@@ -442,7 +440,7 @@ describe('官方托管签名插件商店（0064）', () => {
     )
     expect(rolled.previousVersion).toBe('1.3.0')
     expect(rolled.installed.activeVersion).toBe('1.2.0')
-    expect(host.readProjection().packageGraphs?.[0]?.version).toBe('1.2.0')
+    expect(host.readProjection().installedPackages?.[0]?.activeVersion).toBe('1.2.0')
 
     // 8. 卸载清理包目录与启动状态，保留同 userData 下的其它数据文件
     const dataKernelFile = join(root, 'data-kernel', 'keep.txt')
@@ -452,7 +450,6 @@ describe('官方托管签名插件商店（0064）', () => {
     await call(host, 'pkg_uninstall', { packageId: 'alpha' })
     expect(host.readProjection().installedPackages).toEqual([])
     expect(host.readProjection().startedPackageIds).toEqual([])
-    expect(host.readProjection().packageGraphs).toEqual([])
     expect(existsSync(join(root, 'packages', 'alpha@1.2.0'))).toBe(false)
     expect(existsSync(join(root, 'packages', 'alpha@1.3.0'))).toBe(false)
     expect(readFileSync(dataKernelFile, 'utf8')).toBe('precious-facts')
@@ -556,7 +553,7 @@ describe('官方托管签名插件商店（0064）', () => {
     ).rejects.toThrow(/禁止的条目类型/)
   })
 
-  it('升级运行中包时若新版本挂载失败：自动回退 activeVersion 且旧版继续运行', async () => {
+  it('升级运行中包时若新版本加载校验失败：自动保留 activeVersion 且旧版继续运行', async () => {
     const root = createTempDir()
     const registry = createMockRegistry()
     registry.publish({
@@ -567,7 +564,7 @@ describe('官方托管签名插件商店（0064）', () => {
           id: 'alpha',
           version: '1.1.0',
           origins: ['https://fxg.portal-alpha.com'],
-          extraRequiredService: 'service:nonexistentSeam',
+          brokenExtensionEntry: 'extension/missing.cjs',
         },
       ],
     })
@@ -577,10 +574,9 @@ describe('官方托管签名插件商店（0064）', () => {
     await call(host, 'pkg_start', { packageId: 'alpha' })
 
     const err = await catchGinkoError(call(host, 'pkg_upgrade', { packageId: 'alpha', version: '1.1.0' }))
-    expect(err.code).toBe('PACKAGE_DEPENDENCY_MISSING')
+    expect(err.code).toBe('PACKAGE_INVALID')
 
-    // 旧版仍在运行，registry.activeVersions 已回退至 1.0.0
-    expect(host.readProjection().packageGraphs?.[0]?.version).toBe('1.0.0')
+    // 旧版仍在运行，registry.activeVersions 仍为 1.0.0
     const reg = await readPackageRegistry(join(root, 'packages'))
     expect(reg.activeVersions['alpha']).toBe('1.0.0')
   })
@@ -662,7 +658,7 @@ describe('官方托管签名插件商店（0064）', () => {
     expect(spawned).toHaveLength(1)
     expect(spawned[0]!.entryPath).toContain('alpha@1.4.0')
 
-    // 1. 上报活跃 running 任务 → pkg_uninstall 拒卸且不停止伴生/不删文件
+    // 1. 上报活跃 running 任务 → pkg_uninstall 与 pkg_upgrade 均拒止且不停止伴生/不删文件
     const reportHandler = host.handlers.get('rpa_companion_reportState')!
     await reportHandler(
       {
@@ -681,13 +677,37 @@ describe('官方托管签名插件商店（0064）', () => {
           },
         ],
       },
-      { caller: { kind: 'client', clientId: 'harness:comp-test' } },
+      { clientId: 'harness:comp-test' },
     )
     const busyErr = await catchGinkoError(call(host, 'pkg_uninstall', { packageId: 'alpha' }))
     expect(busyErr.code).toBe('CAPACITY')
     expect(busyErr.details?.['packageCode']).toBe('ACTIVE_TASK_RUNNING')
+    const busyUpgradeErr = await catchGinkoError(call(host, 'pkg_upgrade', { packageId: 'alpha', version: '1.5.0' }))
+    expect(busyUpgradeErr.code).toBe('CAPACITY')
+    expect(busyUpgradeErr.details?.['packageCode']).toBe('ACTIVE_TASK_RUNNING')
     expect(spawned[0]!.child.killed).toBe(false)
     expect(existsSync(join(root, 'packages', 'alpha@1.4.0'))).toBe(true)
+
+    // 计划转为非 running 后放行升级
+    await reportHandler(
+      {
+        companionId: 'alpha-rpa',
+        packageId: 'alpha',
+        version: '1.4.0',
+        heartbeatAt: 1_700_000_000_000,
+        plans: [
+          {
+            planId: 'plan_active_run',
+            entityRef: 'workspace:alpha:shop_1',
+            sessionId: 'ses_1',
+            schedule: '0 8 * * *',
+            status: 'active',
+            pendingDays: [],
+          },
+        ],
+      },
+      { clientId: 'harness:comp-test' },
+    )
 
     // 2. 升级 1.4.0 → 1.5.0：优雅停旧伴生、重发现并拉起 1.5.0 伴生，发出 ginko:packages/changed
     const changedBeforeUpgrade = host.changedEvents.length
@@ -733,7 +753,7 @@ describe('官方托管签名插件商店（0064）', () => {
           },
         ],
       },
-      { caller: { kind: 'client', clientId: 'harness:comp-test' } },
+      { clientId: 'harness:comp-test' },
     )
     await call(host, 'pkg_uninstall', { packageId: 'alpha' })
     expect(spawned[2]!.child.killed).toBe(true)

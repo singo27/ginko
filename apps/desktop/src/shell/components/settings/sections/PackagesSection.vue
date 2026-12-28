@@ -94,14 +94,7 @@
                     {{ pkg.version }}
                   </span>
                   <span
-                    v-if="isCustomKeyTrust(pkg.trustMode)"
-                    data-testid="package-custom-source-badge"
-                    class="rounded-full bg-warning/15 px-2 py-0.5 text-2xs font-medium text-warning-ink"
-                  >
-                    自定义源
-                  </span>
-                  <span
-                    v-else-if="pkg.feedId && pkg.feedId !== OFFICIAL_PUBLIC_FEED_ID"
+                    v-if="pkg.feedId && pkg.feedId !== OFFICIAL_PUBLIC_FEED_ID"
                     class="rounded-full bg-well px-2 py-0.5 text-2xs text-text-secondary"
                   >
                     来源：{{ feedDisplayName(pkg.feedId) }}
@@ -148,7 +141,7 @@
                 </div>
                 <p class="mt-0.5 text-xs text-text-secondary">{{ pkg.description }}</p>
                 <div
-                  v-if="pkg.author || isCustomKeyTrust(pkg.trustMode)"
+                  v-if="pkg.author"
                   class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-2xs text-text-muted"
                 >
                   <span v-if="pkg.author" data-testid="installed-package-author">
@@ -192,9 +185,6 @@
                       </a>
                       <span v-else>{{ contactInfo(pkg.author.contact)!.text }}</span>
                     </template>
-                  </span>
-                  <span v-if="isCustomKeyTrust(pkg.trustMode) && pkg.feedId" class="text-warning-ink">
-                    源：{{ feedDisplayName(pkg.feedId) }}
                   </span>
                 </div>
               </div>
@@ -346,14 +336,7 @@
                     私有源已解锁
                   </span>
                   <span
-                    v-if="isCustomKeyTrust(item.trustMode)"
-                    data-testid="store-custom-source-badge"
-                    class="rounded-full bg-warning/15 px-2 py-0.5 text-2xs font-medium text-warning-ink"
-                  >
-                    自定义源
-                  </span>
-                  <span
-                    v-else-if="item.feedId && item.feedId !== OFFICIAL_PUBLIC_FEED_ID"
+                    v-if="item.feedId && item.feedId !== OFFICIAL_PUBLIC_FEED_ID"
                     class="rounded-full bg-well px-2 py-0.5 text-2xs text-text-secondary"
                   >
                     来源：{{ feedDisplayName(item.feedId) }}
@@ -369,7 +352,7 @@
                 <p class="mt-0.5 text-xs text-text-secondary">{{ item.display.description }}</p>
 
                 <div
-                  v-if="item.author || (isCustomKeyTrust(item.trustMode) && item.feedId)"
+                  v-if="item.author"
                   data-testid="store-package-author"
                   class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-2xs text-text-muted"
                 >
@@ -414,9 +397,6 @@
                       </a>
                       <span v-else>{{ contactInfo(item.author.contact)!.text }}</span>
                     </template>
-                  </span>
-                  <span v-if="isCustomKeyTrust(item.trustMode) && item.feedId" class="text-warning-ink">
-                    自定义源：{{ feedDisplayName(item.feedId) }}
                   </span>
                 </div>
 
@@ -523,7 +503,6 @@ import {
 } from '@ginko/desktop-contracts'
 import { cn } from '../../../cn'
 import {
-  isCustomKeyTrust,
   isPrivateShowcaseEntry,
   resolveAuthorContact,
   resolveFeedDisplayName,
@@ -609,7 +588,7 @@ function switchToStoreTab(): void {
 }
 
 function openPrivateFeedSetup(): void {
-  feedsPanelRef.value?.openCreateForm('official')
+  feedsPanelRef.value?.openCreateForm()
 }
 
 watch(

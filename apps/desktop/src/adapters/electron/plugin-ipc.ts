@@ -1,6 +1,7 @@
 /**
  * `IPC_PLUGIN_*` 主进程窄桥处理器：按 `event.sender.id` 反查 `{ windowId, packageId }`，
- * 实施严格五类能力白名单、伴生工具冷启动就绪等待、文件选择器与 `PluginHostState` 构造。
+ * 以专用 `plugin_ui` 调用方身份经 `ControlGate` 实施最小权限隔离、伴生冷启就绪等待、
+ * 文件选择器与 `PluginHostState` 构造。
  */
 import { basename } from 'node:path'
 import { dialog, type BrowserWindow, type IpcMain } from 'electron'
@@ -9,10 +10,9 @@ import {
   IPC_PLUGIN_PICK_FILE_CHANNEL,
   IPC_PLUGIN_STATE_CHANNEL,
   IPC_PLUGIN_TOGGLE_INBOX_CHANNEL,
-  resolvePeerTrustPolicy,
   type ErrorPayloadView,
+  type ExtensionPackageRuntimeView,
   type InstalledPackageView,
-  type PeerPackageRuntimeView,
   type PluginFilePickOptions,
   type PluginFilePickResult,
   type PluginHostState,
@@ -34,7 +34,12 @@ export type PluginIpcRuntimePort = {
   snapshotFor(windowId: string): ShellSnapshot
   isCapabilityBound(capabilityId: string): boolean
   isPackageStarted(packageId: string): boolean
-  invokeHuman(capabilityId: string, payload: unknown, windowId: string): Promise<PluginInvokeResult<unknown>>
+  invokePluginUi(
+    capabilityId: string,
+    payload: unknown,
+    windowId: string,
+    packageId: string,
+  ): Promise<PluginInvokeResult<unknown>>
   windowHandleFor(windowId: string): BrowserWindow | null
   showOpenDialog?: (
     window: BrowserWindow | null,
@@ -89,9 +94,6 @@ function resolveActiveRoute(snapshot: ShellSnapshot, packageId: string): string 
   if (mode.kind === 'workspace' && mode.packageId === packageId) {
     return mode.panel ?? null
   }
-  if (mode.kind === 'data') {
-    return mode.panel
-  }
   if (mode.kind === 'app' && typeof mode.route === 'string' && mode.route.startsWith(`pkg:${packageId}`)) {
     const sub = mode.route.slice(`pkg:${packageId}`.length).replace(/^[:/]+/, '')
     return sub !== '' ? sub : null
@@ -100,48 +102,34 @@ function resolveActiveRoute(snapshot: ShellSnapshot, packageId: string): string 
 }
 
 /**
- * 计算指向当前主工作台 `packageId` 且通过双向同意与 `trustPolicy` 校验的已启动伴生包列表。
+ * 计算扩展当前主工作台 `packageId` 且已启动的官方扩展包列表（`extendsPackage === packageId`）。
  */
-function resolveAuthorizedPeerInstalledPackages(snapshot: ShellSnapshot, packageId: string): InstalledPackageView[] {
+function resolveStartedExtensionPackages(snapshot: ShellSnapshot, packageId: string): InstalledPackageView[] {
   const startedSet = new Set(snapshot.app.startedPackageIds ?? [])
   if (!startedSet.has(packageId)) return []
   const installed = snapshot.app.installedPackages ?? []
-  const target = installed.find((item) => item.id === packageId)
-  const peerExports = target?.peerExports
-  if (peerExports === undefined) return []
-
-  const trustPolicy = resolvePeerTrustPolicy(peerExports)
-  const exportedTools = new Set(peerExports.tools)
   const result: InstalledPackageView[] = []
-
   for (const candidate of installed) {
     if (candidate.id === packageId || !startedSet.has(candidate.id)) continue
-    const peerAccess = candidate.peerAccess
-    if (peerAccess === undefined || peerAccess.targetPackageId !== packageId) continue
-    if (trustPolicy === 'official') {
-      const candidateTrustMode = candidate.trustMode ?? (candidate.source === 'official-store' ? 'official' : undefined)
-      if (candidateTrustMode !== 'official') continue
-    }
-    const hasToolOverlap = peerAccess.tools.some((tool) => exportedTools.has(tool))
-    const sharesBindings = peerAccess.shareEntityBindings === true && peerExports.allowShareEntityBindings === true
-    if (!hasToolOverlap && !sharesBindings) continue
+    if (candidate.extendsPackage !== packageId) continue
+    if (candidate.trustMode !== undefined && candidate.trustMode !== 'official') continue
     result.push(candidate)
   }
   return result
 }
 
-function buildPeerPackageRuntimeViews(snapshot: ShellSnapshot, packageId: string): PeerPackageRuntimeView[] {
-  const peers = resolveAuthorizedPeerInstalledPackages(snapshot, packageId)
-  return peers.map((peer) => ({
-    packageId: peer.id,
+function buildExtensionPackageRuntimeViews(snapshot: ShellSnapshot, packageId: string): ExtensionPackageRuntimeView[] {
+  const extensions = resolveStartedExtensionPackages(snapshot, packageId)
+  return extensions.map((ext) => ({
+    packageId: ext.id,
+    version: ext.activeVersion,
     display: {
-      ...(peer.name !== '' ? { name: peer.name } : {}),
-      ...(peer.shortBadge !== '' ? { shortBadge: peer.shortBadge } : {}),
-      portals: peer.portals,
+      ...(ext.name !== '' ? { name: ext.name } : {}),
+      ...(ext.shortBadge !== '' ? { shortBadge: ext.shortBadge } : {}),
+      portals: ext.portals,
     },
-    origins: peer.origins,
-    platforms: peer.platforms ?? [],
-    companion: snapshot.app.companionStates?.find((item) => item.packageId === peer.id) ?? null,
+    origins: ext.origins,
+    platforms: ext.platforms ?? [],
   }))
 }
 
@@ -164,7 +152,7 @@ export function buildPluginHostState(snapshot: ShellSnapshot, packageId: string)
     })),
     display: resolveDisplayOf(snapshot, packageId),
     companion,
-    peerPackages: buildPeerPackageRuntimeViews(snapshot, packageId),
+    extensionPackages: buildExtensionPackageRuntimeViews(snapshot, packageId),
     activeRoute: resolveActiveRoute(snapshot, packageId),
   }
 }
@@ -177,9 +165,9 @@ function allowedOriginsForPackage(snapshot: ShellSnapshot, packageId: string): S
     for (const origin of installed.origins ?? []) {
       origins.add(origin.toLowerCase())
     }
-    // 0033 §3.2：合并指向本主包且已启动的授权关联伴生包 manifest.origins（停包/未授权自动排除）。
-    for (const peer of resolveAuthorizedPeerInstalledPackages(snapshot, packageId)) {
-      for (const origin of peer.origins ?? []) {
+    // 合并扩展本主包且已启动的官方扩展包 manifest.origins（停包自动排除）。
+    for (const ext of resolveStartedExtensionPackages(snapshot, packageId)) {
+      for (const origin of ext.origins ?? []) {
         origins.add(origin.toLowerCase())
       }
     }
@@ -219,20 +207,27 @@ async function waitDynamicCapabilityReady(
   }
 }
 
+/**
+ * 插件视图安全浏览器联动白名单（第一层防线；`ControlGate` 的 `plugin_ui` 白名单为第二层纵深防线）。
+ * 严禁包含 `tab_list` / `tab_close` 等跨会话标签列表或关闭能力。
+ */
 const SAFE_BROWSER_CAPABILITIES = new Set([
   'session_list',
   'session_switch',
   'session_create',
   'proxy_profile_list',
-  'tab_list',
-  'tab_close',
   'page_wait',
   'ui_setViewMode',
 ])
 
-const PLATFORM_PRIMITIVES = new Set(['platform_identityProbe', 'platform_signedFetch', 'platform_downloadFile'])
+const OWN_PACKAGE_CAPABILITIES = new Set([
+  'platform_identityProbe',
+  'platform_signedFetch',
+  'platform_downloadFile',
+  'rpa_companion_syncBindings',
+])
 
-/** 执行插件视图发起的窄白名单能力调用。 */
+/** 执行插件视图发起的窄白名单能力调用（以专用 `plugin_ui` 身份经 `ControlGate` 审计与鉴权）。 */
 export async function handlePluginInvoke(
   port: PluginIpcRuntimePort,
   binding: PluginSenderBinding,
@@ -249,7 +244,7 @@ export async function handlePluginInvoke(
   const { windowId, packageId } = binding
 
   // BR-PLG2：已停用插件视图不得继续通过窄桥调用任何宿主能力或平台原语。
-  if (typeof port.isPackageStarted === 'function' && !port.isPackageStarted(packageId)) {
+  if (!port.isPackageStarted(packageId)) {
     return grantDenied(`插件 ${packageId} 未启动，拒绝调用能力：${capability}`, { packageId, capability })
   }
 
@@ -257,72 +252,52 @@ export async function handlePluginInvoke(
   const dynamicPrefix = `${packageId}_`
   if (capability.startsWith(dynamicPrefix) && capability.length > dynamicPrefix.length) {
     await waitDynamicCapabilityReady(port, windowId, packageId, capability)
-    return port.invokeHuman(capability, input, windowId)
+    return port.invokePluginUi(capability, input, windowId, packageId)
   }
 
-  // 2) 声明式平台三原语：强制锁定 input.packageId === packageId
-  if (PLATFORM_PRIMITIVES.has(capability)) {
+  // 2) 声明式平台三原语 + 实体绑定同步：强制锁定 input.packageId === packageId
+  if (OWN_PACKAGE_CAPABILITIES.has(capability)) {
     if (input['packageId'] !== packageId) {
       return grantDenied(`插件 ${packageId} 仅允许以自身 packageId 调用 ${capability}`, {
         expectedPackageId: packageId,
       })
     }
-    return port.invokeHuman(capability, input, windowId)
+    return port.invokePluginUi(capability, input, windowId, packageId)
   }
 
-  // 3) 伴生进程控制与状态查询：允许本包及其已启动且经双向授权的关联伴生包（仍严格 human-only）
+  // 3) 伴生进程控制与状态查询：仅允许查询/控制本包伴生进程
   if (capability === 'rpa_companion_control') {
     const companionId = typeof input['companionId'] === 'string' ? input['companionId'] : ''
     const snap = port.snapshotFor(windowId)
-    const allowedPkgIds = new Set<string>([
-      packageId,
-      ...resolveAuthorizedPeerInstalledPackages(snap, packageId).map((p) => p.id),
-    ])
     const comp = snap.app.companionStates?.find((item) => item.companionId === companionId)
-    if (
-      comp === undefined ||
-      !allowedPkgIds.has(comp.packageId) ||
-      (comp.packageId !== packageId &&
-        typeof port.isPackageStarted === 'function' &&
-        !port.isPackageStarted(comp.packageId))
-    ) {
+    if (comp === undefined || comp.packageId !== packageId) {
       return grantDenied(`插件 ${packageId} 无权控制伴生进程：${companionId}`)
     }
-    return port.invokeHuman(capability, input, windowId)
+    return port.invokePluginUi(capability, input, windowId, packageId)
   }
   if (capability === 'rpa_companion_status') {
     const companionId = typeof input['companionId'] === 'string' ? input['companionId'] : undefined
     const snap = port.snapshotFor(windowId)
-    const allowedPkgIds = new Set<string>([
-      packageId,
-      ...resolveAuthorizedPeerInstalledPackages(snap, packageId).map((p) => p.id),
-    ])
     if (companionId !== undefined) {
       const comp = snap.app.companionStates?.find((item) => item.companionId === companionId)
-      if (
-        comp === undefined ||
-        !allowedPkgIds.has(comp.packageId) ||
-        (comp.packageId !== packageId &&
-          typeof port.isPackageStarted === 'function' &&
-          !port.isPackageStarted(comp.packageId))
-      ) {
+      if (comp === undefined || comp.packageId !== packageId) {
         return grantDenied(`插件 ${packageId} 无权查询伴生进程：${companionId}`)
       }
-      return port.invokeHuman(capability, input, windowId)
+      return port.invokePluginUi(capability, input, windowId, packageId)
     }
-    const res = await port.invokeHuman(capability, {}, windowId)
+    const res = await port.invokePluginUi(capability, {}, windowId, packageId)
     if (!res.ok || !isPlainRecord(res.data) || !Array.isArray(res.data['companions'])) return res
     return {
       ok: true,
       data: {
         companions: (res.data['companions'] as Array<{ packageId?: string }>).filter(
-          (item) => typeof item.packageId === 'string' && allowedPkgIds.has(item.packageId),
+          (item) => item.packageId === packageId,
         ),
       },
     }
   }
 
-  // 4) `tab_open`：校验 url origin 属于该包已安装 manifest 的 origins 白名单；activate === true 时自动切回 browse
+  // 4) `tab_open`：校验 url origin 属于该包及其已启动官方扩展声明的 origins 白名单；activate === true 时切回 browse
   if (capability === 'tab_open') {
     const rawUrl = typeof input['url'] === 'string' ? input['url'].trim() : ''
     let origin = ''
@@ -340,38 +315,40 @@ export async function handlePluginInvoke(
         url: rawUrl,
       })
     }
-    const opened = await port.invokeHuman('tab_open', input, windowId)
+    const opened = await port.invokePluginUi('tab_open', input, windowId, packageId)
     if (opened.ok && input['activate'] === true) {
-      await port.invokeHuman('ui_setViewMode', { mode: { kind: 'browse' } }, windowId)
+      await port.invokePluginUi('ui_setViewMode', { mode: { kind: 'browse' } }, windowId, packageId)
     }
     return opened
   }
 
   // 5) 其余安全浏览器联动能力
   if (SAFE_BROWSER_CAPABILITIES.has(capability)) {
-    return port.invokeHuman(capability, input, windowId)
+    return port.invokePluginUi(capability, input, windowId, packageId)
   }
 
   return grantDenied(`插件 ${packageId} 无权调用能力：${capability}`, { capability })
 }
 
-/** 处理插件视图文件选择请求（默认过滤 `['csv', 'xlsx']`）。 */
+/** 处理插件视图文件选择请求（通用文件选择器，由插件按需显式传入扩展名过滤）。 */
 export async function handlePluginPickFile(
   port: PluginIpcRuntimePort,
   binding: PluginSenderBinding,
   rawOptions: unknown,
 ): Promise<PluginFilePickResult> {
+  if (!port.isPackageStarted(binding.packageId)) {
+    throw new Error(`插件 ${binding.packageId} 未启动，拒绝打开文件选择器`)
+  }
   const opts = isPlainRecord(rawOptions) ? (rawOptions as PluginFilePickOptions) : {}
-  const rawExts = Array.isArray(opts.extensions) ? opts.extensions : ['csv', 'xlsx']
+  const rawExts = Array.isArray(opts.extensions) ? opts.extensions : []
   const extensions = rawExts
     .filter((ext): ext is string => typeof ext === 'string')
     .map((ext) => ext.trim().replace(/^\.+/, '').toLowerCase())
     .filter((ext) => /^[a-z0-9]{1,16}$/.test(ext))
-  const finalExts = extensions.length > 0 ? extensions : ['csv', 'xlsx']
   const dialogOptions: Electron.OpenDialogOptions = {
     title: typeof opts.title === 'string' && opts.title.trim() !== '' ? opts.title.trim().slice(0, 120) : '选择文件',
     properties: ['openFile'],
-    filters: [{ name: `支持的文件 (${finalExts.join(', ')})`, extensions: finalExts }],
+    ...(extensions.length > 0 ? { filters: [{ name: `支持的文件 (${extensions.join(', ')})`, extensions }] } : {}),
   }
   const win = port.windowHandleFor(binding.windowId)
   const openFn =
@@ -388,13 +365,16 @@ export async function handlePluginPickFile(
 
 /** 切换当前窗口的全局收件箱 `inbox` 浮层。 */
 export async function handlePluginToggleInbox(port: PluginIpcRuntimePort, binding: PluginSenderBinding): Promise<void> {
+  if (!port.isPackageStarted(binding.packageId)) {
+    throw new Error(`插件 ${binding.packageId} 未启动，拒绝操作收件箱浮层`)
+  }
   const snap = port.snapshotFor(binding.windowId)
   const existing = snap.window.surfaces.find((surface) => surface.content.key === 'inbox')
   if (existing !== undefined) {
-    await port.invokeHuman('ui_closeSurface', { surfaceId: existing.surfaceId }, binding.windowId)
+    await port.invokePluginUi('ui_closeSurface', { surfaceId: existing.surfaceId }, binding.windowId, binding.packageId)
     return
   }
-  await port.invokeHuman(
+  await port.invokePluginUi(
     'ui_openSurface',
     {
       surface: {
@@ -404,22 +384,26 @@ export async function handlePluginToggleInbox(port: PluginIpcRuntimePort, bindin
       },
     },
     binding.windowId,
+    binding.packageId,
   )
 }
 
-/** 在 `ipcMain` 上注册 4 条插件窄桥通道，未知 sender 一律拒绝。 */
+/** 在 `ipcMain` 上注册 4 条插件窄桥通道，未知 sender 或已停用插件一律拒绝。 */
 export function registerPluginIpcHandlers(ipc: IpcMain, getPort: () => PluginIpcRuntimePort | null): void {
-  const requireBinding = (senderId: number): { port: PluginIpcRuntimePort; binding: PluginSenderBinding } => {
+  const requireStartedBinding = (senderId: number): { port: PluginIpcRuntimePort; binding: PluginSenderBinding } => {
     const port = getPort()
     const binding = port?.resolveSender(senderId) ?? null
     if (port === null || binding === null) {
       throw new Error('调用来源不是已知插件视图')
     }
+    if (!port.isPackageStarted(binding.packageId)) {
+      throw new Error(`插件 ${binding.packageId} 未启动，拒绝访问宿主通道`)
+    }
     return { port, binding }
   }
 
   ipc.handle(IPC_PLUGIN_STATE_CHANNEL, (event) => {
-    const { port, binding } = requireBinding(event.sender.id)
+    const { port, binding } = requireStartedBinding(event.sender.id)
     return buildPluginHostState(port.snapshotFor(binding.windowId), binding.packageId)
   })
 
@@ -433,12 +417,12 @@ export function registerPluginIpcHandlers(ipc: IpcMain, getPort: () => PluginIpc
   })
 
   ipc.handle(IPC_PLUGIN_PICK_FILE_CHANNEL, async (event, rawOptions: unknown) => {
-    const { port, binding } = requireBinding(event.sender.id)
+    const { port, binding } = requireStartedBinding(event.sender.id)
     return handlePluginPickFile(port, binding, rawOptions)
   })
 
   ipc.handle(IPC_PLUGIN_TOGGLE_INBOX_CHANNEL, async (event) => {
-    const { port, binding } = requireBinding(event.sender.id)
+    const { port, binding } = requireStartedBinding(event.sender.id)
     await handlePluginToggleInbox(port, binding)
   })
 }

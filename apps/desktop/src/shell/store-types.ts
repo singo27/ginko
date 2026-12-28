@@ -228,10 +228,6 @@ export function applyViewMode(ui: UiState, mode: WindowViewModeView, startedPack
     if (ui.dataPanel !== nextPanel) ui.dataPanel = nextPanel
     return
   }
-  if (mode.kind === 'data') {
-    applyDataView(ui, mode.panel, startedPackageIds)
-    return
-  }
   if (mode.kind === 'app') {
     if (mode.route === 'data') {
       applyDataView(ui, DEFAULT_DATA_PANEL_ID, startedPackageIds)

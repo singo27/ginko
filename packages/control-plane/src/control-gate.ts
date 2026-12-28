@@ -42,6 +42,7 @@ import {
 
 export type ControlCaller =
   | { kind: 'human'; windowId: string; viewKind: ViewKind }
+  | { kind: 'plugin_ui'; windowId: string; packageId: string }
   | { kind: 'client'; clientId: string; displayName: string; clientRole?: 'external' | 'companion' }
   | { kind: 'scheduler'; planId: string }
 
@@ -150,8 +151,59 @@ function stringField(args: NormalizedArgs, key: string): string | undefined {
   return typeof value === 'string' && value !== '' ? value : undefined
 }
 
+/**
+ * `plugin_ui`（`ginko-pkg://<packageId>` 工作台视图）允许调用的宿主静态能力白名单（纵深防御第二层）。
+ * 严禁包含 `tab_list`/`tab_close`/密码/授权/历史/书签/设置/任意人侧能力。
+ */
+const PLUGIN_UI_STATIC_ALLOWLIST = new Set([
+  'session_list',
+  'session_switch',
+  'session_create',
+  'proxy_profile_list',
+  'tab_open',
+  'page_wait',
+  'ui_setViewMode',
+  'ui_openSurface',
+  'ui_closeSurface',
+  'rpa_companion_control',
+  'rpa_companion_status',
+  'rpa_companion_syncBindings',
+  'platform_identityProbe',
+  'platform_signedFetch',
+  'platform_downloadFile',
+])
+
+const PLUGIN_UI_OWN_PACKAGE_CAPABILITIES = new Set([
+  'platform_identityProbe',
+  'platform_signedFetch',
+  'platform_downloadFile',
+  'rpa_companion_syncBindings',
+])
+
+function isCapabilityAllowedForPluginUi(
+  packageId: string,
+  capabilityId: string,
+  isDynamic: boolean,
+  rawArgs: NormalizedArgs,
+): boolean {
+  if (isDynamic) {
+    return capabilityId.startsWith(`${packageId}_`) && capabilityId.length > packageId.length + 1
+  }
+  if (!PLUGIN_UI_STATIC_ALLOWLIST.has(capabilityId)) return false
+  if (PLUGIN_UI_OWN_PACKAGE_CAPABILITIES.has(capabilityId)) {
+    return rawArgs['packageId'] === packageId
+  }
+  if (capabilityId === 'ui_openSurface') {
+    const surface = rawArgs['surface']
+    if (!isPlainObject(surface) || !isPlainObject(surface['content'])) return false
+    return surface['content']['key'] === 'inbox'
+  }
+  return true
+}
+
 function clientIdOf(caller: ControlCaller): string {
   if (caller.kind === 'human') return 'human'
+  if (caller.kind === 'plugin_ui') return `plugin_ui:${caller.packageId}`
   if (caller.kind === 'client') return caller.clientId
   return `scheduler:${caller.planId}`
 }
@@ -164,6 +216,7 @@ function clientKindOf(caller: ControlCaller): 'human' | 'harness' | 'scheduler' 
 
 function displayNameOf(caller: ControlCaller): string {
   if (caller.kind === 'human') return '人'
+  if (caller.kind === 'plugin_ui') return `plugin_ui:${caller.packageId}`
   if (caller.kind === 'client') return caller.displayName
   return `scheduler:${caller.planId}`
 }
@@ -382,12 +435,47 @@ export class ControlGate {
     }
 
     // 1. 通道可见性
-    if (input.caller.kind !== 'human' && (definition.humanOnly || definition.viewAction)) {
+    if (input.rawInput !== undefined && !isPlainObject(input.rawInput)) {
+      throw new GinkoError('INVALID_INPUT', '入参必须是非数组对象')
+    }
+    const rawSource: NormalizedArgs = input.rawInput !== undefined ? input.rawInput : {}
+
+    if (input.caller.kind === 'plugin_ui') {
+      const pkgId = input.caller.packageId
+      if (!isCapabilityAllowedForPluginUi(pkgId, definition.id, this.registry.isDynamic(definition.id), rawSource)) {
+        const deniedCause = this.newCause()
+        return runCapabilityFrame(deniedCause, async () => {
+          const intent = await this.audit.appendIntentAsync({
+            clientId: clientIdOf(input.caller),
+            capability: definition.id,
+            tier: definition.tier,
+            sessionId: null,
+            tabId: null,
+            paramsRedacted: { packageId: pkgId },
+            authBasis: 'plugin_ui',
+            traceId: deniedCause.traceId,
+            callId: deniedCause.callId,
+          })
+          this.audit.appendResult({
+            originAuditId: intent.auditId,
+            clientId: clientIdOf(input.caller),
+            capability: definition.id,
+            tier: definition.tier,
+            resultCode: 'GRANT_DENIED',
+            resultState: 'failed',
+            traceId: deniedCause.traceId,
+            callId: deniedCause.callId,
+          })
+          throw new GinkoError('GRANT_DENIED', `插件视图 ${pkgId} 不允许调用 ${definition.id}`)
+        })
+      }
+    } else if (input.caller.kind !== 'human' && (definition.humanOnly || definition.viewAction)) {
       throw new GinkoError('GRANT_DENIED', `工具不存在或不可编程：${input.capabilityId}`)
     }
     if (
       definition.companionOnly &&
       input.caller.kind !== 'human' &&
+      input.caller.kind !== 'plugin_ui' &&
       (input.caller.kind !== 'client' || input.caller.clientRole !== 'companion')
     ) {
       throw new GinkoError('GRANT_DENIED', `工具仅对插件伴生进程开放：${input.capabilityId}`)
@@ -425,10 +513,6 @@ export class ControlGate {
       throw new GinkoError('STAGE_UNAVAILABLE', `能力当前不可用：${definition.id}`)
     }
 
-    if (input.rawInput !== undefined && !isPlainObject(input.rawInput)) {
-      throw new GinkoError('INVALID_INPUT', '入参必须是非数组对象')
-    }
-    const rawSource: NormalizedArgs = input.rawInput !== undefined ? input.rawInput : {}
     // MCP 轮询重调令牌：只从非 read 且非业务 confirmationId 的客户端通道剥离。
     // `confirmation_status` / 人侧 `confirmation_approve/reject` 的 confirmationId 是业务入参；
     // read 档能力不接受重调令牌，传非法 confirmationId 须交由 Schema 校验拒绝。
@@ -438,7 +522,10 @@ export class ControlGate {
       definition.id === 'confirmation_approve' ||
       definition.id === 'confirmation_reject'
     const allowsReplayConfirmationId =
-      input.caller.kind !== 'human' && definition.tier !== 'read' && !confirmationIdIsBusinessArg
+      input.caller.kind !== 'human' &&
+      input.caller.kind !== 'plugin_ui' &&
+      definition.tier !== 'read' &&
+      !confirmationIdIsBusinessArg
     const confirmationIdFromArgs = allowsReplayConfirmationId ? stringField(rawSource, 'confirmationId') : undefined
     const confirmationId = allowsReplayConfirmationId ? (input.confirmationId ?? confirmationIdFromArgs) : undefined
     let raw: NormalizedArgs
@@ -477,7 +564,9 @@ export class ControlGate {
       })
     }
     const resolved = this.resolveTarget(filled, definition.targetKind)
-    if (input.caller.kind !== 'human' && definition.tabAccess !== undefined && resolved.tab !== undefined) {
+    if (input.caller.kind === 'plugin_ui' && resolved.tab !== undefined) {
+      assertTabAccess('owned-or-lent', clientIdOf(input.caller), resolved.tab)
+    } else if (input.caller.kind !== 'human' && definition.tabAccess !== undefined && resolved.tab !== undefined) {
       assertTabAccess(definition.tabAccess, clientIdOf(input.caller), resolved.tab)
     }
 
@@ -612,12 +701,15 @@ export class ControlGate {
         })()
       }
 
-      // 5. 策略求值（借出特例优先）
+      const callerPackageId = input.caller.kind === 'plugin_ui' ? input.caller.packageId : undefined
+
+      // 5. 策略求值（借出特例优先；`plugin_ui` 已在入口经显式窄白名单隔离，不可复用 human 身份）
       const tabId = resolved.tabId
       const lent =
         LENT_ACT_CAPABILITIES.has(definition.id) &&
         tabId !== undefined &&
         input.caller.kind !== 'human' &&
+        input.caller.kind !== 'plugin_ui' &&
         (this.isTabLentTo?.(clientId, tabId) ?? false)
       const now = this.clock.now()
       let clientGrants: ReturnType<GrantService['listForClient']> | null = null
@@ -625,27 +717,29 @@ export class ControlGate {
       const decision =
         input.caller.kind === 'human'
           ? { decision: 'allow' as const, reason: 'human_client' as const, grantId: undefined as string | undefined }
-          : lent
-            ? { decision: 'allow' as const, reason: 'grant_match' as const, grantId: undefined as string | undefined }
-            : evaluatePolicy(
-                {
-                  clientId,
-                  clientKind: clientKindOf(input.caller),
-                  ...(input.caller.kind === 'client' && input.caller.clientRole !== undefined
-                    ? { clientRole: input.caller.clientRole }
-                    : {}),
-                  capability: definition.id,
-                  tier: definition.tier as PolicyTier,
-                  requiresTarget: toolRequiresTarget(definition),
-                  requiresOrigin,
-                  isDynamicCapability: this.registry.isDynamic(definition.id),
-                  // resolved 直接包含全部 PolicyTarget 所需字段，免额外对象构造
-                  target: resolved,
-                  now,
-                },
-                (clientGrants = this.grants.listForClient(clientId)),
-                { rateLimiter: this.rateLimiter },
-              )
+          : input.caller.kind === 'plugin_ui'
+            ? { decision: 'allow' as const, reason: 'human_client' as const, grantId: undefined as string | undefined }
+            : lent
+              ? { decision: 'allow' as const, reason: 'grant_match' as const, grantId: undefined as string | undefined }
+              : evaluatePolicy(
+                  {
+                    clientId,
+                    clientKind: clientKindOf(input.caller),
+                    ...(input.caller.kind === 'client' && input.caller.clientRole !== undefined
+                      ? { clientRole: input.caller.clientRole }
+                      : {}),
+                    capability: definition.id,
+                    tier: definition.tier as PolicyTier,
+                    requiresTarget: toolRequiresTarget(definition),
+                    requiresOrigin,
+                    isDynamicCapability: this.registry.isDynamic(definition.id),
+                    // resolved 直接包含全部 PolicyTarget 所需字段，免额外对象构造
+                    target: resolved,
+                    now,
+                  },
+                  (clientGrants = this.grants.listForClient(clientId)),
+                  { rateLimiter: this.rateLimiter },
+                )
 
       if (decision.decision === 'deny') {
         if (decision.reason === 'no_target') {
@@ -672,9 +766,11 @@ export class ControlGate {
           ? `grant:${decision.grantId}`
           : input.caller.kind === 'human'
             ? 'human'
-            : decision.reason === 'safe_degrade'
-              ? 'safe_degrade'
-              : 'policy'
+            : input.caller.kind === 'plugin_ui'
+              ? 'plugin_ui'
+              : decision.reason === 'safe_degrade'
+                ? 'safe_degrade'
+                : 'policy'
       const auditTier: AuditTier = lent ? 'act.lent' : definition.tier
 
       // 6+7. 确认卡 / 两阶段审计
@@ -834,7 +930,14 @@ export class ControlGate {
       // 快速同步只读通道（auditTier === 'read' 且非 platform.write）：零中间 Promise / 微任务挂起
       if (auditTier === 'read' && definition.tier !== 'platform.write') {
         const windowId = this.windowIdFor(input.caller, resolved)
-        const out = this.invokeHandlerMaybeSync(definition.id, filled, clientId, windowId, input.signal)
+        const out = this.invokeHandlerMaybeSync(
+          definition.id,
+          filled,
+          clientId,
+          windowId,
+          input.signal,
+          callerPackageId,
+        )
         if (isPromiseLike<InvokeResult<unknown>>(out)) {
           return Promise.resolve(out).then((result) => {
             this.emitExecuted(input.caller, definition.id, windowId)
@@ -868,7 +971,14 @@ export class ControlGate {
           }
 
           const windowId = this.windowIdFor(input.caller, resolved)
-          const result = await this.invokeHandlerMaybeSync(definition.id, filled, clientId, windowId, input.signal)
+          const result = await this.invokeHandlerMaybeSync(
+            definition.id,
+            filled,
+            clientId,
+            windowId,
+            input.signal,
+            callerPackageId,
+          )
           const deferredDecisionId = result.ok ? deferredDecisionIdOf(result.data) : null
           if (intentAuditId !== null) {
             this.writeResult(intentAuditId, result, {
@@ -1347,7 +1457,7 @@ export class ControlGate {
   }
 
   private windowIdFor(caller: ControlCaller, resolved: { windowId?: string | null }): string {
-    if (caller.kind === 'human') return caller.windowId
+    if (caller.kind === 'human' || caller.kind === 'plugin_ui') return caller.windowId
     return resolved.windowId ?? ''
   }
 
@@ -1357,12 +1467,14 @@ export class ControlGate {
     clientId: string,
     windowId: string,
     signal?: AbortSignal,
+    callerPackageId?: string,
   ): InvokeResult<unknown> | Promise<InvokeResult<unknown>> {
-    return this.registry.invokeMaybeSync(
-      capabilityId,
-      args,
-      signal === undefined ? { clientId, windowId } : { clientId, windowId, signal },
-    )
+    return this.registry.invokeMaybeSync(capabilityId, args, {
+      clientId,
+      windowId,
+      ...(signal === undefined ? {} : { signal }),
+      ...(callerPackageId === undefined ? {} : { callerPackageId }),
+    })
   }
 
   private newCause(inheritedTraceId?: string): Cause {

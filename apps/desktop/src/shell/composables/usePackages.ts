@@ -1,7 +1,7 @@
 /**
- * 平台包工作台、多签名订阅源与插件商店交互逻辑（`decisions/0032`、`0064`、`specs/0033`）。
+ * 平台包工作台、官方多源订阅与插件商店交互逻辑（`decisions/0032`、`0064`、`specs/0033`）。
  *
- * 所有状态只读 main 投影（`installedPackages` / `packageStore` / `startedPackageIds` / `packageGraphs`），
+ * 所有状态只读 main 投影（`installedPackages` / `packageStore` / `startedPackageIds` / `companionStates`），
  * 全部变更均走 `human-only` 注册表能力（含 `pkg_feed_*`）。
  * 安全约束：`authToken` 仅作一次性调用入参直传主进程 `safeStorage`，绝不落入响应式状态、日志或提示文案。
  */
@@ -62,8 +62,15 @@ export function usePackages() {
     () => loadedFeedStatuses.value ?? store.packageStore?.feedStatuses ?? [],
   )
   const startedPackageIds = computed(() => store.startedPackageIds)
-  const mountedPackageIds = computed(() => new Set(store.packageGraphs.map((graph) => graph.id)))
-  const degradedPackageIds = computed(() => startedPackageIds.value.filter((id) => !mountedPackageIds.value.has(id)))
+  const companionStates = computed(() => store.snapshot?.app.companionStates ?? [])
+  const degradedPackageIds = computed(() =>
+    startedPackageIds.value.filter(
+      (id) => companionStates.value.find((item) => item.packageId === id)?.processState === 'degraded',
+    ),
+  )
+  const mountedPackageIds = computed(
+    () => new Set(startedPackageIds.value.filter((id) => !degradedPackageIds.value.includes(id))),
+  )
   const startedPackages = computed(() =>
     installedPackages.value.filter((pkg) => startedPackageIds.value.includes(pkg.id)),
   )
@@ -122,15 +129,7 @@ export function usePackages() {
         ...(input.id !== undefined && input.id.trim() !== '' ? { id: input.id.trim() } : {}),
         name: input.name.trim(),
         url: input.url.trim(),
-        trustMode: input.trustMode,
-        ...(input.trustMode === 'custom-key' && input.customTrustRoot !== undefined
-          ? {
-              customTrustRoot: {
-                keyId: input.customTrustRoot.keyId.trim(),
-                publicKeyPem: input.customTrustRoot.publicKeyPem.trim(),
-              },
-            }
-          : {}),
+        trustMode: 'official',
         ...(trimmedToken !== undefined && trimmedToken !== '' ? { authToken: trimmedToken } : {}),
         ...(input.enabled === undefined ? {} : { enabled: input.enabled }),
       }
@@ -161,15 +160,7 @@ export function usePackages() {
       if (patch.name !== undefined) cleanPatch.name = patch.name.trim()
       if (patch.url !== undefined) cleanPatch.url = patch.url.trim()
       if (patch.enabled !== undefined) cleanPatch.enabled = patch.enabled
-      if (patch.trustMode !== undefined) cleanPatch.trustMode = patch.trustMode
-      if (patch.customTrustRoot === null) {
-        cleanPatch.customTrustRoot = null
-      } else if (patch.customTrustRoot !== undefined) {
-        cleanPatch.customTrustRoot = {
-          keyId: patch.customTrustRoot.keyId.trim(),
-          publicKeyPem: patch.customTrustRoot.publicKeyPem.trim(),
-        }
-      }
+      if (patch.trustMode !== undefined) cleanPatch.trustMode = 'official'
       if (patch.authToken === null) {
         cleanPatch.authToken = null
       } else if (typeof patch.authToken === 'string' && patch.authToken.trim() !== '') {

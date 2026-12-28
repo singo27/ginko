@@ -1,18 +1,13 @@
 /**
  * 官方托管插件商店与已安装平台包契约（跨 main / renderer 共享的纯类型与纯函数）。
  *
- * 权威出处：`docs/decisions/05-packages-rpa-and-data.md`、`docs/decisions/0032`、
- * `docs/design/03-packages/packages.md` §4 / §7。
- *
- * - **纯净底座零内置**：取消旧 `BUILTIN_PLATFORM_PACKAGES` 静态目录硬编码，壳层完全由
- *   main 投影的 `app.installedPackages` 与 `app.packageStore` 驱动渲染（I9）；
- * - **安装 ≠ 启动**：商店安装仅落盘并记录 `registry.json` v2，启用仍需人在设置页显式调用
- *   `pkg_start`（`human-only`）；
- * - **零特权桥深度链接**：`parsePackageDeepLink` 仅提取严格白名单 `id` 与可选 `version`，
- *   丢弃任何外部 URL 或额外参数。
+ * v0.6.0 诚实原生扩展模型：
+ * - 仅官方第一方签名源（公开 + 私有分桶，`trustMode: 'official'`），移除第三方 `custom-key`；
+ * - 移除 `pkg_draft` / `pkg_trial` 与 `0033` 跨进程 `peerAccess`/`peerExports`；
+ * - 安装预览与商店摘要强制披露 `hasCompanion` 原生后台可执行代码警示，并暴露 `extendsPackage` 与 `hasNativeRuntimes`。
  */
-import type { ScriptPermission } from './platform-declarations'
 import type {
+  NativeRuntimeManifestRef,
   PackageAccess,
   PackageAccent,
   PackageCategory,
@@ -20,16 +15,13 @@ import type {
   PlatformPackageAuthor,
   PlatformPackageDisplayPortal,
   PlatformPackageDisplayScript,
-  PlatformPackagePeerAccess,
-  PlatformPackagePeerExports,
   PlatformPackagePlatform,
 } from './platform-package'
-import type { SkillSummary } from './skills'
 
 /** 平台包 id（小写字母开头，允许小写字母、数字与连字符）。 */
 export type PlatformPackageId = string
 
-/** `.gpkg` 归档与解包安全上限（宿主 `archive.ts` 与打包工具 `pkg-tool.mjs` 单一真源）。 */
+/** `.gpkg` 归档与解包安全上限（宿主 `verify-archive.ts` 与打包工具 `pkg-tool.mjs` 单一真源）。 */
 export const MAX_PACKAGE_ARCHIVE_BYTES = 10 * 1024 * 1024
 export const MAX_PACKAGE_UNPACKED_BYTES = 25 * 1024 * 1024
 export const MAX_PACKAGE_FILES = 200
@@ -49,22 +41,16 @@ export const PACKAGE_SEMVER_PATTERN = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/
 /** 默认官方静态托管源根地址（可通过环境变量 `GINKO_PACKAGE_REGISTRY_URL` 覆盖）。 */
 export const DEFAULT_PACKAGE_REGISTRY_URL = 'https://ginko.tapi.fun/store/v1'
 
-/** 默认内置官方公开订阅源 id（`0033` §2.1）。 */
+/** 默认内置官方公开订阅源 id。 */
 export const OFFICIAL_PUBLIC_FEED_ID = 'official-public'
 
 /** 默认官方网页版商店地址（可通过环境变量 `GINKO_PACKAGE_STORE_WEB_URL` 覆盖）。 */
 export const DEFAULT_PACKAGE_STORE_WEB_URL = 'https://ginko.tapi.fun/store'
 
-/** 订阅源验签信任模式闭集（`0033` §2.1）。 */
-export const PACKAGE_FEED_TRUST_MODES = ['official', 'custom-key'] as const
+/** 订阅源验签信任模式闭集（v0.6.0：仅官方第一方信任根，公开 + 私有分桶）。 */
+export const PACKAGE_FEED_TRUST_MODES = ['official'] as const
 
 export type PackageFeedTrustMode = (typeof PACKAGE_FEED_TRUST_MODES)[number]
-
-/** 自定义订阅源的专属 Ed25519 公钥信任根（严禁覆盖内置官方 `keyId`）。 */
-export type PackageFeedCustomTrustRoot = {
-  keyId: string
-  publicKeyPem: string
-}
 
 /** 插件商店订阅源配置（持久化于 `app_settings['pkg.feeds']`；不含明文 Token）。 */
 export type PackageFeedConfig = {
@@ -73,7 +59,6 @@ export type PackageFeedConfig = {
   url: string
   enabled: boolean
   trustMode: PackageFeedTrustMode
-  customTrustRoot?: PackageFeedCustomTrustRoot
   /** 是否已在 `safeStorage` 中保存 Bearer Token（永不回显明文）。 */
   hasAuthToken?: boolean
   /** 是否为内置默认官方公开源（`official-public`）。 */
@@ -100,8 +85,7 @@ export type PackageFeedAddInput = {
   id?: string
   name: string
   url: string
-  trustMode: PackageFeedTrustMode
-  customTrustRoot?: PackageFeedCustomTrustRoot
+  trustMode?: PackageFeedTrustMode
   /** 可选一次性 Bearer Token（经 `safeStorage` 加密落盘，绝不回显或入审计）。 */
   authToken?: string
   enabled?: boolean
@@ -120,7 +104,6 @@ export type PackageFeedUpdateInput = {
     url?: string
     enabled?: boolean
     trustMode?: PackageFeedTrustMode
-    customTrustRoot?: PackageFeedCustomTrustRoot | null
     /** 传入非空字符串更新加密 Token；传入 `null` 清除已保存 Token；省略保持不变。 */
     authToken?: string | null
   }
@@ -171,23 +154,17 @@ export type StorePackageDisplay = {
   scripts?: readonly PlatformPackageScript[]
 }
 
-/** 商店版本条目里的声明式风险摘要（供浏览；安装/升级确认时仍以实际 manifest 与签名校验为准）。 */
+/** 商店版本条目里的声明式风险摘要（安装/升级时与解包后真实 manifest 强比对）。 */
 export type StorePackageRiskSummary = {
   origins: readonly string[]
-  permissions: readonly ScriptPermission[]
   downloadHosts: readonly string[]
   writeActions: readonly string[]
-  hasAdapterJs: boolean
   /** 诚实原生扩展披露：该插件是否包含在用户 OS 账户下运行的独立伴生原生后台进程。 */
-  hasCompanion?: boolean
-  /** 可选：该版本声明访问的目标包 id（来自 `peerAccess.targetPackageId`）。 */
-  peerAccessTarget?: PlatformPackageId
-  /** 可选：该版本声明调用的跨包工具（来自 `peerAccess.tools`）。 */
-  peerTools?: readonly string[]
-  /** 可选：该版本声明共享的跨包绑定域（来自 `peerAccess.bindingScopes`）。 */
-  peerBindingScopes?: readonly string[]
-  /** 可选：该版本声明向外导出的跨包工具（来自 `peerExports.tools`）。 */
-  peerExports?: readonly string[]
+  hasCompanion: boolean
+  /** 可选：该插件是否为目标主包的官方进程内纯 JS 扩展模块。 */
+  extendsPackage?: PlatformPackageId
+  /** 可选：该插件是否声明由宿主代理下载的旁路原生运行时。 */
+  hasNativeRuntimes?: boolean
 }
 
 /** 官方静态源中单个包版本条目。 */
@@ -210,18 +187,17 @@ export type StoreVersionEntry = {
 /** 官方静态源中单个包条目。 */
 export type StorePackageEntry = {
   id: PlatformPackageId
-  kind: 'platform' | 'domain'
+  kind: 'platform' | 'extension' | 'domain'
   latest: string
-  /** 可选：作者元数据（`0033` §2.2）。 */
   author?: PlatformPackageAuthor
-  /** 可选：可见性（缺省 `'public'`；`'private'` 公开橱窗 `versions: []`）。 */
+  /** 可见性（缺省 `'public'`；`'private'` 公开橱窗 `versions: []`）。 */
   access?: PackageAccess
-  /** 可选：多源合并后归属订阅源 id。 */
+  /** 多源合并后归属订阅源 id。 */
   feedId?: string
-  /** 可选：多源合并后归属订阅源信任模式。 */
+  /** 多源合并后归属订阅源信任模式（恒 `'official'`）。 */
   trustMode?: PackageFeedTrustMode
   display: StorePackageDisplay
-  /** 可选：私有橱窗（`access === 'private' && versions.length === 0`）的顶层声明式风险摘要。 */
+  /** 私有橱窗（`access === 'private' && versions.length === 0`）的顶层声明式风险摘要。 */
   summary?: StorePackageRiskSummary
   versions: readonly StoreVersionEntry[]
 }
@@ -241,7 +217,7 @@ export type StoreCatalog = {
   seq: number
   publishedAt: string
   packages: readonly StorePackageEntry[]
-  /** 可选：随目录一并 Ed25519 签名的吊销列表（CRL）。 */
+  /** 随目录一并 Ed25519 签名的吊销列表（CRL）。 */
   revoked?: readonly StoreRevokedEntry[]
 }
 
@@ -270,13 +246,9 @@ export type InstalledPackageView = {
   availableLocalVersions: readonly string[]
   hash: string
   source: 'official-store' | 'local'
-  /** 可选：安装包来源订阅源 id（防跨源覆盖，`0033` §2.1）。 */
   feedId?: string
-  /** 可选：安装包来源订阅源信任模式（`'official' | 'custom-key'`）。 */
   trustMode?: PackageFeedTrustMode
-  /** 可选：包清单声明的作者元数据。 */
   author?: PlatformPackageAuthor
-  /** 可选：包清单声明的可见性。 */
   access?: PackageAccess
   installedAt: string
   name: string
@@ -288,13 +260,15 @@ export type InstalledPackageView = {
   portals: readonly PlatformPackagePortal[]
   scripts: readonly PlatformPackageScript[]
   origins: readonly string[]
-  permissions: readonly ScriptPermission[]
-  /** 可选：包清单声明的平台会话类型（用于 `PeerPackageRuntimeView` 投影）。 */
   platforms?: readonly PlatformPackagePlatform[]
-  /** 可选：包清单声明的跨包提供方声明。 */
-  peerExports?: PlatformPackagePeerExports
-  /** 可选：包清单声明的跨包消费方声明。 */
-  peerAccess?: PlatformPackagePeerAccess
+  /** 该已安装包是否包含伴生原生后台进程（磁盘存在 `companion/companion.json`）。 */
+  hasCompanion?: boolean
+  /** 若声明，本包为目标主包的官方进程内纯 JS 扩展模块。 */
+  extendsPackage?: PlatformPackageId
+  /** 扩展模块入口相对路径。 */
+  extensionEntry?: string
+  /** 声明的通用旁路原生运行时清单引用。 */
+  nativeRuntimes?: readonly NativeRuntimeManifestRef[]
   hasUpdate: boolean
   latestCompatibleVersion?: string
 }
@@ -311,30 +285,23 @@ export type PackageStoreState = {
   webStoreUrl: string
   lastCheckedAt?: string
   catalogSeq?: number
-  /** 可选：按订阅源分别持久化的最新已见目录序号（防单源回滚）。 */
   catalogSeqByFeed?: Readonly<Record<string, number>>
-  /** 可选：当前已配置的全部订阅源列表（不含 Token 明文）。 */
   feeds?: readonly PackageFeedConfig[]
-  /** 可选：各订阅源独立拉取状态摘要。 */
   feedStatuses?: readonly PackageFeedRuntimeStatus[]
   updateCount: number
   errorMessage?: string
   catalog?: StoreCatalog
 }
 
-/** 安装 / 升级前的预览载荷（供确认弹窗渲染版本、兼容性与机械权限 Diff）。 */
+/** 安装 / 升级前的预览载荷（供确认弹窗渲染版本、兼容性、伴生原生代码警示与机械权限 Diff）。 */
 export type PackageInstallPreview = {
   packageId: PlatformPackageId
-  kind: 'platform' | 'domain'
+  kind: 'platform' | 'extension' | 'domain'
   currentVersion?: string
   targetVersion: string
-  /** 可选：本次安装/升级目标来源订阅源 id。 */
   feedId?: string
-  /** 可选：目标来源订阅源信任模式。 */
   trustMode?: PackageFeedTrustMode
-  /** 可选：作者元数据。 */
   author?: PlatformPackageAuthor
-  /** 可选：包可见性。 */
   access?: PackageAccess
   display: StorePackageDisplay
   changelog: string
@@ -345,6 +312,12 @@ export type PackageInstallPreview = {
   appVersion: string
   archiveSha256: string
   dirSha256: string
+  /** 诚实原生扩展披露：是否在用户 OS 账户下运行原生伴生后台进程。 */
+  hasCompanion: boolean
+  /** 若声明，本包扩展的目标主插件 id。 */
+  extendsPackage?: PlatformPackageId
+  /** 是否声明宿主代理下载的通用旁路原生运行时。 */
+  hasNativeRuntimes?: boolean
   diff: PackagePermissionDiff
 }
 
@@ -357,7 +330,6 @@ export type PackageDeepLink = {
 
 /**
  * 解析 `ginko://` 插件安装深度链接（零信任入参：只接受白名单 `id` 与可选 `version`）。
- *
  * 非法协议、未知路径、非法 id/version 或携带任意外部 URL 均返回 `null`（fail-closed）。
  */
 export function parsePackageDeepLink(rawUrl: string): PackageDeepLink | null {
@@ -402,7 +374,6 @@ export function normalizeStartedPackageIds(value: unknown, allowedIds?: Readonly
 
 /** 客户端版本更新按需检查入参（零后台遥测，仅显式调用时请求）。 */
 export type AppUpdateCheckInput = {
-  /** 可选：覆盖更新清单或 GitHub Releases 检查端点（仅允许 https:// 或本机回环 http://127.0.0.1 / localhost）。 */
   endpointUrl?: string
 }
 
@@ -413,85 +384,4 @@ export type AppUpdateCheckOutput = {
   updateAvailable: boolean
   releaseUrl: string
   notes?: string
-}
-
-/** M3 本地草稿随包 `0032` P2 技能模板入参。 */
-export type PackageDraftSkillInput = {
-  slug?: string
-  name?: string
-  whenToUse?: string
-  avoidWhen?: string
-  tools?: readonly string[]
-  samplePrompts?: readonly string[]
-  body?: string
-}
-
-/** `pkg_draft`：在 `<userData>/drafts/<packageId>/` 起草或更新本地插件草稿入参。 */
-export type PackageDraftInput = {
-  packageId: PlatformPackageId
-  version?: string
-  name?: string
-  shortBadge?: string
-  accent?: PackageAccent
-  category?: PackageCategory
-  description?: string
-  origins?: readonly string[]
-  permissions?: readonly ScriptPermission[]
-  downloadHosts?: readonly string[]
-  manifest?: Record<string, unknown>
-  endpoints?: readonly Record<string, unknown>[]
-  schemas?: Readonly<Record<string, Record<string, unknown>>>
-  skill?: PackageDraftSkillInput
-  overwrite?: boolean
-}
-
-/** `pkg_draft` 返回结果。 */
-export type PackageDraftOutput = {
-  ok: true
-  packageId: PlatformPackageId
-  version: string
-  draftDir: string
-  files: string[]
-  skillId: string
-  hash: string
-}
-
-/** `pkg_trial`：对 `<userData>/drafts/<packageId>/` 执行只读校验与权限 Diff 试跑入参。 */
-export type PackageTrialInput = {
-  packageId: PlatformPackageId
-  /** 可选：按只读 `endpointId` 传入样本响应载荷，执行离线 `response.schema` 校验试跑。 */
-  dryRunSamples?: Readonly<Record<string, unknown>>
-}
-
-export type PackageTrialIssueStage = 'tree' | 'manifest' | 'endpoints' | 'content' | 'skills' | 'dry-run'
-
-export type PackageTrialIssue = {
-  stage: PackageTrialIssueStage
-  message: string
-  path?: string
-}
-
-export type PackageTrialDryRunResult = {
-  endpointId: string
-  schemaPath?: string
-  ok: boolean
-  error?: string
-}
-
-/** `pkg_trial` 返回结果（绝不将未签名草稿写入 `<userData>/packages/`，守 I24）。 */
-export type PackageTrialOutput = {
-  ok: true
-  valid: boolean
-  packageId: PlatformPackageId
-  version?: string
-  draftDir: string
-  hash?: string
-  installedToProduction: false
-  issues: PackageTrialIssue[]
-  skills: SkillSummary[]
-  endpointCount: number
-  readEndpointIds: string[]
-  writeEndpointIds: string[]
-  dryRunResults: PackageTrialDryRunResult[]
-  diff?: PackagePermissionDiff
 }

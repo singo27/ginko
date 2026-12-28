@@ -77,13 +77,19 @@ export type NeedsHumanItem = {
 
 export type WindowHostLike = Omit<
   WindowHost,
-  'updateShieldState' | 'setActivePlugin' | 'cachedPluginPackageIds' | 'sendPluginState' | 'pruneStoppedPlugins'
+  | 'updateShieldState'
+  | 'setActivePlugin'
+  | 'cachedPluginPackageIds'
+  | 'sendPluginState'
+  | 'pruneStoppedPlugins'
+  | 'reloadPluginPackage'
 > & {
   updateShieldState?(payload: ShieldStatePayload): void
   setActivePlugin?(packageId: string | null): void
   cachedPluginPackageIds?(): string[]
   sendPluginState?(packageId: string, state: PluginHostState): void
   pruneStoppedPlugins?(startedIds: ReadonlySet<string>): void
+  reloadPluginPackage?(packageId: string): void
 }
 
 export type WindowState = {
@@ -202,6 +208,7 @@ export interface WindowManagerService {
   effectiveTheme: EffectiveTheme
   useMirrorStateResolver(fn: MirrorStateResolver): () => void
   isPackageStarted(packageId: string): boolean
+  reloadPackageViews?(packageId: string): void
   mirroringTabId(windowId: string): string | null
   start(): Promise<void>
   createWindow(sessionId?: string, options?: CreateWindowOptions): Promise<string>

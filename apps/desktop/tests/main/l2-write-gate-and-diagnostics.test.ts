@@ -21,7 +21,7 @@ import { maskSensitiveText, redactRecord, toErrorSummary } from '../../src/main/
 import { approveConfirmation } from '../../src/main/plugins/control-mcp/confirmations'
 import { diagnosticsPlugin } from '../../src/main/plugins/diagnostics'
 import { downloadsPlugin } from '../../src/main/plugins/downloads'
-import { PackageRuntime } from '../../src/main/plugins/packages/runtime'
+import { PackageRuntime } from '../../src/main/plugins/packages/registry'
 import { writeGatePlugin } from '../../src/main/plugins/write-gate'
 import { createWriteGateController, type GatePending } from '../../src/main/plugins/write-gate/resolver'
 
@@ -360,25 +360,17 @@ describe('Stage L2: session.webRequest 快速取消写闸门（Worker/SW/WS/路�
 
     const runtime = new PackageRuntime(() => handle.ctx)
     const manifest: PlatformPackageManifest = {
-      schemaVersion: 1,
       id: 'acme',
       version: '1.0.0',
-      name: 'Acme',
+      sdk: 1,
+      kind: 'platform',
       origins: ['https://acme.example.com'],
-      components: [
-        {
-          id: 'acme.endpoints',
-          kind: 'endpoints',
-          activation: 'required',
-          provides: ['endpoint:acme.submit'],
-          requires: [],
-        },
-      ],
     }
     const startRes = await runtime.start({
       dir,
       manifest,
       hash: 'sha256:abc',
+      hasCompanion: false,
       declarations: {
         endpoints: new Map([
           [
@@ -394,8 +386,6 @@ describe('Stage L2: session.webRequest 快速取消写闸门（Worker/SW/WS/路�
             },
           ],
         ]),
-        scripts: new Map(),
-        tools: [],
         schemas: new Map(),
       },
     })

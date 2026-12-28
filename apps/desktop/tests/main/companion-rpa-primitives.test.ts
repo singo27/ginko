@@ -16,17 +16,19 @@ import {
   discoverCompanionManifests,
   type CompanionChildHandle,
 } from '../../src/main/plugins/packages/companion-host'
-import { assertAllowedDownloadUrl, executeDownloadFile } from '../../src/main/plugins/packages/download-file'
-import { classifyIdentityUrl, executeIdentityProbe } from '../../src/main/plugins/packages/identity-probe'
-import type { LoadedPackage } from '../../src/main/plugins/packages/loader'
 import {
+  assertAllowedDownloadUrl,
   buildDeclaredEndpointUrl,
+  classifyIdentityUrl,
+  executeDownloadFile,
+  executeIdentityProbe,
   executeSignedFetch,
   runMainWorldFetchTransient,
   type MainWorldFetchArgs,
   type MainWorldFetchRawResult,
   type ResolvedSignedFetchTab,
-} from '../../src/main/plugins/packages/signed-fetch'
+} from '../../src/main/plugins/packages/primitives'
+import type { LoadedPackage } from '../../src/main/plugins/packages/verify-archive'
 
 const tempDirs: string[] = []
 
@@ -89,22 +91,19 @@ function makeLoadedPackage(): LoadedPackage {
     identityProbe: {
       advertiserQueryParams: ['adv_id'],
     },
-    components: [],
   }
 
   return {
     dir: '/tmp/alpha@1.3.0',
     hash: '0'.repeat(64),
     manifest,
+    hasCompanion: false,
     declarations: {
       endpoints: new Map<string, EndpointDecl>([
         [readJsonEndpoint.id, readJsonEndpoint],
         [readExportEndpoint.id, readExportEndpoint],
         [writeEndpoint.id, writeEndpoint],
       ]),
-      sources: new Map(),
-      scripts: new Map(),
-      tools: [],
       schemas: new Map(),
     },
   }
@@ -154,7 +153,7 @@ describe('platform_signedFetch 安全负例与正例（0026 Phase 1）', () => {
       executeSignedFetch(
         makeDeps(),
         { tabId: 'tab_own', packageId: 'alpha', endpointId: 'adcenter.update_budget' },
-        { kind: 'client', clientId: 'harness:rpa1' },
+        { kind: 'client', clientId: 'harness:rpa1', packageId: 'alpha' },
       ),
     ).rejects.toMatchObject({ code: 'GRANT_DENIED' })
 
@@ -163,7 +162,7 @@ describe('platform_signedFetch 安全负例与正例（0026 Phase 1）', () => {
       executeSignedFetch(
         makeDeps(),
         { tabId: 'tab_own', packageId: 'alpha', endpointId: 'compass.unknown' },
-        { kind: 'client', clientId: 'harness:rpa1' },
+        { kind: 'client', clientId: 'harness:rpa1', packageId: 'alpha' },
       ),
     ).rejects.toMatchObject({ code: 'NOT_FOUND' })
 
@@ -172,7 +171,7 @@ describe('platform_signedFetch 安全负例与正例（0026 Phase 1）', () => {
       executeSignedFetch(
         makeDeps(ownTab, null),
         { tabId: 'tab_own', packageId: 'alpha', endpointId: 'compass.account_info' },
-        { kind: 'client', clientId: 'harness:rpa1' },
+        { kind: 'client', clientId: 'harness:rpa1', packageId: 'alpha' },
       ),
     ).rejects.toMatchObject({ code: 'PACKAGE_DEPENDENCY_MISSING' })
 
@@ -181,7 +180,7 @@ describe('platform_signedFetch 安全负例与正例（0026 Phase 1）', () => {
       executeSignedFetch(
         makeDeps({ tabId: 'tab_human', sessionId: 'ses_1', owner: 'human' }),
         { tabId: 'tab_human', packageId: 'alpha', endpointId: 'compass.account_info' },
-        { kind: 'client', clientId: 'harness:rpa1' },
+        { kind: 'client', clientId: 'harness:rpa1', packageId: 'alpha' },
       ),
     ).rejects.toMatchObject({ code: 'NOT_LENT' })
 
@@ -190,7 +189,7 @@ describe('platform_signedFetch 安全负例与正例（0026 Phase 1）', () => {
       executeSignedFetch(
         makeDeps({ tabId: 'tab_other', sessionId: 'ses_1', owner: 'client', ownerClientId: 'harness:other' }),
         { tabId: 'tab_other', packageId: 'alpha', endpointId: 'compass.account_info' },
-        { kind: 'client', clientId: 'harness:rpa1' },
+        { kind: 'client', clientId: 'harness:rpa1', packageId: 'alpha' },
       ),
     ).rejects.toMatchObject({ code: 'TAB_BUSY' })
 
@@ -205,7 +204,7 @@ describe('platform_signedFetch 安全负例与正例（0026 Phase 1）', () => {
           params: { login_source: 'compass' },
           body: { illegal: true },
         },
-        { kind: 'client', clientId: 'harness:rpa1' },
+        { kind: 'client', clientId: 'harness:rpa1', packageId: 'alpha' },
       ),
     ).rejects.toMatchObject({ code: 'INVALID_INPUT' })
 
@@ -219,7 +218,7 @@ describe('platform_signedFetch 安全负例与正例（0026 Phase 1）', () => {
           endpointId: 'compass.account_info',
           params: { extra_field: 'boom' },
         },
-        { kind: 'client', clientId: 'harness:rpa1' },
+        { kind: 'client', clientId: 'harness:rpa1', packageId: 'alpha' },
       ),
     ).rejects.toMatchObject({ code: 'INVALID_INPUT' })
   })
@@ -258,7 +257,7 @@ describe('platform_signedFetch 安全负例与正例（0026 Phase 1）', () => {
           endpointId: 'compass.account_info',
           params: { login_source: 'compass' },
         },
-        { kind: 'client', clientId: 'harness:rpa1' },
+        { kind: 'client', clientId: 'harness:rpa1', packageId: 'alpha' },
       ),
     ).rejects.toMatchObject({ code: 'EVIDENCE_REJECTED' })
 
@@ -284,7 +283,7 @@ describe('platform_signedFetch 安全负例与正例（0026 Phase 1）', () => {
           endpointId: 'compass.account_info',
           params: { login_source: 'compass' },
         },
-        { kind: 'client', clientId: 'harness:rpa1' },
+        { kind: 'client', clientId: 'harness:rpa1', packageId: 'alpha' },
       ),
     ).rejects.toMatchObject({ code: 'EVIDENCE_REJECTED' })
   })
@@ -316,7 +315,7 @@ describe('platform_signedFetch 安全负例与正例（0026 Phase 1）', () => {
         endpointId: 'compass.account_info',
         params: { login_source: 'compass' },
       },
-      { kind: 'client', clientId: 'harness:rpa1' },
+      { kind: 'client', clientId: 'harness:rpa1', packageId: 'alpha' },
     )
     expect(capturedArgs[0]?.csrfHeader).toBe('x-csrftoken')
     expect(capturedArgs[0]?.csrfToken).toBe('csrf_secret_xyz')
@@ -343,7 +342,7 @@ describe('platform_signedFetch 安全负例与正例（0026 Phase 1）', () => {
         runsRoot: () => runsRoot,
       },
       { tabId: 'tab_own', packageId: 'alpha', endpointId: 'compass.download_file_sync' },
-      { kind: 'client', clientId: 'harness:rpa1' },
+      { kind: 'client', clientId: 'harness:rpa1', packageId: 'alpha' },
     )
     expect(zipRes.artifactPath).toBeDefined()
     expect(existsSync(zipRes.artifactPath!)).toBe(true)
@@ -422,7 +421,7 @@ describe('platform_downloadFile 逐跳白名单、跨域无 Cookie 与流式上�
         packageId: 'alpha',
         url: 'https://cdn-export.adcloud-alpha.com/obj/export.xlsx',
       },
-      { kind: 'client', clientId: 'harness:rpa1' },
+      { kind: 'client', clientId: 'harness:rpa1', packageId: 'alpha' },
     )
     expect(sessionCalls).toHaveLength(0)
     expect(anonCalls).toHaveLength(1)
@@ -446,7 +445,7 @@ describe('platform_downloadFile 逐跳白名单、跨域无 Cookie 与流式上�
         packageId: 'alpha',
         url: 'https://compass.portal-alpha.com/export.xlsx',
       },
-      { kind: 'client', clientId: 'harness:rpa1' },
+      { kind: 'client', clientId: 'harness:rpa1', packageId: 'alpha' },
     )
     expect(sessionCalls).toHaveLength(1)
 
@@ -461,7 +460,7 @@ describe('platform_downloadFile 逐跳白名单、跨域无 Cookie 与流式上�
           runsRoot: () => runsRoot,
         },
         { sessionId: 'ses_1', packageId: 'alpha', url: 'https://compass.portal-alpha.com/redir' },
-        { kind: 'client', clientId: 'harness:rpa1' },
+        { kind: 'client', clientId: 'harness:rpa1', packageId: 'alpha' },
       ),
     ).rejects.toMatchObject({ code: 'GRANT_DENIED' })
 
@@ -477,7 +476,7 @@ describe('platform_downloadFile 逐跳白名单、跨域无 Cookie 与流式上�
           maxBytes: 1024,
         },
         { sessionId: 'ses_1', packageId: 'alpha', url: 'https://compass.portal-alpha.com/big.xlsx' },
-        { kind: 'client', clientId: 'harness:rpa1' },
+        { kind: 'client', clientId: 'harness:rpa1', packageId: 'alpha' },
       ),
     ).rejects.toMatchObject({ code: 'EVIDENCE_REJECTED' })
 
@@ -491,7 +490,7 @@ describe('platform_downloadFile 逐跳白名单、跨域无 Cookie 与流式上�
           runsRoot: () => runsRoot,
         },
         { sessionId: 'ses_1', packageId: 'alpha', url: 'https://compass.portal-alpha.com/empty.xlsx' },
-        { kind: 'client', clientId: 'harness:rpa1' },
+        { kind: 'client', clientId: 'harness:rpa1', packageId: 'alpha' },
       ),
     ).rejects.toMatchObject({ code: 'EVIDENCE_REJECTED' })
   })
@@ -517,7 +516,7 @@ describe('platform_identityProbe fail-closed 探测与零明文 Cookie（0026 Ph
         now: () => 1_700_000_000_000,
       },
       { sessionId: 'ses_1', packageId: 'alpha' },
-      { kind: 'client', clientId: 'harness:rpa1' },
+      { kind: 'client', clientId: 'harness:rpa1', packageId: 'alpha' },
     )
     expect(noTab.health).toBe('unknown')
     expect(noTab.csrfPresent).toBe(false)
@@ -543,7 +542,7 @@ describe('platform_identityProbe fail-closed 探测与零明文 Cookie（0026 Ph
         packageId: 'alpha',
         endpointId: 'compass.account_info',
       },
-      { kind: 'client', clientId: 'harness:rpa1' },
+      { kind: 'client', clientId: 'harness:rpa1', packageId: 'alpha' },
     )
     expect(ok.health).toBe('valid')
     expect(ok.csrfPresent).toBe(true)
@@ -563,7 +562,7 @@ describe('platform_identityProbe fail-closed 探测与零明文 Cookie（0026 Ph
         now: () => 1_700_000_000_001,
       },
       { sessionId: 'ses_1', packageId: 'alpha' },
-      { kind: 'client', clientId: 'harness:rpa1' },
+      { kind: 'client', clientId: 'harness:rpa1', packageId: 'alpha' },
     )
     expect(declaredQueryOk.health).toBe('valid')
     expect(declaredQueryOk.identity?.advertiserId).toBe('adv_88')
@@ -580,7 +579,7 @@ describe('platform_identityProbe fail-closed 探测与零明文 Cookie（0026 Ph
         now: () => 1_700_000_000_002,
       },
       { sessionId: 'ses_1', packageId: 'alpha' },
-      { kind: 'client', clientId: 'harness:rpa1' },
+      { kind: 'client', clientId: 'harness:rpa1', packageId: 'alpha' },
     )
     expect(nonWhitelist.health).toBe('unknown')
     expect(nonWhitelist.href).toBeUndefined()

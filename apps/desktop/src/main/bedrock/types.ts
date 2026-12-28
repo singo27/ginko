@@ -186,6 +186,12 @@ export type CoreService = {
     windowId: string,
     viewKind?: ViewKind,
   ): Promise<InvokeResult<unknown>>
+  invokePluginUi(
+    capabilityId: string,
+    payload: unknown,
+    windowId: string,
+    packageId: string,
+  ): Promise<InvokeResult<unknown>>
   runHuman(capabilityId: string, payload: unknown, windowId: string): void
 }
 

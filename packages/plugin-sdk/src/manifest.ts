@@ -169,7 +169,13 @@ function isPlainObj(v: unknown): v is Record<string, unknown> {
 function isValidHttpOrigin(raw: string): boolean {
   try {
     const u = new URL(raw)
-    return (u.protocol === 'https:' || u.protocol === 'http:') && u.origin === raw.replace(/\/$/, '')
+    return (
+      (u.protocol === 'https:' || u.protocol === 'http:') &&
+      u.origin === raw &&
+      !u.hostname.includes('*') &&
+      u.username === '' &&
+      u.password === ''
+    )
   } catch {
     return false
   }

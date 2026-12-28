@@ -28,7 +28,20 @@ export type PluginHostSessionView = {
   health: SessionHealthView
 }
 
-/** @deprecated 0033 跨进程 peer 视图，将在 L4/L6 切换为进程内官方扩展模块后移除。 */
+/** 官方已验签进程内扩展模块投影（声明 `extendsPackage: <hostPackageId>` 且已启动）。 */
+export type ExtensionPackageRuntimeView = {
+  packageId: string
+  version: string
+  display: {
+    name?: string
+    shortBadge?: string
+    portals: readonly PlatformPackageDisplayPortal[]
+  }
+  origins: readonly string[]
+  platforms: readonly PlatformPackagePlatform[]
+}
+
+/** @deprecated 过渡别名，将在 L6 切换为 `ExtensionPackageRuntimeView` 后移除。 */
 export type PeerPackageRuntimeView = {
   packageId: string
   display: {
@@ -50,7 +63,9 @@ export type PluginHostState = {
   sessions: PluginHostSessionView[]
   display: StorePackageDisplay | null
   companion: CompanionRuntimeState | null
-  /** @deprecated 过渡字段，将在 L4/L6 移除。 */
+  /** 已启动且扩展本主包的官方进程内扩展模块列表。 */
+  extensionPackages?: readonly ExtensionPackageRuntimeView[]
+  /** @deprecated 过渡字段，将在 L6 移除。 */
   peerPackages?: readonly PeerPackageRuntimeView[]
   activeRoute: string | null
 }

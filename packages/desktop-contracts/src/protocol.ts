@@ -23,8 +23,6 @@ import type {
   AppUpdateCheckInput,
   AppUpdateCheckOutput,
   InstalledPackageView,
-  PackageDraftInput,
-  PackageDraftOutput,
   PackageFeedAddInput,
   PackageFeedAddOutput,
   PackageFeedListOutput,
@@ -36,8 +34,6 @@ import type {
   PackageFeedUpdateOutput,
   PackageInstallPreview,
   PackageStoreState,
-  PackageTrialInput,
-  PackageTrialOutput,
 } from './packages'
 import type {
   CompanionControlRequest,
@@ -53,7 +49,6 @@ import type {
   PlatformSignedFetchInput,
   PlatformSignedFetchOutput,
 } from './companion-rpa'
-import type { PlatformPackageSnapshot } from './platform-package'
 import type { UiScale } from './ui-scale'
 import type { ProbeFrameInfo, ProbeSnapshotNode } from './probe-protocol'
 import type { NoticeSeverity, SurfaceRequest, SurfaceSpec } from './surface'
@@ -263,15 +258,14 @@ export function isDataPanelId(value: unknown): value is DataPanelId {
  */
 export type WindowViewModeView =
   | { kind: 'browse' }
-  | { kind: 'workspace'; packageId: string; panel?: DataPanelId | string }
+  | { kind: 'workspace'; packageId: string; panel?: string }
   | { kind: 'settings'; section: SettingsSectionView }
-  | { kind: 'data'; panel: DataPanelId }
   | { kind: 'theatre'; returnTo: 'browse' }
   | { kind: 'app'; route: string | null }
 
 /**
  * 解析 `window_sessions.content_json`：
- * 仅接受可安全恢复的浏览态 / 设置分栏 / 平台工作台 / 数据面板 / app 路由，非法或暂未实现的 `theatre` 回落 `{ kind: 'browse' }`。
+ * 仅接受可安全恢复的浏览态 / 设置分栏 / 平台工作台 / app 路由，非法或暂未实现的 `theatre` 回落 `{ kind: 'browse' }`。
  */
 export function parseWindowContentJson(raw: string | null | undefined): WindowViewModeView {
   if (typeof raw !== 'string' || raw.trim() === '') return { kind: 'browse' }
@@ -296,8 +290,6 @@ export function parseWindowContentJson(raw: string | null | undefined): WindowVi
         ? { kind: 'workspace', packageId, panel }
         : { kind: 'workspace', packageId }
     }
-    case 'data':
-      return isDataPanelId(obj['panel']) ? { kind: 'data', panel: obj['panel'] } : { kind: 'browse' }
     case 'app':
       return obj['route'] === null || (typeof obj['route'] === 'string' && obj['route'] !== 'theatre')
         ? { kind: 'app', route: obj['route'] as string | null }
@@ -482,11 +474,6 @@ export type ShellSnapshot = {
      * 官方托管插件商店状态与目录缓存（`decisions/0064`）。
      */
     packageStore?: PackageStoreState
-    /**
-     * 已启动平台包的组件图快照（`packages.md` §10.3–§10.4）；未启动的包不产生条目。
-     * 可选：M1 快照与既有字面量不携带该字段，壳层按 `?? []` 处理。
-     */
-    packageGraphs?: readonly PlatformPackageSnapshot[]
     /** 本机 MCP 端点与薄桥路径（配对向导写入客户端配置）。 */
     mcpSocketPath: string
     mcpBridgePath: string
@@ -1292,15 +1279,12 @@ export type CommandMap = {
     output: { ok: true; installed: InstalledPackageView; previousVersion?: string }
   }
   pkg_uninstall: { input: { packageId: string }; output: { ok: true } }
-  // 插件商店多签名订阅源管理（全量 human-only，MCP 物理不可见，`0033` §2.1）
+  // 插件商店多签名订阅源管理（全量 human-only，仅官方信任根公开/私有分桶）
   pkg_feed_list: { input: Record<string, never>; output: PackageFeedListOutput }
   pkg_feed_add: { input: PackageFeedAddInput; output: PackageFeedAddOutput }
   pkg_feed_update: { input: PackageFeedUpdateInput; output: PackageFeedUpdateOutput }
   pkg_feed_remove: { input: PackageFeedRemoveInput; output: PackageFeedRemoveOutput }
   pkg_feed_reset_official: { input: PackageFeedResetOfficialInput; output: PackageFeedResetOfficialOutput }
-  // M3 本地插件草稿起草与只读试跑（零安装至生产包目录，守 I24）
-  pkg_draft: { input: PackageDraftInput; output: PackageDraftOutput }
-  pkg_trial: { input: PackageTrialInput; output: PackageTrialOutput }
   settings_get: {
     input: Record<string, never>
     output: {

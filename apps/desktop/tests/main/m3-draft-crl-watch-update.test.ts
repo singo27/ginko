@@ -2,13 +2,12 @@
  * M3 开源底座扩展与安全闸门综合单测：
  * 1) 商店签名紧急吊销列表（CRL `revoked`）+ `pkg-tool.mjs --revoked` + 伴生进程 V8 堆内存护栏；
  * 2) 按需零遥测客户端版本更新检查（`app_checkUpdate`：GitHub Releases 与 Ed25519 签名清单）；
- * 3) M3 本地插件草稿与只读试跑（`pkg_draft` + `pkg_trial` + `0032` P2 `skills/<slug>.md` 模板，守 `I24`）；
- * 4) `S12` 观看态写闸门（`requiresWatch` / `WATCH_REQUIRED`）与会话/业务实体互斥在途写锁（`WRITE_LOCK_HELD`）。
+ * 3) `S12` 观看态写闸门（`requiresWatch` / `WATCH_REQUIRED`）与会话/业务实体互斥在途写锁（`WRITE_LOCK_HELD`）。
  */
 import { execFileSync } from 'node:child_process'
 import { generateKeyPairSync, sign } from 'node:crypto'
 import { EventEmitter } from 'node:events'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { Context, type Plugin } from '../../src/main/bedrock/api'
@@ -26,9 +25,7 @@ import {
 import type {
   AppUpdateCheckOutput,
   InstalledPackageView,
-  PackageDraftOutput,
   PackageStoreState,
-  PackageTrialOutput,
   ShellSnapshot,
   StoreRevokedEntry,
 } from '@ginko/desktop-contracts'
@@ -37,7 +34,6 @@ import { approveConfirmation } from '../../src/main/plugins/control-mcp/confirma
 import { diagnosticsPlugin, type DiagnosticsUpdateConfig } from '../../src/main/plugins/diagnostics'
 import { canonicalReleaseUpdatePayload } from '../../src/main/plugins/diagnostics/update-check'
 import { packagesPlugin, type PackagesPluginConfig } from '../../src/main/plugins/packages'
-import { packDirectoryToGpkg } from '../../src/main/plugins/packages/archive'
 import {
   CompanionHost,
   injectCompanionV8Args,
@@ -45,7 +41,7 @@ import {
   type CompanionSpawnOptions,
 } from '../../src/main/plugins/packages/companion-host'
 import type { StoreFetchFn } from '../../src/main/plugins/packages/store'
-import { canonicalReleaseMetaPayload } from '../../src/main/plugins/packages/trust-roots'
+import { canonicalReleaseMetaPayload, packDirectoryToGpkg } from '../../src/main/plugins/packages/verify-archive'
 import { createWriteGateController, type GatePending } from '../../src/main/plugins/write-gate/resolver'
 
 vi.mock('electron', () => ({
@@ -68,12 +64,8 @@ function createTempDir(prefix = 'ginko-m3-'): string {
   return dir
 }
 
-function makeManifestYaml(opts: { id: string; version: string; origins: string[]; permissions?: string[] }): string {
+function makeManifestYaml(opts: { id: string; version: string; origins: string[] }): string {
   const originsYaml = opts.origins.map((o) => `  - ${o}`).join('\n')
-  const permsYaml =
-    opts.permissions && opts.permissions.length > 0
-      ? `permissions:\n${opts.permissions.map((p) => `  - ${p}`).join('\n')}\n`
-      : ''
   return `id: ${opts.id}
 version: ${opts.version}
 sdk: 1
@@ -90,12 +82,6 @@ display:
       url: ${opts.origins[0]}/console
 origins:
 ${originsYaml}
-${permsYaml}components:
-  - id: ${opts.id}.platform
-    kind: platform
-    activation: required
-    provides:
-      - platform:${opts.id}
 `
 }
 
@@ -164,10 +150,9 @@ function createSignedStoreFixture() {
         dirSha256,
         summary: {
           origins: item.origins,
-          permissions: item.permissions ?? [],
           downloadHosts: [],
           writeActions: [],
-          hasAdapterJs: false,
+          hasCompanion: false,
         },
       })
       grouped.set(item.id, entry)
@@ -642,107 +627,7 @@ describe('2. 按需零遥测宿主版本更新检查（app_checkUpdate）', () =
   })
 })
 
-describe('3. M3 本地插件草稿与只读试跑（pkg_draft + pkg_trial + 0032 P2 技能模板，守 I24）', () => {
-  it('pkg_draft 生成合规 0032 P2 草稿树并拒绝坏声明；pkg_trial 产出只读试跑与权限 Diff 且不污染生产 packages 目录', async () => {
-    const root = createTempDir('ginko-m3-draft-')
-    const store = createSignedStoreFixture()
-    store.publish({
-      seq: 1,
-      versions: [{ id: 'sample-portal', version: '1.0.0', origins: ['https://portal.example.com'] }],
-    })
-    const host = createPackagesTestHost(root, store)
-
-    // 坏端点声明 fail-closed 拦截且不落盘半成品草稿目录
-    await expect(
-      host.call('pkg_draft', {
-        packageId: 'broken-draft',
-        endpoints: [
-          {
-            id: 'broken.ep',
-            method: 'GET',
-            origin: 'http://not-https.example.com',
-            pathTemplate: '/x',
-            effect: 'read',
-          },
-        ],
-      }),
-    ).rejects.toMatchObject({ code: 'PACKAGE_INVALID' })
-    expect(existsSync(join(root, 'drafts', 'broken-draft'))).toBe(false)
-
-    // 正常生成本地草稿 sample-portal
-    const drafted = await host.call<PackageDraftOutput>('pkg_draft', {
-      packageId: 'sample-portal',
-      version: '1.1.0',
-      name: '示例门户',
-      origins: ['https://portal.example.com', 'https://api.portal.example.com'],
-      permissions: ['nav', 'dom'],
-      schemas: {
-        'status.json': {
-          type: 'object',
-          properties: { healthy: { type: 'boolean' }, accountName: { type: 'string' } },
-          required: ['healthy'],
-          additionalProperties: false,
-        },
-      },
-      skill: {
-        slug: 'ops-playbook',
-        name: '示例门户巡检剧本',
-        whenToUse: '当用户需要读取示例门户健康度与待办时使用',
-      },
-    })
-
-    expect(drafted.ok).toBe(true)
-    expect(drafted.skillId).toBe('sample-portal/ops-playbook')
-    expect(drafted.files).toEqual(['endpoints.yaml', 'package.yaml', 'schemas/status.json', 'skills/ops-playbook.md'])
-    // I24 红线：未签名草稿绝不进入生产 <userData>/packages/
-    expect(existsSync(join(root, 'packages'))).toBe(false)
-
-    // overwrite=false 时拒绝覆盖已有草稿
-    await expect(host.call('pkg_draft', { packageId: 'sample-portal', overwrite: false })).rejects.toMatchObject({
-      code: 'INVALID_INPUT',
-    })
-
-    // 只读试跑：合法样本通过 Schema 校验，首次安装 Diff 标记 isFirstInstall=true
-    const trialOk = await host.call<PackageTrialOutput>('pkg_trial', {
-      packageId: 'sample-portal',
-      dryRunSamples: {
-        'sample_portal.status': { healthy: true, accountName: 'demo' },
-      },
-    })
-    expect(trialOk.valid).toBe(true)
-    expect(trialOk.installedToProduction).toBe(false)
-    expect(trialOk.issues).toEqual([])
-    expect(trialOk.skills.map((s) => s.id)).toEqual(['sample-portal/ops-playbook'])
-    expect(trialOk.dryRunResults).toEqual([
-      { endpointId: 'sample_portal.status', schemaPath: './schemas/status.json', ok: true },
-    ])
-    expect(trialOk.diff?.isFirstInstall).toBe(true)
-    expect(existsSync(join(root, 'packages'))).toBe(false)
-
-    // 畸形样本触发 dry-run Schema 错误报告（valid: false）
-    const trialBadSample = await host.call<PackageTrialOutput>('pkg_trial', {
-      packageId: 'sample-portal',
-      dryRunSamples: {
-        'sample_portal.status': { healthy: 'not-a-boolean' },
-      },
-    })
-    expect(trialBadSample.valid).toBe(false)
-    expect(trialBadSample.dryRunResults[0]?.ok).toBe(false)
-    expect(trialBadSample.issues.some((i) => i.stage === 'dry-run')).toBe(true)
-
-    // 在生产目录安装官方签名 1.0.0 后，再对草稿 1.1.0 运行 pkg_trial：应精确算出相对已安装版的增量权限扩张
-    await host.call('pkg_store_refresh', {})
-    await host.call('pkg_install', { packageId: 'sample-portal', version: '1.0.0' })
-    const trialUpgradeDiff = await host.call<PackageTrialOutput>('pkg_trial', { packageId: 'sample-portal' })
-    expect(trialUpgradeDiff.valid).toBe(true)
-    expect(trialUpgradeDiff.diff?.isFirstInstall).toBe(false)
-    expect(trialUpgradeDiff.diff?.addedOrigins).toEqual(['https://api.portal.example.com'])
-    expect(trialUpgradeDiff.diff?.addedPermissions).toEqual(['nav', 'dom'])
-    expect(trialUpgradeDiff.diff?.hasRiskExpansion).toBe(true)
-  })
-})
-
-describe('4. S12 观看态写闸门（WATCH_REQUIRED）与会话/业务实体互斥在途写锁（WRITE_LOCK_HELD）', () => {
+describe('3. S12 观看态写闸门（WATCH_REQUIRED）与会话/业务实体互斥在途写锁（WRITE_LOCK_HELD）', () => {
   it('ControlGate 对 requiresWatch 平台写能力披露 WATCH_REQUIRED、未观看消费不烧毁一次性确认卡，并跨关联会话互斥锁写', async () => {
     const dir = createTempDir('ginko-s12-gate-')
     const clock = new ManualClock(1_700_000_000_000)

@@ -67,12 +67,24 @@ function validateOfficialManifest(manifest, dirName) {
     fail(`${where}：清单必须是对象`)
     return
   }
-  const { id, version, sdk, kind, compatibility, display, origins, components, download } = manifest
+  const {
+    id,
+    version,
+    sdk,
+    kind,
+    compatibility,
+    display,
+    origins,
+    download,
+    extendsPackage,
+    extensionEntry,
+    nativeRuntimes,
+  } = manifest
   if (typeof id !== 'string' || typeof version !== 'string' || `${id}@${version}` !== dirName) {
     fail(`${where}：manifest 身份 ${String(id)}@${String(version)} 与目录名 ${dirName} 不一致`)
   }
   if (sdk !== 1) fail(`${where}：sdk 必须为 1`)
-  if (kind !== 'platform') fail(`${where}：kind 必须为 platform`)
+  if (kind !== 'platform' && kind !== 'extension') fail(`${where}：kind 必须为 platform 或 extension`)
 
   if (compatibility !== undefined) {
     if (typeof compatibility !== 'object' || compatibility === null || Array.isArray(compatibility)) {
@@ -90,8 +102,45 @@ function validateOfficialManifest(manifest, dirName) {
   }
   const originSet = new Set(Array.isArray(origins) ? origins : [])
 
-  if (!Array.isArray(components) || !components.some((c) => c && typeof c === 'object' && c.kind === 'platform')) {
-    fail(`${where}：components 必须包含至少一个 kind: platform 节点`)
+  if (
+    extendsPackage !== undefined &&
+    (typeof extendsPackage !== 'string' || !/^[a-z][a-z0-9-]*$/.test(extendsPackage))
+  ) {
+    fail(`${where}：extendsPackage 必须是合法包 ID`)
+  }
+  if (extensionEntry !== undefined) {
+    if (
+      typeof extensionEntry !== 'string' ||
+      extensionEntry.trim() === '' ||
+      isAbsolute(extensionEntry) ||
+      extensionEntry.includes('..')
+    ) {
+      fail(`${where}：extensionEntry 必须是包内相对路径`)
+    }
+    if (extendsPackage === undefined) {
+      fail(`${where}：声明 extensionEntry 时必须同时声明 extendsPackage`)
+    }
+  }
+  if (kind === 'extension' && extendsPackage === undefined) {
+    fail(`${where}：kind: extension 必须声明 extendsPackage`)
+  }
+  if (nativeRuntimes !== undefined) {
+    if (!Array.isArray(nativeRuntimes)) {
+      fail(`${where}：nativeRuntimes 必须是数组`)
+    } else {
+      for (const [idx, rt] of nativeRuntimes.entries()) {
+        if (!rt || typeof rt !== 'object' || Array.isArray(rt)) {
+          fail(`${where}：nativeRuntimes[${idx}] 必须是对象`)
+          continue
+        }
+        if (typeof rt.runtimeId !== 'string' || rt.runtimeId.trim() === '') {
+          fail(`${where}：nativeRuntimes[${idx}].runtimeId 必须非空`)
+        }
+        if (typeof rt.version !== 'string' || !SEMVER_PATTERN.test(rt.version)) {
+          fail(`${where}：nativeRuntimes[${idx}].version 必须是合法 semver`)
+        }
+      }
+    }
   }
 
   if (download !== undefined) {

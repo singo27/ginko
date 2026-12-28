@@ -13,7 +13,7 @@ import { ManualClock, MemoryBrowserStore, createDefaultSessionPolicy, newId } fr
 import { createBedrockContext } from '../../src/main/bedrock/context'
 import { SessionPartitionHost } from '../../src/adapters/partition'
 import { ChromeImporter } from '../../src/adapters/electron/chrome-import'
-import { computePackageDirectoryHash, loadPackageDirectory } from '../../src/main/plugins/packages/loader'
+import { computePackageDirectoryHash, loadPackageDirectory } from '../../src/main/plugins/packages/verify-archive'
 
 vi.mock('electron', () => {
   const nativeTheme = {

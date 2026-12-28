@@ -266,7 +266,8 @@ async function bootstrap(): Promise<void> {
     snapshotFor: (windowId) => windowManager.snapshotFor(windowId),
     isCapabilityBound: (capabilityId) => core.registry.isBound(capabilityId),
     isPackageStarted: (packageId) => windowManager.isPackageStarted(packageId),
-    invokeHuman: (capabilityId, payload, windowId) => core.invokeHuman(capabilityId, payload, windowId, 'chrome'),
+    invokePluginUi: (capabilityId, payload, windowId, packageId) =>
+      core.invokePluginUi(capabilityId, payload, windowId, packageId),
     windowHandleFor: (windowId) => windowManager.windowHandleFor(windowId) as BrowserWindow | null,
   }))
   buildApplicationMenu(menuHost)

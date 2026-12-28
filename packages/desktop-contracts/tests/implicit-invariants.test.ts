@@ -1,41 +1,18 @@
 /**
- * `@ginko/desktop-contracts` 隐含不变量回归测试（CT-01 / CT-03 / CT-04 / CT-05 / CT-07）。
+ * `@ginko/desktop-contracts` 隐含不变量回归测试（CT-03 / CT-04 / CT-05 / CT-07）。
  */
 import { describe, expect, it } from 'vitest'
 import {
   buildSearchUrl,
   clampRectToWorkAreas,
   compareSemver,
-  deriveActiveTools,
   isAppVersionCompatible,
   isCapabilityAllowedForViewKind,
   parseWindowContentJson,
-  resolveComponentGraph,
   validateEndpointDecl,
   validatePlatformPackageManifest,
-  validateScriptManifest,
-  type EndpointDecl,
-  type PackageComponent,
-  type PlatformPackageManifest,
-  type ToolDeclarationSet,
   type ViewKind,
 } from '../src'
-
-const BASE_PLATFORM: PackageComponent = {
-  id: 'demo.platform',
-  kind: 'platform',
-  activation: 'required',
-  requires: [],
-  provides: ['platform:demo'],
-}
-
-const BASE_SCRIPT: PackageComponent = {
-  id: 'demo.script',
-  kind: 'script',
-  activation: 'required',
-  requires: ['platform:demo'],
-  provides: ['script:s1'],
-}
 
 function makeManifest(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
@@ -44,7 +21,6 @@ function makeManifest(overrides: Record<string, unknown> = {}): Record<string, u
     sdk: 1,
     kind: 'platform',
     origins: ['https://example.com'],
-    components: [BASE_PLATFORM, BASE_SCRIPT],
     ...overrides,
   }
 }
@@ -61,57 +37,6 @@ function makeEndpoint(overrides: Record<string, unknown> = {}): Record<string, u
   }
 }
 
-function makeScript(overrides: Record<string, unknown> = {}): Record<string, unknown> {
-  return {
-    id: 'demo-run',
-    label: 'Demo Run',
-    entry: './scripts/run.js',
-    session: { platform: 'demo' },
-    permissions: ['nav'],
-    inputs: { from: { type: 'string', required: true } },
-    outputs: [{ kind: 'file', name: 'out' }],
-    limits: {
-      step_timeout_ms: 5_000,
-      total_timeout_ms: 30_000,
-      max_steps: 10,
-      max_poll_attempts: 5,
-      max_artifact_bytes: 1024,
-    },
-    ...overrides,
-  }
-}
-
-describe('CT-01 · deriveActiveTools 工具名称唯一性', () => {
-  it('重复 tool.name 不会重复进入 active，第二次出现记入 issues 且总条目守恒', () => {
-    const manifest: PlatformPackageManifest = {
-      id: 'demo',
-      version: '1.0.0',
-      sdk: 1,
-      kind: 'platform',
-      origins: ['https://example.com'],
-      components: [BASE_PLATFORM, BASE_SCRIPT],
-    }
-    const resolution = resolveComponentGraph(manifest, new Set())
-    const decls: ToolDeclarationSet = {
-      tools: [
-        { name: 'dup', uses: 'script:s1' },
-        { name: 'dup', uses: 'script:s1' },
-      ],
-      endpoints: new Map<string, EndpointDecl>(),
-      scripts: new Set(['s1']),
-      actions: new Set(),
-      identities: new Set(),
-    }
-
-    const res = deriveActiveTools(manifest, resolution, decls)
-    expect(res.active).toHaveLength(1)
-    expect(res.active[0]?.name).toBe('dup')
-    expect(res.issues).toHaveLength(1)
-    expect(res.issues[0]?.name).toBe('dup')
-    expect(res.active.length + res.inactive.length + res.issues.length).toBe(decls.tools.length)
-  })
-})
-
 describe('CT-03 · SemVer 2.0.0 预发布版本排序', () => {
   it('数值预发布段按数值比较、数值小于非数值、短列表小于长列表', () => {
     expect(compareSemver('1.0.0-alpha.10', '1.0.0-alpha.2')).toBeGreaterThan(0)
@@ -119,7 +44,6 @@ describe('CT-03 · SemVer 2.0.0 预发布版本排序', () => {
     expect(isAppVersionCompatible('1.0.0-alpha.10', '1.0.0-alpha.2')).toBe(true)
     expect(isAppVersionCompatible('1.0.0-alpha.2', '1.0.0-alpha.10')).toBe(false)
 
-    // SemVer 2.0.0 §11.4 经典序：alpha < alpha.1 < alpha.beta < beta < beta.2 < beta.11 < rc.1 < 1.0.0
     const ordered = [
       '1.0.0-alpha',
       '1.0.0-alpha.1',
@@ -137,7 +61,6 @@ describe('CT-03 · SemVer 2.0.0 预发布版本排序', () => {
         expect(compareSemver(ordered[j]!, ordered[i]!)).toBeGreaterThan(0)
       }
     }
-    // 数值段 < 非数值段
     expect(compareSemver('1.0.0-1', '1.0.0-alpha')).toBeLessThan(0)
   })
 })
@@ -152,85 +75,64 @@ describe('CT-04 · 声明校验器 fail-closed 缺口', () => {
   })
 
   it('拒绝 headers 中的 CRLF / NUL 注入', () => {
-    const crlfVal = validateEndpointDecl(makeEndpoint({ headers: { 'X-A': 'v\r\nCookie: x=1' } }))
-    expect(crlfVal.ok).toBe(false)
-
-    const lfVal = validateEndpointDecl(makeEndpoint({ headers: { 'X-A': 'v\nX-Inject: 1' } }))
-    expect(lfVal.ok).toBe(false)
-
-    const crlfKey = validateEndpointDecl(makeEndpoint({ headers: { 'X-A\r\nX-B': '1' } }))
-    expect(crlfKey.ok).toBe(false)
-
-    const valid = validateEndpointDecl(makeEndpoint({ headers: { 'X-Custom': 'ok' } }))
-    expect(valid.ok).toBe(true)
-  })
-
-  it('拒绝 step_timeout_ms > total_timeout_ms', () => {
-    const res = validateScriptManifest(
-      makeScript({
-        limits: {
-          step_timeout_ms: 60_000,
-          total_timeout_ms: 1_000,
-          max_steps: 10,
-          max_poll_attempts: 5,
-          max_artifact_bytes: 1024,
-        },
-      }),
-    )
-    expect(res.ok).toBe(false)
-    if (!res.ok) {
-      expect(res.issues.some((i) => i.path === 'limits.step_timeout_ms')).toBe(true)
-    }
+    expect(validateEndpointDecl(makeEndpoint({ headers: { 'X-A': 'v\r\nCookie: x=1' } })).ok).toBe(false)
+    expect(validateEndpointDecl(makeEndpoint({ headers: { 'X-A': 'v\nX-Inject: 1' } })).ok).toBe(false)
+    expect(validateEndpointDecl(makeEndpoint({ headers: { 'X-A\r\nX-B': '1' } })).ok).toBe(false)
+    expect(validateEndpointDecl(makeEndpoint({ headers: { 'X-Custom': 'ok' } })).ok).toBe(true)
   })
 
   it('拒绝 minimum > maximum 及与类型不一致的 default', () => {
-    const badRange = validateEndpointDecl(
-      makeEndpoint({
-        params: {
-          type: 'object',
-          properties: {
-            count: { type: 'integer', minimum: 100, maximum: 10 },
+    expect(
+      validateEndpointDecl(
+        makeEndpoint({
+          params: {
+            type: 'object',
+            properties: { count: { type: 'integer', minimum: 100, maximum: 10 } },
+            required: [],
+            additionalProperties: false,
           },
-        },
-      }),
-    )
-    expect(badRange.ok).toBe(false)
+        }),
+      ).ok,
+    ).toBe(false)
 
-    const badDefault = validateEndpointDecl(
-      makeEndpoint({
-        params: {
-          type: 'object',
-          properties: {
-            count: { type: 'integer', minimum: 1, maximum: 10, default: 'str' },
+    expect(
+      validateEndpointDecl(
+        makeEndpoint({
+          params: {
+            type: 'object',
+            properties: { count: { type: 'integer', minimum: 1, maximum: 10, default: 'str' } },
+            required: [],
+            additionalProperties: false,
           },
-        },
-      }),
-    )
-    expect(badDefault.ok).toBe(false)
+        }),
+      ).ok,
+    ).toBe(false)
 
-    const floatForInt = validateEndpointDecl(
-      makeEndpoint({
-        params: {
-          type: 'object',
-          properties: {
-            count: { type: 'integer', default: 1.5 },
+    expect(
+      validateEndpointDecl(
+        makeEndpoint({
+          params: {
+            type: 'object',
+            properties: { count: { type: 'integer', default: 1.5 } },
+            required: [],
+            additionalProperties: false,
           },
-        },
-      }),
-    )
-    expect(floatForInt.ok).toBe(false)
+        }),
+      ).ok,
+    ).toBe(false)
 
-    const outOfRangeDefault = validateEndpointDecl(
-      makeEndpoint({
-        params: {
-          type: 'object',
-          properties: {
-            count: { type: 'integer', minimum: 5, maximum: 10, default: 2 },
+    expect(
+      validateEndpointDecl(
+        makeEndpoint({
+          params: {
+            type: 'object',
+            properties: { count: { type: 'integer', minimum: 5, maximum: 10, default: 2 } },
+            required: [],
+            additionalProperties: false,
           },
-        },
-      }),
-    )
-    expect(outOfRangeDefault.ok).toBe(false)
+        }),
+      ).ok,
+    ).toBe(false)
   })
 
   it('拒绝非规范 http(s) origin 的 PlatformPackageManifest.origins', () => {
@@ -274,8 +176,9 @@ describe('CT-05 · clampRectToWorkAreas 非有限数值防护', () => {
 })
 
 describe('CT-07 · protocol / search-engines / view-allowlist 守卫缺口', () => {
-  it('parseWindowContentJson 校验 SettingsSectionView 闭集', () => {
+  it('parseWindowContentJson 校验 SettingsSectionView 闭集且拒绝已退役 data 视图', () => {
     expect(parseWindowContentJson('{"kind":"settings","section":"__bogus__"}')).toEqual({ kind: 'browse' })
+    expect(parseWindowContentJson('{"kind":"data","panel":"overview"}')).toEqual({ kind: 'browse' })
     expect(parseWindowContentJson('{"kind":"settings","section":"appearance"}')).toEqual({
       kind: 'settings',
       section: 'appearance',

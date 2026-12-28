@@ -289,6 +289,18 @@ export function createBedrockContext(deps: CreateBedrockContextDeps): BedrockHan
       rawInput: payload,
     })
 
+  const invokePluginUi = (
+    capabilityId: string,
+    payload: unknown,
+    windowId: string,
+    packageId: string,
+  ): Promise<InvokeResult<unknown>> =>
+    controlGate.execute({
+      caller: { kind: 'plugin_ui', windowId, packageId },
+      capabilityId,
+      rawInput: payload,
+    })
+
   const core: CoreService = {
     store: deps.store,
     clock: deps.clock,
@@ -317,6 +329,7 @@ export function createBedrockContext(deps: CreateBedrockContextDeps): BedrockHan
     onAudit,
     onWarning,
     invokeHuman,
+    invokePluginUi,
     runHuman: (capabilityId, payload, windowId) => {
       void invokeHuman(capabilityId, payload, windowId).catch((error) => {
         onWarning('human invoke 失败', { capabilityId, error: error instanceof Error ? error.message : String(error) })

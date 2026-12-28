@@ -145,10 +145,6 @@ export const useShellStore = defineStore('shell', {
     startedPackageIds(state) {
       return state.snapshot?.app.startedPackageIds ?? state.overlayStartedPackageIds
     },
-    /** 运行中的平台包图（配置态看 `startedPackageIds`，运行态看这里；两者差集即 degraded）。 */
-    packageGraphs(state) {
-      return state.snapshot?.app.packageGraphs ?? []
-    },
     windows(state) {
       return state.snapshot?.windows ?? []
     },
@@ -330,15 +326,17 @@ export const useShellStore = defineStore('shell', {
     async selectSessionView(): Promise<void> {
       await this.setViewMode({ kind: 'browse' })
     },
-    /** 方式 A：打开已启动平台包的看板（`kind: 'data'` 映射到 package + dashboard）。 */
+    /** 打开首个已启动平台包工作台（用于快捷键或未指定包 ID 的入口）。 */
     async selectDataView(panel: DataPanelId = DEFAULT_DATA_PANEL_ID): Promise<void> {
-      if ((this.snapshot?.app.startedPackageIds ?? []).length === 0) {
-        this.pushNotice('info', '请先在设置启动平台包，再打开看板')
+      const started = this.snapshot?.app.startedPackageIds ?? []
+      const packageId = pickStartedPackageId(started, this.ui.activePackageId)
+      if (packageId === null) {
+        this.pushNotice('info', '请先在设置启动平台包，再打开工作台')
         return
       }
-      await this.setViewMode({ kind: 'data', panel })
+      await this.setViewMode({ kind: 'workspace', packageId, panel })
     },
-    /** 工作台内切换一级经营视角（保留当前平台包归属，仍经 main 的 viewMode）。 */
+    /** 工作台内切换一级视图路由（保留当前平台包归属，仍经 main 的 viewMode）。 */
     async selectDataPanel(panel: DataPanelId): Promise<void> {
       const started = this.snapshot?.app.startedPackageIds ?? []
       const packageId = pickStartedPackageId(started, this.ui.activePackageId)

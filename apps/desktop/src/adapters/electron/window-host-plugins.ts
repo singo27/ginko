@@ -134,6 +134,22 @@ export class WindowHostPluginController {
     }
   }
 
+  /**
+   * 销毁并按需重建指定插件的缓存视图（用于安装/升级/回滚/卸载后的缓存刷新）。
+   * 若该包当前处于激活态，销毁后立即重建并重新加载最新静态资产。
+   */
+  reloadPackage(packageId: string): void {
+    if (this.deps.isClosed()) return
+    const wasActive = this.activeId === packageId
+    const existing = this.views.get(packageId)
+    if (existing !== undefined) {
+      this.destroySingle(packageId, existing)
+    }
+    if (wasActive) {
+      this.setActive(packageId)
+    }
+  }
+
   destroyAll(): void {
     for (const [packageId, view] of [...this.views.entries()]) {
       this.destroySingle(packageId, view)

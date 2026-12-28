@@ -1,9 +1,10 @@
-/** 托管插件商店契约、深度链接解析、权限 Diff 与启动状态归一化纯函数单测（`decisions/0064`）。 */
+/** 托管插件商店契约、深度链接解析、权限 Diff 与启动状态归一化纯函数单测（v0.6.0）。 */
 import { describe, expect, it } from 'vitest'
 import {
   findRevokedCatalogEntry,
   isValidPackageId,
   normalizeStartedPackageIds,
+  PACKAGE_FEED_TRUST_MODES,
   packageAccentBadgeClass,
   parsePackageDeepLink,
 } from '../src/packages'
@@ -12,12 +13,15 @@ import {
   diffPackageManifests,
   isAppVersionCompatible,
   resolvePackageAccess,
-  resolvePeerTrustPolicy,
   validatePlatformPackageManifest,
   type PlatformPackageManifest,
 } from '../src/platform-package'
 
-describe('包 id、色板类与深度链接解析', () => {
+describe('包 id、信任模式、色板类与深度链接解析', () => {
+  it('PACKAGE_FEED_TRUST_MODES 仅允许 official 第一方信任根', () => {
+    expect(PACKAGE_FEED_TRUST_MODES).toEqual(['official'])
+  })
+
   it('isValidPackageId 仅接受小写字母开头的 kebab-case id', () => {
     for (const id of ['alpha', 'mentor', 'zenith', 'jd-pop', 'pdd2']) {
       expect(isValidPackageId(id)).toBe(true)
@@ -80,7 +84,7 @@ describe('启动状态归一化（fail-safe）', () => {
   })
 })
 
-describe('manifest display / compatibility 校验与权限 Diff', () => {
+describe('manifest display / compatibility / extendsPackage / nativeRuntimes 校验与权限 Diff', () => {
   const baseManifest = {
     id: 'alpha',
     version: '1.3.0',
@@ -92,12 +96,10 @@ describe('manifest display / compatibility 校验与权限 Diff', () => {
       shortBadge: '甲',
       accent: 'slate',
       description: '甲工作台与甲看板入口',
-      category: 'ecommerce',
-      portals: [{ name: '甲工作台后台', desc: '商品与订单', url: 'https://fxg.portal-alpha.com/ffa/g/list' }],
+      category: 'tools',
+      portals: [{ name: '甲工作台后台', desc: '后台入口', url: 'https://fxg.portal-alpha.com/console' }],
     },
     origins: ['https://fxg.portal-alpha.com'],
-    permissions: ['nav', 'dom'],
-    components: [{ id: 'alpha.platform', kind: 'platform', activation: 'required', provides: ['platform:alpha'] }],
   }
 
   it('合法 display 与 compatibility 通过校验', () => {
@@ -106,6 +108,7 @@ describe('manifest display / compatibility 校验与权限 Diff', () => {
     if (result.ok) {
       expect(result.manifest.display?.name).toBe('示例甲')
       expect(result.manifest.compatibility?.minAppVersion).toBe('0.1.0')
+      expect(resolvePackageAccess(result.manifest)).toBe('public')
     }
   })
 
@@ -124,35 +127,29 @@ describe('manifest display / compatibility 校验与权限 Diff', () => {
   })
 
   it('未知 accent 与非法 minAppVersion 拒载', () => {
-    const badAccent = validatePlatformPackageManifest({
-      ...baseManifest,
-      display: { ...baseManifest.display, accent: 'background:red' },
-    })
-    expect(badAccent.ok).toBe(false)
-
-    const badCompat = validatePlatformPackageManifest({
-      ...baseManifest,
-      compatibility: { minAppVersion: 'latest' },
-    })
-    expect(badCompat.ok).toBe(false)
+    expect(
+      validatePlatformPackageManifest({
+        ...baseManifest,
+        display: { ...baseManifest.display, accent: 'background:red' },
+      }).ok,
+    ).toBe(false)
+    expect(validatePlatformPackageManifest({ ...baseManifest, compatibility: { minAppVersion: 'latest' } }).ok).toBe(
+      false,
+    )
 
     const comingSoonValid = validatePlatformPackageManifest({
       ...baseManifest,
       display: { ...baseManifest.display, comingSoon: true },
     })
     expect(comingSoonValid.ok).toBe(true)
-    if (comingSoonValid.ok) {
-      expect(comingSoonValid.manifest.display?.comingSoon).toBe(true)
-    }
+    if (comingSoonValid.ok) expect(comingSoonValid.manifest.display?.comingSoon).toBe(true)
 
     const badComingSoon = validatePlatformPackageManifest({
       ...baseManifest,
       display: { ...baseManifest.display, comingSoon: 'yes' },
     })
     expect(badComingSoon.ok).toBe(false)
-    if (!badComingSoon.ok) {
-      expect(badComingSoon.issues.some((item) => item.path === 'display.comingSoon')).toBe(true)
-    }
+    if (!badComingSoon.ok) expect(badComingSoon.issues.some((item) => item.path === 'display.comingSoon')).toBe(true)
   })
 
   it('compareSemver 与 isAppVersionCompatible 口径正确', () => {
@@ -163,34 +160,43 @@ describe('manifest display / compatibility 校验与权限 Diff', () => {
     expect(isAppVersionCompatible('0.0.1', undefined)).toBe(true)
   })
 
-  it('diffPackageManifests 精准区分无权限扩张与有风险扩张', () => {
+  it('diffPackageManifests 精准区分无权限扩张、新增站点/下载域/伴生进程/原生运行时', () => {
     const v1Res = validatePlatformPackageManifest(baseManifest)
     const v2PatchRes = validatePlatformPackageManifest({ ...baseManifest, version: '1.3.1' })
     const v3ExpandRes = validatePlatformPackageManifest({
       ...baseManifest,
       version: '1.4.0',
       origins: ['https://fxg.portal-alpha.com', 'https://compass.portal-alpha.com'],
-      permissions: ['nav', 'dom', 'download'],
+      download: { allowedHosts: ['cdn.portal-alpha.com'] },
+      nativeRuntimes: [{ manifestPath: 'companion/native-runtime.json' }],
     })
     expect(v1Res.ok && v2PatchRes.ok && v3ExpandRes.ok).toBe(true)
     const v1 = (v1Res as { ok: true; manifest: PlatformPackageManifest }).manifest
     const v2 = (v2PatchRes as { ok: true; manifest: PlatformPackageManifest }).manifest
     const v3 = (v3ExpandRes as { ok: true; manifest: PlatformPackageManifest }).manifest
 
-    const firstInstall = diffPackageManifests(undefined, v1)
+    const firstInstall = diffPackageManifests(undefined, v1, { nextHasCompanion: true })
     expect(firstInstall.isFirstInstall).toBe(true)
     expect(firstInstall.addedOrigins).toEqual(['https://fxg.portal-alpha.com'])
+    expect(firstInstall.addedCompanion).toBe(true)
     expect(firstInstall.hasRiskExpansion).toBe(true)
 
-    const patchDiff = diffPackageManifests(v1, v2)
+    const patchDiff = diffPackageManifests(v1, v2, { prevHasCompanion: true, nextHasCompanion: true })
     expect(patchDiff.isFirstInstall).toBe(false)
+    expect(patchDiff.addedCompanion).toBe(false)
     expect(patchDiff.hasRiskExpansion).toBe(false)
 
-    const expandDiff = diffPackageManifests(v1, v3, { nextWriteActions: ['setBudget'] })
+    const expandDiff = diffPackageManifests(v1, v3, {
+      prevHasCompanion: false,
+      nextHasCompanion: true,
+      nextWriteActions: ['setBudget'],
+    })
     expect(expandDiff.hasRiskExpansion).toBe(true)
     expect(expandDiff.addedOrigins).toEqual(['https://compass.portal-alpha.com'])
-    expect(expandDiff.addedPermissions).toEqual(['download'])
+    expect(expandDiff.addedDownloadHosts).toEqual(['cdn.portal-alpha.com'])
     expect(expandDiff.addedWriteActions).toEqual(['setBudget'])
+    expect(expandDiff.addedCompanion).toBe(true)
+    expect(expandDiff.addedNativeRuntimes).toBe(true)
   })
 
   it('findRevokedCatalogEntry 精准匹配整包吊销与特定版本吊销', () => {
@@ -206,121 +212,5 @@ describe('manifest display / compatibility 校验与权限 Diff', () => {
     expect(findRevokedCatalogEntry(catalog, 'alpha', '1.1.0')).toBeUndefined()
     expect(findRevokedCatalogEntry(catalog, 'alpha')).toBeUndefined()
     expect(findRevokedCatalogEntry(undefined, 'gamma')).toBeUndefined()
-  })
-
-  it('diffPackageManifests 精准检测 peerExports / peerAccess 权限扩张与缩减（0033）', () => {
-    const resV1 = validatePlatformPackageManifest({
-      ...baseManifest,
-      version: '1.0.0',
-      peerExports: { tools: ['alpha_list'], allowShareEntityBindings: false, trustPolicy: 'official' },
-      peerAccess: {
-        targetPackageId: 'beta-host',
-        tools: ['beta_list'],
-        shareEntityBindings: true,
-        bindingScopes: ['scope-a'],
-      },
-    })
-    const resV2Same = validatePlatformPackageManifest({
-      ...baseManifest,
-      version: '1.0.1',
-      peerExports: { tools: ['alpha_list'], allowShareEntityBindings: false, trustPolicy: 'official' },
-      peerAccess: {
-        targetPackageId: 'beta-host',
-        tools: ['beta_list'],
-        shareEntityBindings: true,
-        bindingScopes: ['scope-a'],
-      },
-    })
-    const resV3AddTool = validatePlatformPackageManifest({
-      ...baseManifest,
-      version: '1.1.0',
-      peerExports: { tools: ['alpha_list', 'alpha_import'], allowShareEntityBindings: false, trustPolicy: 'official' },
-      peerAccess: {
-        targetPackageId: 'beta-host',
-        tools: ['beta_import'],
-        shareEntityBindings: true,
-        bindingScopes: ['scope-a', 'scope-b'],
-      },
-    })
-    const resV4Shrink = validatePlatformPackageManifest({
-      ...baseManifest,
-      version: '1.1.1',
-      peerExports: { tools: ['alpha_list'], allowShareEntityBindings: false, trustPolicy: 'official' },
-      peerAccess: {
-        targetPackageId: 'beta-host',
-        tools: [],
-        shareEntityBindings: false,
-      },
-    })
-    const resV5WidenTrust = validatePlatformPackageManifest({
-      ...baseManifest,
-      version: '1.2.0',
-      peerExports: { tools: ['alpha_list'], allowShareEntityBindings: false, trustPolicy: 'any' },
-      peerAccess: {
-        targetPackageId: 'beta-host',
-        tools: ['beta_list'],
-        shareEntityBindings: true,
-        bindingScopes: ['scope-a'],
-      },
-    })
-    expect(resV1.ok && resV2Same.ok && resV3AddTool.ok && resV4Shrink.ok && resV5WidenTrust.ok).toBe(true)
-    const v1 = (resV1 as { ok: true; manifest: PlatformPackageManifest }).manifest
-    const v2Same = (resV2Same as { ok: true; manifest: PlatformPackageManifest }).manifest
-    const v3AddTool = (resV3AddTool as { ok: true; manifest: PlatformPackageManifest }).manifest
-    const v4Shrink = (resV4Shrink as { ok: true; manifest: PlatformPackageManifest }).manifest
-    const v5WidenTrust = (resV5WidenTrust as { ok: true; manifest: PlatformPackageManifest }).manifest
-
-    expect(resolvePackageAccess(v1)).toBe('public')
-    expect(resolvePeerTrustPolicy(v1.peerExports)).toBe('official')
-    expect(resolvePeerTrustPolicy(undefined)).toBe('official')
-
-    const noChange = diffPackageManifests(v1, v2Same)
-    expect(noChange.hasRiskExpansion).toBe(false)
-    expect(noChange.addedPeerTools).toEqual([])
-    expect(noChange.removedPeerTools).toEqual([])
-    expect(noChange.addedPeerBindingScopes).toEqual([])
-    expect(noChange.addedPeerExports).toEqual([])
-
-    const expanded = diffPackageManifests(v1, v3AddTool)
-    expect(expanded.hasRiskExpansion).toBe(true)
-    expect(expanded.addedPeerTools).toEqual(['beta-host:beta_import'])
-    expect(expanded.removedPeerTools).toEqual(['beta-host:beta_list'])
-    expect(expanded.addedPeerBindingScopes).toEqual(['beta-host:scope-b'])
-    expect(expanded.addedPeerExports).toEqual(['alpha_import'])
-
-    const shrunk = diffPackageManifests(v1, v4Shrink)
-    expect(shrunk.hasRiskExpansion).toBe(false)
-    expect(shrunk.removedPeerTools).toEqual(['beta-host:beta_list'])
-
-    const widenedTrust = diffPackageManifests(v1, v5WidenTrust)
-    expect(widenedTrust.hasRiskExpansion).toBe(true)
-
-    // shareEntityBindings: false -> true（即使 bindingScopes 不变）必须触发 addedPeerBindingScopes 与 hasRiskExpansion
-    const resShareOff = validatePlatformPackageManifest({
-      ...baseManifest,
-      version: '1.0.0',
-      peerAccess: {
-        targetPackageId: 'beta-host',
-        tools: ['beta_list'],
-        shareEntityBindings: false,
-        bindingScopes: ['scope-a'],
-      },
-    })
-    const resShareOn = validatePlatformPackageManifest({
-      ...baseManifest,
-      version: '1.0.1',
-      peerAccess: {
-        targetPackageId: 'beta-host',
-        tools: ['beta_list'],
-        shareEntityBindings: true,
-        bindingScopes: ['scope-a'],
-      },
-    })
-    expect(resShareOff.ok && resShareOn.ok).toBe(true)
-    const shareOff = (resShareOff as { ok: true; manifest: PlatformPackageManifest }).manifest
-    const shareOn = (resShareOn as { ok: true; manifest: PlatformPackageManifest }).manifest
-    const shareFlipDiff = diffPackageManifests(shareOff, shareOn)
-    expect(shareFlipDiff.addedPeerBindingScopes).toEqual(['beta-host:scope-a'])
-    expect(shareFlipDiff.hasRiskExpansion).toBe(true)
   })
 })

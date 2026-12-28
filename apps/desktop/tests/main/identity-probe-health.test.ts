@@ -13,8 +13,8 @@ import {
   applyIdentityProbeWriteback,
   buildProbeIdentityFingerprint,
   executeIdentityProbe,
-} from '../../src/main/plugins/packages/identity-probe'
-import type { LoadedPackage } from '../../src/main/plugins/packages/loader'
+} from '../../src/main/plugins/packages/primitives'
+import type { LoadedPackage } from '../../src/main/plugins/packages/verify-archive'
 
 vi.mock('electron', () => ({
   ipcMain: { on: () => {}, removeListener: () => {} },
@@ -45,17 +45,14 @@ function makeAlphaPackage(): LoadedPackage {
     sdk: 1,
     kind: 'platform',
     origins: ['https://compass.portal-alpha.com', 'https://fxg.portal-alpha.com'],
-    components: [],
   }
   return {
     dir: '/tmp/alpha@1.3.0',
     hash: '0'.repeat(64),
     manifest,
+    hasCompanion: false,
     declarations: {
       endpoints: new Map([[endpoint.id, endpoint]]),
-      sources: new Map(),
-      scripts: new Map(),
-      tools: [],
       schemas: new Map(),
     },
   }
@@ -128,7 +125,7 @@ describe('platform_identityProbe 健康机回写与身份锁', () => {
           onProbeResult: (sid, probe) => applyIdentityProbeWriteback(bedrock.ctx, sid, 'alpha', probe),
         },
         { sessionId: session.id, packageId: 'alpha', endpointId: 'compass.account_info' },
-        { kind: 'client', clientId: 'harness:rpa1' },
+        { kind: 'client', clientId: 'harness:rpa1', packageId: 'alpha' },
       )
 
     // 1. 首次 valid 探测：health -> valid，identityFingerprint 写入，identityEpoch -> 1，广播快照
@@ -213,7 +210,7 @@ describe('platform_identityProbe 健康机回写与身份锁', () => {
         onProbeResult: (sid, probe) => applyIdentityProbeWriteback(bedrock.ctx, sid, 'alpha', probe),
       },
       { sessionId: session.id, packageId: 'alpha', endpointId: 'compass.account_info' },
-      { kind: 'client', clientId: 'harness:rpa1' },
+      { kind: 'client', clientId: 'harness:rpa1', packageId: 'alpha' },
     )
 
     expect(lockObservedDuringProbe).toBe(true)

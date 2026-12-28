@@ -121,7 +121,6 @@ function readGrantSource(value: unknown): GrantRecord['source'] {
     case 'card':
     case 'manual':
     case 'plan':
-    case 'peer':
       return value
     default:
       throw storageUnavailable(`browser.db 中出现未知 grants.source：${String(value)}`)

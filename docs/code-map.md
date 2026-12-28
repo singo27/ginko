@@ -8,10 +8,10 @@
 | 模块目录 | 源码数 | 模块卡片 | 主入口 | 职责 |
 | --- | ---: | --- | --- | --- |
 | `packages/plugin-sdk/` | 9 | [packages/plugin-sdk/README.md](../packages/plugin-sdk/README.md) | `packages/plugin-sdk/src/index.ts` | 跨仓公共插件契约（独立 semver，零运行时依赖） |
-| `packages/desktop-contracts/` | 46 | [packages/desktop-contracts/README.md](../packages/desktop-contracts/README.md) | `packages/desktop-contracts/src/index.ts` | 桌面端内部私有共享协议（壳层/探针/IPC，零运行时依赖） |
+| `packages/desktop-contracts/` | 44 | [packages/desktop-contracts/README.md](../packages/desktop-contracts/README.md) | `packages/desktop-contracts/src/index.ts` | 桌面端内部私有共享协议（壳层/探针/IPC，零运行时依赖） |
 | `packages/browser-core/` | 43 | [packages/browser-core/README.md](../packages/browser-core/README.md) | `packages/browser-core/src/index.ts` | 浏览器纯领域层（会话/标签/租约/双锁/Schema/迁移） |
 | `packages/control-plane/` | 39 | [packages/control-plane/README.md](../packages/control-plane/README.md) | `packages/control-plane/src/index.ts` | 控制面内核（ControlGate/目录/Grant/确认卡/审计/写闸） |
-| `apps/desktop/` | 568 | [apps/desktop/README.md](../apps/desktop/README.md) | `apps/desktop/src/main/index.ts` | Electron 桌面宿主、壳层三渲染器、适配层、探针与 CLI |
+| `apps/desktop/` | 532 | [apps/desktop/README.md](../apps/desktop/README.md) | `apps/desktop/src/main/index.ts` | Electron 桌面宿主、壳层三渲染器、适配层、探针与 CLI |
 | `apps/store-web/` | 3 | [apps/store-web/README.md](../apps/store-web/README.md) | `apps/store-web/store.js` | 网页版签名插件商店前端静态页 |
 | `examples/hello-plugin/` | 3 | [examples/README.md](../examples/README.md) | `examples/hello-plugin/hello@1.0.0/package.yaml` | 零依赖全栈参考插件样板 |
 | `scripts/` | 15 | — | `scripts/check.mjs` | 质量门禁编排、文档/能力/宿主/UI 静态校验与打包工具 |
@@ -20,7 +20,7 @@
 
 | 子目录 | 文件数 | 职责 |
 | --- | ---: | --- |
-| `apps/desktop/src/main/` | 172 | Electron 主进程：Bedrock 不可逆核、16+1 插件、会话/窗口运行态、事件与诊断 |
+| `apps/desktop/src/main/` | 136 | Electron 主进程：Bedrock 不可逆核、16+1 插件、会话/窗口运行态、事件与诊断 |
 | `apps/desktop/src/adapters/` | 70 | 基础设施适配：Electron 窗口/CDP/协议/自测、SQLite Store、MCP Server/HTTP/Tasks |
 | `apps/desktop/src/shell/` | 118 | Vue 3 壳层三渲染器（chrome / overlay / notice），纯快照驱动，禁引 electron/node |
 | `apps/desktop/src/mcp/` | 5 | 零外部依赖 `ginko` CLI 与 stdio→UDS/Pipe 薄桥、Router Skill 同步 |
@@ -28,7 +28,7 @@
 | `apps/desktop/src/preload/` | 3 | 沙箱 Preload 窄桥（shell / plugin / shield） |
 | `apps/desktop/src/pages/` | 11 | 内置零特权网页（start / error / crash / proxy-blocked） |
 
-## 2. 宿主插件与能力归属（8 required + 8 optional + 1 self-test，共 162 能力）
+## 2. 宿主插件与能力归属（8 required + 8 optional + 1 self-test，共 160 能力）
 
 真源：`apps/desktop/src/main/plugins/mount.ts` 与各插件目录 `index.ts`。
 
@@ -48,11 +48,11 @@
 | `history` | `optional` | `apps/desktop/src/main/plugins/history/` | 1 | 3 | Tier B history：会话隔离浏览历史落库与 search / clear / remove / 原生右键菜单（4 条能力） |
 | `downloads` | `optional` | `apps/desktop/src/main/plugins/downloads/` | 4 | 6 | Tier B downloads：分区下载接管、归属反查与 7 条下载能力（含原生右键菜单） |
 | `chrome-import` | `optional` | `apps/desktop/src/main/plugins/chrome-import/` | 1 | 3 | Tier B chrome-import：从 Chrome 导入书签 / 历史（2 条能力） |
-| `packages` | `optional` | `apps/desktop/src/main/plugins/packages/` | 46 | 22 | Tier B packages：平台包生命周期、官方托管签名商店（含 CRL）、M3 草稿/试跑、声明式只读三原语与伴生 RPA 托管桥（17… |
+| `packages` | `optional` | `apps/desktop/src/main/plugins/packages/` | 10 | 20 | Tier B packages：平台包生命周期、官方签名商店（含 CRL 与通用 nativeRuntimes）、声明式只读三原语、 |
 | `diagnostics` | `optional` | `apps/desktop/src/main/plugins/diagnostics/` | 2 | 6 | Tier B diagnostics：渲染错误上报、诊断查询/导出、审计时间线与按需客户端更新检查（5 条能力） |
 | `self-test` | `self-test` | `apps/desktop/src/main/plugins/self-test/` | 1 | 0 | 按需自测插件：向 runSelfTest 暴露受控探针（仅 GINKO_SELF_TEST=1 挂载） |
 
-## 3. 静态 MCP 工具代码落点（共 49 工具：外部 44 + 伴生专用 5）
+## 3. 静态 MCP 工具代码落点（共 48 工具：外部 44 + 伴生专用 4）
 
 目录真源：`packages/control-plane/src/capability-catalog.ts`；输入 Schema：`packages/control-plane/src/tool-schemas.ts`；传输入口：`apps/desktop/src/adapters/mcp/mcp-server.ts`。
 
@@ -106,7 +106,6 @@
 | `platform_signedFetch` | `act` | 伴生专用 | `apps/desktop/src/main/plugins/packages/` | 按官方包白名单声明在自有/借出页执行只读签名请求（禁裸 URL、禁写端点、瞬时 CDP 守 I21/I23） |
 | `platform_downloadFile` | `act` | 伴生专用 | `apps/desktop/src/main/plugins/packages/` | 按官方包 download.allowedHosts 逐跳验白流式下载导出文件并落盘至受控运行目录（跨域无 cookie 守 I11/I27） |
 | `rpa_companion_reportState` | `act` | 伴生专用 | `apps/desktop/src/main/plugins/packages/` | 伴生 RPA 进程上报心跳与采集计划只读投影（仅写运行投影，不碰权威业务表） |
-| `rpa_companion_syncBindings` | `act` | 伴生专用 | `apps/desktop/src/main/plugins/packages/` | 伴生进程向底座同步业务实体关联的浏览器会话列表（锁死 I21 page_evaluate 并刷新实体目标解析与伴生采集授权） |
 
 ## 4. 内部事件总线收发矩阵（共 24 个 `ginko:*` 事件）
 
@@ -117,8 +116,8 @@
 | `ginko:session/created` | `bedrock/session-host.ts` | `system-integration/index.ts` |
 | `ginko:session/updated` | `plugins/sessions/session-commands.ts` | `system-integration/index.ts` |
 | `ginko:session/mounted` | `bedrock/session-host-mount.ts` | `plugins/downloads/index.ts` |
-| `ginko:session/will-delete` | `plugins/sessions/session-commands.ts` | `bedrock/window-manager-broadcast.ts`、`plugins/history/index.ts`、`plugins/packages/entity-bindings.ts`、`plugins/permissions/index.ts` |
-| `ginko:session/deleted` | `bedrock/session-host.ts` | `plugins/packages/companion-capabilities.ts`、`plugins/window-ui/passwords.ts`、`system-integration/index.ts` |
+| `ginko:session/will-delete` | `plugins/sessions/session-commands.ts` | `bedrock/window-manager-broadcast.ts`、`plugins/history/index.ts`、`plugins/packages/primitives.ts`、`plugins/permissions/index.ts` |
+| `ginko:session/deleted` | `bedrock/session-host.ts` | `plugins/packages/primitives.ts`、`plugins/window-ui/passwords.ts`、`system-integration/index.ts` |
 | `ginko:tab/activated` | `bedrock/session-host-runtime-deps.ts` | `plugins/window-ui/passwords.ts` |
 | `ginko:tab/changed` | `bedrock/session-host-runtime-deps.ts`、`plugins/control-mcp/pairing.ts`、`plugins/tabs-navigation/tab-commands.ts` | `plugins/tab-lending/index.ts`、`plugins/tabs-navigation/devtools.ts`、`plugins/window-ui/http-auth.ts`、`plugins/window-ui/passwords.ts` |
 | `ginko:tab/did-navigate` | `bedrock/session-host-runtime-deps.ts` | `bedrock/window-manager-broadcast.ts`、`plugins/history/index.ts`、`plugins/permissions/index.ts`、`plugins/tab-lending/index.ts`、`plugins/window-ui/passwords.ts` |
@@ -132,8 +131,8 @@
 | `ginko:client/connected` | `plugins/control-mcp/index.ts` | `plugins/tab-lending/index.ts` |
 | `ginko:client/disconnected` | `plugins/control-mcp/index.ts` | `plugins/tab-lending/index.ts` |
 | `ginko:pairing/revoked` | `plugins/control-mcp/pairing.ts` | — |
-| `ginko:packages/changed` | `plugins/packages/bind-package-commands.ts`、`plugins/packages/crl.ts` | `bedrock/window-manager-broadcast.ts`、`plugins/packages/companion-capabilities.ts`、`plugins/packages/index.ts` |
-| `ginko:packages/bindings-changed` | `plugins/packages/entity-bindings.ts` | `plugins/packages/companion-capabilities.ts` |
+| `ginko:packages/changed` | `plugins/packages/index.ts`、`plugins/packages/registry.ts` | `bedrock/window-manager-broadcast.ts`、`plugins/packages/index.ts`、`plugins/packages/primitives.ts` |
+| `ginko:packages/bindings-changed` | `plugins/packages/primitives.ts` | `plugins/packages/primitives.ts` |
 | `ginko:bookmarks/changed` | `bedrock/session-host-runtime-deps.ts`、`plugins/chrome-import/index.ts` | `plugins/bookmarks/index.ts` |
 | `ginko:proxy/profiles-changed` | `plugins/preferences/index.ts`、`plugins/proxy-pool/index.ts`、`plugins/proxy-pool/profiles.ts` | `plugins/proxy-pool/index.ts` |
 | `ginko:app/close-behavior-changed` | `plugins/preferences/index.ts` | `system-integration/index.ts` |
@@ -202,7 +201,7 @@
 | `packages/plugin-sdk/src/plugin-bridge.ts` | ginko-pkg:// 插件视图 ↔ main 宿主的窄桥契约（零 node: / electron / vue 依赖） |
 | `packages/plugin-sdk/src/skills.ts` | 协议化 Skill 契约与纯解析校验器（零 node: / electron / vue 依赖） |
 
-### 6.2 `packages/desktop-contracts/src/`（27 文件）
+### 6.2 `packages/desktop-contracts/src/`（26 文件）
 
 | 文件 | 摘要 |
 | --- | --- |
@@ -216,8 +215,8 @@
 | `packages/desktop-contracts/src/outbound.ts` | 单出站流与壳层桥形状（从 protocol / projection 拆出，打破循环导入） |
 | `packages/desktop-contracts/src/packages.ts` | 官方托管插件商店与已安装平台包契约（跨 main / renderer 共享的纯类型与纯函数） |
 | `packages/desktop-contracts/src/permissions.ts` | 设备权限种类的共享真源（contracts 无依赖，browser-core 与壳层都从这里取） |
-| `packages/desktop-contracts/src/platform-declarations.ts` | 平台包声明层契约（M2 D1 / P1）：endpoints.yaml / script manifest / tools.yaml 的纯类型… |
-| `packages/desktop-contracts/src/platform-package.ts` | 平台包组件图契约（M2 D1 / P1）：清单校验与激活集解析的纯类型 + 纯函数 |
+| `packages/desktop-contracts/src/platform-declarations.ts` | 平台包端点声明契约（v0.6.0）：仅保留 endpoints.yaml 的 EndpointDecl 纯类型与运行期校验 |
+| `packages/desktop-contracts/src/platform-package.ts` | 平台包清单契约（v0.6.0 精简纯净版）：零组件图空转、零跨进程 peerAccess、支持 extendsPackage 与 native… |
 | `packages/desktop-contracts/src/plugin-bridge.ts` | ginko-pkg:// 插件视图窄桥契约：单一真源位于 @ginko/plugin-sdk，内部桌面契约按需重导出 |
 | `packages/desktop-contracts/src/probe-protocol.ts` | 页面探针（isolated world preload）与 main 之间的私有 IPC 契约 |
 | `packages/desktop-contracts/src/projection.ts` | 按 viewKind 裁剪的双渲染器窗口投影切片（chrome / overlay） |
@@ -228,7 +227,6 @@
 | `packages/desktop-contracts/src/surface.ts` | 窗口与浮层的声明式契约（Window & Surface，唯一真源） |
 | `packages/desktop-contracts/src/system-integration.ts` | 系统托盘 / 任务栏入口与关闭行为的纯函数真源 |
 | `packages/desktop-contracts/src/theme.ts` | 壳层主题偏好与生效主题（跨 main / renderer 共享的纯函数与常量） |
-| `packages/desktop-contracts/src/tool-derivation.ts` | 工具派生契约（M2 D1 / P5）：从组件图激活集与声明集派生当前可注册的工具 |
 | `packages/desktop-contracts/src/ui-scale.ts` | 界面整体缩放契约 |
 | `packages/desktop-contracts/src/view-allowlist.ts` | 每个 viewKind 的业务能力白名单（preload 第一层 + ControlGate 第二层同源） |
 | `packages/desktop-contracts/src/window-chrome.ts` | 窗口外壳（标题栏 / 系统窗口按钮 Overlay）的布局纯函数与常量 |

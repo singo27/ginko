@@ -1,8 +1,8 @@
 <!--
-  安装 / 升级权限 Diff 确认弹层（Layer 4 `package-install` modal，`decisions/0064`、`specs/0033`）：
-  - 机械生成权限变更摘要（含多源归属、作者信息与跨包伴生协议 Diff），禁止静默安装与静默热更；
-  - 挂载于 `OverlayApp.vue`，复用 Layer 4 模态焦点陷阱、Esc 关闭与 backdrop 纪律，
-    不再阻塞或误触底层 `SettingsWorkspace` 的 Esc 退出。
+  安装 / 升级权限 Diff 确认弹层（Layer 4 `package-install` modal，`decisions/0064`）：
+  - 机械生成权限变更摘要（含官方源归属、作者信息、本地伴生进程强披露、官方扩展归属与原生运行时声明），
+    禁止静默安装与静默热更；
+  - 挂载于 `OverlayApp.vue`，复用 Layer 4 模态焦点陷阱、Esc 关闭与 backdrop 纪律。
 -->
 <template>
   <div class="shell-overlay" data-testid="package-install-dialog" @mousedown.self="onBackdrop">
@@ -37,11 +37,11 @@
                 </template>
               </h3>
               <span
-                v-if="preview !== null && isCustomKeySource"
-                data-testid="package-install-custom-badge"
+                v-if="preview !== null && hasCompanion"
+                data-testid="package-install-companion-badge"
                 class="rounded-full bg-warning/15 px-2 py-0.5 text-2xs font-medium text-warning-ink"
               >
-                自定义源
+                含本地伴生进程
               </span>
             </div>
             <p v-if="preview !== null" class="mt-0.5 font-mono text-2xs text-text-muted">
@@ -91,14 +91,14 @@
           </div>
 
           <div
-            v-if="isCustomKeySource"
-            data-testid="package-custom-feed-warning"
-            class="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2.5 text-warning-ink"
+            v-if="hasCompanion"
+            data-testid="package-companion-warning"
+            class="rounded-lg border border-warning/50 bg-warning/10 px-3 py-2.5 text-warning-ink"
           >
-            <div class="font-medium">自定义源提示</div>
-            <p class="mt-0.5 text-2xs">
-              该包来自自定义订阅源（{{ sourceFeedLabel || preview.feedId || 'custom-key' }}），由用户配置的自定义
-              Ed25519 公钥验签而非内置官方信任根签发，请仔细核对来源与权限。
+            <div class="font-semibold">安全提示：包含本地原生伴生可执行代码</div>
+            <p class="mt-1 text-2xs leading-relaxed">
+              该官方签名插件包含后台伴生进程，将在当前操作系统用户账号权限下运行本地代码并可读写本机文件；
+              浏览器会话与页面访问仍受 Ginko 授权与只读三原语约束。请确认信任后再安装。
             </p>
           </div>
 
@@ -147,7 +147,7 @@
           <div class="rounded-lg bg-well px-3.5 py-2.5">
             <div class="font-medium text-text-primary">更新说明</div>
             <p class="mt-1 whitespace-pre-wrap text-text-secondary">
-              {{ preview.changelog || (isCustomKeySource ? '自定义源签名版本' : '官方签名正式版本') }}
+              {{ preview.changelog || '官方签名正式版本' }}
             </p>
           </div>
 
@@ -182,7 +182,25 @@
               data-testid="package-risk-expansion-banner"
               class="mt-2 rounded bg-warning/10 px-2.5 py-1.5 text-2xs text-warning-ink"
             >
-              该升级版本新增了权限、站点或跨包访问范围，请逐项核对确认后再升级。
+              该升级版本新增了权限、站点或原生执行能力，请逐项核对确认后再升级。
+            </div>
+
+            <div v-if="extendsPackage" data-testid="package-extends-info" class="mt-2.5">
+              <div class="text-2xs font-medium text-text-muted">扩展目标主包（官方同源纯 JS 模块）</div>
+              <div
+                class="mt-1 inline-flex items-center gap-1.5 rounded bg-well px-2 py-0.5 font-mono text-2xs text-text-primary"
+              >
+                extends: {{ extendsPackage }}
+              </div>
+            </div>
+
+            <div v-if="hasNativeRuntimes" data-testid="package-native-runtimes-info" class="mt-2.5">
+              <div class="text-2xs font-medium text-warning-ink">
+                {{ preview.diff.isFirstInstall ? '声明按需下载原生运行时组件' : '新增或声明原生运行时组件' }}
+              </div>
+              <p class="mt-0.5 text-2xs text-text-secondary">
+                安装时将由宿主代理下载当前平台匹配的已签名二进制组件并逐文件校验 SHA-256。
+              </p>
             </div>
 
             <div v-if="preview.diff.addedOrigins.length > 0" class="mt-2.5">
@@ -196,21 +214,6 @@
                   class="rounded bg-well px-2 py-0.5 font-mono text-2xs text-text-primary"
                 >
                   + {{ origin }}
-                </li>
-              </ul>
-            </div>
-
-            <div v-if="preview.diff.addedPermissions.length > 0" class="mt-2.5">
-              <div class="text-2xs font-medium text-text-muted">
-                {{ preview.diff.isFirstInstall ? '声明的页外驱动器权限' : '新增驱动器权限' }}
-              </div>
-              <ul class="mt-1 flex flex-wrap gap-1.5">
-                <li
-                  v-for="perm in preview.diff.addedPermissions"
-                  :key="perm"
-                  class="rounded bg-warning/15 px-2 py-0.5 font-mono text-2xs text-warning-ink"
-                >
-                  + {{ perm }}
                 </li>
               </ul>
             </div>
@@ -243,88 +246,8 @@
               </ul>
             </div>
 
-            <!-- 跨包伴生协议权限摘要与升级 Diff（`specs/0033` §3.1） -->
-            <div
-              v-if="hasPeerPermissions"
-              data-testid="package-peer-permissions"
-              class="mt-2.5 rounded-lg border border-warning/35 bg-warning/5 px-2.5 py-2"
-            >
-              <div class="flex flex-wrap items-center justify-between gap-1.5">
-                <span class="text-2xs font-semibold text-warning-ink">跨包伴生协议权限</span>
-                <span
-                  v-if="peerAccessTarget"
-                  data-testid="package-peer-target"
-                  class="rounded bg-well px-1.5 py-0.5 font-mono text-2xs text-text-primary"
-                >
-                  目标包：{{ peerAccessTarget }}
-                </span>
-              </div>
-
-              <div v-if="displayAddedPeerTools.length > 0" class="mt-2" data-testid="package-peer-added-tools">
-                <div class="text-2xs font-medium text-text-muted">
-                  {{ preview.diff.isFirstInstall ? '声明调用的跨包工具' : '新增跨包调用工具' }}
-                </div>
-                <ul class="mt-1 flex flex-wrap gap-1.5">
-                  <li
-                    v-for="tool in displayAddedPeerTools"
-                    :key="tool"
-                    class="rounded bg-warning/15 px-2 py-0.5 font-mono text-2xs text-warning-ink"
-                  >
-                    + {{ tool }}
-                  </li>
-                </ul>
-              </div>
-
-              <div v-if="removedPeerTools.length > 0" class="mt-2" data-testid="package-peer-removed-tools">
-                <div class="text-2xs font-medium text-text-muted">移除的跨包调用工具</div>
-                <ul class="mt-1 flex flex-wrap gap-1.5">
-                  <li
-                    v-for="tool in removedPeerTools"
-                    :key="tool"
-                    class="rounded bg-well px-2 py-0.5 font-mono text-2xs text-text-muted line-through"
-                  >
-                    - {{ tool }}
-                  </li>
-                </ul>
-              </div>
-
-              <div v-if="displayAddedPeerBindingScopes.length > 0" class="mt-2" data-testid="package-peer-added-scopes">
-                <div class="text-2xs font-medium text-text-muted">
-                  {{ preview.diff.isFirstInstall ? '声明共享的跨包绑定域' : '新增跨包共享绑定域' }}
-                </div>
-                <ul class="mt-1 flex flex-wrap gap-1.5">
-                  <li
-                    v-for="scope in displayAddedPeerBindingScopes"
-                    :key="scope"
-                    class="rounded bg-warning/15 px-2 py-0.5 font-mono text-2xs text-warning-ink"
-                  >
-                    + {{ scope }}
-                  </li>
-                </ul>
-              </div>
-
-              <div v-if="displayAddedPeerExports.length > 0" class="mt-2" data-testid="package-peer-added-exports">
-                <div class="text-2xs font-medium text-text-muted">
-                  {{ preview.diff.isFirstInstall ? '对外导出的跨包工具（peerExports）' : '新增对外导出跨包工具' }}
-                </div>
-                <ul class="mt-1 flex flex-wrap gap-1.5">
-                  <li
-                    v-for="tool in displayAddedPeerExports"
-                    :key="tool"
-                    class="rounded bg-warning/15 px-2 py-0.5 font-mono text-2xs text-warning-ink"
-                  >
-                    + {{ tool }}
-                  </li>
-                </ul>
-              </div>
-            </div>
-
-            <div v-if="preview.diff.hasAdapterJsChange" class="mt-2.5 rounded bg-danger/10 px-2.5 py-1.5 text-danger">
-              注意：该版本包含或变更了 main world 加解密适配器（adapter.js）。
-            </div>
-
             <div class="mt-2.5 border-t border-border-subtle pt-2 font-mono text-2xs text-text-muted">
-              {{ isCustomKeySource ? 'Ed25519 自定义源公钥已验' : 'Ed25519 官方签名已验' }}
+              Ed25519 官方签名已验
               <template v-if="preview.feedId"> · {{ preview.feedId }}</template>
               · dirSha256: {{ preview.dirSha256.slice(0, 16) }}…
             </div>
@@ -372,7 +295,6 @@ import {
 } from '@ginko/desktop-contracts'
 import { cn } from '../../cn'
 import {
-  isCustomKeyTrust,
   resolveAuthorContact,
   resolveFeedDisplayName,
   safeAuthorHref,
@@ -395,8 +317,6 @@ const loadError = ref('')
 const submitting = ref(false)
 let requestGen = 0
 
-const isCustomKeySource = computed(() => isCustomKeyTrust(preview.value?.trustMode))
-
 const sourceFeedLabel = computed(() => resolveFeedDisplayName(preview.value?.feedId, store.packageStore?.feeds ?? []))
 
 const authorHref = computed(() => safeAuthorHref(preview.value?.author?.url))
@@ -410,52 +330,19 @@ const catalogRiskSummary = computed<StorePackageRiskSummary | undefined>(() => {
   return version?.summary
 })
 
-const addedDownloadHosts = computed<readonly string[]>(() => preview.value?.diff.addedDownloadHosts ?? [])
-const addedPeerTools = computed<readonly string[]>(() => preview.value?.diff.addedPeerTools ?? [])
-const removedPeerTools = computed<readonly string[]>(() => preview.value?.diff.removedPeerTools ?? [])
-const addedPeerBindingScopes = computed<readonly string[]>(() => preview.value?.diff.addedPeerBindingScopes ?? [])
-const addedPeerExports = computed<readonly string[]>(() => preview.value?.diff.addedPeerExports ?? [])
-
-const peerAccessTarget = computed<string | null>(() => {
-  if (catalogRiskSummary.value?.peerAccessTarget) return catalogRiskSummary.value.peerAccessTarget
-  const firstScoped = addedPeerTools.value[0] ?? addedPeerBindingScopes.value[0]
-  if (firstScoped !== undefined) {
-    const colon = firstScoped.indexOf(':')
-    if (colon > 0) return firstScoped.slice(0, colon)
-  }
-  return null
-})
-
-const displayAddedPeerTools = computed<readonly string[]>(() => {
-  if (addedPeerTools.value.length > 0) return addedPeerTools.value
-  if (preview.value?.diff.isFirstInstall !== true) return []
-  const summaryTools = catalogRiskSummary.value?.peerTools ?? []
-  const target = catalogRiskSummary.value?.peerAccessTarget
-  return target ? summaryTools.map((tool) => `${target}:${tool}`) : summaryTools
-})
-
-const displayAddedPeerBindingScopes = computed<readonly string[]>(() => {
-  if (addedPeerBindingScopes.value.length > 0) return addedPeerBindingScopes.value
-  if (preview.value?.diff.isFirstInstall !== true) return []
-  const summaryScopes = catalogRiskSummary.value?.peerBindingScopes ?? []
-  const target = catalogRiskSummary.value?.peerAccessTarget
-  return target ? summaryScopes.map((scope) => `${target}:${scope}`) : summaryScopes
-})
-
-const displayAddedPeerExports = computed<readonly string[]>(() => {
-  if (addedPeerExports.value.length > 0) return addedPeerExports.value
-  if (preview.value?.diff.isFirstInstall !== true) return []
-  return catalogRiskSummary.value?.peerExports ?? []
-})
-
-const hasPeerPermissions = computed(
-  () =>
-    peerAccessTarget.value !== null ||
-    displayAddedPeerTools.value.length > 0 ||
-    removedPeerTools.value.length > 0 ||
-    displayAddedPeerBindingScopes.value.length > 0 ||
-    displayAddedPeerExports.value.length > 0,
+const hasCompanion = computed(
+  () => preview.value?.hasCompanion === true || catalogRiskSummary.value?.hasCompanion === true,
 )
+
+const extendsPackage = computed<string | null>(
+  () => preview.value?.extendsPackage ?? catalogRiskSummary.value?.extendsPackage ?? null,
+)
+
+const hasNativeRuntimes = computed(
+  () => preview.value?.hasNativeRuntimes === true || catalogRiskSummary.value?.hasNativeRuntimes === true,
+)
+
+const addedDownloadHosts = computed<readonly string[]>(() => preview.value?.diff.addedDownloadHosts ?? [])
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`

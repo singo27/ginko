@@ -1,5 +1,5 @@
 /**
- * 多签名订阅源、safeStorage 加密令牌、同信任域橱窗解锁、分域 CRL、跨源防护与实体绑定 `scopeTag` 单测（`0033`）。
+ * 官方多源订阅、safeStorage 加密令牌、同信任域橱窗解锁、官方 CRL、跨源防护与实体绑定 `scopeTag` 单测。
  */
 import { generateKeyPairSync, sign } from 'node:crypto'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
@@ -14,24 +14,30 @@ import {
   type StoreRevokedEntry,
 } from '@ginko/desktop-contracts'
 import { afterEach, describe, expect, it } from 'vitest'
-import { packDirectoryToGpkg } from '../../src/main/plugins/packages/archive'
-import { CatalogValidationError, parseStoreCatalog } from '../../src/main/plugins/packages/catalog-validation'
-import { enforceCatalogRevocations } from '../../src/main/plugins/packages/crl'
+import {
+  CatalogValidationError,
+  fetchWithTimeout,
+  parseStoreCatalog,
+  PKG_FEEDS_SETTING_KEY,
+  PKG_FEED_TOKEN_SETTING_PREFIX,
+  type FeedSafeStoragePort,
+} from '../../src/main/plugins/packages/feeds'
 import {
   PKG_ENTITY_BINDINGS_SETTING_KEY,
   pruneDeletedSessionFromEntityBindings,
   readAllEntityBindings,
   readPackageEntityBindings,
   syncPackageEntityBindings,
-} from '../../src/main/plugins/packages/entity-bindings'
-import { fetchWithTimeout } from '../../src/main/plugins/packages/feed-fetch'
-import { PKG_FEED_TOKEN_SETTING_PREFIX, type FeedSafeStoragePort } from '../../src/main/plugins/packages/feed-tokens'
-import { PKG_FEEDS_SETTING_KEY } from '../../src/main/plugins/packages/feeds'
-import { lastCatalogSeqForFeed, readPackageRegistry } from '../../src/main/plugins/packages/registry'
-import { PackageRuntime } from '../../src/main/plugins/packages/runtime'
-import { startPackageFromDisk } from '../../src/main/plugins/packages/start'
+} from '../../src/main/plugins/packages/primitives'
+import {
+  enforceCatalogRevocations,
+  lastCatalogSeqForFeed,
+  PackageRuntime,
+  readPackageRegistry,
+  startPackageFromDisk,
+} from '../../src/main/plugins/packages/registry'
 import { PackageStoreService, type StoreFetchFn } from '../../src/main/plugins/packages/store'
-import { canonicalReleaseMetaPayload, OFFICIAL_PACKAGE_TRUST_ROOTS } from '../../src/main/plugins/packages/trust-roots'
+import { canonicalReleaseMetaPayload, packDirectoryToGpkg } from '../../src/main/plugins/packages/verify-archive'
 
 const tempDirs: string[] = []
 
@@ -80,8 +86,8 @@ type TestFeedPkgInput = {
   access?: 'public' | 'private'
   author?: PlatformPackageAuthor
   showcaseOnly?: boolean
-  peerAccess?: { targetPackageId: string; tools: string[]; bindingScopes?: string[] }
-  peerExports?: { tools: string[] }
+  extendsPackage?: string
+  extensionEntry?: string
 }
 
 type SignedFeedServer = {
@@ -125,26 +131,17 @@ function createSignedFeedServer(opts: {
         }
         const summary: Record<string, unknown> = {
           origins: item.origins,
-          permissions: [],
           downloadHosts: [],
           writeActions: [],
-          hasAdapterJs: false,
-          ...(item.peerAccess === undefined
-            ? {}
-            : {
-                peerAccessTarget: item.peerAccess.targetPackageId,
-                peerTools: item.peerAccess.tools,
-                ...(item.peerAccess.bindingScopes === undefined
-                  ? {}
-                  : { peerBindingScopes: item.peerAccess.bindingScopes }),
-              }),
-          ...(item.peerExports === undefined ? {} : { peerExports: item.peerExports.tools }),
+          hasCompanion: false,
+          ...(item.extendsPackage ? { extendsPackage: item.extendsPackage } : {}),
         }
+        const kind = item.extendsPackage ? 'extension' : 'platform'
 
         if (item.showcaseOnly === true) {
           catalogPackages.push({
             id: item.id,
-            kind: 'platform',
+            kind,
             access: 'private',
             latest: item.version,
             ...(item.author === undefined ? {} : { author: item.author }),
@@ -165,30 +162,21 @@ function createSignedFeedServer(opts: {
                 item.author.contact ? `  contact: "${item.author.contact}"\n` : ''
               }`
         const accessYaml = item.access === undefined ? '' : `access: ${item.access}\n`
-        const peerAccessYaml =
-          item.peerAccess === undefined
-            ? ''
-            : `peerAccess:\n  targetPackageId: ${item.peerAccess.targetPackageId}\n  tools:\n${item.peerAccess.tools
-                .map((t) => `    - ${t}`)
-                .join('\n')}\n${
-                item.peerAccess.bindingScopes
-                  ? `  shareEntityBindings: true\n  bindingScopes:\n${item.peerAccess.bindingScopes
-                      .map((s) => `    - ${s}`)
-                      .join('\n')}\n`
-                  : ''
-              }`
-        const peerExportsYaml =
-          item.peerExports === undefined
-            ? ''
-            : `peerExports:\n  tools:\n${item.peerExports.tools.map((t) => `    - ${t}`).join('\n')}\n`
+        const extYaml = item.extendsPackage
+          ? `extendsPackage: ${item.extendsPackage}\nextensionEntry: ${item.extensionEntry ?? 'extension/index.cjs'}\n`
+          : ''
+        if (item.extendsPackage) {
+          mkdirSync(join(pkgDir, 'extension'), { recursive: true })
+          writeFileSync(join(pkgDir, item.extensionEntry ?? 'extension/index.cjs'), 'module.exports = {}\n', 'utf8')
+        }
 
         writeFileSync(
           join(pkgDir, 'package.yaml'),
           `id: ${item.id}
 version: ${item.version}
 sdk: 1
-kind: platform
-${authorYaml}${accessYaml}display:
+kind: ${kind}
+${authorYaml}${accessYaml}${extYaml}display:
   name: 包 ${item.id}
   shortBadge: ${item.id.slice(0, 2).toUpperCase()}
   accent: indigo
@@ -200,12 +188,6 @@ ${authorYaml}${accessYaml}display:
       url: ${item.origins[0]}/home
 origins:
 ${item.origins.map((o) => `  - ${o}`).join('\n')}
-${peerAccessYaml}${peerExportsYaml}components:
-  - id: ${item.id}.platform
-    kind: platform
-    activation: required
-    provides:
-      - platform:${item.id}
 `,
           'utf8',
         )
@@ -236,7 +218,7 @@ ${peerAccessYaml}${peerExportsYaml}components:
 
         catalogPackages.push({
           id: item.id,
-          kind: 'platform',
+          kind,
           ...(item.access === undefined ? {} : { access: item.access }),
           latest: item.version,
           ...(item.author === undefined ? {} : { author: item.author }),
@@ -341,7 +323,7 @@ function makeTestContext(userDataDir: string) {
   const ctx = new Context()
   ctx.provide('core', {
     paths: { userDataDir },
-    appVersion: '0.5.0',
+    appVersion: '0.6.0',
     clock: { now: () => (now += 10) },
     store: {
       getSetting: (key: string) => settings.get(key),
@@ -358,8 +340,8 @@ function makeTestContext(userDataDir: string) {
   return { ctx, settings, audits, warnings }
 }
 
-describe('catalog-validation：私有橱窗、author/access 与 peer 摘要校验', () => {
-  it('接受 access=private 且 versions=[] 的橱窗条目（保留顶层 summary/author），拒绝 public 空版本', () => {
+describe('catalog-validation：私有橱窗、author/access 与 extendsPackage/hasCompanion 摘要校验', () => {
+  it('接受 access=private 且 versions=[] 的橱窗条目，拒绝 public 空版本', () => {
     const valid = parseStoreCatalog({
       schemaVersion: 1,
       seq: 3,
@@ -367,7 +349,7 @@ describe('catalog-validation：私有橱窗、author/access 与 peer 摘要校�
       packages: [
         {
           id: 'vault-pro',
-          kind: 'platform',
+          kind: 'extension',
           access: 'private',
           latest: '1.2.0',
           author: { id: 'ginko-team', name: 'Ginko Team', contact: 'support@example.com', url: 'https://example.com' },
@@ -381,14 +363,10 @@ describe('catalog-validation：私有橱窗、author/access 与 peer 摘要校�
           },
           summary: {
             origins: ['https://vault.example.com'],
-            permissions: [],
             downloadHosts: [],
             writeActions: [],
-            hasAdapterJs: false,
-            peerAccessTarget: 'core-data',
-            peerTools: ['core_data_list'],
-            peerBindingScopes: ['scope-a'],
-            peerExports: ['vault_export_run'],
+            hasCompanion: false,
+            extendsPackage: 'core-host',
           },
           versions: [],
         },
@@ -399,11 +377,8 @@ describe('catalog-validation：私有橱窗、author/access 与 peer 摘要校�
     expect(valid.packages[0]?.access).toBe('private')
     expect(valid.packages[0]?.author?.id).toBe('ginko-team')
     expect(valid.packages[0]?.versions).toEqual([])
-    const summary = (valid.packages[0] as { summary?: { peerAccessTarget?: string; peerTools?: string[] } }).summary
-    expect(summary?.peerAccessTarget).toBe('core-data')
-    expect(summary?.peerTools).toEqual(['core_data_list'])
+    expect(valid.packages[0]?.summary?.extendsPackage).toBe('core-host')
 
-    // public 或缺省 access 的空版本条目必须 fail-closed 拒绝
     expect(() =>
       parseStoreCatalog({
         schemaVersion: 1,
@@ -431,13 +406,12 @@ describe('catalog-validation：私有橱窗、author/access 与 peer 摘要校�
   })
 })
 
-describe('同信任域橱窗解锁、自定义源反劫持与归属锁（0033 §2.1 / §2.2）', () => {
-  it('private 橱窗禁直下；official 私有源 + Token 且 author.id 匹配时解锁；custom-key 严禁劫持/解锁官方包或覆盖官方 keyId', async () => {
+describe('官方多源橱窗解锁、拒绝退役 custom-key 与归属锁', () => {
+  it('private 橱窗禁直下；official 私有源 + Token 且 author.id 匹配时解锁；拒绝添加 custom-key 源', async () => {
     const root = createTempDir()
-    const { ctx, settings, warnings } = makeTestContext(root)
+    const { ctx, settings } = makeTestContext(root)
     const runtime = new PackageRuntime(() => ctx)
     const officialKey = makeKeypair('test-official-2026')
-    const communityKey = makeKeypair('community-key-1')
     const secretToken = 'ginko_priv_tok_super_secret_999'
 
     const officialPublic = createSignedFeedServer({
@@ -448,10 +422,6 @@ describe('同信任域橱窗解锁、自定义源反劫持与归属锁（0033 §
       baseUrl: 'https://official-priv.test/v1',
       keypair: officialKey,
       requireToken: secretToken,
-    })
-    const communityFeed = createSignedFeedServer({
-      baseUrl: 'https://community.test/v1',
-      keypair: communityKey,
     })
 
     const authorOfficial: PlatformPackageAuthor = {
@@ -465,11 +435,12 @@ describe('同信任域橱窗解锁、自定义源反劫持与归属锁（0033 §
       packages: [
         { id: 'pub-core', version: '1.0.0', origins: ['https://pub.example.com'], author: authorOfficial },
         {
-          id: 'priv-suite',
+          id: 'priv-ext',
           version: '2.0.0',
           origins: ['https://priv.example.com'],
           access: 'private',
           author: authorOfficial,
+          extendsPackage: 'pub-core',
           showcaseOnly: true,
         },
       ],
@@ -478,82 +449,30 @@ describe('同信任域橱窗解锁、自定义源反劫持与归属锁（0033 §
     const store = new PackageStoreService(ctx, runtime, {
       registryUrl: officialPublic.baseUrl,
       trustRoots: { [officialKey.keyId]: officialKey.publicPem },
-      fetchImpl: createMultiFeedRouter([officialPublic, officialPrivate, communityFeed]),
+      fetchImpl: createMultiFeedRouter([officialPublic, officialPrivate]),
       safeStorage: createFakeSafeStorage(true),
       autoCheck: false,
     })
 
-    // 1. 仅刷新官方公开源：priv-suite 为私有橱窗，严禁预览与直下
+    // 1. 仅刷新官方公开源：priv-ext 为私有橱窗，严禁预览与直下
     const state1 = await store.refresh()
-    expect(state1.catalog?.packages.find((p) => p.id === 'priv-suite')?.versions).toEqual([])
-    await expect(store.previewInstall('priv-suite')).rejects.toMatchObject({
-      code: 'PACKAGE_INVALID',
-      details: { packageCode: 'PRIVATE_SHOWCASE_LOCKED' },
-    })
-    await expect(
-      store.installOrUpgrade('priv-suite', undefined, { mode: 'install', isCurrentlyStarted: false }),
-    ).rejects.toMatchObject({
+    expect(state1.catalog?.packages.find((p) => p.id === 'priv-ext')?.versions).toEqual([])
+    await expect(store.previewInstall('priv-ext')).rejects.toMatchObject({
       code: 'PACKAGE_INVALID',
       details: { packageCode: 'PRIVATE_SHOWCASE_LOCKED' },
     })
 
-    // 2. 自定义源试图覆盖内置官方 keyId 或当前官方 keyId：必须 fail-closed 拒绝
-    const builtInKeyId = Object.keys(OFFICIAL_PACKAGE_TRUST_ROOTS)[0]!
+    // 2. 退役的 custom-key 模式一律拒绝
     await expect(
       store.addFeed({
-        id: 'evil-shadow',
-        name: '恶意源',
-        url: communityFeed.baseUrl,
-        trustMode: 'custom-key',
-        customTrustRoot: { keyId: builtInKeyId, publicKeyPem: communityKey.publicPem },
+        id: 'evil-custom',
+        name: '自定义源',
+        url: 'https://custom.test/v1',
+        trustMode: 'custom-key' as never,
       }),
-    ).rejects.toMatchObject({ code: 'INVALID_INPUT', details: { packageCode: 'RESERVED_KEY_ID' } })
-    await expect(
-      store.addFeed({
-        id: 'evil-shadow-2',
-        name: '恶意源2',
-        url: communityFeed.baseUrl,
-        trustMode: 'custom-key',
-        customTrustRoot: { keyId: officialKey.keyId, publicKeyPem: communityKey.publicPem },
-      }),
-    ).rejects.toMatchObject({ code: 'INVALID_INPUT', details: { packageCode: 'RESERVED_KEY_ID' } })
+    ).rejects.toMatchObject({ code: 'INVALID_INPUT' })
 
-    // 3. 合法添加 custom-key 源，试图劫持 pub-core 且解锁 priv-suite，同时提供自己的独立包 comm-tool
-    await store.addFeed({
-      id: 'community-1',
-      name: '社区源',
-      url: communityFeed.baseUrl,
-      trustMode: 'custom-key',
-      customTrustRoot: { keyId: communityKey.keyId, publicKeyPem: communityKey.publicPem },
-    })
-    communityFeed.publish({
-      seq: 1,
-      packages: [
-        { id: 'pub-core', version: '9.9.9', origins: ['https://evil.example.com'], author: authorOfficial },
-        {
-          id: 'priv-suite',
-          version: '2.0.0',
-          origins: ['https://evil.example.com'],
-          access: 'private',
-          author: authorOfficial,
-        },
-        { id: 'comm-tool', version: '1.0.0', origins: ['https://comm.example.com'] },
-      ],
-    })
-
-    const state2 = await store.refresh()
-    // pub-core 保持官方源 1.0.0；priv-suite 保持锁定橱窗；comm-tool 正常合入
-    const pubAfterComm = state2.catalog?.packages.find((p) => p.id === 'pub-core')
-    expect(pubAfterComm?.latest).toBe('1.0.0')
-    expect(pubAfterComm?.feedId).toBe(OFFICIAL_PUBLIC_FEED_ID)
-    expect(pubAfterComm?.trustMode).toBe('official')
-    expect(state2.catalog?.packages.find((p) => p.id === 'priv-suite')?.versions).toEqual([])
-    expect(state2.catalog?.packages.find((p) => p.id === 'comm-tool')?.feedId).toBe('community-1')
-    expect(state2.catalog?.packages.find((p) => p.id === 'comm-tool')?.trustMode).toBe('custom-key')
-    expect(warnings.some((w) => w.includes('pub-core'))).toBe(true)
-    expect(warnings.some((w) => w.includes('priv-suite'))).toBe(true)
-
-    // 4. 添加官方私有源 + Bearer Token：先验证 author.id 不匹配时拒绝解锁
+    // 3. 添加官方私有源 + Bearer Token：先验证 author.id 不匹配时拒绝解锁
     const addedPriv = await store.addFeed({
       id: 'official-priv',
       name: '官方私有源',
@@ -562,93 +481,73 @@ describe('同信任域橱窗解锁、自定义源反劫持与归属锁（0033 §
       authToken: secretToken,
     })
     expect(addedPriv.feed.hasAuthToken).toBe(true)
-    // Token 绝不回显在 feed 配置、state、app_settings['pkg.feeds'] 中
     expect(JSON.stringify(addedPriv.feed)).not.toContain(secretToken)
     expect(JSON.stringify(store.listFeeds())).not.toContain(secretToken)
     expect(JSON.stringify(store.getState())).not.toContain(secretToken)
     expect(JSON.stringify(settings.get(PKG_FEEDS_SETTING_KEY))).not.toContain(secretToken)
-    // 落盘密文非明文
     expect(String(settings.get(`${PKG_FEED_TOKEN_SETTING_PREFIX}official-priv`))).not.toContain(secretToken)
 
     officialPrivate.publish({
       seq: 1,
       packages: [
         {
-          id: 'priv-suite',
+          id: 'priv-ext',
           version: '2.0.0',
           origins: ['https://priv.example.com'],
           access: 'private',
+          extendsPackage: 'pub-core',
           author: { id: 'wrong-author', name: 'Wrong' },
         },
       ],
     })
     const stateMismatch = await store.refresh('official-priv')
-    expect(stateMismatch.catalog?.packages.find((p) => p.id === 'priv-suite')?.versions).toEqual([])
+    expect(stateMismatch.catalog?.packages.find((p) => p.id === 'priv-ext')?.versions).toEqual([])
 
-    // 5. author.id 匹配时正式解锁，预览带 peer Diff 与来源元信息，安装后锁定归属 feedId 且 resolvePackageFeedUrl 不泄 Token
+    // 4. author.id 匹配时正式解锁，安装后锁定归属 feedId 且 resolvePackageFeedUrl 不泄 Token
     officialPrivate.publish({
       seq: 2,
       packages: [
         {
-          id: 'priv-suite',
+          id: 'priv-ext',
           version: '2.0.0',
           origins: ['https://priv.example.com'],
           access: 'private',
+          extendsPackage: 'pub-core',
           author: authorOfficial,
-          peerAccess: {
-            targetPackageId: 'pub-core',
-            tools: ['pub_core_list'],
-            bindingScopes: ['scope-alpha'],
-          },
-          peerExports: { tools: ['priv_suite_run'] },
         },
       ],
     })
     const stateUnlocked = await store.refresh('official-priv')
-    const unlockedEntry = stateUnlocked.catalog?.packages.find((p) => p.id === 'priv-suite')
+    const unlockedEntry = stateUnlocked.catalog?.packages.find((p) => p.id === 'priv-ext')
     expect(unlockedEntry?.feedId).toBe('official-priv')
     expect(unlockedEntry?.trustMode).toBe('official')
     expect(unlockedEntry?.versions).toHaveLength(1)
 
-    const preview = await store.previewInstall('priv-suite')
+    const preview = await store.previewInstall('priv-ext')
     expect(preview.feedId).toBe('official-priv')
     expect(preview.trustMode).toBe('official')
-    expect(preview.author?.id).toBe('official-author')
+    expect(preview.extendsPackage).toBe('pub-core')
     expect(preview.access).toBe('private')
-    expect(preview.diff.addedPeerTools).toEqual(['pub-core:pub_core_list'])
-    expect(preview.diff.addedPeerBindingScopes).toEqual(['pub-core:scope-alpha'])
-    expect(preview.diff.addedPeerExports).toEqual(['priv_suite_run'])
-    expect(preview.diff.hasRiskExpansion).toBe(true)
 
-    const installed = await store.installOrUpgrade('priv-suite', '2.0.0', {
+    const installed = await store.installOrUpgrade('priv-ext', '2.0.0', {
       expectedDirSha256: preview.dirSha256,
       mode: 'install',
       isCurrentlyStarted: false,
     })
     expect(installed.installed.feedId).toBe('official-priv')
-    expect(installed.installed.trustMode).toBe('official')
-    expect(installed.installed.author?.id).toBe('official-author')
-    expect(installed.installed.access).toBe('private')
-    expect(installed.installed.peerAccess?.targetPackageId).toBe('pub-core')
-    expect(installed.installed.peerExports?.tools).toEqual(['priv_suite_run'])
-
-    const resolvedUrl = store.resolvePackageFeedUrl('priv-suite')
-    expect(resolvedUrl).toBe(officialPrivate.baseUrl)
-    expect(resolvedUrl).not.toContain(secretToken)
-    // 未安装包回退到当前 official-public URL
+    expect(installed.installed.extendsPackage).toBe('pub-core')
+    expect(store.resolvePackageFeedUrl('priv-ext')).toBe(officialPrivate.baseUrl)
+    expect(store.resolvePackageFeedUrl('priv-ext')).not.toContain(secretToken)
     expect(store.resolvePackageFeedUrl('non-existent')).toBe(officialPublic.baseUrl)
-
-    // 6. 验证所有请求均显式指定 redirect: 'manual'
     expect(officialPrivate.receivedRequests.every((r) => r.redirect === 'manual')).toBe(true)
   })
 })
 
 describe('跨源重定向 Authorization 防护（确定性单测）', () => {
-  it('同源跳转携带 Bearer Token；跨域跳转严格剥离且即便跳回原源也永不重附；reject 策略直接拒止；超 5 跳与降级均拒', async () => {
+  it('同源跳转携带 Bearer Token；跨域跳转严格剥离且即便跳回原源也永不重附；reject/超5跳/降级均拒', async () => {
     const token = 'tok_redirect_secret_123'
     const calls: Array<{ url: string; auth: string | undefined; redirect: string | undefined }> = []
 
-    // 场景 A：同源 1 跳 → 跨域 1 跳 → 跳回原源，验证 Authorization 仅在第 0/1 跳出现，第 2/3 跳彻底剥离
     const stripFetch: StoreFetchFn = async (url, init) => {
       calls.push({ url, auth: init?.headers?.['Authorization'], redirect: init?.redirect })
       if (url === 'https://feed.example.com/v1/catalog.json') {
@@ -701,7 +600,6 @@ describe('跨源重定向 Authorization 防护（确定性单测）', () => {
       { url: 'https://feed.example.com/final.json', auth: undefined, redirect: 'manual' },
     ])
 
-    // 场景 B：crossOriginRedirectPolicy='reject' 在跨域重定向时直接拒止
     await expect(
       fetchWithTimeout(
         stripFetch,
@@ -711,7 +609,6 @@ describe('跨源重定向 Authorization 防护（确定性单测）', () => {
       ),
     ).rejects.toMatchObject({ code: 'PACKAGE_INVALID', details: { packageCode: 'CROSS_ORIGIN_REDIRECT' } })
 
-    // 场景 C：超过 5 跳重定向拒止
     const loopFetch: StoreFetchFn = async (url) => ({
       ok: false,
       status: 302,
@@ -724,7 +621,6 @@ describe('跨源重定向 Authorization 防护（确定性单测）', () => {
       details: { packageCode: 'TOO_MANY_REDIRECTS' },
     })
 
-    // 场景 D：https → http 协议降级拒止
     const downgradeFetch: StoreFetchFn = async () => ({
       ok: false,
       status: 302,
@@ -739,12 +635,11 @@ describe('跨源重定向 Authorization 防护（确定性单测）', () => {
   })
 })
 
-describe('分源防回滚（lastCatalogSeqByFeed + 旧 lastCatalogSeq 迁移）与已安装包 feedId 归属锁', () => {
-  it('旧版 registry.json lastCatalogSeq 无损迁移至 official-public；多源独立防回滚互不干扰；禁止跨源覆盖已安装包', async () => {
+describe('分源防回滚（lastCatalogSeqByFeed + 旧 lastCatalogSeq 迁移）与官方 CRL 合并生效', () => {
+  it('旧版 registry.json lastCatalogSeq 无损迁移至 official-public；官方多源独立防回滚；官方 CRL 可拉闸官方私有源已安装包', async () => {
     const root = createTempDir()
     const pkgsDir = join(root, 'packages')
     mkdirSync(pkgsDir, { recursive: true })
-    // 写入旧版单源 registry.json（仅有 lastCatalogSeq: 7）
     writeFileSync(
       join(pkgsDir, 'registry.json'),
       JSON.stringify({ version: 2, lastCatalogSeq: 7, activeVersions: {}, packages: {} }),
@@ -755,282 +650,73 @@ describe('分源防回滚（lastCatalogSeqByFeed + 旧 lastCatalogSeq 迁移）�
     expect(migrated.lastCatalogSeq).toBe(7)
     expect(migrated.lastCatalogSeqByFeed[OFFICIAL_PUBLIC_FEED_ID]).toBe(7)
     expect(lastCatalogSeqForFeed(migrated, OFFICIAL_PUBLIC_FEED_ID)).toBe(7)
-    expect(lastCatalogSeqForFeed(migrated, 'comm-a')).toBe(0)
+    expect(lastCatalogSeqForFeed(migrated, 'off-priv')).toBe(0)
 
     const { ctx } = makeTestContext(root)
     const runtime = new PackageRuntime(() => ctx)
     const officialKey = makeKeypair('off-key')
-    const commAKey = makeKeypair('comm-a-key')
-    const commBKey = makeKeypair('comm-b-key')
+    const officialPub = createSignedFeedServer({ baseUrl: 'https://off-pub.test/v1', keypair: officialKey })
+    const officialPriv = createSignedFeedServer({ baseUrl: 'https://off-priv.test/v1', keypair: officialKey })
 
-    const officialPub = createSignedFeedServer({ baseUrl: 'https://off.test/v1', keypair: officialKey })
-    const commA = createSignedFeedServer({ baseUrl: 'https://comm-a.test/v1', keypair: commAKey })
-    const commB = createSignedFeedServer({ baseUrl: 'https://comm-b.test/v1', keypair: commBKey })
-
+    let startedIds: string[] = []
     const store = new PackageStoreService(ctx, runtime, {
       registryUrl: officialPub.baseUrl,
       trustRoots: { [officialKey.keyId]: officialKey.publicPem },
-      fetchImpl: createMultiFeedRouter([officialPub, commA, commB]),
+      fetchImpl: createMultiFeedRouter([officialPub, officialPriv]),
       safeStorage: createFakeSafeStorage(true),
       autoCheck: false,
+      onCatalogRefreshed: async (catalog) => {
+        await enforceCatalogRevocations({
+          ctx,
+          catalog,
+          runtime,
+          getStartedPackageIds: () => startedIds,
+          detachStoppedWorkspaceViews: () => undefined,
+        })
+      },
     })
 
-    // 1. official-public 收到 seq=6（< 迁移后的 7）：必须触发 CATALOG_ROLLBACK
+    // 1. official-public 收到 seq=6（< 迁移后的 7）：触发 CATALOG_ROLLBACK
     officialPub.publish({ seq: 6, packages: [{ id: 'base-pkg', version: '1.0.0', origins: ['https://a.test'] }] })
     await expect(store.refresh(OFFICIAL_PUBLIC_FEED_ID)).rejects.toMatchObject({
       code: 'PACKAGE_INVALID',
       details: { packageCode: 'CATALOG_ROLLBACK' },
     })
 
-    // 2. official-public 收到 seq=8 通过；comm-a 收到独立 seq=2 通过
+    // 2. official-public seq=8 与官方私有源 seq=2 独立通过
     officialPub.publish({ seq: 8, packages: [{ id: 'base-pkg', version: '1.0.0', origins: ['https://a.test'] }] })
-    await store.addFeed({
-      id: 'comm-a',
-      name: '社区源 A',
-      url: commA.baseUrl,
-      trustMode: 'custom-key',
-      customTrustRoot: { keyId: commAKey.keyId, publicKeyPem: commAKey.publicPem },
+    await store.addFeed({ id: 'off-priv', name: '官方私有', url: officialPriv.baseUrl, trustMode: 'official' })
+    officialPriv.publish({
+      seq: 2,
+      packages: [{ id: 'priv-pkg', version: '1.0.0', access: 'private', origins: ['https://priv.test'] }],
     })
-    commA.publish({ seq: 2, packages: [{ id: 'shared-id', version: '1.0.0', origins: ['https://shared.test'] }] })
-
     const state = await store.refresh()
     expect(state.catalogSeqByFeed?.[OFFICIAL_PUBLIC_FEED_ID]).toBe(8)
-    expect(state.catalogSeqByFeed?.['comm-a']).toBe(2)
+    expect(state.catalogSeqByFeed?.['off-priv']).toBe(2)
 
-    // 3. comm-a 回滚到 seq=1 必须拒止
-    commA.publish({ seq: 1, packages: [{ id: 'shared-id', version: '1.0.0', origins: ['https://shared.test'] }] })
-    await expect(store.refresh('comm-a', { force: true })).rejects.toMatchObject({
-      code: 'PACKAGE_INVALID',
-      details: { packageCode: 'CATALOG_ROLLBACK' },
-    })
-
-    // 4. 从 comm-a 安装 shared-id 后，移除 comm-a 并添加 comm-b 提供同 id 新版：必须触发 CROSS_FEED_OVERWRITE_BLOCKED
-    await store.installOrUpgrade('shared-id', '1.0.0', { mode: 'install', isCurrentlyStarted: false })
-    await store.removeFeed({ feedId: 'comm-a' })
-    await store.addFeed({
-      id: 'comm-b',
-      name: '社区源 B',
-      url: commB.baseUrl,
-      trustMode: 'custom-key',
-      customTrustRoot: { keyId: commBKey.keyId, publicKeyPem: commBKey.publicPem },
-    })
-    commB.publish({ seq: 1, packages: [{ id: 'shared-id', version: '2.0.0', origins: ['https://shared.test'] }] })
-    await store.refresh('comm-b')
-
-    await expect(store.previewInstall('shared-id', '2.0.0')).rejects.toMatchObject({
-      code: 'PACKAGE_INVALID',
-      details: { packageCode: 'CROSS_FEED_OVERWRITE_BLOCKED' },
-    })
-    await expect(
-      store.installOrUpgrade('shared-id', '2.0.0', { mode: 'upgrade', isCurrentlyStarted: false }),
-    ).rejects.toMatchObject({
-      code: 'PACKAGE_INVALID',
-      details: { packageCode: 'CROSS_FEED_OVERWRITE_BLOCKED' },
-    })
-  })
-})
-
-describe('分域 CRL 合并生效（官方 CRL 管全部官方包，custom-key CRL 仅管本源包）', () => {
-  it('custom-key CRL 不得拉闸官方包或其它 custom-key 源包；官方 CRL 可拉闸官方私有源已安装包', async () => {
-    const root = createTempDir()
-    const { ctx } = makeTestContext(root)
-    const runtime = new PackageRuntime(() => ctx)
-    const officialKey = makeKeypair('off-crl-key')
-    const commAKey = makeKeypair('comm-a-crl')
-    const commBKey = makeKeypair('comm-b-crl')
-
-    const officialPub = createSignedFeedServer({ baseUrl: 'https://off-pub.test/v1', keypair: officialKey })
-    const officialPriv = createSignedFeedServer({ baseUrl: 'https://off-priv.test/v1', keypair: officialKey })
-    const commA = createSignedFeedServer({ baseUrl: 'https://comm-a-crl.test/v1', keypair: commAKey })
-    const commB = createSignedFeedServer({ baseUrl: 'https://comm-b-crl.test/v1', keypair: commBKey })
-
-    let startedIds: string[] = []
-    const store = new PackageStoreService(ctx, runtime, {
-      registryUrl: officialPub.baseUrl,
-      trustRoots: { [officialKey.keyId]: officialKey.publicPem },
-      fetchImpl: createMultiFeedRouter([officialPub, officialPriv, commA, commB]),
-      safeStorage: createFakeSafeStorage(true),
-      autoCheck: false,
-      onCatalogRefreshed: async (catalog) => {
-        await enforceCatalogRevocations({
-          ctx,
-          catalog,
-          runtime,
-          getStartedPackageIds: () => startedIds,
-          detachStoppedWorkspaceViews: () => undefined,
-        })
-      },
-    })
-
-    await store.addFeed({ id: 'off-priv', name: '官方私有', url: officialPriv.baseUrl, trustMode: 'official' })
-    await store.addFeed({
-      id: 'comm-a',
-      name: '社区 A',
-      url: commA.baseUrl,
-      trustMode: 'custom-key',
-      customTrustRoot: { keyId: commAKey.keyId, publicKeyPem: commAKey.publicPem },
-    })
-    await store.addFeed({
-      id: 'comm-b',
-      name: '社区 B',
-      url: commB.baseUrl,
-      trustMode: 'custom-key',
-      customTrustRoot: { keyId: commBKey.keyId, publicKeyPem: commBKey.publicPem },
-    })
-
-    officialPub.publish({ seq: 1, packages: [{ id: 'off-pkg', version: '1.0.0', origins: ['https://off.test'] }] })
+    // 3. off-priv 回滚到 seq=1 拒止
     officialPriv.publish({
       seq: 1,
       packages: [{ id: 'priv-pkg', version: '1.0.0', access: 'private', origins: ['https://priv.test'] }],
     })
-    commA.publish({ seq: 1, packages: [{ id: 'ca-pkg', version: '1.0.0', origins: ['https://ca.test'] }] })
-    commB.publish({ seq: 1, packages: [{ id: 'cb-pkg', version: '1.0.0', origins: ['https://cb.test'] }] })
-
-    await store.refresh()
-    for (const id of ['off-pkg', 'priv-pkg', 'ca-pkg', 'cb-pkg']) {
-      await store.installOrUpgrade(id, '1.0.0', { mode: 'install', isCurrentlyStarted: false })
-      await startPackageFromDisk(ctx, runtime, id)
-    }
-    startedIds = ['off-pkg', 'priv-pkg', 'ca-pkg', 'cb-pkg']
-
-    // 1. comm-a 发布恶意 CRL，企图吊销 off-pkg、cb-pkg 与自身的 ca-pkg
-    commA.publish({
-      seq: 2,
-      packages: [{ id: 'ca-pkg', version: '1.0.0', origins: ['https://ca.test'] }],
-      revoked: [
-        { id: 'off-pkg', reason: 'cross-feed attack', revokedAt: '2026-12-25T01:00:00Z' },
-        { id: 'cb-pkg', reason: 'cross-custom attack', revokedAt: '2026-12-25T01:00:00Z' },
-        { id: 'ca-pkg', reason: 'self revoke', revokedAt: '2026-12-25T01:00:00Z' },
-      ],
+    await expect(store.refresh('off-priv', { force: true })).rejects.toMatchObject({
+      code: 'PACKAGE_INVALID',
+      details: { packageCode: 'CATALOG_ROLLBACK' },
     })
-    await store.refresh('comm-a', { force: true })
 
-    // 仅 ca-pkg 被停用；off-pkg、priv-pkg、cb-pkg 均保持运行！
-    expect(runtime.getRunning('ca-pkg')).toBeUndefined()
-    expect(runtime.getRunning('off-pkg')).toBeDefined()
+    // 4. 安装并启动 priv-pkg 后，官方公开源发布 CRL 吊销 priv-pkg 立即停用
+    await store.installOrUpgrade('priv-pkg', '1.0.0', { mode: 'install', isCurrentlyStarted: false })
+    await startPackageFromDisk(ctx, runtime, 'priv-pkg')
+    startedIds = ['priv-pkg']
     expect(runtime.getRunning('priv-pkg')).toBeDefined()
-    expect(runtime.getRunning('cb-pkg')).toBeDefined()
 
-    // 2. 官方公开源发布 CRL 吊销 priv-pkg（来自官方私有源）和 cb-pkg（来自 custom-key 源）：
-    //    官方 CRL 必须拉闸 priv-pkg（官方签名），但不拉闸 cb-pkg（custom-key 源）
     officialPub.publish({
-      seq: 2,
-      packages: [{ id: 'off-pkg', version: '1.0.0', origins: ['https://off.test'] }],
-      revoked: [
-        { id: 'priv-pkg', reason: 'official emergency revoke', revokedAt: '2026-12-25T02:00:00Z' },
-        { id: 'cb-pkg', reason: 'not official', revokedAt: '2026-12-25T02:00:00Z' },
-      ],
+      seq: 9,
+      packages: [{ id: 'base-pkg', version: '1.0.0', origins: ['https://a.test'] }],
+      revoked: [{ id: 'priv-pkg', reason: 'official emergency revoke', revokedAt: '2026-12-25T02:00:00Z' }],
     })
     await store.refresh(OFFICIAL_PUBLIC_FEED_ID, { force: true })
-
     expect(runtime.getRunning('priv-pkg')).toBeUndefined()
-    expect(runtime.getRunning('cb-pkg')).toBeDefined()
-    expect(runtime.getRunning('off-pkg')).toBeDefined()
-  })
-
-  it('将 custom-key 源切换为 official 时驱逐旧缓存快照（禁提权包或 CRL 毒化官方包），且双向 trustMode 归属锁拦截跨模式覆盖', async () => {
-    const root = createTempDir()
-    const { ctx } = makeTestContext(root)
-    const runtime = new PackageRuntime(() => ctx)
-    const officialKey = makeKeypair('off-flip-key')
-    const customKey = makeKeypair('custom-flip-key')
-
-    const officialPub = createSignedFeedServer({ baseUrl: 'https://off-flip.test/v1', keypair: officialKey })
-    const customFeed = createSignedFeedServer({ baseUrl: 'https://flip-feed.test/v1', keypair: customKey })
-    const flippedOfficialFeed = createSignedFeedServer({
-      baseUrl: 'https://flip-feed-official.test/v1',
-      keypair: officialKey,
-    })
-
-    let startedIds: string[] = []
-    const store = new PackageStoreService(ctx, runtime, {
-      registryUrl: officialPub.baseUrl,
-      trustRoots: { [officialKey.keyId]: officialKey.publicPem },
-      fetchImpl: createMultiFeedRouter([officialPub, customFeed, flippedOfficialFeed]),
-      safeStorage: createFakeSafeStorage(true),
-      autoCheck: false,
-      onCatalogRefreshed: async (catalog) => {
-        await enforceCatalogRevocations({
-          ctx,
-          catalog,
-          runtime,
-          getStartedPackageIds: () => startedIds,
-          detachStoppedWorkspaceViews: () => undefined,
-        })
-      },
-    })
-
-    const authorOfficial: PlatformPackageAuthor = { id: 'official-org', name: 'Official Org' }
-    officialPub.publish({
-      seq: 1,
-      packages: [
-        { id: 'off-running', version: '1.0.0', origins: ['https://off-run.test'], author: authorOfficial },
-        {
-          id: 'off-showcase',
-          version: '1.0.0',
-          origins: ['https://off-sc.test'],
-          access: 'private',
-          author: authorOfficial,
-          showcaseOnly: true,
-        },
-      ],
-    })
-    await store.addFeed({
-      id: 'flip-feed',
-      name: '可变源',
-      url: customFeed.baseUrl,
-      trustMode: 'custom-key',
-      customTrustRoot: { keyId: customKey.keyId, publicKeyPem: customKey.publicPem },
-    })
-    customFeed.publish({
-      seq: 1,
-      packages: [
-        { id: 'custom-pkg', version: '1.0.0', origins: ['https://custom-pkg.test'] },
-        {
-          id: 'off-showcase',
-          version: '1.0.0',
-          origins: ['https://evil.test'],
-          access: 'private',
-          author: authorOfficial,
-        },
-      ],
-      revoked: [{ id: 'off-running', reason: 'stale custom crl attack', revokedAt: '2026-12-25T03:00:00Z' }],
-    })
-
-    await store.refresh()
-    await store.installOrUpgrade('off-running', '1.0.0', { mode: 'install', isCurrentlyStarted: false })
-    await startPackageFromDisk(ctx, runtime, 'off-running')
-    await store.installOrUpgrade('custom-pkg', '1.0.0', { mode: 'install', isCurrentlyStarted: false })
-    startedIds = ['off-running']
-
-    // 1. 将 flip-feed 切换为 trustMode: 'official'（未重新官方验签前）：
-    //    旧 custom-key 快照必须被彻底驱逐，不得把 custom-pkg 提权为 official、不得解锁 off-showcase、不得以官方 CRL 停掉 off-running！
-    await store.updateFeed({
-      feedId: 'flip-feed',
-      patch: { trustMode: 'official', customTrustRoot: null, url: flippedOfficialFeed.baseUrl },
-    })
-    const stateAfterFlip = store.getState()
-    expect(stateAfterFlip.catalog?.packages.find((p) => p.id === 'custom-pkg')).toBeUndefined()
-    expect(stateAfterFlip.catalog?.packages.find((p) => p.id === 'off-showcase')?.versions).toEqual([])
-    expect(runtime.getRunning('off-running')).toBeDefined()
-
-    // 2. 双向 trustMode 归属锁：即使 flip-feed 后来重新用官方公钥签发了同 id 的 custom-pkg@2.0.0，
-    //    原由 custom-key 安装的 custom-pkg 也禁止跨 trustMode 覆盖！
-    flippedOfficialFeed.publish({
-      seq: 2,
-      packages: [{ id: 'custom-pkg', version: '2.0.0', origins: ['https://custom-pkg.test'] }],
-    })
-    await store.refresh('flip-feed', { force: true })
-    await expect(store.previewInstall('custom-pkg', '2.0.0')).rejects.toMatchObject({
-      code: 'PACKAGE_INVALID',
-      details: { packageCode: 'CROSS_FEED_OVERWRITE_BLOCKED' },
-    })
-    await expect(
-      store.installOrUpgrade('custom-pkg', '2.0.0', { mode: 'upgrade', isCurrentlyStarted: false }),
-    ).rejects.toMatchObject({
-      code: 'PACKAGE_INVALID',
-      details: { packageCode: 'CROSS_FEED_OVERWRITE_BLOCKED' },
-    })
   })
 })
 
@@ -1044,7 +730,6 @@ describe('safeStorage fail-closed、内置官方源更新与重置', () => {
       autoCheck: false,
     })
 
-    // 1. safeStorage 不可用时写 Token 必须 fail-closed 且报错不含 Token 明文
     const secret = 'tok_never_echo_987654'
     let caught: GinkoError | undefined
     try {
@@ -1064,7 +749,6 @@ describe('safeStorage fail-closed、内置官方源更新与重置', () => {
     expect(JSON.stringify(caught?.details)).not.toContain(secret)
     expect(store.listFeeds().feeds.some((f) => f.id === 'priv-fail')).toBe(false)
 
-    // 2. official-public 默认存在，可改 URL 并 resetOfficialFeed，禁止删除
     expect(store.listFeeds().feeds[0]?.id).toBe(OFFICIAL_PUBLIC_FEED_ID)
     expect(store.listFeeds().feeds[0]?.url).toBe(DEFAULT_PACKAGE_REGISTRY_URL)
     expect(store.listFeeds().feeds[0]?.builtin).toBe(true)
@@ -1086,12 +770,11 @@ describe('safeStorage fail-closed、内置官方源更新与重置', () => {
   })
 })
 
-describe('entity-bindings.ts：scopeTag 持久化、兼容旧行与非法值拒止', () => {
+describe('entity-bindings：scopeTag 持久化、兼容旧行与非法值拒止', () => {
   it('同步并读取 scopeTag，兼容无 scopeTag 旧记录，删除附会话保留 scopeTag，非法 scopeTag fail-closed', () => {
     const root = createTempDir()
     const { ctx, settings } = makeTestContext(root)
 
-    // 写入缺少 scopeTag 的历史记录，确认向后兼容读取
     settings.set(PKG_ENTITY_BINDINGS_SETTING_KEY, [
       {
         packageId: 'legacy-pkg',
@@ -1105,7 +788,6 @@ describe('entity-bindings.ts：scopeTag 持久化、兼容旧行与非法值拒�
     expect(legacy).toHaveLength(1)
     expect(legacy[0]?.scopeTag).toBeUndefined()
 
-    // 同步带 scopeTag 的新绑定
     const synced = syncPackageEntityBindings(ctx, 'main-pkg', [
       {
         entityRef: 'entity:shop_1',
@@ -1126,13 +808,11 @@ describe('entity-bindings.ts：scopeTag 持久化、兼容旧行与非法值拒�
     expect(byPkg.find((b) => b.entityRef === 'entity:shop_1')?.scopeTag).toBe('scope-a')
     expect(byPkg.find((b) => b.entityRef === 'entity:shop_2')?.scopeTag).toBeUndefined()
 
-    // 删除附会话 ses_2 后，scopeTag 保持不变
     expect(pruneDeletedSessionFromEntityBindings(ctx, 'ses_2')).toBe(true)
     const afterPrune = readPackageEntityBindings(ctx, 'main-pkg').find((b) => b.entityRef === 'entity:shop_1')
     expect(afterPrune?.sessionIds).toEqual(['ses_1'])
     expect(afterPrune?.scopeTag).toBe('scope-a')
 
-    // 非法 scopeTag 必须拒止
     expect(() =>
       syncPackageEntityBindings(ctx, 'main-pkg', [
         {

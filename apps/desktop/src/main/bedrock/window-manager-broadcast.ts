@@ -6,7 +6,6 @@ import {
   PACKAGE_ID_PATTERN,
   SHELL_OUTBOUND_PROTOCOL_VERSION,
   isValidPackageId,
-  normalizeStartedPackageIds,
   normalizeUiScale,
   parseWindowContentJson,
   type HelloPayload,
@@ -18,12 +17,7 @@ import { buildPluginHostState } from '../../adapters/electron/plugin-ipc'
 import { logRecord } from '../diagnostics'
 import { markWindowReady, setBaseFocus, syncWindowRecord } from '../window-focus'
 import { planWindowViews } from '../window-runtime/plan'
-import {
-  SNAPSHOT_DEBOUNCE_MS,
-  STARTED_PACKAGES_SETTING_KEY,
-  WINDOW_PERSIST_DEBOUNCE_MS,
-  isSettingsSection,
-} from './tab-summary'
+import { SNAPSHOT_DEBOUNCE_MS, WINDOW_PERSIST_DEBOUNCE_MS, isSettingsSection } from './tab-summary'
 import type { WindowManagerService, WindowState } from './types-host'
 
 /** 记录已向隐藏空态 overlay 投递过的干净签名；签名未变且仍为空态时跳过冗余 IPC。 */
@@ -343,7 +337,7 @@ export function persistAllWindowStates(wm: WindowManagerService, ctx: Context): 
 /** 重启恢复窗口内容模式 / 路由（不合法或未启动插件工作台回退普通浏览态）。 */
 export function restoreWindowContent(
   wm: WindowManagerService,
-  ctx: Context,
+  _ctx: Context,
   state: WindowState,
   contentJson: string | null | undefined,
 ): void {
@@ -359,13 +353,6 @@ export function restoreWindowContent(
     if (!isValidPackageId(parsed.packageId) || !wm.isPackageStarted(parsed.packageId)) return
     state.viewMode = parsed
     setBaseFocus(state, 'plugin')
-    return
-  }
-  if (parsed.kind === 'data') {
-    const started = normalizeStartedPackageIds(ctx.core.store.getSetting(STARTED_PACKAGES_SETTING_KEY))
-    if (started.length === 0) return
-    state.viewMode = parsed
-    setBaseFocus(state, 'chrome')
     return
   }
   if (parsed.kind === 'app') {

@@ -109,16 +109,15 @@ const EXTERNAL_MCP_TOOLS = [
   'confirmation_execute',
 ] as const
 
-/** 伴生专用内置工具集（5 条）：仅对伴生进程可见，外部 MCP 默认隔离。 */
+/** 伴生专用内置工具集（4 条）：仅对伴生进程可见，外部 MCP 默认隔离。 */
 const COMPANION_MCP_TOOLS = [
   'platform_identityProbe',
   'platform_signedFetch',
   'platform_downloadFile',
   'rpa_companion_reportState',
-  'rpa_companion_syncBindings',
 ] as const
 
-/** 纯净底座全量目录工具集（49 条 = 20 外部 + 5 伴生 + 24 mcpHidden 兼容能力）。 */
+/** 纯净底座全量目录工具集（48 条 = 20 外部 + 4 伴生 + 24 mcpHidden 兼容能力）。 */
 const M1_PROTOCOL_TOOLS = [
   ...EXTERNAL_MCP_TOOLS,
   ...COMPANION_MCP_TOOLS,
@@ -152,18 +151,19 @@ const M1_PROTOCOL_TOOLS = [
 const PROPERTY_TYPES = new Set(['string', 'number', 'integer', 'boolean', 'array', 'object'])
 
 describe('MCP 工具清单（tools/list 派生）', () => {
-  it('只暴露非 human-only、非 viewAction、非 mcpHidden 能力，session_delete / pkg_draft / pkg_trial 不在列表', () => {
-    // 默认工具清单收敛为 20 外部 + 5 伴生 = 25 条，与过滤结果逐项一致
+  it('只暴露非 human-only、非 viewAction、非 mcpHidden 能力，session_delete / rpa_companion_syncBindings / pkg_draft / pkg_trial 不在列表', () => {
+    // 默认工具清单收敛为 20 外部 + 4 伴生 = 24 条，与过滤结果逐项一致
     expect(tools.map((tool) => tool.name)).toEqual(defaultExposedCapabilities.map((capability) => capability.id))
     expect(externalTools.map((tool) => tool.name).sort()).toEqual([...EXTERNAL_MCP_TOOLS].sort())
     expect(externalTools).toHaveLength(20)
     expect(allCatalogTools.map((tool) => tool.name)).toEqual(exposedCapabilities.map((capability) => capability.id))
-    expect(tools.length).toBe(25)
+    expect(tools.length).toBe(24)
 
     const names = new Set(allCatalogTools.map((tool) => tool.name))
     const neverExposed = [
       'pkg_draft',
       'pkg_trial',
+      'rpa_companion_syncBindings',
       // human-only（I16）
       'session_delete',
       'session_togglePin',
@@ -241,7 +241,7 @@ describe('MCP 工具清单（tools/list 派生）', () => {
     expect(names.has('session_delete'), 'session_delete 是 human-only，必须物理不存在').toBe(false)
   })
 
-  it('tools/list 默认收敛为 20 外部 + 5 伴生，全量 includeHidden 与 49 条目录 100% 一致', () => {
+  it('tools/list 默认收敛为 20 外部 + 4 伴生，全量 includeHidden 与 48 条目录 100% 一致', () => {
     expect(toolNames).toEqual([...EXTERNAL_MCP_TOOLS, ...COMPANION_MCP_TOOLS].sort())
     expect(allCatalogToolNames).toEqual([...M1_PROTOCOL_TOOLS].sort())
     expect(allCatalogTools.length).toBe(M1_PROTOCOL_TOOLS.length)
@@ -418,9 +418,9 @@ describe('MCP 工具清单（tools/list 派生）', () => {
     expect(schemaOf('confirmation_status').required).toEqual(['confirmationId'])
   })
 
-  it('伴生绑定同步与动态 <packageId>_* 工具 schema 派生（buildToolList 优先使用 capability.inputSchema）', () => {
-    const syncSchema = schemaOf('rpa_companion_syncBindings')
-    expect(syncSchema.required.sort()).toEqual(['bindings', 'companionId', 'packageId'])
+  it('伴生绑定同步（human-only）与动态 <packageId>_* 工具 schema 派生（buildToolList 优先使用 capability.inputSchema）', () => {
+    const syncSchema = HUMAN_AND_VIEW_SCHEMAS['rpa_companion_syncBindings']!
+    expect(syncSchema.required.sort()).toEqual(['bindings', 'packageId'])
     expect(() =>
       validateAgainstJsonSchema(syncSchema, {
         companionId: 'alpha-companion',
@@ -550,7 +550,7 @@ describe('MCP 工具清单（tools/list 派生）', () => {
     expect(() =>
       validateAgainstJsonSchema(HUMAN_AND_VIEW_SCHEMAS['pkg_feed_update']!, {
         feedId: 'feed-1',
-        patch: { authToken: null, customTrustRoot: null, enabled: false },
+        patch: { authToken: null, enabled: false },
       }),
     ).not.toThrow()
     expect(() =>
@@ -562,8 +562,7 @@ describe('MCP 工具清单（tools/list 派生）', () => {
       }),
     ).not.toThrow()
     expect(() =>
-      validateAgainstJsonSchema(TOOL_INPUT_SCHEMAS['rpa_companion_syncBindings']!, {
-        companionId: 'comp-1',
+      validateAgainstJsonSchema(HUMAN_AND_VIEW_SCHEMAS['rpa_companion_syncBindings']!, {
         packageId: 'alpha-core',
         bindings: [{ entityRef: 'ent:1', primarySessionId: 'ses_1', sessionIds: ['ses_1'], scopeTag: 'scope-a' }],
       }),

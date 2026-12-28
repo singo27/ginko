@@ -21,6 +21,7 @@ import {
 } from '@ginko/desktop-contracts'
 import { DecisionService, type AuditLog, type AuditTier, type ConfirmationService } from '@ginko/control-plane'
 import type { BaseWindow, WebContents } from 'electron'
+import { invalidatePluginUiRootCache } from '../../adapters/electron/plugin-protocol'
 import { NoticeCenter } from '../notice-center'
 import { SurfaceManager } from '../surface-model'
 import { setBaseFocus } from '../window-focus'
@@ -147,6 +148,14 @@ export class WindowManager implements WindowManagerService {
     return normalizeStartedPackageIds(this.ctx.core.store.getSetting(STARTED_PACKAGES_SETTING_KEY)).includes(
       packageId as never,
     )
+  }
+
+  reloadPackageViews(packageId: string): void {
+    invalidatePluginUiRootCache(packageId, this.ctx.core.paths.userDataDir)
+    for (const state of this.windows.values()) {
+      state.host.reloadPluginPackage?.(packageId)
+      this.broadcast(state.host.windowId)
+    }
   }
 
   mirroringTabId(windowId: string): string | null {

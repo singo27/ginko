@@ -13,7 +13,7 @@ import {
   PackageLoadError,
   parsePackageDirectoryName,
   scanPackageRoot,
-} from '../../src/main/plugins/packages/loader'
+} from '../../src/main/plugins/packages/verify-archive'
 
 const tempDirs: string[] = []
 
@@ -42,14 +42,6 @@ sdk: 1
 kind: platform
 origins:
   - https://compass.portal-alpha.com
-dependencies:
-  workspace: ^1
-components:
-  - id: compass.platform
-    kind: platform
-    activation: required
-    provides:
-      - platform:compass
 `
 
 function writePackage(root: string, manifest = VALID_MANIFEST): void {
@@ -109,7 +101,6 @@ describe('package loader', () => {
     const loaded = await loadPackageDirectory(dir)
     expect(loaded.dir).toBe(dir)
     expect(loaded.manifest).toMatchObject({ id: 'alpha', version: '1.0.0' })
-    expect(loaded.manifest.components).toHaveLength(1)
     expect(loaded.hash).toBe(computePackageDirectoryHash(dir))
 
     await expect(loadPackageDirectory(dir, loaded.hash)).resolves.toMatchObject({ hash: loaded.hash })
@@ -132,16 +123,12 @@ describe('package loader', () => {
   })
 
   it('非法 YAML 抛 INVALID_YAML', async () => {
-    const dir = createPackageDir('alpha', '1.0.0', 'components: [\n')
+    const dir = createPackageDir('alpha', '1.0.0', 'origins: [\n')
     await expectLoadError(loadPackageDirectory(dir), 'INVALID_YAML')
   })
 
-  it('清单校验失败抛 INVALID_MANIFEST 并带上图问题', async () => {
-    const dir = createPackageDir(
-      'alpha',
-      '1.0.0',
-      'id: alpha\nversion: 1.0.0\nsdk: 2\nkind: platform\norigins: []\ncomponents: []\n',
-    )
+  it('清单校验失败抛 INVALID_MANIFEST 并带上校验问题', async () => {
+    const dir = createPackageDir('alpha', '1.0.0', 'id: alpha\nversion: 1.0.0\nsdk: 2\nkind: platform\norigins: []\n')
 
     let error: unknown
     try {
@@ -235,7 +222,7 @@ describe('package loader', () => {
 
     const broken = join(root, 'broken@1.0.0')
     mkdirSync(broken, { recursive: true })
-    writePackage(broken, 'components: [\n')
+    writePackage(broken, 'origins: [\n')
 
     const hidden = join(root, '.hidden@1.0.0')
     mkdirSync(hidden, { recursive: true })

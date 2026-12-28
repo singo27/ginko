@@ -24,30 +24,36 @@ import {
   PKG_DOWNLOAD_POLICIES_SETTING_KEY,
 } from '../../src/main/plugins/downloads/controlled-policy'
 import { packagesPlugin, type PackagesPluginConfig } from '../../src/main/plugins/packages'
-import { packDirectoryToGpkg } from '../../src/main/plugins/packages/archive'
-import { bindCompanionCapabilities } from '../../src/main/plugins/packages/companion-capabilities'
 import {
+  CompanionHost,
   discoverCompanionManifests,
   resolveDefaultCompanionSearchRoots,
-} from '../../src/main/plugins/packages/companion-discovery'
-import { CompanionHost, type CompanionChildHandle } from '../../src/main/plugins/packages/companion-host'
-import { assertAllowedDownloadUrl, executeDownloadFile } from '../../src/main/plugins/packages/download-file'
-import { readAllEntityBindings, syncPackageEntityBindings } from '../../src/main/plugins/packages/entity-bindings'
+  type CompanionChildHandle,
+} from '../../src/main/plugins/packages/companion-host'
 import {
-  computePackageDirectoryHash,
-  loadPackageDirectory,
-  type LoadedPackage,
-} from '../../src/main/plugins/packages/loader'
-import { readPackageRegistry, recordCatalogSeq, recordPackageHash } from '../../src/main/plugins/packages/registry'
-import { PackageRuntime } from '../../src/main/plugins/packages/runtime'
-import {
+  assertAllowedDownloadUrl,
+  bindCompanionCapabilities,
+  executeDownloadFile,
   executeSignedFetch,
   MAIN_WORLD_SIGNED_FETCH_FN,
+  readAllEntityBindings,
   runMainWorldFetchTransient,
-} from '../../src/main/plugins/packages/signed-fetch'
-import type { StoreFetchFn } from '../../src/main/plugins/packages/store'
-import { rollbackInstalledPackage } from '../../src/main/plugins/packages/store-install'
-import { canonicalReleaseMetaPayload } from '../../src/main/plugins/packages/trust-roots'
+  syncPackageEntityBindings,
+} from '../../src/main/plugins/packages/primitives'
+import {
+  PackageRuntime,
+  readPackageRegistry,
+  recordCatalogSeq,
+  recordPackageHash,
+} from '../../src/main/plugins/packages/registry'
+import { PackageStoreService, type StoreFetchFn } from '../../src/main/plugins/packages/store'
+import {
+  canonicalReleaseMetaPayload,
+  computePackageDirectoryHash,
+  loadPackageDirectory,
+  packDirectoryToGpkg,
+  type LoadedPackage,
+} from '../../src/main/plugins/packages/verify-archive'
 import { permissionsPlugin } from '../../src/main/plugins/permissions'
 import { bindProxyProfileCommands } from '../../src/main/plugins/proxy-pool/commands'
 import { createProxyLoopbackManager } from '../../src/main/plugins/proxy-pool/loopback'
@@ -96,12 +102,6 @@ sdk: 1
 kind: platform
 origins:
   - ${origin}
-components:
-  - id: ${id}.platform
-    kind: platform
-    activation: required
-    provides:
-      - platform:${id}
 `
 }
 
@@ -176,38 +176,23 @@ describe('PL-A2: registry.json 并发读写串行与回滚 TOFU 哈希保留', (
 
     const ctx = new Context().extend({
       core: {
-        appVersion: '0.5.0',
+        appVersion: '0.6.0',
+        isPackaged: false,
         clock: { now: () => 1_700_000_000_000 },
         paths: { userDataDir },
       },
     } as unknown as Partial<Context>)
     const runtime = new PackageRuntime(() => ctx)
-
-    await rollbackInstalledPackage(
-      {
-        ctx,
-        runtime,
-        registryUrl: 'https://mock.test',
-        trustRoots: {},
-        fetchImpl: async () => {
-          throw new Error('offline')
-        },
-        refreshUpdateCount: async () => [
-          {
-            id: 'alpha',
-            version: 'alpha@1.0.0',
-            activeVersion: '1.0.0',
-            availableLocalVersions: ['1.1.0', '1.0.0'],
-            hasUpdate: false,
-            compatible: true,
-            source: 'local',
-          } as never,
-        ],
+    const storeService = new PackageStoreService(ctx, runtime, {
+      registryUrl: 'https://mock.test',
+      trustRoots: {},
+      fetchImpl: async () => {
+        throw new Error('offline')
       },
-      'alpha',
-      '1.0.0',
-      { isCurrentlyStarted: true },
-    )
+      autoCheck: false,
+    })
+
+    await storeService.rollback('alpha', '1.0.0', { isCurrentlyStarted: true })
 
     const after = await readPackageRegistry(pkgRoot)
     expect(after.activeVersions['alpha']).toBe('1.0.0')
@@ -262,10 +247,9 @@ describe('PL-A3: 已启动包执行 pkg_install 切换新版本时同步热切 r
         dirSha256,
         summary: {
           origins: ['https://fxg.portal-alpha.com'],
-          permissions: [],
           downloadHosts: [],
           writeActions: [],
-          hasAdapterJs: false,
+          hasCompanion: true,
         },
       })
     }
@@ -366,7 +350,7 @@ describe('PL-A3: 已启动包执行 pkg_install 切换新版本时同步热切 r
     await handlers.get('pkg_start')!({ packageId: 'alpha' }, {})
     await vi.waitFor(
       () => {
-        expect(readProj().packageGraphs?.[0]?.version).toBe('1.0.0')
+        expect(readProj().installedPackages?.[0]?.activeVersion).toBe('1.0.0')
         expect(spawnedPaths.at(-1)).toContain('alpha@1.0.0')
       },
       { timeout: 3_000 },
@@ -376,7 +360,7 @@ describe('PL-A3: 已启动包执行 pkg_install 切换新版本时同步热切 r
     await handlers.get('pkg_install')!({ packageId: 'alpha', version: '1.1.0' }, {})
     await vi.waitFor(
       () => {
-        expect(readProj().packageGraphs?.[0]?.version).toBe('1.1.0')
+        expect(readProj().installedPackages?.[0]?.activeVersion).toBe('1.1.0')
         expect(spawnedPaths.at(-1)).toContain('alpha@1.1.0')
       },
       { timeout: 3_000 },
@@ -396,16 +380,6 @@ version: 1.0.0
 sdk: 1
 kind: platform
 origins: [https://compass.portal-alpha.com]
-components:
-  - id: alpha.platform
-    kind: platform
-    activation: required
-    provides: [platform:alpha]
-  - id: alpha.endpoints
-    kind: endpoints
-    activation: required
-    requires: [platform:alpha]
-    provides: [endpoint:alpha.compass.ping]
 `,
     )
     mkdirSync(join(pkgDir, 'schemas'), { recursive: true })
@@ -564,7 +538,7 @@ describe('PL-A6 [P0] & PL-A7: Companion 鉴权隔离、停机清理与零孤儿�
     })
 
     const startPromise = hostAbort.ensureStarted('alpha-rpa')
-    await Promise.resolve()
+    await vi.waitFor(() => expect(typeof releasePairing).toBe('function'))
     const stopPromise = hostAbort.stopCompanion('alpha-rpa')
     releasePairing({ clientId: 'harness:orphan', token: 'secret' })
     await Promise.all([startPromise, stopPromise])
@@ -725,19 +699,16 @@ describe('PL-A9: signedFetch 并发 CDP 引用计数、跳过 HttpOnly、大小�
     const loaded: LoadedPackage = {
       dir: runsRoot,
       hash: '0'.repeat(64),
+      hasCompanion: false,
       manifest: {
         id: 'alpha',
         version: '1.0.0',
         sdk: 1,
         kind: 'platform',
         origins: ['https://compass.portal-alpha.com'],
-        components: [],
       },
       declarations: {
         endpoints: new Map([[jsonEndpoint.id, jsonEndpoint]]),
-        sources: new Map(),
-        scripts: new Map(),
-        tools: [],
         schemas: new Map(),
       },
     }
@@ -760,7 +731,7 @@ describe('PL-A9: signedFetch 并发 CDP 引用计数、跳过 HttpOnly、大小�
           runsRoot: () => runsRoot,
         },
         { tabId: 'tab_1', packageId: 'alpha', endpointId: 'compass.json_ep' },
-        { kind: 'client', clientId: 'harness:c1' },
+        { kind: 'client', clientId: 'harness:c1', packageId: 'alpha' },
       ),
     ).rejects.toMatchObject({ code: 'EVIDENCE_REJECTED' })
 
@@ -769,6 +740,7 @@ describe('PL-A9: signedFetch 并发 CDP 引用计数、跳过 HttpOnly、大小�
     const handlers = new Map<string, (input: unknown, inv: unknown) => Promise<unknown>>()
     const runtime = {
       getRunning: () => loaded,
+      isRunningExtensionOf: () => false,
       snapshot: () => [{ id: 'alpha' }],
     } as unknown as PackageRuntime
     const ctx = new Context().extend({
@@ -786,6 +758,7 @@ describe('PL-A9: signedFetch 并发 CDP 引用计数、跳过 HttpOnly、大小�
         findTab: () => ({
           runtime: {
             webContentsFor: () => ({
+              getURL: () => 'https://compass.portal-alpha.com/app',
               debugger: {
                 isAttached: () => true,
                 attach: () => undefined,
@@ -822,7 +795,10 @@ describe('PL-A9: signedFetch 并发 CDP 引用计数、跳过 HttpOnly、大小�
         }),
       },
     } as unknown as Partial<Context>)
-    bindCompanionCapabilities(ctx, runtime, { snapshot: () => [] } as unknown as CompanionHost)
+    bindCompanionCapabilities(ctx, runtime, {
+      snapshot: () => [],
+      resolveRunningPackageIdForClient: (cid: string) => (cid === 'harness:c1' ? 'alpha' : undefined),
+    } as unknown as CompanionHost)
     await handlers.get('platform_signedFetch')!(
       { tabId: 'tab_1', packageId: 'alpha', endpointId: 'compass.json_ep' },
       { clientId: 'harness:c1' },
@@ -860,6 +836,7 @@ describe('PL-A10: downloadFile IPv6/CGNAT SSRF 拦截与超限取消流 reader.c
     const loaded: LoadedPackage = {
       dir: runsRoot,
       hash: '0'.repeat(64),
+      hasCompanion: false,
       manifest: {
         id: 'alpha',
         version: '1.0.0',
@@ -867,7 +844,6 @@ describe('PL-A10: downloadFile IPv6/CGNAT SSRF 拦截与超限取消流 reader.c
         kind: 'platform',
         origins: ['https://compass.portal-alpha.com'],
         download: { allowedHosts: ['compass.portal-alpha.com'] },
-        components: [],
       },
     }
 
@@ -889,7 +865,7 @@ describe('PL-A10: downloadFile IPv6/CGNAT SSRF 拦截与超限取消流 reader.c
           maxBytes: 100,
         },
         { sessionId: 'ses_1', packageId: 'alpha', url: 'https://compass.portal-alpha.com/huge.xlsx' },
-        { kind: 'client', clientId: 'harness:c1' },
+        { kind: 'client', clientId: 'harness:c1', packageId: 'alpha' },
       ),
     ).rejects.toMatchObject({ code: 'EVIDENCE_REJECTED' })
     expect(cancelCalled).toBe(true)

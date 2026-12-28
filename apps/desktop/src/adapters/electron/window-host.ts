@@ -697,6 +697,10 @@ export class WindowHost {
     this.plugins.pruneStopped(startedIds)
   }
 
+  reloadPluginPackage(packageId: string): void {
+    this.plugins.reloadPackage(packageId)
+  }
+
   private unwirePageInput(): void {
     const dispose = this.pageInputDispose
     this.pageInputDispose = null

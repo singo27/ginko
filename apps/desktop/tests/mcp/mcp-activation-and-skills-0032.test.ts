@@ -161,7 +161,7 @@ describe('0032 P0: MCP activation, companion isolation & protocolized skills', (
     const listed = await listPairings(fakeCtx)
     expect(listed.pairings.map((p) => p.clientId)).toEqual([external.pairing.clientId])
 
-    // 2. 外部 Agent tools/list 收敛为 20 条高内聚工具：隐藏 5 个伴生工具与 24 个 mcpHidden 兼容别名
+    // 2. 外部 Agent tools/list 收敛为 20 条高内聚工具：隐藏 4 个伴生工具、human-only 能力与 24 个 mcpHidden 兼容别名
     const extToolsRes = await postRpc(port, external.token, { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} })
     const extTools = (extToolsRes.json['result'] as { tools: Array<{ name: string; description: string }> }).tools
     expect(extTools).toHaveLength(20)
@@ -181,7 +181,7 @@ describe('0032 P0: MCP activation, companion isolation & protocolized skills', (
     expect(extTools.some((t) => t.name === 'confirmation_execute')).toBe(true)
     expect(extTools.every((t) => !t.description.includes('no sessions authorized'))).toBe(true)
 
-    // 3. 伴生凭据可见 25 工具（20 外部 + 5 伴生专用）且可正常调用 rpa_companion_reportState；外部直调被 ControlGate 拒绝
+    // 3. 伴生凭据可见 24 工具（20 外部 + 4 伴生专用；rpa_companion_syncBindings 已收归 human-only）且可正常调用 rpa_companion_reportState
     const compToolsRes = await postRpc(port, companion.token, {
       jsonrpc: '2.0',
       id: 2,
@@ -189,8 +189,9 @@ describe('0032 P0: MCP activation, companion isolation & protocolized skills', (
       params: {},
     })
     const compTools = (compToolsRes.json['result'] as { tools: Array<{ name: string }> }).tools
-    expect(compTools).toHaveLength(25)
+    expect(compTools).toHaveLength(24)
     expect(compTools.some((t) => t.name === 'rpa_companion_reportState')).toBe(true)
+    expect(compTools.some((t) => t.name === 'rpa_companion_syncBindings')).toBe(false)
 
     const reportPayload = {
       companionId: 'hello.companion',
@@ -412,7 +413,7 @@ describe('0032 P0: MCP activation, companion isolation & protocolized skills', (
     ]) {
       expect(extGrantCaps.data.capabilities.some((c) => c.id === hidden)).toBe(false)
     }
-    expect(listExposedGrantCapabilities(fakeCtx, companion.pairing.clientId).capabilities).toHaveLength(49)
+    expect(listExposedGrantCapabilities(fakeCtx, companion.pairing.clientId).capabilities).toHaveLength(48)
 
     const extGrantReqRes = await postRpc(port, external.token, {
       jsonrpc: '2.0',

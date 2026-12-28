@@ -7,15 +7,14 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { Context } from '../../src/main/bedrock/api'
 import { afterEach, describe, expect, it } from 'vitest'
-import { readPackageRegistry } from '../../src/main/plugins/packages/registry'
-import { PackageRuntime } from '../../src/main/plugins/packages/runtime'
+import { PackageRuntime, readPackageRegistry } from '../../src/main/plugins/packages/registry'
 import { PackageStoreService } from '../../src/main/plugins/packages/store'
 import {
   DEV_TRUST_ROOTS_FILE_ENV,
   OFFICIAL_PACKAGE_TRUST_ROOTS,
   PackageSignatureError,
   resolvePackageTrustRoots,
-} from '../../src/main/plugins/packages/trust-roots'
+} from '../../src/main/plugins/packages/verify-archive'
 // @ts-expect-error .mjs 脚本模块无独立 .d.mts 声明
 import { isSafeDevResetDir, resolveDevCacheDir, resolveDevUserDataDir } from '../../scripts/dev-paths.mjs'
 // @ts-expect-error .mjs 脚本模块无独立 .d.mts 声明
@@ -127,11 +126,6 @@ display:
       url: https://portal-alpha.com/home
 origins:
   - https://portal-alpha.com
-components:
-  - id: alpha.platform
-    kind: platform
-    activation: required
-    provides: [platform:alpha]
 `,
       'utf8',
     )
@@ -155,11 +149,6 @@ display:
       url: https://mentor.example.com/home
 origins:
   - https://mentor.example.com
-components:
-  - id: mentor.platform
-    kind: platform
-    activation: required
-    provides: [platform:mentor]
 `,
       'utf8',
     )

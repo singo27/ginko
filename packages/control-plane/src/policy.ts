@@ -91,7 +91,7 @@ export type Grant = {
   constraints: GrantConstraints
   presence: 'none' | 'watch'
   expiresAt: number | null
-  source: 'wizard' | 'template' | 'card' | 'manual' | 'plan' | 'peer'
+  source: 'wizard' | 'template' | 'card' | 'manual' | 'plan'
   plan?: { planId: string; scriptIds: string[]; maxLookbackDays: number }
   createdAt: number
   revokedAt?: number
@@ -672,10 +672,7 @@ export function evaluatePolicy(
   }
 
   const globalWriteBlocked = target?.globalTarget === true && request.tier !== 'read'
-  const isPlatformWrite = request.tier === 'platform.write'
-  const isDataWrite = request.tier === 'data.write'
-  const allowCompanionPeerDataWrite = isDataWrite && request.clientRole === 'companion'
-  const writeTierBlocked = isPlatformWrite || (isDataWrite && !allowCompanionPeerDataWrite)
+  const writeTierBlocked = request.tier === 'platform.write' || request.tier === 'data.write'
 
   let blockedByConstraint: PolicyDecision | null = null
 
@@ -701,12 +698,6 @@ export function evaluatePolicy(
       if (grant.clientId !== reqClientId) continue
       if (grant.revokedAt !== undefined) continue
       if (grant.expiresAt !== null && grant.expiresAt <= now) continue
-      if (grant.source === 'peer') {
-        if (request.clientRole !== 'companion') continue
-        if (request.tier === 'platform.write' || request.tier === 'system') continue
-        if (STATIC_CAPABILITY_IDS.has(reqCap)) continue
-      }
-      if (isDataWrite && (!allowCompanionPeerDataWrite || grant.source !== 'peer')) continue
 
       const compiled = getCompiledGrant(grant)
 
@@ -862,28 +853,6 @@ export function validateGrantShape(grant: Grant): void {
   }
   if (grant.source === 'plan' && grant.plan === undefined) {
     throw new GinkoError('INVALID_INPUT', 'source=plan 时必须提供 plan 字段')
-  }
-  if (grant.source === 'peer') {
-    if (grant.scope.origins === 'all') {
-      throw new GinkoError('INVALID_INPUT', 'source=peer 禁止 scope.origins 为 all')
-    }
-    if (grant.scope.global === true) {
-      throw new GinkoError('INVALID_INPUT', 'source=peer 禁止 scope.global=true')
-    }
-    for (const cap of grant.capabilities) {
-      if (
-        typeof cap !== 'string' ||
-        cap.trim() === '' ||
-        cap.includes('*') ||
-        cap.includes(':') ||
-        STATIC_CAPABILITY_IDS.has(cap)
-      ) {
-        throw new GinkoError(
-          'INVALID_INPUT',
-          `source=peer 仅允许显式动态工具名（禁止内置静态能力、通配符或保留前缀）：${String(cap)}`,
-        )
-      }
-    }
   }
   if (grant.presence !== 'none' && grant.presence !== 'watch') {
     throw new GinkoError('INVALID_INPUT', 'presence 只能是 none / watch')

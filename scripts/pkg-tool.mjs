@@ -187,17 +187,16 @@ function buildDisplayEntry(display) {
   }
 }
 
-function buildRiskSummary(manifest, pkgDir) {
+function buildRiskSummary(manifest, pkgDir, options = {}) {
+  const hasCompanion = options.hasCompanion === true || existsSync(join(pkgDir, 'companion', 'companion.json'))
+  const hasNativeRuntimes = Array.isArray(manifest.nativeRuntimes) && manifest.nativeRuntimes.length > 0
   return {
     origins: manifest.origins ?? [],
-    permissions: manifest.permissions ?? [],
     downloadHosts: manifest.download?.allowedHosts ?? [],
     writeActions: [],
-    hasAdapterJs: existsSync(join(pkgDir, 'adapter.js')),
-    ...(manifest.peerAccess?.targetPackageId ? { peerAccessTarget: manifest.peerAccess.targetPackageId } : {}),
-    ...(manifest.peerAccess?.tools?.length ? { peerTools: manifest.peerAccess.tools } : {}),
-    ...(manifest.peerAccess?.bindingScopes?.length ? { peerBindingScopes: manifest.peerAccess.bindingScopes } : {}),
-    ...(manifest.peerExports?.tools?.length ? { peerExports: manifest.peerExports.tools } : {}),
+    hasCompanion,
+    ...(manifest.extendsPackage ? { extendsPackage: manifest.extendsPackage } : {}),
+    ...(hasNativeRuntimes ? { hasNativeRuntimes: true } : {}),
   }
 }
 
@@ -241,16 +240,9 @@ function collectPluginDistEntries(pkgDir, manifest, pluginsRoot) {
 
   const pluginPkg = readJsonIfExists(join(pluginDir, 'package.json'))
   const pluginPkgVersion = typeof pluginPkg?.version === 'string' ? pluginPkg.version.trim() : null
-  const declaresUiComponent =
-    Array.isArray(manifest.components) && manifest.components.some((c) => c && typeof c === 'object' && c.kind === 'ui')
 
   const uiDistDir = join(pluginDir, 'dist', 'ui')
-  if (
-    !existsSync(join(pkgDir, 'ui')) &&
-    declaresUiComponent &&
-    pluginPkgVersion === manifest.version &&
-    existsSync(uiDistDir)
-  ) {
+  if (!existsSync(join(pkgDir, 'ui')) && pluginPkgVersion === manifest.version && existsSync(uiDistDir)) {
     const uiEntries = collectFilesSorted(uiDistDir, 'ui', { skipDot: true, skipMaps: true })
     if (uiEntries.length > 0) {
       entries.push(...uiEntries)
@@ -583,7 +575,7 @@ function runBuildRegistry(flags, multiFlags = {}) {
       sizeBytes: archive.length,
       archiveSha256,
       dirSha256,
-      summary: buildRiskSummary(manifest, pkgDir),
+      summary: buildRiskSummary(manifest, pkgDir, { hasCompanion: merged.hasCompanion }),
     }
 
     const list = grouped.get(manifest.id) ?? []
@@ -626,7 +618,12 @@ function runBuildRegistry(flags, multiFlags = {}) {
       if (list.some((item) => item.manifest.version === manifest.version)) {
         throw new Error(`橱窗插件存在重复版本：${manifest.id}@${manifest.version}`)
       }
-      list.push({ manifest, summary: buildRiskSummary(manifest, pkgDir) })
+      const showcaseHasCompanion =
+        existsSync(join(pkgDir, 'companion', 'companion.json')) ||
+        (includePluginAssets &&
+          Boolean(pluginsRoot) &&
+          existsSync(join(pluginsRoot, manifest.id, 'dist', 'companion', 'companion.json')))
+      list.push({ manifest, summary: buildRiskSummary(manifest, pkgDir, { hasCompanion: showcaseHasCompanion }) })
       showcaseGrouped.set(manifest.id, list)
     }
   }

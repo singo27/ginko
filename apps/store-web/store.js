@@ -4,8 +4,37 @@
  * 安装按钮仅触发 `ginko://pkg/install?id=<id>&version=<ver>`，由本地 Ginko 主进程
  * 独立从内置官方源拉取、校验 Ed25519 签名并弹出原生权限确认弹窗（decisions/0064）。
  */
+/**
+ * 锁定 `?registry=` 参数必须与当前页面严格同源（阻断外部钓鱼目录伪造展示）；
+ * 非法 URL、跨源或非 http(s) 协议一律回退至默认 `./v1`。
+ */
+function resolveSafeRegistryBase(rawParam, pageHref = window.location.href) {
+  const fallback = './v1'
+  const candidate = typeof rawParam === 'string' && rawParam.trim() !== '' ? rawParam.trim() : fallback
+  let pageUrl
+  try {
+    pageUrl = new URL(pageHref)
+  } catch {
+    return fallback
+  }
+  let resolved
+  try {
+    resolved = new URL(candidate, pageUrl)
+  } catch {
+    return fallback
+  }
+  if (resolved.protocol !== 'http:' && resolved.protocol !== 'https:') {
+    return fallback
+  }
+  if (resolved.origin !== pageUrl.origin) {
+    return fallback
+  }
+  return resolved.href.replace(/\/+$/, '')
+}
+
 const params = new URLSearchParams(window.location.search)
-const registryBase = (params.get('registry') || window.GINKO_REGISTRY_BASE || './v1').replace(/\/+$/, '')
+const registryBase = resolveSafeRegistryBase(params.get('registry') || window.GINKO_REGISTRY_BASE || './v1')
+window.__ginkoStoreHelpers = { resolveSafeRegistryBase }
 
 const gridEl = document.getElementById('package-grid')
 const metaEl = document.getElementById('catalog-meta')
@@ -171,6 +200,13 @@ function renderGrid() {
         : privatePkg
           ? '<span class="access-badge access-private" data-access="private">私有</span>'
           : ''
+      const versions = Array.isArray(pkg.versions) ? pkg.versions : []
+      const latestVer = versions.find((v) => v.version === pkg.latest) || versions[0]
+      const summary = latestVer?.summary || pkg.summary
+      const hasCompanion = summary?.hasCompanion === true
+      const companionBadge = hasCompanion
+        ? '<span class="access-badge access-companion" data-companion-badge="true">含本地伴生进程</span>'
+        : ''
       const authorHtml = renderAuthorSummaryHtml(pkg.author)
 
       let showcaseGuideHtml = ''
@@ -208,6 +244,7 @@ function renderGrid() {
                 <span>${escapeHtml(pkg.display.name)}</span>
                 ${versionTag}
                 ${accessBadge}
+                ${companionBadge}
               </div>
               <div class="mono muted small">${escapeHtml(pkg.id)}</div>
               ${authorHtml}
@@ -333,11 +370,39 @@ function openDetail(pkg, triggerEl) {
   }
 
   const originsHtml = (summary?.origins || []).map((o) => `<span class="chip mono">${escapeHtml(o)}</span>`).join('')
-  const permsHtml = (summary?.permissions || []).map((p) => `<span class="chip mono">${escapeHtml(p)}</span>`).join('')
+  const downloadHostsHtml = (summary?.downloadHosts || [])
+    .map((h) => `<span class="chip mono">${escapeHtml(h)}</span>`)
+    .join('')
   const portalsHtml = (pkg.display.portals || [])
     .map((p) => `<li><strong>${escapeHtml(p.name)}</strong> — <span class="muted">${escapeHtml(p.desc)}</span></li>`)
     .join('')
   const authorSectionHtml = renderAuthorModalSection(pkg.author)
+  const companionNoticeHtml =
+    summary?.hasCompanion === true
+      ? `
+      <div class="showcase-notice" data-companion-warning="true">
+        <strong>安全提示：包含本地原生伴生进程</strong>
+        <div>该官方签名插件包含本地后台可执行代码，将在当前操作系统用户账号权限下运行并可读写本地文件；浏览器站点访问仍受 Ginko 授权与只读三原语约束。</div>
+      </div>
+    `
+      : ''
+  const extendsSectionHtml = summary?.extendsPackage
+    ? `
+      <div>
+        <div class="section-label">扩展目标主包</div>
+        <div class="chips"><span class="chip mono">extends: ${escapeHtml(summary.extendsPackage)}</span></div>
+      </div>
+    `
+    : ''
+  const nativeRuntimeSectionHtml =
+    summary?.hasNativeRuntimes === true
+      ? `
+      <div>
+        <div class="section-label">原生运行时依赖</div>
+        <div class="muted">安装时将由宿主代理按当前平台按需下载已签名二进制组件并逐文件校验 SHA-256。</div>
+      </div>
+    `
+      : ''
   const showcaseNoticeHtml = showcase
     ? `
       <div class="showcase-notice">
@@ -358,8 +423,11 @@ function openDetail(pkg, triggerEl) {
 
   modalBodyEl.innerHTML = `
     ${showcaseNoticeHtml}
+    ${companionNoticeHtml}
     <div>${escapeHtml(pkg.display.description)}</div>
     ${authorSectionHtml}
+    ${extendsSectionHtml}
+    ${nativeRuntimeSectionHtml}
     <div>
       <div class="section-label">内置工作台入口</div>
       <ul style="margin:0;padding-left:18px">${portalsHtml || '<li class="muted">无</li>'}</ul>
@@ -368,10 +436,11 @@ function openDetail(pkg, triggerEl) {
       <div class="section-label">声明访问的平台站点（origins）</div>
       <div class="chips">${originsHtml || '<span class="muted">无</span>'}</div>
     </div>
-    <div>
-      <div class="section-label">页外驱动器权限</div>
-      <div class="chips">${permsHtml || '<span class="muted">无额外驱动器权限</span>'}</div>
-    </div>
+    ${
+      downloadHostsHtml
+        ? `<div><div class="section-label">下载白名单域名（downloadHosts）</div><div class="chips">${downloadHostsHtml}</div></div>`
+        : ''
+    }
     ${releaseSectionHtml}
   `
   modalEl.classList.remove('hidden')

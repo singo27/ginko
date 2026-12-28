@@ -15,20 +15,20 @@ import {
 const SPECS: readonly CapabilitySpec[] = M1_CAPABILITY_SPECS
 
 describe('companion-rpa capabilities & minimal collect grant（0026 Phase 1）', () => {
-  it('能力目录为 162 条、目录非 human/view 49 条（含 5 条 companionOnly + 20 条默认外部 MCP + 24 条 mcpHidden），包含 7 条伴生与声明式只读能力且零内置 data.*', () => {
-    expect(SPECS).toHaveLength(162)
+  it('能力目录为 160 条、目录非 human/view 48 条（含 4 条 companionOnly + 20 条默认外部 MCP + 24 条 mcpHidden），包含 7 条伴生与声明式只读能力且零内置 data.*', () => {
+    expect(SPECS).toHaveLength(160)
     const exposed = SPECS.filter((spec) => spec.humanOnly !== true && spec.viewAction !== true)
-    expect(exposed).toHaveLength(49)
-    expect(exposed.filter((spec) => spec.companionOnly === true)).toHaveLength(5)
+    expect(exposed).toHaveLength(48)
+    expect(exposed.filter((spec) => spec.companionOnly === true)).toHaveLength(4)
     expect(exposed.filter((spec) => spec.companionOnly !== true && spec.mcpHidden !== true)).toHaveLength(20)
-    expect(Object.keys(TOOL_INPUT_SCHEMAS)).toHaveLength(49)
+    expect(Object.keys(TOOL_INPUT_SCHEMAS)).toHaveLength(48)
 
     const byId = new Map<string, CapabilitySpec>(SPECS.map((spec) => [spec.id, spec]))
     expect(byId.get('platform_identityProbe')?.tier).toBe('read')
     expect(byId.get('platform_signedFetch')?.tier).toBe('act')
     expect(byId.get('platform_downloadFile')?.tier).toBe('act')
     expect(byId.get('rpa_companion_reportState')?.tier).toBe('act')
-    expect(byId.get('rpa_companion_syncBindings')?.tier).toBe('act')
+    expect(byId.get('rpa_companion_syncBindings')?.humanOnly).toBe(true)
     expect(byId.get('rpa_companion_control')?.humanOnly).toBe(true)
     expect(byId.get('rpa_companion_status')?.humanOnly).toBe(true)
 
@@ -126,13 +126,13 @@ describe('companion-rpa capabilities & minimal collect grant（0026 Phase 1）',
           clientId: 'harness:comp1',
           clientKind: 'harness',
           capability: 'rpa_companion_syncBindings',
-          tier: 'act',
+          tier: 'human-only',
           requiresTarget: false,
           now: clock.now(),
         },
         active,
       ).decision,
-    ).toBe('allow')
+    ).toBe('deny')
 
     expect(
       evaluatePolicy(
@@ -165,12 +165,12 @@ describe('companion-rpa capabilities & minimal collect grant（0026 Phase 1）',
     ).toBe('confirmation')
   })
 
-  it('GrantService.createCompanionHeartbeatGrant 放行 reportState 与 syncBindings 且零会话/站点/实体权限', () => {
+  it('GrantService.createCompanionHeartbeatGrant 仅放行 reportState 且拒绝 syncBindings 与会话/站点/实体权限', () => {
     const store = new MemoryBrowserStore()
     const clock = new ManualClock(1_700_000_000_000)
     const grants = new GrantService({ store, clock })
 
-    expect(COMPANION_HEARTBEAT_CAPABILITIES).toEqual(['rpa_companion_reportState', 'rpa_companion_syncBindings'])
+    expect(COMPANION_HEARTBEAT_CAPABILITIES).toEqual(['rpa_companion_reportState'])
     grants.createCompanionHeartbeatGrant('harness:comp_hb')
     const active = grants.listForClient('harness:comp_hb')
 
@@ -194,13 +194,13 @@ describe('companion-rpa capabilities & minimal collect grant（0026 Phase 1）',
           clientId: 'harness:comp_hb',
           clientKind: 'harness',
           capability: 'rpa_companion_syncBindings',
-          tier: 'act',
+          tier: 'human-only',
           requiresTarget: false,
           now: clock.now(),
         },
         active,
       ).decision,
-    ).toBe('allow')
+    ).toBe('deny')
 
     expect(
       evaluatePolicy(

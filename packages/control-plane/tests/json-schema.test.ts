@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { GinkoError } from '@ginko/browser-core'
 import type { JsonSchema } from '@ginko/desktop-contracts'
 import { validateAgainstJsonSchema } from '../src/json-schema'
-import { ALL_CAPABILITY_SCHEMAS, TOOL_INPUT_SCHEMAS } from '../src/tool-schemas'
+import { ALL_CAPABILITY_SCHEMAS } from '../src/tool-schemas'
 
 const schema: JsonSchema = {
   type: 'object',
@@ -220,8 +220,8 @@ describe('validateAgainstJsonSchema', () => {
       }),
     ).toThrow(/字段 adAccounts\[0\]\.tags\[0\] 类型应为 string/)
 
-    // 内置 rpa_companion_syncBindings 同步校验对象数组
-    const syncSchema = TOOL_INPUT_SCHEMAS['rpa_companion_syncBindings']
+    // 内置 rpa_companion_syncBindings（human-only）同步校验对象数组
+    const syncSchema = ALL_CAPABILITY_SCHEMAS['rpa_companion_syncBindings']
     expect(syncSchema).toBeDefined()
     expect(() =>
       validateAgainstJsonSchema(syncSchema!, {

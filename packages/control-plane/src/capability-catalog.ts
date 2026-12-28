@@ -944,7 +944,7 @@ export const M1_CAPABILITY_SPECS = [
     humanOnly: true,
     targetKind: 'none',
     auditFields: ['name', 'url', 'trustMode'],
-    description: '新增插件商店签名订阅源（支持官方私有源或自定义 Ed25519 公钥源，Token 经 safeStorage 加密，0033）',
+    description: '新增官方插件商店签名订阅源（公开/私有分桶，Token 经 safeStorage 加密）',
   },
   {
     id: 'pkg_feed_update',
@@ -952,7 +952,7 @@ export const M1_CAPABILITY_SPECS = [
     humanOnly: true,
     targetKind: 'none',
     auditFields: ['feedId'],
-    description: '更新指定插件商店订阅源的 URL、启停、信任根或加密 Token（0033）',
+    description: '更新指定官方插件商店订阅源的 URL、启停或加密 Token',
   },
   {
     id: 'pkg_feed_remove',
@@ -960,32 +960,14 @@ export const M1_CAPABILITY_SPECS = [
     humanOnly: true,
     targetKind: 'none',
     auditFields: ['feedId'],
-    description: '移除自定义或额外插件商店订阅源并清理其加密 Token（不可删除内置 official-public，0033）',
+    description: '移除额外官方插件商店订阅源并清理其加密 Token（不可删除内置 official-public）',
   },
   {
     id: 'pkg_feed_reset_official',
     tier: 'human-only',
     humanOnly: true,
     targetKind: 'none',
-    description: '将内置 official-public 官方公开源 URL 重置为默认值（0033）',
-  },
-  {
-    id: 'pkg_draft',
-    tier: 'system',
-    humanOnly: true,
-    targetKind: 'none',
-    auditFields: ['packageId', 'version'],
-    description:
-      '在 <userData>/drafts/<packageId>/ 起草或更新本地插件草稿（package.yaml、endpoints.yaml 与 0032 技能模板，fail-closed 校验）',
-  },
-  {
-    id: 'pkg_trial',
-    tier: 'read',
-    humanOnly: true,
-    targetKind: 'none',
-    auditFields: ['packageId'],
-    description:
-      '对 <userData>/drafts/<packageId>/ 执行只读静态闭合、技能 Frontmatter、样本 Schema 试跑与机械权限 Diff 报告（零安装，守 I24）',
+    description: '将内置 official-public 官方公开源 URL 重置为默认值',
   },
   {
     id: 'settings_get',
@@ -1185,12 +1167,12 @@ export const M1_CAPABILITY_SPECS = [
   },
   {
     id: 'rpa_companion_syncBindings',
-    tier: 'act',
-    companionOnly: true,
+    tier: 'human-only',
+    humanOnly: true,
     targetKind: 'none',
-    auditFields: ['companionId', 'packageId'],
+    auditFields: ['packageId'],
     description:
-      '伴生进程向底座同步业务实体关联的浏览器会话列表（锁死 I21 page_evaluate 并刷新实体目标解析与伴生采集授权）',
+      '人工/插件工作台同步业务实体关联的浏览器会话列表（锁死 I21 page_evaluate 并刷新实体目标解析与伴生采集授权；禁止伴生自签）',
   },
   {
     id: 'rpa_companion_control',

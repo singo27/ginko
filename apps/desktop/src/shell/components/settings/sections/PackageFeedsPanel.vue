@@ -1,14 +1,14 @@
-<!-- 多签名订阅源管理卡片（`specs/0033` §2.1）：官方公开/私有源 + 自定义公钥源 CRUD，Token 仅单向提交永不回显。 -->
+<!-- 官方多源订阅管理卡片（公开源 + 官方私有分桶，仅官方信任根，Bearer Token 单向入钥匙串永不回显）。 -->
 <template>
   <section class="shell-settings-card" data-testid="package-feeds-panel">
     <div class="shell-settings-card-header flex-wrap gap-3">
       <div class="min-w-0">
         <div class="flex items-center gap-2">
-          <h3 class="text-sm font-semibold text-text-primary">多签名订阅源</h3>
+          <h3 class="text-sm font-semibold text-text-primary">官方多源订阅</h3>
           <span class="rounded bg-well px-1.5 py-0.5 font-mono text-2xs text-text-muted">{{ feeds.length }}</span>
         </div>
         <p class="mt-0.5 text-2xs text-text-muted">
-          所有源强制 Ed25519 验签与单调 seq 防回滚；自定义源与官方目录严格隔离，无法覆写官方包。
+          所有订阅源统一使用内置官方 Ed25519 信任根验签与单调 seq 防回滚；可添加官方私有分桶并配置访问令牌解锁私有橱窗。
         </p>
       </div>
 
@@ -18,9 +18,9 @@
           data-testid="feed-add-open"
           class="shell-btn !h-[28px] !border-accent !text-accent"
           :disabled="feedPending"
-          @click="openCreateForm('official')"
+          @click="openCreateForm()"
         >
-          添加订阅源
+          添加官方私有源
         </button>
       </div>
     </div>
@@ -39,7 +39,7 @@
         <div class="text-xs font-semibold text-text-primary">
           {{
             editorMode === 'create'
-              ? '添加订阅源'
+              ? '添加官方私有源'
               : editingBuiltin
                 ? '编辑官方公开源地址'
                 : `编辑订阅源「${formName || editingFeedId}」`
@@ -57,7 +57,7 @@
             type="text"
             data-testid="feed-form-name"
             class="shell-field !mb-0 !h-[32px] !text-xs"
-            placeholder="例如：团队私有源"
+            placeholder="例如：官方私有订阅源"
             :disabled="editingBuiltin"
           />
         </div>
@@ -70,92 +70,12 @@
             type="url"
             data-testid="feed-form-url"
             class="shell-field !mb-0 !h-[32px] font-mono !text-xs"
-            placeholder="https://example.com/store/v1"
+            placeholder="https://example.com/store/private/v1"
           />
         </div>
       </div>
 
       <template v-if="!editingBuiltin">
-        <div class="mt-3">
-          <div class="shell-field-label">签名信任模式</div>
-          <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <button
-              type="button"
-              data-testid="feed-form-trust-official"
-              :class="
-                cn(
-                  'rounded-lg border px-2.5 py-2 text-left transition-colors',
-                  formTrustMode === 'official'
-                    ? 'border-accent bg-card text-text-primary'
-                    : 'border-border-subtle bg-card/60 text-text-secondary hover:bg-card',
-                )
-              "
-              @click="formTrustMode = 'official'"
-            >
-              <div class="flex items-center gap-1.5 text-xs font-medium text-text-primary">
-                <span>官方信任根</span>
-                <span class="rounded bg-success/15 px-1.5 py-0.5 text-2xs text-success">官方验签</span>
-              </div>
-              <div class="mt-0.5 text-2xs text-text-muted">
-                使用内置官方公钥验签（适合官方私有订阅源，可解锁同作者私有橱窗）
-              </div>
-            </button>
-
-            <button
-              type="button"
-              data-testid="feed-form-trust-custom"
-              :class="
-                cn(
-                  'rounded-lg border px-2.5 py-2 text-left transition-colors',
-                  formTrustMode === 'custom-key'
-                    ? 'border-warning bg-card text-text-primary'
-                    : 'border-border-subtle bg-card/60 text-text-secondary hover:bg-card',
-                )
-              "
-              @click="formTrustMode = 'custom-key'"
-            >
-              <div class="flex items-center gap-1.5 text-xs font-medium text-text-primary">
-                <span>自定义公钥</span>
-                <span class="rounded bg-warning/15 px-1.5 py-0.5 text-2xs text-warning-ink">自定义源</span>
-              </div>
-              <div class="mt-0.5 text-2xs text-text-muted">
-                需指定该源专属 Ed25519 公钥；禁止复用官方 keyId 或覆写官方包
-              </div>
-            </button>
-          </div>
-        </div>
-
-        <div
-          v-if="formTrustMode === 'custom-key'"
-          data-testid="feed-form-custom-key-fields"
-          class="mt-3 space-y-2 rounded-lg border border-warning/40 bg-warning/10 p-3"
-        >
-          <p class="text-2xs text-warning-ink">
-            自定义源插件将标注「自定义源」警示，仍强制校验 Ed25519 签名、双哈希与单调 seq，且禁止劫持官方包。
-          </p>
-          <div>
-            <label class="shell-field-label" for="pkg-feed-key-id">公钥 ID（keyId）</label>
-            <input
-              id="pkg-feed-key-id"
-              v-model="formKeyId"
-              type="text"
-              data-testid="feed-form-key-id"
-              class="shell-field !mb-0 !h-[32px] font-mono !text-xs"
-              placeholder="例如：community-key-2026"
-            />
-          </div>
-          <div>
-            <label class="shell-field-label" for="pkg-feed-public-key">Ed25519 公钥（PEM）</label>
-            <textarea
-              id="pkg-feed-public-key"
-              v-model="formPublicKeyPem"
-              data-testid="feed-form-public-key"
-              class="shell-field shell-textarea-autogrow !mb-0 py-1.5 font-mono !text-2xs"
-              placeholder="-----BEGIN PUBLIC KEY-----&#10;...&#10;-----END PUBLIC KEY-----"
-            />
-          </div>
-        </div>
-
         <div class="mt-3">
           <div class="flex items-center justify-between gap-2">
             <label class="shell-field-label !mb-0" for="pkg-feed-token">访问令牌（可选 Bearer Token）</label>
@@ -251,14 +171,6 @@
               内置
             </span>
             <span
-              v-if="isCustomKeyTrust(feed.trustMode)"
-              data-testid="feed-trust-custom"
-              class="rounded-full bg-warning/15 px-2 py-0.5 text-2xs font-medium text-warning-ink"
-            >
-              自定义源
-            </span>
-            <span
-              v-else
               data-testid="feed-trust-official"
               class="rounded-full bg-success/15 px-2 py-0.5 text-2xs font-medium text-success"
             >
@@ -277,9 +189,6 @@
           <p class="mt-0.5 break-all font-mono text-2xs text-text-secondary">{{ feed.url }}</p>
 
           <div class="mt-1 flex flex-wrap items-center gap-2 text-2xs text-text-muted">
-            <span v-if="isCustomKeyTrust(feed.trustMode) && feed.customTrustRoot?.keyId" class="font-mono">
-              公钥：{{ feed.customTrustRoot.keyId }}
-            </span>
             <template v-if="findFeedStatus(feed.id)">
               <span v-if="findFeedStatus(feed.id)?.status === 'ready'" class="text-success">
                 已同步<template v-if="findFeedStatus(feed.id)?.catalogSeq !== undefined">
@@ -351,9 +260,8 @@
 
 <script setup lang="ts">
 import { onBeforeUnmount, ref } from 'vue'
-import type { PackageFeedConfig, PackageFeedTrustMode } from '@ginko/desktop-contracts'
-import { cn } from '../../../cn'
-import { isBuiltinOfficialFeed, isCustomKeyTrust } from '../../../composables/packageDisplay'
+import type { PackageFeedConfig } from '@ginko/desktop-contracts'
+import { isBuiltinOfficialFeed } from '../../../composables/packageDisplay'
 import { usePackages } from '../../../composables/usePackages'
 
 const {
@@ -378,9 +286,6 @@ const editingHasAuthToken = ref(false)
 
 const formName = ref('')
 const formUrl = ref('')
-const formTrustMode = ref<PackageFeedTrustMode>('official')
-const formKeyId = ref('')
-const formPublicKeyPem = ref('')
 const formAuthToken = ref('')
 const formClearToken = ref(false)
 const formValidationError = ref('')
@@ -390,7 +295,7 @@ function clearSensitiveInputs(): void {
   formClearToken.value = false
 }
 
-function openCreateForm(defaultTrustMode: PackageFeedTrustMode = 'official'): void {
+function openCreateForm(): void {
   clearSensitiveInputs()
   editorMode.value = 'create'
   editingFeedId.value = null
@@ -398,9 +303,6 @@ function openCreateForm(defaultTrustMode: PackageFeedTrustMode = 'official'): vo
   editingHasAuthToken.value = false
   formName.value = ''
   formUrl.value = ''
-  formTrustMode.value = defaultTrustMode
-  formKeyId.value = ''
-  formPublicKeyPem.value = ''
   formValidationError.value = ''
 }
 
@@ -412,9 +314,6 @@ function openEditForm(feed: PackageFeedConfig): void {
   editingHasAuthToken.value = feed.hasAuthToken === true
   formName.value = feed.name
   formUrl.value = feed.url
-  formTrustMode.value = feed.trustMode
-  formKeyId.value = feed.customTrustRoot?.keyId ?? ''
-  formPublicKeyPem.value = feed.customTrustRoot?.publicKeyPem ?? ''
   formValidationError.value = ''
 }
 
@@ -449,12 +348,6 @@ async function submitForm(): Promise<void> {
     formValidationError.value = '请填写订阅源根地址（URL）。'
     return
   }
-  if (!editingBuiltin.value && formTrustMode.value === 'custom-key') {
-    if (formKeyId.value.trim() === '' || formPublicKeyPem.value.trim() === '') {
-      formValidationError.value = '自定义源必须同时填写公钥 ID（keyId）与 Ed25519 公钥 PEM。'
-      return
-    }
-  }
 
   const submittedToken = formAuthToken.value.trim()
 
@@ -462,15 +355,7 @@ async function submitForm(): Promise<void> {
     const created = await addFeed({
       name,
       url,
-      trustMode: formTrustMode.value,
-      ...(formTrustMode.value === 'custom-key'
-        ? {
-            customTrustRoot: {
-              keyId: formKeyId.value.trim(),
-              publicKeyPem: formPublicKeyPem.value.trim(),
-            },
-          }
-        : {}),
+      trustMode: 'official',
       ...(submittedToken !== '' ? { authToken: submittedToken } : {}),
     })
     clearSensitiveInputs()
@@ -486,14 +371,7 @@ async function submitForm(): Promise<void> {
       : {
           name,
           url,
-          trustMode: formTrustMode.value,
-          customTrustRoot:
-            formTrustMode.value === 'custom-key'
-              ? {
-                  keyId: formKeyId.value.trim(),
-                  publicKeyPem: formPublicKeyPem.value.trim(),
-                }
-              : null,
+          trustMode: 'official' as const,
           ...(formClearToken.value ? { authToken: null } : submittedToken !== '' ? { authToken: submittedToken } : {}),
         }
     const updated = await updateFeed(editingFeedId.value, patch)
