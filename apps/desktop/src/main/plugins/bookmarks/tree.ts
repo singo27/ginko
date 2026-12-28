@@ -13,7 +13,7 @@ import {
   tryNormalizeOrigin,
   type BookmarkNode,
 } from '@ginko/browser-core'
-import type { CommandInput } from '@ginko/contracts'
+import type { CommandInput } from '@ginko/desktop-contracts'
 import type { BookmarkNotify } from './helpers'
 import { faviconsForUrls, resolveBookmarkTarget, toView } from './helpers'
 import { activeBookmarkableTabOf } from './context-menu'

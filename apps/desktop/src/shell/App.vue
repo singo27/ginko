@@ -61,7 +61,7 @@
 
 <script setup lang="ts">
 import { computed, onErrorCaptured, ref, watch } from 'vue'
-import { normalizeShellTransparency } from '@ginko/contracts'
+import { normalizeShellTransparency } from '@ginko/desktop-contracts'
 import { getBridge } from './bridge'
 import { useInbox } from './composables/useInbox'
 import { useNavigation } from './composables/useNavigation'

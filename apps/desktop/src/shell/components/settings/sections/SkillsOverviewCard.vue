@@ -181,7 +181,7 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import type { RouterSkillAgentId, RouterSkillTargetStatus, SkillSummary } from '@ginko/contracts'
+import type { RouterSkillAgentId, RouterSkillTargetStatus, SkillSummary } from '@ginko/desktop-contracts'
 import { cn } from '../../../cn'
 import { useShellStore } from '../../../store'
 

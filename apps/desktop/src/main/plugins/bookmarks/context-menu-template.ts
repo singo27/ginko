@@ -3,7 +3,7 @@
  */
 import type { MenuItemConstructorOptions } from 'electron'
 import { BOOKMARK_MAX_NESTING, type BookmarkNode } from '@ginko/browser-core'
-import type { BookmarkScope, CommandInput } from '@ginko/contracts'
+import type { BookmarkScope, CommandInput } from '@ginko/desktop-contracts'
 
 export type BookmarkMenuCandidateSession = { id: string; name: string }
 

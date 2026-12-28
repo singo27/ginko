@@ -18,7 +18,7 @@
               },
               {
                 "group": ["@ginko/browser-core", "@ginko/control-plane", "@ginko/cordis"],
-                "message": "preload 只允许 electron 与 @ginko/contracts，不得依赖领域层、控制面与 cordis"
+                "message": "preload 只允许 electron 与 @ginko/desktop-contracts，不得依赖领域层、控制面与 cordis"
               }
             ]
           }
@@ -50,7 +50,7 @@
                   "@ginko/cordis",
                   "@ginko/cordis/**"
                 ],
-                "message": "壳层只允许依赖 @ginko/contracts（纯快照与协议），不得直接依赖领域层、控制面与 cordis"
+                "message": "壳层只允许依赖 @ginko/desktop-contracts（纯快照与协议），不得直接依赖领域层、控制面与 cordis"
               },
               {
                 "group": [
@@ -91,7 +91,7 @@
             "patterns": [
               {
                 "group": ["node:*", "@ginko/browser-core", "@ginko/control-plane", "@ginko/cordis"],
-                "message": "页面探针是沙箱化单文件 preload：只允许 electron 的 ipcRenderer 与 @ginko/contracts"
+                "message": "页面探针是沙箱化单文件 preload：只允许 electron 的 ipcRenderer 与 @ginko/desktop-contracts"
               }
             ]
           }
@@ -111,7 +111,7 @@
                   "electron",
                   "vue",
                   "pinia",
-                  "@ginko/contracts",
+                  "@ginko/desktop-contracts",
                   "@ginko/browser-core",
                   "@ginko/control-plane",
                   "@ginko/cordis"

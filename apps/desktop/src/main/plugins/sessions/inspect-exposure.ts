@@ -9,7 +9,7 @@ import type {
   ExposureSharedSurface,
   ExposureUserAgentData,
   SessionExposureReport,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 
 export const EXIT_PROBE_URL = 'https://cloudflare.com/cdn-cgi/trace'
 export const EXIT_PROBE_TIMEOUT_MS = 4_000

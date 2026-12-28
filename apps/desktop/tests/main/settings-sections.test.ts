@@ -2,7 +2,7 @@
  * 设置分栏白名单单测：个人数据三栏（下载 / 历史 / 书签）随 `0050` 进入 `SettingsSectionView`。
  */
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_DATA_PANEL_ID, isDataPanelId } from '@ginko/contracts'
+import { DEFAULT_DATA_PANEL_ID, isDataPanelId } from '@ginko/desktop-contracts'
 import { isSettingsSection } from '../../src/main/bedrock/tab-summary'
 
 describe('isSettingsSection', () => {

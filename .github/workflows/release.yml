@@ -85,7 +85,7 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      - name: 构建跨仓协议契约（@ginko/contracts）
+      - name: 构建跨仓协议契约（@ginko/desktop-contracts）
         run: node scripts/build-contracts.mjs
 
       - name: 全量静态与单测门禁

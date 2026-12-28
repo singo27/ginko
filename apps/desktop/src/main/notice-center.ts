@@ -9,7 +9,12 @@
  * 限流与冷却：同 `dedupeKey` 手动 dismiss 后 5s 冷却去重；每窗口每分钟 ≤3 条合并计数限流（`error` 关键通知永不丢弃）。
  */
 import { newId, type Clock } from '@ginko/browser-core'
-import { NOTICE_DEFAULT_TTL_MS, NOTICE_MAX_PER_WINDOW, type NoticeSeverity, type NoticeSpec } from '@ginko/contracts'
+import {
+  NOTICE_DEFAULT_TTL_MS,
+  NOTICE_MAX_PER_WINDOW,
+  type NoticeSeverity,
+  type NoticeSpec,
+} from '@ginko/desktop-contracts'
 
 /** 同 `dedupeKey` 主动关闭后的冷却去重窗口（window-and-surface.md §7.2：同 dedupeKey ≥5s）。 */
 export const NOTICE_DEDUPE_COOLDOWN_MS = 5_000

@@ -3,7 +3,7 @@
  */
 import type { Context } from '@ginko/cordis'
 import { GinkoError } from '@ginko/browser-core'
-import { isValidPackageId, normalizeStartedPackageIds, type InstalledPackageView } from '@ginko/contracts'
+import { isValidPackageId, normalizeStartedPackageIds, type InstalledPackageView } from '@ginko/desktop-contracts'
 import { STARTED_PACKAGES_SETTING_KEY } from '../../bedrock/api'
 import type { CompanionHost } from './companion-host'
 import { draftLocalPackage } from './draft'

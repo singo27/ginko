@@ -28,7 +28,7 @@ import {
   limitsWithOverrides,
   newId,
 } from '@ginko/browser-core'
-import type { CommandInput, CommandName, ProbeReadResult, ProbeSnapshot } from '@ginko/contracts'
+import type { CommandInput, CommandName, ProbeReadResult, ProbeSnapshot } from '@ginko/desktop-contracts'
 import type { CapabilityHandler } from '@ginko/control-plane'
 import { activateSession } from '../../src/main/bedrock/window-lifecycle-ops'
 import type { WindowManagerService, WindowState } from '../../src/main/bedrock/types-host'

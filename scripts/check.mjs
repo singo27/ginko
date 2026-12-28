@@ -2,7 +2,7 @@
 /**
  * 仓库统一并行质量门禁编排器（见 `README.md` §2）：
  * - 直接解析各包本地二进制（免除串行嵌套 `pnpm` 启动开销）；
- * - 将 `build:contracts` 纳入非阻塞 DAG 前置节点（仅阻塞真正消费 `packages/contracts/dist` 的任务）；
+ * - 将 `build:sdk` 纳入非阻塞 DAG 前置节点（仅阻塞真正消费 `packages/plugin-sdk/dist` 的任务）；
  * - 基于全量输入文件字节 SHA-256 的确定性内容缓存（`node_modules/.cache/ginko-check/`，`--no-cache` 或 `GINKO_NO_CACHE=1` 旁路）；
  * - 常驻 `worker_threads` 复用单实例 `typescript` 增量编译器（`--incremental` + `.tsbuildinfo`）并线程内运行纯 Node 静态门禁；
  * - 合并等价多包 `oxlint` 调用（自动嵌套 `.oxlintrc.jsonc`），按 CPU 核数槽位（支持 `GINKO_CHECK_SLOTS` 跨仓协调）调度 DAG；
@@ -14,7 +14,7 @@ import { availableParallelism } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Worker } from 'node:worker_threads'
-import { isContractsBuildUpToDate } from './build-contracts.mjs'
+import { isPluginSdkBuildUpToDate } from './build-plugin-sdk.mjs'
 import { createRepoSnapshot, createTaskCache, isCacheDisabled } from './check-cache.mjs'
 
 const scriptDir = dirname(fileURLToPath(import.meta.url))
@@ -146,13 +146,18 @@ function isPkgPublicTsInput(rel, pkgShortName) {
 }
 
 function matchPackageTsInputs(shortName, wsRelDir) {
-  if (shortName === 'contracts' || shortName === 'cordis') {
+  if (shortName === 'plugin-sdk' || shortName === 'cordis') {
     return (rel) => rel === 'tsconfig.base.json' || rel.startsWith(`${wsRelDir}/`)
+  }
+  if (shortName === 'desktop-contracts') {
+    return (rel) =>
+      rel === 'tsconfig.base.json' || isPkgPublicTsInput(rel, 'plugin-sdk') || rel.startsWith(`${wsRelDir}/`)
   }
   if (shortName === 'browser-core') {
     return (rel) =>
       rel === 'tsconfig.base.json' ||
-      isPkgPublicTsInput(rel, 'contracts') ||
+      isPkgPublicTsInput(rel, 'plugin-sdk') ||
+      isPkgPublicTsInput(rel, 'desktop-contracts') ||
       isPkgPublicTsInput(rel, 'cordis') ||
       rel.startsWith(`${wsRelDir}/`)
   }
@@ -179,12 +184,14 @@ function buildTypecheckTasks(workspaces, tsBuildInfoDir, noCache) {
           kind: 'subprocess',
           weight: 1,
           priority: 112,
+          dependsOn: ['build:sdk'],
           cwd: ws.relDir,
           cmd: toolBin(ws.relDir, 'vue-tsc'),
           args: ['--noEmit', '--incremental', '--tsBuildInfoFile', shellBuildInfo, '-p', 'tsconfig.shell.json'],
           cacheMatch: (rel) =>
             rel === 'tsconfig.base.json' ||
-            isPkgPublicTsInput(rel, 'contracts') ||
+            isPkgPublicTsInput(rel, 'plugin-sdk') ||
+            isPkgPublicTsInput(rel, 'desktop-contracts') ||
             rel.startsWith('apps/desktop/tsconfig') ||
             rel === 'apps/desktop/package.json' ||
             rel.startsWith('apps/desktop/src/shell/'),
@@ -195,6 +202,7 @@ function buildTypecheckTasks(workspaces, tsBuildInfoDir, noCache) {
           kind: 'ts-worker',
           weight: 1,
           priority: 96,
+          dependsOn: ['build:sdk'],
           cwd: ws.relDir,
           tsconfig: 'tsconfig.main.json',
           fallbackBuildInfoPath: join(tsBuildInfoDir, 'desktop.main.tsbuildinfo'),
@@ -227,12 +235,14 @@ function buildTypecheckTasks(workspaces, tsBuildInfoDir, noCache) {
     const shortName = ws.relDir.split('/').pop() ?? ws.relDir
     const hasSeparateTests = existsSync(join(root, ws.relDir, 'tsconfig.tests.json'))
     const pkgTsMatcher = matchPackageTsInputs(shortName, ws.relDir)
+    const needsSdk = shortName !== 'plugin-sdk' && shortName !== 'cordis'
     tasks.push({
       id: hasSeparateTests ? `typecheck:${shortName}:src` : `typecheck:${shortName}`,
       group: 'typecheck',
       kind: 'ts-worker',
       weight: 1,
       priority: 74,
+      dependsOn: needsSdk ? ['build:sdk'] : [],
       cwd: ws.relDir,
       tsconfig: 'tsconfig.json',
       fallbackBuildInfoPath: join(tsBuildInfoDir, `${shortName}.tsbuildinfo`),
@@ -246,6 +256,7 @@ function buildTypecheckTasks(workspaces, tsBuildInfoDir, noCache) {
         kind: 'ts-worker',
         weight: 1,
         priority: 70,
+        dependsOn: needsSdk ? ['build:sdk'] : [],
         cwd: ws.relDir,
         tsconfig: 'tsconfig.tests.json',
         fallbackBuildInfoPath: join(tsBuildInfoDir, `${shortName}.tests.tsbuildinfo`),
@@ -347,7 +358,7 @@ function buildTestTasks(workspaces) {
       kind: 'subprocess',
       weight,
       priority,
-      dependsOn: isDesktop ? ['build:contracts'] : [],
+      dependsOn: shortName !== 'plugin-sdk' && shortName !== 'cordis' ? ['build:sdk'] : [],
       cwd: ws.relDir,
       cmd: toolBin(ws.relDir, 'vitest'),
       args: ['run', `--maxWorkers=${maxWorkers}`],
@@ -361,7 +372,8 @@ function buildTestTasks(workspaces) {
             rel.startsWith('tsconfig')
         : (rel) =>
             rel.startsWith(`${ws.relDir}/`) ||
-            rel.startsWith('packages/contracts/') ||
+            rel.startsWith('packages/plugin-sdk/') ||
+            rel.startsWith('packages/desktop-contracts/') ||
             rel.startsWith('packages/cordis/') ||
             (shortName === 'control-plane' && rel.startsWith('packages/browser-core/')) ||
             rel.startsWith('tsconfig'),
@@ -680,7 +692,7 @@ async function runWeightedDag(tasks, { snapshot, cache, tsPool, tsThreadBudget }
         const cachedIdx = pending.findIndex((item) => {
           const depsReady = (item.dependsOn ?? []).every((dep) => completedIds.has(dep))
           if (!depsReady || !item.digest) return false
-          if (item.id === 'test:desktop' && !existsSync(join(root, 'packages/contracts/dist/index.js'))) {
+          if (item.id === 'test:desktop' && !existsSync(join(root, 'packages/plugin-sdk/dist/index.js'))) {
             return false
           }
           return cache.isHit(item.id, item.digest)
@@ -799,10 +811,10 @@ async function main() {
   }
 
   const visibleTaskCount = selected.length
-  if (selected.some((task) => (task.dependsOn ?? []).includes('build:contracts'))) {
-    if (!noCache && isContractsBuildUpToDate()) {
+  if (selected.some((task) => (task.dependsOn ?? []).includes('build:sdk'))) {
+    if (!noCache && isPluginSdkBuildUpToDate()) {
       selected.push({
-        id: 'build:contracts',
+        id: 'build:sdk',
         group: 'prereq',
         kind: 'internal',
         weight: 1,
@@ -812,13 +824,13 @@ async function main() {
       })
     } else {
       selected.push({
-        id: 'build:contracts',
+        id: 'build:sdk',
         group: 'prereq',
         kind: 'script-worker',
         weight: 1,
         priority: 130,
         cwd: '.',
-        scriptRel: 'scripts/build-contracts.mjs',
+        scriptRel: 'scripts/build-plugin-sdk.mjs',
         args: noCache ? ['--no-cache'] : [],
         silent: true,
       })

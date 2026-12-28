@@ -2,7 +2,7 @@ import { createHash, createHmac } from 'node:crypto'
 import { getPreparedHmacKey } from '../src/fast-sha256'
 import { ManualClock, MemoryBrowserStore, GinkoError } from '@ginko/browser-core'
 import type { BrowserStore, GrantRecord } from '@ginko/browser-core'
-import type { JsonSchema } from '@ginko/contracts'
+import type { JsonSchema } from '@ginko/desktop-contracts'
 import { describe, expect, it } from 'vitest'
 import {
   AuditLog,

@@ -6,7 +6,7 @@
  */
 import { describe, expect, it, vi } from 'vitest'
 import type { Context } from '@ginko/cordis'
-import type { Outbound } from '@ginko/contracts'
+import type { Outbound } from '@ginko/desktop-contracts'
 import {
   broadcast,
   broadcastNotice,

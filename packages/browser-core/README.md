@@ -4,7 +4,7 @@
 
 承载与 Electron 解耦的浏览器核心领域模型：身份会话、标签与借出租约、会话/实体双锁、存储端口与 `browser.db` SQLite Schema、运行时常量与 Chrome 迁移解析。
 
-- **允许依赖**：`@ginko/contracts`、Node 标准库（纯逻辑/解析）。
+- **允许依赖**：`@ginko/desktop-contracts`、Node 标准库（纯逻辑/解析）。
 - **depcruise 硬红线**：**严禁**依赖 `electron`、`vue`、`pinia`、`@ginko/control-plane`、`@ginko/cordis` 或 `apps/`。
 
 ## 2. 目录与关键入口

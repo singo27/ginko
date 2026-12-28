@@ -60,7 +60,7 @@ export function classifyChangedBuildJobs(rawRelPath) {
   if (rel.startsWith('apps/desktop/src/mcp/')) return ['mcp', 'cli', 'main']
   if (rel.startsWith('apps/desktop/src/pages/')) return ['pages']
 
-  if (rel.startsWith('packages/contracts/src/')) {
+  if (rel.startsWith('packages/plugin-sdk/src/') || rel.startsWith('packages/desktop-contracts/src/')) {
     return ['main', 'preload', 'shield', 'plugin-preload', 'probe', 'mcp', 'cli']
   }
   if (
@@ -123,7 +123,8 @@ export function startNonShellWatcher(options) {
   const desktopRoot = resolve(options.desktopRoot)
   const watchRoots = [
     join(desktopRoot, 'src'),
-    join(monorepoRoot, 'packages', 'contracts', 'src'),
+    join(monorepoRoot, 'packages', 'plugin-sdk', 'src'),
+    join(monorepoRoot, 'packages', 'desktop-contracts', 'src'),
     join(monorepoRoot, 'packages', 'cordis', 'src'),
     join(monorepoRoot, 'packages', 'browser-core', 'src'),
     join(monorepoRoot, 'packages', 'control-plane', 'src'),

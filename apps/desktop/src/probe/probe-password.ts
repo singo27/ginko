@@ -8,7 +8,7 @@
  * - 写入使用 `HTMLInputElement.prototype` 原生 setter + `InputEvent('input')` + `Event('change')`，
  *   兼容 React / Vue / Angular / Shadow DOM，且填充期间屏蔽反向捕捉。
  */
-import type { PasswordPageCommand, PasswordPageEvent } from '@ginko/contracts'
+import type { PasswordPageCommand, PasswordPageEvent } from '@ginko/desktop-contracts'
 
 export type PasswordProbeOptions = {
   document: Document

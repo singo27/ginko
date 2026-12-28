@@ -4,7 +4,7 @@
  * 纪律：具体色值只在 `styles.css` 的身份色板里定义一次；组件里只按 token 切
  * `.identity-<token>` 类（该类只设置 `--identity-color`），不得再出现 `:style` 拼色值。
  */
-import type { SessionSummary } from '@ginko/contracts'
+import type { SessionSummary } from '@ginko/desktop-contracts'
 
 /** 10 色身份色板 token（与 `sessions.color` 一一对应，顺序即新建身份的轮转顺序）。 */
 export const COLOR_TOKENS = [

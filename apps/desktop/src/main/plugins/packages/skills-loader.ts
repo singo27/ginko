@@ -12,7 +12,7 @@ import {
   type InstalledPackageView,
   type PackageSkillEntry,
   type SkillDocument,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import type { PackageRuntime } from './runtime'
 import { packagesRoot } from './start'
 import { isNotFound } from './utils'

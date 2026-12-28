@@ -4,7 +4,7 @@
  * 业务状态只来自快照（Pinia）；这里的 `editor` 草稿是纯表单瞬态，打开弹层时重置。
  */
 import { computed, reactive, ref } from 'vue'
-import type { ProxyProfileSummary, SessionSummary } from '@ginko/contracts'
+import type { ProxyProfileSummary, SessionSummary } from '@ginko/desktop-contracts'
 import { COLOR_TOKENS, canMoveSessionInGroup, computeSessionDropPlan } from '../identity'
 import { identityEditorOf } from '../surfaces'
 import { useShellStore } from '../store'

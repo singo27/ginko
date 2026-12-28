@@ -11,7 +11,7 @@ import type {
   ShellSnapshot,
   TabSummary,
   ViewportRect,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import { registerShellComposableReset } from './composables/reset'
 import { persistSidebarCollapsed, type UiState } from './store-types'
 

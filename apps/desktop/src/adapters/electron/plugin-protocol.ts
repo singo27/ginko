@@ -13,7 +13,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { readFile, realpath, stat } from 'node:fs/promises'
 import { extname, join, resolve, sep } from 'node:path'
 import { session, type Session as ElectronSession } from 'electron'
-import { PACKAGE_ID_PATTERN } from '@ginko/contracts'
+import { PACKAGE_ID_PATTERN } from '@ginko/desktop-contracts'
 
 export const PLUGIN_CSP =
   "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"

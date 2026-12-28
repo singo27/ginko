@@ -29,7 +29,7 @@
 
 ## 3. 信封契约
 
-`EventEnvelope`（`packages/contracts/`）：`{ v:1, id:ULID, seq, stream:'app'|'window:<id>', at, type(闭集), scope, actor, cause:{traceId,callId,auditId?,decisionId?,parentEventId?}, class:'invalidate'|'signal'|'latest', sinceRevision?, coalesceKey?, trust?:'untrusted', payload }`。`seq` 由单 `EventHub` 全局单调递增分配（单流内严格递增、允许跨流自然间隙）；先应用 `revision >= sinceRevision` 投影再处理信号；未知 `type` 忽略；`payload` 禁正文/凭据/账密，页面派生文本标 `untrusted`。
+`EventEnvelope`（`packages/desktop-contracts/`）：`{ v:1, id:ULID, seq, stream:'app'|'window:<id>', at, type(闭集), scope, actor, cause:{traceId,callId,auditId?,decisionId?,parentEventId?}, class:'invalidate'|'signal'|'latest', sinceRevision?, coalesceKey?, trust?:'untrusted', payload }`。`seq` 由单 `EventHub` 全局单调递增分配（单流内严格递增、允许跨流自然间隙）；先应用 `revision >= sinceRevision` 投影再处理信号；未知 `type` 忽略；`payload` 禁正文/凭据/账密，页面派生文本标 `untrusted`。
 
 ## 4. 单出站流 `ginko:out` 与游标
 

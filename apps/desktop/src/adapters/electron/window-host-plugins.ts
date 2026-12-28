@@ -2,7 +2,7 @@
  * `WindowHost` 插件工作台视图控制器：按包缓存隔离的 `ginko-pkg://` 视图、导航白名单与状态推送。
  */
 import { type BaseWindow, WebContentsView } from 'electron'
-import { IPC_PLUGIN_STATE_CHANNEL, PLUGIN_ID_ARG_PREFIX, type PluginHostState } from '@ginko/contracts'
+import { IPC_PLUGIN_STATE_CHANNEL, PLUGIN_ID_ARG_PREFIX, type PluginHostState } from '@ginko/desktop-contracts'
 
 export type PluginControllerDeps = {
   window: BaseWindow

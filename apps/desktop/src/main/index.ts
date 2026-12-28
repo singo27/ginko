@@ -4,7 +4,12 @@
 import { app, dialog, globalShortcut, ipcMain, protocol, session, type BrowserWindow } from 'electron'
 import { join } from 'node:path'
 import { monitorEventLoopDelay } from 'node:perf_hooks'
-import { IPC_HELLO_CHANNEL, IPC_INVOKE_CHANNEL, type ErrorPayloadView, type HelloPayload } from '@ginko/contracts'
+import {
+  IPC_HELLO_CHANNEL,
+  IPC_INVOKE_CHANNEL,
+  type ErrorPayloadView,
+  type HelloPayload,
+} from '@ginko/desktop-contracts'
 import { readGitRefsStamp, resolveAppVersion } from '../../scripts/resolve-app-version.mjs'
 import { ChromeImporter } from '../adapters/electron/chrome-import'
 import { KeepaliveHost } from '../adapters/electron/keepalive-host'

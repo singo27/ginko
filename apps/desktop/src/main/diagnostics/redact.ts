@@ -5,7 +5,7 @@
  * 只保留定位所需信息：URL 仅 origin + pathname（长数字 / UUID / 32+ hex 段掩码），
  * 禁止页面标题、元素文本、请求 / 响应 body 与 header；错误只留 name / message / code 与栈前 3 帧。
  */
-import type { LogErrorSummary, LogRecord } from '@ginko/contracts'
+import type { LogErrorSummary, LogRecord } from '@ginko/desktop-contracts'
 
 const SENSITIVE_KEY_PATTERN = /(cookie|authorization|password|passwd|secret|token|credential|api[-_]?key|ginko_pat)/i
 const SENSITIVE_VALUE_PREFIX = /^(bearer\s+|basic\s+|ginko_pat_|sk-|ghp_|xox[baprs]-)/i

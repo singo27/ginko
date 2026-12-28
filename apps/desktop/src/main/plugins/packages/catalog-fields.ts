@@ -12,7 +12,7 @@ import {
   type ScriptPermission,
   type StorePackageEntry,
   type StorePackageRiskSummary,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import { isRecord } from './utils'
 
 const ACCENT_SET: ReadonlySet<string> = new Set(PACKAGE_ACCENTS)

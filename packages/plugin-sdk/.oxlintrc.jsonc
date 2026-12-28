@@ -2,7 +2,7 @@
   "$schema": "../../node_modules/oxlint/configuration_schema.json",
   "extends": ["../../.oxlintrc.jsonc"],
   "plugins": ["typescript", "oxc"],
-  "ignorePatterns": ["node_modules/**"],
+  "ignorePatterns": ["node_modules/**", "dist/**"],
   "rules": {
     "no-restricted-imports": [
       "error",
@@ -11,6 +11,10 @@
           {
             "group": [
               "electron",
+              "@ginko/contracts",
+              "@ginko/contracts/**",
+              "@ginko/desktop-contracts",
+              "@ginko/desktop-contracts/**",
               "@ginko/cordis",
               "@ginko/cordis/**",
               "@ginko/browser-core",
@@ -19,15 +23,14 @@
               "@ginko/control-plane/**",
               "@ginko/desktop",
               "@ginko/desktop/**",
+              "../**/contracts/**",
+              "../**/desktop-contracts/**",
               "../**/cordis/**",
               "../**/browser-core/**",
               "../**/control-plane/**",
-              "../**/apps/**",
-              "@ginko/plugin-*",
-              "@ginko/plugin-*/**",
-              "../**/plugins/**"
+              "../**/apps/**"
             ],
-            "message": "@ginko/contracts 是零依赖纯类型与协议底座（I9）"
+            "message": "@ginko/plugin-sdk 是零依赖跨仓公共插件契约底座，严禁反向依赖桌面内部包"
           }
         ]
       }
@@ -45,6 +48,10 @@
                 "group": [
                   "node:*",
                   "electron",
+                  "@ginko/contracts",
+                  "@ginko/contracts/**",
+                  "@ginko/desktop-contracts",
+                  "@ginko/desktop-contracts/**",
                   "@ginko/cordis",
                   "@ginko/cordis/**",
                   "@ginko/browser-core",
@@ -53,15 +60,14 @@
                   "@ginko/control-plane/**",
                   "@ginko/desktop",
                   "@ginko/desktop/**",
+                  "../**/contracts/**",
+                  "../**/desktop-contracts/**",
                   "../**/cordis/**",
                   "../**/browser-core/**",
                   "../**/control-plane/**",
-                  "../**/apps/**",
-                  "@ginko/plugin-*",
-                  "@ginko/plugin-*/**",
-                  "../**/plugins/**"
+                  "../**/apps/**"
                 ],
-                "message": "@ginko/contracts/src 是跨环境零依赖协议底座，禁止 import node:*（I9）"
+                "message": "@ginko/plugin-sdk/src 严禁 import node:* 或桌面内部包"
               }
             ]
           }

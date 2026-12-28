@@ -3,7 +3,7 @@
  */
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it } from 'vitest'
-import type { EventEnvelope, NoticeEvent } from '@ginko/contracts'
+import type { EventEnvelope, NoticeEvent } from '@ginko/desktop-contracts'
 import { MAX_SEEN_EVENT_IDS, useShellStore } from '../../src/shell/store'
 
 function makeNoticeEnvelope(id: string, seq: number, payload: NoticeEvent): EventEnvelope {

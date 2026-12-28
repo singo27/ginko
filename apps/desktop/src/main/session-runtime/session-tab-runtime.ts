@@ -1,7 +1,7 @@
 /** 按 sessionId 驻留的标签运行态（① / ② 视图与 ③ OSR；窗口只借还激活可见标签）。 */
 import type { WebContentsView } from 'electron'
 import { classifyAddressBarInput, GinkoError } from '@ginko/browser-core'
-import { buildSearchUrl, DEFAULT_SEARCH_ENGINE_TEMPLATE, type FindStateView } from '@ginko/contracts'
+import { buildSearchUrl, DEFAULT_SEARCH_ENGINE_TEMPLATE, type FindStateView } from '@ginko/desktop-contracts'
 import { wireTabPageEvents, type TabPageHost } from './tab-page-events'
 import { syncTabCachedFavicon } from './tab-favicon'
 import {

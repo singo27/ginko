@@ -3,11 +3,13 @@
  */
 import type { Context } from '@ginko/cordis'
 import type { PairingRecord } from '@ginko/browser-core'
-import type { ExternalHarnessKind } from '@ginko/contracts'
+import type { ExternalHarnessKind } from '@ginko/desktop-contracts'
 import { isCompanionPairing } from '@ginko/control-plane'
 import type { McpServerService } from '../../bedrock/api'
 
-export async function listPairings(ctx: Context): Promise<{ pairings: import('@ginko/contracts').PairingSummary[] }> {
+export async function listPairings(
+  ctx: Context,
+): Promise<{ pairings: import('@ginko/desktop-contracts').PairingSummary[] }> {
   return {
     pairings: ctx.core.pairing
       .list()

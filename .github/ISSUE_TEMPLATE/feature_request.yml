@@ -16,7 +16,7 @@ body:
       options:
         - Multi-Identity Browser & Shell UI
         - MCP Control Plane, Grants & Audit
-        - Plugin Sandbox, Store & @ginko/contracts SDK
+        - Plugin Sandbox, Store & @ginko/desktop-contracts SDK
         - CLI (`ginko mcp` / `ginko skill`) & Packaging
         - Documentation & DX
     validations:

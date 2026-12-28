@@ -16,7 +16,7 @@ import type {
   SurfaceRequest,
   SurfaceSpec,
   ViewportRect,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import type { PasswordVault } from './password-vault'
 
 const PENDING_CAPTURE_TTL_MS = 60_000

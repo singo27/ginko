@@ -2,7 +2,7 @@
  * 书签管理器工作区交互状态与能力调用编排（从 `BookmarksWorkspace.vue` 拆出以保持各组件 < 450 行）。
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import type { BookmarkNodeView, BookmarkScope } from '@ginko/contracts'
+import type { BookmarkNodeView, BookmarkScope } from '@ginko/desktop-contracts'
 import { useNavigation } from '../../composables/useNavigation'
 import { useRecords } from '../../composables/useRecords'
 import { useShellStore } from '../../store'

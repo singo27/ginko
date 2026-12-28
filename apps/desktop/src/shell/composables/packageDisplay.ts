@@ -8,7 +8,7 @@ import {
   type PackageFeedConfig,
   type PackageFeedTrustMode,
   type StorePackageEntry,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 
 const SIMPLE_EMAIL_PATTERN = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/
 

@@ -6,7 +6,7 @@
  * - 子帧仅访问 HTML 规范允许跨源读取的 `window.parent` / `length` / 下标属性求 `childIndex`；
  * - 遮挡摘要继续复用 `extractOccludedBySummary`（敏感后代与 `aria-labelledby` 强制脱敏）。
  */
-import type { ProbeFrameLocateResult } from '@ginko/contracts'
+import type { ProbeFrameLocateResult } from '@ginko/desktop-contracts'
 import {
   deepElementFromPoint,
   extractOccludedBySummary,

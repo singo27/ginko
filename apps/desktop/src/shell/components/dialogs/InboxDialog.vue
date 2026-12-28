@@ -243,7 +243,7 @@
 
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import type { ConfirmationSummary, SurfaceSpec } from '@ginko/contracts'
+import type { ConfirmationSummary, SurfaceSpec } from '@ginko/desktop-contracts'
 import { identityClass } from '../../identity'
 import { formatTime } from '../../format'
 import { tierLabel } from '../../labels'

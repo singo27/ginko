@@ -8,7 +8,7 @@
  */
 import { createPinia, setActivePinia } from 'pinia'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ShellBridge, ShellSnapshot, ViewportRect } from '@ginko/contracts'
+import type { ShellBridge, ShellSnapshot, ViewportRect } from '@ginko/desktop-contracts'
 import { useShellStore } from '../../src/shell/store'
 
 const invokeSpy = vi.fn()

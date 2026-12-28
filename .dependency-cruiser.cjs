@@ -28,33 +28,68 @@ module.exports = {
       to: { circular: true },
     },
 
-    // ── @ginko/contracts：协议与共享纯数据，零运行时依赖 ──────────────────────────
+    // ── @ginko/plugin-sdk：跨仓公共插件契约，零运行时依赖 ──────────────────────
+    {
+      name: 'plugin-sdk-no-node-builtins',
+      severity: 'error',
+      comment: '@ginko/plugin-sdk 是零依赖跨仓公共插件契约：不得 import node 内建',
+      from: { path: '^packages/plugin-sdk/', pathNot: NOT_TEST },
+      to: { dependencyTypes: ['core'] },
+    },
+    {
+      name: 'plugin-sdk-no-electron',
+      severity: 'error',
+      comment: '@ginko/plugin-sdk 不得 import electron',
+      from: { path: '^packages/plugin-sdk/' },
+      to: { path: '(^|/)node_modules/electron(/|$)|^electron(/|$)' },
+    },
+    {
+      name: 'plugin-sdk-no-ui-framework',
+      severity: 'error',
+      comment: '@ginko/plugin-sdk 不得依赖 vue / pinia',
+      from: { path: '^packages/plugin-sdk/' },
+      to: { path: '(^|/)node_modules/(vue|pinia)(/|$)|^(vue|pinia)(/|$)' },
+    },
+    {
+      name: 'plugin-sdk-no-downstream',
+      severity: 'error',
+      comment: '@ginko/plugin-sdk 是最底层公共跨仓契约：不得反向依赖桌面内部包或宿主应用',
+      from: { path: '^packages/plugin-sdk/' },
+      to: {
+        path: [
+          '(^|/)packages/(desktop-contracts|browser-core|control-plane|cordis)/',
+          '(^|/)apps/',
+        ],
+      },
+    },
+
+    // ── @ginko/desktop-contracts：桌面端内部私有共享协议，零运行时依赖 ──────────
     {
       name: 'contracts-no-node-builtins',
       severity: 'error',
-      comment: '@ginko/contracts 必须能被沙箱探针与 renderer 安全引用：不得 import node 内建',
-      from: { path: '^packages/contracts/', pathNot: NOT_TEST },
+      comment: '@ginko/desktop-contracts 必须能被沙箱探针与 renderer 安全引用：不得 import node 内建',
+      from: { path: '^packages/desktop-contracts/', pathNot: NOT_TEST },
       to: { dependencyTypes: ['core'] },
     },
     {
       name: 'contracts-no-electron',
       severity: 'error',
-      comment: '@ginko/contracts 不得 import electron',
-      from: { path: '^packages/contracts/' },
+      comment: '@ginko/desktop-contracts 不得 import electron',
+      from: { path: '^packages/desktop-contracts/' },
       to: { path: '(^|/)node_modules/electron(/|$)|^electron(/|$)' },
     },
     {
       name: 'contracts-no-ui-framework',
       severity: 'error',
-      comment: '@ginko/contracts 不得依赖 vue / pinia（壳层框架只能出现在 apps/desktop）',
-      from: { path: '^packages/contracts/' },
+      comment: '@ginko/desktop-contracts 不得依赖 vue / pinia（壳层框架只能出现在 apps/desktop）',
+      from: { path: '^packages/desktop-contracts/' },
       to: { path: '(^|/)node_modules/(vue|pinia)(/|$)|^(vue|pinia)(/|$)' },
     },
     {
       name: 'contracts-no-downstream',
       severity: 'error',
-      comment: '@ginko/contracts 是公共底座：不得依赖下游包、cordis 或宿主应用（否则依赖方向倒置）',
-      from: { path: '^packages/contracts/' },
+      comment: '@ginko/desktop-contracts 是公共底座：不得依赖下游包、cordis 或宿主应用（否则依赖方向倒置）',
+      from: { path: '^packages/desktop-contracts/' },
       to: {
         path: [
           '(^|/)packages/(browser-core|control-plane|cordis)/',
@@ -93,7 +128,7 @@ module.exports = {
       from: { path: '^packages/cordis/' },
       to: {
         path: [
-          '(^|/)packages/(contracts|browser-core|control-plane)/',
+          '(^|/)packages/(plugin-sdk|desktop-contracts|browser-core|control-plane)/',
           '(^|/)apps/',
         ],
       },
@@ -154,9 +189,12 @@ module.exports = {
     {
       name: 'desktop-no-external-plugins',
       severity: 'error',
-      comment: '桌面底座（apps/desktop）严禁直接引用外部领域插件包（@ginko/plugin-*）',
+      comment: '桌面底座（apps/desktop）严禁直接引用外部领域插件包（仅允许官方公共契约 @ginko/plugin-sdk）',
       from: { path: '^apps/desktop/' },
-      to: { path: ['(^|/)node_modules/@ginko/plugin-|^@ginko/plugin-'] },
+      to: {
+        path: ['(^|/)node_modules/@ginko/plugin-|^@ginko/plugin-'],
+        pathNot: ['(^|/)node_modules/@ginko/plugin-sdk(/|$)|^@ginko/plugin-sdk(/|$)'],
+      },
     },
 
     // ── apps/desktop/src/shell：纯快照渲染层（I9 / I13）─────────────────────────
@@ -178,7 +216,7 @@ module.exports = {
       name: 'shell-no-domain-packages',
       severity: 'error',
       comment:
-        '壳层只允许依赖 @ginko/contracts（纯快照与协议）：不得直接依赖领域层、控制面与 cordis，' +
+        '壳层只允许依赖 @ginko/desktop-contracts（纯快照与协议）：不得直接依赖领域层、控制面与 cordis，' +
         '业务动作一律经能力注册表（I13）',
       from: { path: '^apps/desktop/src/shell/' },
       to: {
@@ -203,7 +241,7 @@ module.exports = {
     {
       name: 'preload-no-domain-packages',
       severity: 'error',
-      comment: 'preload 只允许 electron 与 @ginko/contracts，不得依赖领域层、控制面与 cordis',
+      comment: 'preload 只允许 electron 与 @ginko/desktop-contracts，不得依赖领域层、控制面与 cordis',
       from: { path: '^apps/desktop/src/preload/' },
       to: {
         path: [
@@ -232,7 +270,7 @@ module.exports = {
     {
       name: 'probe-no-domain-packages',
       severity: 'error',
-      comment: '页面探针只允许 electron 的 ipcRenderer 与 @ginko/contracts，不得依赖领域层、控制面与 cordis',
+      comment: '页面探针只允许 electron 的 ipcRenderer 与 @ginko/desktop-contracts，不得依赖领域层、控制面与 cordis',
       from: { path: '^apps/desktop/src/probe/' },
       to: {
         path: [
@@ -272,7 +310,7 @@ module.exports = {
       from: { path: '^apps/desktop/src/pages/' },
       to: {
         path: [
-          '(^|/)packages/contracts/',
+          '(^|/)packages/desktop-contracts/',
           '(^|/)packages/browser-core/',
           '(^|/)packages/control-plane/',
           '(^|/)packages/cordis/',

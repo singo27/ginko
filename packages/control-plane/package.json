@@ -15,7 +15,7 @@
   },
   "dependencies": {
     "@ginko/browser-core": "workspace:*",
-    "@ginko/contracts": "workspace:*"
+    "@ginko/desktop-contracts": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "26.6.6",

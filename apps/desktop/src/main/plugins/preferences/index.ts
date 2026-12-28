@@ -23,7 +23,7 @@ import {
   type ShellPreferences,
   type ShellTransparency,
   type ThemePreference,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import { HOME_URL_MAX_CHARS, readSpellcheckPreference } from '../../bedrock/api'
 import { reapplyDefaultUserAgents, reapplySpellcheck, setUiScale } from './helpers'
 

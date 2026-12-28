@@ -14,7 +14,7 @@ import {
   type RouterSkillTargetStatus,
   type SkillDocument,
   type SkillSummary,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import { PLUGIN_READ_CAPABILITY } from '@ginko/control-plane'
 import { buildMcpInstructions } from '../../../adapters/mcp/mcp-server'
 import { inspectRouterSkillTargets, syncRouterSkillTargets } from '../../../mcp/router-skill'

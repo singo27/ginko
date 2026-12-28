@@ -102,7 +102,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue'
-import { APP_DISPLAY_NAME } from '@ginko/contracts'
+import { APP_DISPLAY_NAME } from '@ginko/desktop-contracts'
 import { platformSystemLabel } from '../../../labels'
 import { useShellStore } from '../../../store'
 

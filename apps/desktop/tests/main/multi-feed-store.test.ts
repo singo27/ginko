@@ -12,7 +12,7 @@ import {
   OFFICIAL_PUBLIC_FEED_ID,
   type PlatformPackageAuthor,
   type StoreRevokedEntry,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import { afterEach, describe, expect, it } from 'vitest'
 import { packDirectoryToGpkg } from '../../src/main/plugins/packages/archive'
 import { CatalogValidationError, parseStoreCatalog } from '../../src/main/plugins/packages/catalog-validation'

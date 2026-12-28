@@ -5,8 +5,8 @@
  * 具体色值来自 styles.css（`getComputedStyle` 读取），读不到时按当前生效主题回退 `THEME_CHROME_PALETTE`。
  */
 import { computed, getCurrentInstance, nextTick, onMounted, onScopeDispose, ref, type Ref, watch } from 'vue'
-import { THEME_CHROME_PALETTE, computeWindowControlsInset, windowControlsSpacerWidth } from '@ginko/contracts'
-import type { ThemePreference } from '@ginko/contracts'
+import { THEME_CHROME_PALETTE, computeWindowControlsInset, windowControlsSpacerWidth } from '@ginko/desktop-contracts'
+import type { ThemePreference } from '@ginko/desktop-contracts'
 import { useShellStore } from '../store'
 
 type WindowControlsOverlayApi = EventTarget & {

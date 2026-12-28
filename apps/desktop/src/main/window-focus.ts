@@ -1,5 +1,11 @@
 /** 窗口焦点栈、Esc 路由与 WindowRecord 同步（window-and-surface §8.1）。 */
-import type { FocusOwner, SurfaceSpec, WindowContentMode, WindowLifecycle, WindowRecord } from '@ginko/contracts'
+import type {
+  FocusOwner,
+  SurfaceSpec,
+  WindowContentMode,
+  WindowLifecycle,
+  WindowRecord,
+} from '@ginko/desktop-contracts'
 import type { ViewBinding, WindowState } from './bedrock/types'
 
 export type WindowFocusHost = {

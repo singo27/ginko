@@ -17,7 +17,7 @@ import {
   type ShellSnapshot,
   type ThemePreference,
   type ViewPlan,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import { planWindowViews, solveDockedDevToolsLayout } from '../window-runtime/plan'
 import { ProjectionDomainCache } from './projection-cache'
 import {

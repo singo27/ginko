@@ -1,0 +1,26 @@
+{
+  "name": "@ginko/desktop-contracts",
+  "version": "0.5.0",
+  "private": true,
+  "license": "MPL-2.0",
+  "description": "Ginko 桌面端内部共享契约：壳层窗口/浮层/几何/投影/探针/IPC 协议（内部私有包，严禁跨仓发布；外部插件只依赖 @ginko/plugin-sdk）。",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@ginko/plugin-sdk": "workspace:*"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.tests.json",
+    "lint": "oxlint -c .oxlintrc.jsonc --deny-warnings src tests",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.6",
+    "oxlint": "^1.94.0",
+    "typescript": "5.9.3",
+    "vitest": "4.1.12"
+  }
+}

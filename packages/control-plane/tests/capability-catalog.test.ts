@@ -5,7 +5,7 @@
  * - 伴生上报与实体会话绑定同步能力元数据完整。
  */
 import { describe, expect, it } from 'vitest'
-import type { CapabilitySpec } from '@ginko/contracts'
+import type { CapabilitySpec } from '@ginko/desktop-contracts'
 
 import { M1_CAPABILITY_SPECS } from '../src/capability-catalog'
 import { ALL_CAPABILITY_SCHEMAS, assertAllCapabilitySchemas } from '../src/tool-schemas'

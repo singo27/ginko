@@ -217,7 +217,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import type { GrantAdminDepth, GrantAdminScopeKind, GrantAdminTtl, SessionSummary } from '@ginko/contracts'
+import type { GrantAdminDepth, GrantAdminScopeKind, GrantAdminTtl, SessionSummary } from '@ginko/desktop-contracts'
 import { cn } from '../../../cn'
 import { useGrants } from '../../../composables/useGrants'
 

@@ -1,13 +1,9 @@
 /**
- * `ginko-pkg://` 插件视图 ↔ main 宿主的窄桥契约。
- *
- * 纪律（`docs/decisions/0033`）：零 `node:` / `electron` / `vue` 依赖，纯类型、常量与纯函数。
+ * `ginko-pkg://` 插件视图 ↔ main 宿主的窄桥契约（零 `node:` / `electron` / `vue` 依赖）。
  */
-import type { CompanionRuntimeState } from './companion-rpa'
-import type { StorePackageDisplay } from './packages'
-import type { PlatformPackageDisplayPortal, PlatformPackagePlatform } from './platform-package'
-import type { ErrorPayloadView, SessionHealthView } from './protocol'
-import type { ThemeMode } from './theme'
+import type { ErrorPayloadView, SessionHealthView, ThemeMode } from './common'
+import type { CompanionRuntimeState } from './companion'
+import type { PlatformPackageDisplayPortal, PlatformPackagePlatform, StorePackageDisplay } from './manifest'
 
 export const IPC_PLUGIN_INVOKE_CHANNEL = 'ginko:pkg-invoke'
 export const IPC_PLUGIN_STATE_CHANNEL = 'ginko:pkg-state'
@@ -32,7 +28,7 @@ export type PluginHostSessionView = {
   health: SessionHealthView
 }
 
-/** 已启动的双向关联伴生包运行时投影（供主插件视图通过 `PluginHostState.peerPackages` 消费，`0033` §3.2）。 */
+/** @deprecated 0033 跨进程 peer 视图，将在 L4/L6 切换为进程内官方扩展模块后移除。 */
 export type PeerPackageRuntimeView = {
   packageId: string
   display: {
@@ -54,7 +50,7 @@ export type PluginHostState = {
   sessions: PluginHostSessionView[]
   display: StorePackageDisplay | null
   companion: CompanionRuntimeState | null
-  /** 可选：已启动的关联伴生包运行时投影列表（含 `display.portals`/`origins`/`platforms`/`companion` 及 `meta`）。 */
+  /** @deprecated 过渡字段，将在 L4/L6 移除。 */
   peerPackages?: readonly PeerPackageRuntimeView[]
   activeRoute: string | null
 }

@@ -13,7 +13,7 @@ import type {
   PlatformIdentityProbeOutput,
   PlatformSignedFetchInput,
   PlatformSignedFetchOutput,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import type { LoadedPackage } from './loader'
 import type { ResolvedSignedFetchTab, SignedFetchCaller } from './signed-fetch'
 

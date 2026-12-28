@@ -17,7 +17,7 @@ import {
   TabRegistry,
   type Session,
 } from '@ginko/browser-core'
-import type { SurfaceSpec } from '@ginko/contracts'
+import type { SurfaceSpec } from '@ginko/desktop-contracts'
 import type { AuditLog, CapabilityRegistry } from '@ginko/control-plane'
 
 const { appEmitter, appQuitMock } = vi.hoisted(() => {

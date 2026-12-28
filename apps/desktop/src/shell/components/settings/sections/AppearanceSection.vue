@@ -254,7 +254,7 @@ import {
   type ShellTransparency,
   type ThemePreference,
   type UiScale,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import { cn } from '../../../cn'
 import { onImeSafeEnter } from '../../../ime'
 import { useNavigation } from '../../../composables/useNavigation'

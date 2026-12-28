@@ -143,7 +143,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { BookmarkNodeView, BookmarkScope, SessionSummary } from '@ginko/contracts'
+import type { BookmarkNodeView, BookmarkScope, SessionSummary } from '@ginko/desktop-contracts'
 import { cn } from '../../cn'
 import BookmarksRowItem from './BookmarksRowItem.vue'
 import {

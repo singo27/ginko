@@ -2,7 +2,7 @@
  * 书签大纲拖拽排序（含文件夹前后排序与中间入夹三区指示线）、跨文件夹/根分组/作用域移动与外部标签网址拖入编排。
  */
 import { onBeforeUnmount, onMounted, ref, type ComputedRef, type Ref } from 'vue'
-import type { BookmarkNodeView, BookmarkScope, SessionSummary } from '@ginko/contracts'
+import type { BookmarkNodeView, BookmarkScope, SessionSummary } from '@ginko/desktop-contracts'
 import type { useShellStore } from '../../store'
 import {
   computeSiblingMovePosition,

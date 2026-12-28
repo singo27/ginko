@@ -18,7 +18,7 @@ import {
   type EventScope,
   type JsonValue,
   type KnownDomainEventType,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import { getCurrentCause } from './cause'
 
 export type DomainEventInput = {

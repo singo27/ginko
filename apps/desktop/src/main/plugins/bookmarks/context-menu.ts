@@ -4,7 +4,12 @@
 import { clipboard, Menu, type BrowserWindow } from 'electron'
 import type { Context } from '@ginko/cordis'
 import { GinkoError, isAllowedNavigationUrl, type BookmarkNode } from '@ginko/browser-core'
-import type { BookmarkEditorProps, BookmarkScope, DecisionResolution, OverlayAnchorRect } from '@ginko/contracts'
+import type {
+  BookmarkEditorProps,
+  BookmarkScope,
+  DecisionResolution,
+  OverlayAnchorRect,
+} from '@ginko/desktop-contracts'
 import { buildBookmarkContextMenuTemplate, buildMoveToFolderSubmenu } from './context-menu-template'
 
 export { buildBookmarkContextMenuTemplate, buildMoveToFolderSubmenu }

@@ -147,14 +147,14 @@ flowchart LR
 Dependencies strictly flow in one direction and are enforced by `dependency-cruiser` and `oxlint`:
 
 ```text
-{packages/contracts, packages/cordis} ──▶ packages/browser-core ──▶ packages/control-plane ──▶ apps/desktop
+{packages/desktop-contracts, packages/cordis} ──▶ packages/browser-core ──▶ packages/control-plane ──▶ apps/desktop
 ```
 
 | Path | Responsibility |
 | --- | --- |
 | `apps/desktop/` | Electron host, Vue 3 shell, MCP server/CLI bridge, `ginko-pkg://` container, and E2E self-tests |
 | `apps/store-web/` | Static Ed25519-signed plugin store web frontend |
-| `packages/contracts/` | Zero-dependency protocol types, manifest validators, and plugin bridge contracts (`@ginko/contracts`) |
+| `packages/desktop-contracts/` | Zero-dependency protocol types, manifest validators, and plugin bridge contracts (`@ginko/desktop-contracts`) |
 | `packages/cordis/` | Lightweight reversible plugin composition runtime for the host |
 | `packages/browser-core/` | Multi-identity session, tab, lease, and domain state models |
 | `packages/control-plane/` | Capability catalog, `ControlGate`, Grants, confirmation cards, write gate, and audit chain |
@@ -162,7 +162,7 @@ Dependencies strictly flow in one direction and are enforced by `dependency-crui
 
 ## Plugin Development
 
-Build full-stack plugins (sandboxed UI + companion process + dynamic `<pkg>_*` MCP tools + `skills/*.md`) against [`@ginko/contracts`](packages/contracts/README.md) and start from the zero-dependency reference in [`examples/hello-plugin`](examples/README.md).
+Build full-stack plugins (sandboxed UI + companion process + dynamic `<pkg>_*` MCP tools + `skills/*.md`) against [`@ginko/desktop-contracts`](packages/desktop-contracts/README.md) and start from the zero-dependency reference in [`examples/hello-plugin`](examples/README.md).
 
 Mount your local packages into Ginko's dev-mode signed store with live reload:
 
@@ -178,7 +178,7 @@ pnpm run dev
 
 ```sh
 pnpm install && pnpm run setup    # Install dependencies, git hooks & environment check
-pnpm run build && pnpm run start  # Build @ginko/contracts + desktop bundle and launch Ginko
+pnpm run build && pnpm run start  # Build @ginko/desktop-contracts + desktop bundle and launch Ginko
 pnpm run dev                      # Launch isolated Ginko-Dev with built-in signed store & HMR
 ```
 

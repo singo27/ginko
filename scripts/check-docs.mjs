@@ -221,7 +221,7 @@ for (const doc of [...docs, ...rootReadmes, ...moduleReadmes]) {
 /** 反引号里的 token 是否像「文档文件引用」（排除目录、占位符、URL 与通配符）。 */
 const NON_REPO_DOC_BASENAMES = new Set(['skill.md', 'DETAIL.md']) // 平台包/生成物约定文件，不是本仓文档
 /**
- * 本机生成物（gitignored，见 `docs/governance.md` §9）：文档会写它们的输出路径，
+ * 本机生成物（gitignored，见 `docs/governance.md`）：文档会写它们的输出路径，
  * 但干净检出时不存在，不得当作仓库文档校验。
  */
 const GENERATED_DOC_PREFIXES = ['apps/desktop/test-results/']
@@ -283,7 +283,7 @@ for (const doc of docs) {
       errors.push(`文档引用不存在：${doc} → \`${token}\``)
       continue
     }
-    // 已归档规格必须写 archive 路径（治理 §6：归档后全仓更新引用）
+    // 已归档规格必须写 archive 路径（见 `docs/governance.md`）
     if (/(^|\/)(?:archive\/)?specs\/\d{4}$/.test(token) && !token.includes('archive/')) {
       const slot = basename(token)
       const liveHit = existsFileOrSpecGlob(resolve(DOCS, 'specs', slot))
@@ -528,7 +528,7 @@ function globToRegExp(pattern) {
   return new RegExp('^' + escaped.split('\u0000').join('[^/]*') + '$')
 }
 if (!existsSync(budgetPath)) {
-  errors.push('缺少 scripts/doc-budgets.json（文档体积预算，见 docs/governance.md §4.1）')
+  errors.push('缺少 scripts/doc-budgets.json（入口层文档体积预算，见 docs/governance.md）')
 } else {
   const spec = JSON.parse(readFileSync(budgetPath, 'utf8'))
   const overrides = spec.overrides ?? {}
@@ -541,12 +541,9 @@ if (!existsSync(budgetPath)) {
   const budgeted = [...docs, 'AGENTS.md'].filter((d) => !d.startsWith('docs/archive/') && d !== 'docs/code-map.md')
   for (const doc of budgeted) {
     if (overrides[doc] !== undefined) continue
-    const size = budgetBytes(doc)
     const hit = compiledDefaults.find((entry) => entry.re.test(doc))
-    if (hit === undefined) {
-      errors.push(`缺少文档预算档位：${doc}（在 scripts/doc-budgets.json 的 defaults/overrides 补一条）`)
-      continue
-    }
+    if (hit === undefined) continue
+    const size = budgetBytes(doc)
     if (size > hit.limit) {
       errors.push(`超出文档预算：${doc} ${size}B > ${hit.limit}B（模式 ${hit.pattern}）`)
     }

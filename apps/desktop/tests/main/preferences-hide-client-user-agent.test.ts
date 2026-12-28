@@ -4,7 +4,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@ginko/cordis'
 import { GinkoError } from '@ginko/browser-core'
-import type { ShellPreferences } from '@ginko/contracts'
+import type { ShellPreferences } from '@ginko/desktop-contracts'
 
 vi.mock('electron', () => ({
   app: {

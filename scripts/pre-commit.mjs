@@ -28,12 +28,21 @@ const GROUPS = [
     },
   },
   {
-    label: '契约',
-    cwd: 'packages/contracts',
-    oxlintConfig: 'packages/contracts/.oxlintrc.jsonc',
+    label: '插件 SDK',
+    cwd: 'packages/plugin-sdk',
+    oxlintConfig: 'packages/plugin-sdk/.oxlintrc.jsonc',
     format: true,
     match(relPath) {
-      return /^packages\/contracts\/(src|tests)\/.+\.ts$/.test(relPath)
+      return /^packages\/plugin-sdk\/(src|tests)\/.+\.ts$/.test(relPath)
+    },
+  },
+  {
+    label: '桌面契约',
+    cwd: 'packages/desktop-contracts',
+    oxlintConfig: 'packages/desktop-contracts/.oxlintrc.jsonc',
+    format: true,
+    match(relPath) {
+      return /^packages\/desktop-contracts\/(src|tests)\/.+\.ts$/.test(relPath)
     },
   },
   {

@@ -7,14 +7,12 @@
  * - main 负责同步 `nativeTheme.themeSource`、原生窗口底色与系统按钮配色。
  */
 
+import type { EffectiveTheme, ThemeMode } from '@ginko/plugin-sdk'
+
 /** 主题偏好：跟随系统 / 深色 / 浅色。 */
 export type ThemePreference = 'system' | 'dark' | 'light'
 
-/** 生效主题（解析「跟随系统」之后，只有深 / 浅）。 */
-export type EffectiveTheme = 'dark' | 'light'
-
-/** 生效主题模式别名（供宿主与插件视图窄桥共享）。 */
-export type ThemeMode = EffectiveTheme
+export type { EffectiveTheme, ThemeMode }
 
 /** macOS 壳层毛玻璃透明度档位：不透明 / 低透（默认）/ 中透 / 高透（Win/Linux 恒为不透明）。 */
 export const SHELL_TRANSPARENCY_LEVELS = ['opaque', 'low', 'medium', 'high'] as const

@@ -113,7 +113,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import type { HttpAuthPromptProps, SurfaceSpec } from '@ginko/contracts'
+import type { HttpAuthPromptProps, SurfaceSpec } from '@ginko/desktop-contracts'
 import { useShellStore } from '../../store'
 
 const props = defineProps<{ surface: SurfaceSpec }>()

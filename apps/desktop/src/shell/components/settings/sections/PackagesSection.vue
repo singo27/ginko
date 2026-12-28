@@ -520,7 +520,7 @@ import {
   packageAccentBadgeClass,
   type InstalledPackageView,
   type PackageCategory,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import { cn } from '../../../cn'
 import {
   isCustomKeyTrust,

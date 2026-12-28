@@ -471,7 +471,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { devicePermissionLabel, type SessionSummary } from '@ginko/contracts'
+import { devicePermissionLabel, type SessionSummary } from '@ginko/desktop-contracts'
 import { cn } from '../../../cn'
 import { computeSessionDropPlan, healthClass, healthLabel, identityClass } from '../../../identity'
 import { onImeSafeEnter } from '../../../ime'

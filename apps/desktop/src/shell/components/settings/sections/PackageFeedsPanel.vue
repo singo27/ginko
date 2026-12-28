@@ -351,7 +351,7 @@
 
 <script setup lang="ts">
 import { onBeforeUnmount, ref } from 'vue'
-import type { PackageFeedConfig, PackageFeedTrustMode } from '@ginko/contracts'
+import type { PackageFeedConfig, PackageFeedTrustMode } from '@ginko/desktop-contracts'
 import { cn } from '../../../cn'
 import { isBuiltinOfficialFeed, isCustomKeyTrust } from '../../../composables/packageDisplay'
 import { usePackages } from '../../../composables/usePackages'

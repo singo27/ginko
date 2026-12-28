@@ -10,6 +10,13 @@
  */
 
 /** 应用显示名（对外 UI；内部名「四杏」不进界面文案）。 */
+import type {
+  ErrorPayloadView,
+  ProxyInput,
+  ProxyProfileSummary,
+  SessionHealthView,
+  TabSummary,
+} from '@ginko/plugin-sdk'
 import type { DecisionView } from './decision'
 import type { DiagnosticQueryInput, DiagnosticQueryResult } from './diagnostics'
 import type { OverlayAnchorRect } from './geometry'
@@ -138,7 +145,7 @@ export type UiCommand =
 
 // ── 快照 DTO（main → 壳层，不可变轮询）────────────────────────────────────
 
-export type SessionHealthView = 'unknown' | 'valid' | 'expired' | 'challenge'
+export type { ErrorPayloadView, ProxyInput, ProxyProfileSummary, SessionHealthView, TabSummary }
 
 /** 地址栏可配置常驻项（未常驻时安全类/活跃类仍按需自动浮现，不可彻底屏蔽）。 */
 export const ADDRESS_BAR_PIN_KEYS = [
@@ -337,31 +344,7 @@ export type SessionSummary = {
   pendingCount: number
 }
 
-/** 人体标签摘要（标签条 / 窗口恢复使用）。 */
-export type TabSummary = {
-  tabId: string
-  sessionId: string
-  title: string
-  url: string
-  loading: boolean
-  pinned: boolean
-  muted: boolean
-  audible: boolean
-  crashed: boolean
-  active: boolean
-  /** 3 秒「已被〈客户端名〉读取」轻提示（读写未借出的人标签后短暂展示）。 */
-  lastReadBy?: { clientId: string; clientName: string; at: number }
-  /** 当前网页缩放（100 = 1.0；地址栏胶囊用）。 */
-  zoomFactor: number
-  /** 当前标签站点图标（经当前身份网络栈清洗后的光栅 `data:image/*;base64,...`；无则省略）。 */
-  faviconUrl?: string
-  /** Agent 最近动作的固定中文短语（main 生成，节流 ≥200ms；无则省略）。 */
-  agentAction?: string
-  /** 借出状态（仅人的标签可能有；M1b）。 */
-  lendStatus?: 'requested' | 'active' | 'suspended' | 'reclaiming'
-  lendClientId?: string
-  lendClientName?: string
-}
+/** 人的标签摘要由 `@ginko/plugin-sdk` 单源导出（见顶部 `export type { TabSummary }`）。 */
 
 /** Agent 标签组里的客户端标签（② 可见 / ③ 后台）。 */
 export type AgentTabSummary = {
@@ -568,24 +551,7 @@ export type AdminGrantView = {
   source: string
 }
 
-export type ProxyInput =
-  | { mode: 'direct' }
-  | { mode: 'system' }
-  | { mode: 'inherit' }
-  | { mode: 'profile'; profileId: string }
-  | { mode: 'fixed_servers'; rules: string; bypassList?: string }
-
 export type SoftwareProxyInput = { mode: 'direct' } | { mode: 'system' } | { mode: 'profile'; profileId: string }
-
-export type ProxyProfileSummary = {
-  id: string
-  name: string
-  protocol: 'http' | 'https' | 'socks5'
-  host: string
-  port: number
-  bypassList?: string
-  hasCredential: boolean
-}
 
 /** 暴露面字段来源：页面 JS / 已挂载 Session / 本机 OS（无标签时）。 */
 export type ExposureFieldSource = 'page' | 'session' | 'os'
@@ -1558,13 +1524,5 @@ export type CommandInput<C extends CommandName> = CommandMap[C]['input']
 export type CommandOutput<C extends CommandName> = CommandMap[C]['output']
 
 // ── 结果信封 ──────────────────────────────────────────────────────────────
-
-export type ErrorPayloadView = {
-  code: string
-  message: string
-  retryable: boolean
-  nextAction: string
-  details?: Record<string, unknown>
-}
 
 export type InvokeResult<T> = { ok: true; data: T } | { ok: false; error: ErrorPayloadView }

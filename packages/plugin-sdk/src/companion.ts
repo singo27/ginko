@@ -1,9 +1,15 @@
 /**
- * 伴生 RPA 采集器与底座声明式只读三原语共享契约（`docs/decisions/0065`、`docs/design/03-packages/companion-rpa.md`）。
+ * 伴生进程协议、通用旁路原生运行时（`nativeRuntimes`）、官方进程内扩展模块（`extendsPackage`）与只读三原语共享契约。
  *
- * 纪律（`docs/decisions/0033`）：零 `node:` / `electron` / `vue` 依赖，纯类型与纯常量。
+ * 纪律：零 `node:` / `electron` / `vue` 依赖，零行业业务硬编码。
  */
-import type { CapabilityTier, JsonSchema } from './capability-spec'
+import type { CapabilityTier, JsonSchema } from './json-schema'
+
+/** 宿主向伴生进程注入已验签原生旁路运行时目录的环境变量名。 */
+export const GINKO_PLUGIN_RUNTIME_DIR_ENV = 'GINKO_PLUGIN_RUNTIME_DIR'
+
+/** 宿主向伴生进程注入已验签官方进程内扩展模块列表（JSON）的环境变量名。 */
+export const GINKO_PLUGIN_EXTENSIONS_ENV = 'GINKO_PLUGIN_EXTENSIONS_JSON'
 
 /** 伴生心跳陈旧阈值（超过该时长未上报心跳即视为离线）。 */
 export const COMPANION_HEARTBEAT_STALE_MS = 90_000
@@ -11,11 +17,43 @@ export const COMPANION_HEARTBEAT_STALE_MS = 90_000
 /** 受控平台流式下载（`platform_downloadFile`）默认最大字节上限（512 MiB）。 */
 export const PLATFORM_DOWNLOAD_MAX_BYTES = 512 * 1024 * 1024
 
-/** 伴生 `CompanionStateReport.meta` 有界 JSON 上限（4 KiB，守 `0033` §3.2）。 */
+/** 伴生 `CompanionStateReport.meta` 有界 JSON 上限（4 KiB）。 */
 export const COMPANION_META_MAX_BYTES = 4 * 1024
 
-/** `rpa_companion_control` 结果载荷 `data` 有界 JSON 上限（1 MiB，守 `0033` §3.2 / I27）。 */
+/** `rpa_companion_control` 结果载荷 `data` 有界 JSON 上限（1 MiB）。 */
 export const COMPANION_CONTROL_RESULT_DATA_MAX_BYTES = 1024 * 1024
+
+/** 伴生子进程 V8 老生代堆上限默认值与安全夹取区间（MiB）。 */
+export const DEFAULT_COMPANION_MAX_OLD_SPACE_MB = 1024
+export const MIN_COMPANION_MAX_OLD_SPACE_MB = 256
+export const MAX_COMPANION_MAX_OLD_SPACE_MB = 4096
+
+/** 通用签名旁路原生运行时单平台目标声明（由宿主商店代理下载并验签解包至 `<pluginDataDir>/runtime/`）。 */
+export type NativeRuntimeTarget = {
+  readonly fileName: string
+  readonly archiveSha256: string
+  readonly unpackedBytes: number
+  readonly entryRelPath: string
+  readonly integrity: Readonly<Record<string, string>>
+}
+
+/** 通用签名旁路原生运行时清单（随插件 `.gpkg` 一起过 Ed25519 + dirSha256 验签；底座零具体引擎耦合）。 */
+export type NativeRuntimeManifest = {
+  readonly schemaVersion: 1
+  readonly runtimeId?: string
+  readonly version: string
+  readonly targets: Readonly<Record<string, NativeRuntimeTarget>>
+}
+
+/** 宿主向主插件伴生进程注入的已验签官方进程内扩展模块描述（`extendsPackage` 契约）。 */
+export type PluginExtensionModuleRef = {
+  readonly packageId: string
+  readonly version: string
+  readonly rootDir: string
+  readonly entryPath: string
+  readonly origins: readonly string[]
+  readonly displayName?: string
+}
 
 const COMPANION_META_FORBIDDEN_KEYS: ReadonlySet<string> = new Set([
   '__proto__',
@@ -32,7 +70,7 @@ const COMPANION_META_FORBIDDEN_KEYS: ReadonlySet<string> = new Set([
   'privatekey',
 ])
 
-/** 纯 JS UTF-8 字节长度计算（零 `node:` 依赖，确保 `@ginko/contracts` 纯度）。 */
+/** 纯 JS UTF-8 字节长度计算（零 `node:` 依赖）。 */
 export function utf8ByteLength(value: string): number {
   let bytes = 0
   for (let i = 0; i < value.length; i += 1) {
@@ -80,10 +118,7 @@ function sanitizeJsonValue(value: unknown, depth: number): unknown {
   return undefined
 }
 
-/**
- * 清洗并校验伴生上报的 `meta`：仅接受纯 JSON 对象、过滤原型污染与敏感凭据键、强制 UTF-8 字节数 ≤ `maxBytes`（默认 4 KiB）。
- * 超限或非纯对象返回 `undefined`（fail-closed，绝不截断落盘）。
- */
+/** 清洗并校验伴生上报的 `meta`：仅接受纯 JSON 对象、过滤原型污染与凭据键、强制 UTF-8 字节数 ≤ `maxBytes`。 */
 export function sanitizeCompanionMeta(
   raw: unknown,
   maxBytes: number = COMPANION_META_MAX_BYTES,
@@ -101,10 +136,7 @@ export function sanitizeCompanionMeta(
   return sanitized as Record<string, unknown>
 }
 
-/**
- * 校验 `CompanionControlResult.data` 是否为合法 JSON 且 UTF-8 字节数 ≤ `maxBytes`（默认 1 MiB）。
- * 超限或不可序列化一律返回 `{ ok: false, reason }`（守 I27，严禁截断）。
- */
+/** 校验 `CompanionControlResult.data` 是否为合法 JSON 且 UTF-8 字节数 ≤ `maxBytes`（超限拒收不截断）。 */
 export function validateCompanionControlResultData(
   value: unknown,
   maxBytes: number = COMPANION_CONTROL_RESULT_DATA_MAX_BYTES,
@@ -126,11 +158,6 @@ export function validateCompanionControlResultData(
   return { ok: true, bytes }
 }
 
-/** 伴生子进程 V8 老生代堆上限默认值与安全夹取区间（MiB），防止失控导入导致宿主 OOM。 */
-export const DEFAULT_COMPANION_MAX_OLD_SPACE_MB = 1024
-export const MIN_COMPANION_MAX_OLD_SPACE_MB = 256
-export const MAX_COMPANION_MAX_OLD_SPACE_MB = 4096
-
 /** 将伴生堆内存上限夹取至 `[256, 4096]` MiB 安全边界内。 */
 export function clampCompanionMaxOldSpaceMb(
   value: unknown,
@@ -144,20 +171,21 @@ export function clampCompanionMaxOldSpaceMb(
   return Math.min(MAX_COMPANION_MAX_OLD_SPACE_MB, Math.max(MIN_COMPANION_MAX_OLD_SPACE_MB, Math.round(value)))
 }
 
-/** 伴生 RPA 采集计划状态闭集。 */
+/** 伴生采集计划状态闭集。 */
 export type CompanionPlanStatus = 'active' | 'running' | 'paused'
 
-/** 六类失败停机原因闭集（I25；另含人工暂停 `manual`）。 */
+/** 六类失败停机原因闭集（另含人工暂停 `manual`；兼容历史 `wrong_shop` 别名）。 */
 export type CompanionPauseReason =
   | 'login_required'
   | 'challenge'
+  | 'wrong_identity'
   | 'wrong_shop'
   | 'drift'
   | 'timeout'
   | 'script_error'
   | 'manual'
 
-/** 单条采集计划摘要（由伴生进程经 `rpa_companion_reportState` 上报，供工作台渲染计划卡）。 */
+/** 单条采集计划摘要（由伴生进程经 `rpa_companion_reportState` 上报）。 */
 export type CompanionPlanSummary = {
   planId: string
   entityRef: string
@@ -165,23 +193,23 @@ export type CompanionPlanSummary = {
   schedule: string
   status: CompanionPlanStatus
   pauseReason?: CompanionPauseReason
-  /** 精准暂停归属会话 ID（跨多会话采集某关联账号失效时，指向对应关联会话）。 */
   pauseSessionId?: string
-  /** 精准暂停归属关联账号 ID（仅关联单账号异常时填充）。 */
+  /** 精准暂停归属子账号/范围 ID（通用字段；保留 `pauseAdvertiserId` 兼容字段待 L6 收口）。 */
+  pauseScopeId?: string
+  /** @deprecated 请逐步迁移至 `pauseScopeId`。 */
   pauseAdvertiserId?: string
   lastRunAt?: number
   lastSummary?: string
   pendingDays: string[]
 }
 
-/** 伴生进程安装清单（放在伴生目录 `companion.json` 中供 `CompanionHost` 发现）。 */
+/** 伴生进程安装清单（放在伴生目录 `companion.json` 中供宿主发现）。 */
 export type CompanionManifest = {
   companionId: string
   packageId: string
   version: string
   entry: string
   displayName?: string
-  /** 可选：伴生子进程 V8 `--max-old-space-size` 堆上限（MiB，宿主强制夹取至 256..4096，默认 1024）。 */
   maxOldSpaceSizeMb?: number
 }
 
@@ -192,6 +220,7 @@ export type CompanionDynamicToolSpec = {
   targetKind: 'none' | 'session' | 'entity'
   inputSchema: JsonSchema
   auditFields?: readonly string[]
+  requiresWatch?: boolean
   taskSupport?: 'optional'
 }
 
@@ -199,7 +228,6 @@ export type CompanionEntityBindingSyncItem = {
   entityRef: string
   primarySessionId: string
   sessionIds: string[]
-  /** 可选：绑定域标签（供双向 `peerAccess.bindingScopes` 过滤隔离）。 */
   scopeTag?: string
 }
 
@@ -224,11 +252,10 @@ export type CompanionStateReport = {
   plans: CompanionPlanSummary[]
   tools?: CompanionDynamicToolSpec[]
   entityBindings?: CompanionEntityBindingSyncItem[]
-  /** 可选：伴生上报的通用能力描述（≤4KiB 清洗 JSON，严禁含 Cookie / Token 明文）。 */
   meta?: Record<string, unknown>
 }
 
-/** 投影到 `ShellSnapshot.app.companionStates` 的只读运行态摘要（不暴露控制密钥）。 */
+/** 投影到宿主快照的只读运行态摘要（不暴露控制密钥）。 */
 export type CompanionRuntimeState = {
   companionId: string
   packageId: string
@@ -240,7 +267,6 @@ export type CompanionRuntimeState = {
   lastError?: string
   plans: CompanionPlanSummary[]
   registeredTools?: string[]
-  /** 可选：经宿主清洗后的有界元数据（≤4KiB JSON）。 */
   meta?: Record<string, unknown>
 }
 
@@ -252,7 +278,6 @@ export type CompanionControlRequest = {
   action: CompanionControlAction
   planId?: string
   entityRef?: string
-  /** 可选：显式目标会话 id（`invoke_action` 对未绑定会话触发瞬时只读租约时必填）。 */
   sessionId?: string
   payload?: Record<string, unknown>
 }
@@ -263,11 +288,10 @@ export type CompanionControlResult = {
   action: CompanionControlAction
   accepted: boolean
   message?: string
-  /** 可选：受控转发结果载荷（≤1MiB JSON，禁含密文）。 */
   data?: unknown
 }
 
-/** `platform_identityProbe` 健康态闭集（I26：不可判定一律 `unknown`）。 */
+/** `platform_identityProbe` 健康态闭集（不可判定一律 `unknown`）。 */
 export type PlatformIdentityHealth = 'valid' | 'expired' | 'challenge' | 'unknown'
 
 export type PlatformIdentityProbeInput = {
@@ -275,7 +299,6 @@ export type PlatformIdentityProbeInput = {
   packageId: string
   platformId: string
   tabId?: string
-  /** 可选：包内声明的只读身份端点 id（须在 `endpoints.yaml` 中且 `effect: 'read'`）。 */
   endpointId?: string
 }
 
@@ -284,11 +307,19 @@ export type PlatformIdentityProbeOutput = {
   csrfPresent: boolean
   href?: string
   identity?: {
-    shopId?: string
-    shopName?: string
+    entityId?: string
+    entityName?: string
     accountId?: string
     accountName?: string
+    subAccountId?: string
+    subAccountName?: string
+    /** @deprecated 兼容别名，待 L6 收口。 */
+    shopId?: string
+    /** @deprecated 兼容别名，待 L6 收口。 */
+    shopName?: string
+    /** @deprecated 兼容别名，待 L6 收口。 */
     advertiserId?: string
+    /** @deprecated 兼容别名，待 L6 收口。 */
     advertiserName?: string
   }
   checkedAt: number
@@ -308,9 +339,7 @@ export type PlatformSignedFetchOutput = {
   finalOrigin: string
   bytes: number
   untrusted: true
-  /** 响应体为 JSON/text 时回传（受 `response.maxBytes` 上限约束）。 */
   data?: unknown
-  /** 响应体为同步内联二进制（如报表 `.xlsx`）时安全落盘至受控运行目录并回传路径与校验。 */
   artifactPath?: string
   sha256?: string
 }

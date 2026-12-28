@@ -3,7 +3,7 @@
  */
 import { createPinia, setActivePinia } from 'pinia'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { BookmarkNodeView, ShellBridge } from '@ginko/contracts'
+import type { BookmarkNodeView, ShellBridge } from '@ginko/desktop-contracts'
 import { normalizeSurfaceRequest } from '../../src/main/surface-model'
 import {
   computeSiblingMovePosition,

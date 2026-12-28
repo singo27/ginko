@@ -8,7 +8,7 @@
  */
 import type { Context } from '@ginko/cordis'
 import { GinkoError } from '@ginko/browser-core'
-import type { DevToolsDockMode } from '@ginko/contracts'
+import type { DevToolsDockMode } from '@ginko/desktop-contracts'
 
 type WindowState = ReturnType<Context['windowManager']['requireWindow']>
 

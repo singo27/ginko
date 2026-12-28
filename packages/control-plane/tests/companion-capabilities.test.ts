@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { ManualClock, MemoryBrowserStore } from '@ginko/browser-core'
-import type { CapabilitySpec } from '@ginko/contracts'
+import type { CapabilitySpec } from '@ginko/desktop-contracts'
 import {
   ALL_CAPABILITY_SCHEMAS,
   COMPANION_COLLECT_CAPABILITIES,

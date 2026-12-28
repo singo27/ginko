@@ -25,7 +25,7 @@ import {
   planBookmarkTreeImport,
 } from '@ginko/browser-core'
 import type { BrowserStore, Clock, SavedCredentialKey } from '@ginko/browser-core'
-import type { ChromeImportResult } from '@ginko/contracts'
+import type { ChromeImportResult } from '@ginko/desktop-contracts'
 import type { PasswordVault } from '../../main/password-vault'
 import { readChromeHistoryOffThread } from '../chrome-history-worker'
 import {

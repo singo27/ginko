@@ -31,7 +31,7 @@ import {
   type ProbeSnapshotDiffFallbackReason,
   type ProbeSnapshotNode,
   type ProbeWaitCheckResult,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import {
   accessibleName,
   applyFocusMode,

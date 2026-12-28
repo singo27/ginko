@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process'
 import { readdirSync, readFileSync, type Dirent } from 'node:fs'
 import { createConnection, type Socket } from 'node:net'
 import { join } from 'node:path'
-import { ACTIVATION_GRACE_MS } from '@ginko/contracts'
+import { ACTIVATION_GRACE_MS } from '@ginko/desktop-contracts'
 import type { WindowManagerService } from '../../../main/bedrock/types'
 import type {
   McpTestClient,

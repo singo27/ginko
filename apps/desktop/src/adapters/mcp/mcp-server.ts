@@ -24,7 +24,12 @@ import { GinkoError } from '@ginko/browser-core'
 import type { CapabilityRegistry, ControlGate, GrantService, PairingService } from '@ginko/control-plane'
 import { buildToolList, isCompanionPairing } from '@ginko/control-plane'
 
-import { BUILTIN_GINKO_SKILLS, toSkillSummary, type ErrorPayloadView, type SkillDocument } from '@ginko/contracts'
+import {
+  BUILTIN_GINKO_SKILLS,
+  toSkillSummary,
+  type ErrorPayloadView,
+  type SkillDocument,
+} from '@ginko/desktop-contracts'
 import { isUnixSocketPath } from '../../mcp/socket-path'
 import { DEFAULT_MCP_HTTP_PORT, McpHttpTransport, type JsonRpcRequest, type McpRpcSession } from './http-transport'
 import {

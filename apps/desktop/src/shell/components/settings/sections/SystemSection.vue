@@ -47,7 +47,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { type CloseBehavior } from '@ginko/contracts'
+import { type CloseBehavior } from '@ginko/desktop-contracts'
 import { cn } from '../../../cn'
 import { useNavigation } from '../../../composables/useNavigation'
 import { useShellStore } from '../../../store'

@@ -2,7 +2,7 @@
  * 隔离世界密码捕捉与自动填充探针单测（零 window 暴露、零 eval、受控禁闭）。
  */
 import { describe, expect, it, vi } from 'vitest'
-import type { PasswordPageEvent } from '@ginko/contracts'
+import type { PasswordPageEvent } from '@ginko/desktop-contracts'
 import { installPasswordProbe } from '../../src/probe/probe-password'
 import { createFakeDom } from './dom-harness'
 

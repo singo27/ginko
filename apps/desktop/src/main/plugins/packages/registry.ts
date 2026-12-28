@@ -10,7 +10,7 @@
 import { randomBytes } from 'node:crypto'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { OFFICIAL_PUBLIC_FEED_ID, type PackageFeedTrustMode } from '@ginko/contracts'
+import { OFFICIAL_PUBLIC_FEED_ID, type PackageFeedTrustMode } from '@ginko/desktop-contracts'
 import {
   parseRegistryObject,
   REGISTRY_V2,

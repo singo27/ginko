@@ -8,8 +8,15 @@
  * 本文件只含纯类型与纯常量（零 `node:` / `electron` / `vue`）。
  */
 
-/** 七档能力分类（control-plane §2）。 */
-export type CapabilityTier = 'read' | 'act' | 'act.lent' | 'platform.write' | 'data.write' | 'system' | 'human-only'
+import type {
+  CapabilityTier,
+  JsonSchema,
+  JsonSchemaObjectProperty,
+  JsonSchemaPrimitiveType,
+  JsonSchemaProperty,
+} from '@ginko/plugin-sdk'
+
+export type { CapabilityTier, JsonSchema, JsonSchemaObjectProperty, JsonSchemaPrimitiveType, JsonSchemaProperty }
 
 /** 能力作用的目标种类；`none` = 自描述 / 全局管理（mcp-protocol §2 `noTarget`）。 */
 export type CapabilityTargetKind = 'none' | 'session' | 'tab' | 'bookmark' | 'bookmark_scope' | 'download' | 'entity'
@@ -21,42 +28,6 @@ export type CapabilityTargetKind = 'none' | 'session' | 'tab' | 'bookmark' | 'bo
  * - `owned-or-lent`：自有 ② / ③ 或已借出的 ①（`page_act` / `page_navigate`）。
  */
 export type TabAccess = 'any-visible' | 'owned-only' | 'owned-or-lent'
-
-/** JSON Schema 叶子类型（工具 `inputSchema` 子集，不用 `$ref` / `oneOf`）。 */
-export type JsonSchemaPrimitiveType = 'string' | 'number' | 'integer' | 'boolean' | 'array' | 'object'
-
-/** 叶子属性：标量 / 数组 / 泛对象；数组的 `items` 可为标量属性或嵌套对象属性。 */
-export type JsonSchemaProperty = {
-  type: JsonSchemaPrimitiveType
-  nullable?: boolean
-  description?: string
-  enum?: Array<string | number>
-  items?: JsonSchemaProperty | JsonSchemaObjectProperty
-  minimum?: number
-  maximum?: number
-  default?: string | number | boolean
-}
-
-/**
- * 允许递归嵌套的 object 属性节点（如 `session_update.patch`、动态插件工具的查询 AST / 规则对象）。
- * 支持携带 `properties` / `required` / `additionalProperties` / `nullable`。
- */
-export type JsonSchemaObjectProperty = {
-  type: 'object'
-  nullable?: boolean
-  description?: string
-  properties: Record<string, JsonSchemaProperty | JsonSchemaObjectProperty>
-  required: string[]
-  additionalProperties?: boolean
-}
-
-/** 工具顶层 `inputSchema`（JSON Schema 对象子集）。 */
-export type JsonSchema = {
-  type: 'object'
-  properties: Record<string, JsonSchemaProperty | JsonSchemaObjectProperty>
-  required: string[]
-  additionalProperties: boolean
-}
 
 /** `targetKind` → 必须出现在 `inputSchema.required` 中的目标 ID 字段。 */
 export const TARGET_ID_FIELD = {

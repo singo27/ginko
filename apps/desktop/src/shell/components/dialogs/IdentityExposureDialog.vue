@@ -95,7 +95,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import type { SessionExposureReport, SurfaceSpec } from '@ginko/contracts'
+import type { SessionExposureReport, SurfaceSpec } from '@ginko/desktop-contracts'
 import {
   exposureFromLabel,
   proxyModeLabel,

@@ -7,7 +7,8 @@
 
 | 模块目录 | 源码数 | 模块卡片 | 主入口 | 职责 |
 | --- | ---: | --- | --- | --- |
-| `packages/contracts/` | 45 | [packages/contracts/README.md](../packages/contracts/README.md) | `packages/contracts/src/index.ts` | 唯一跨仓/插件纯协议与清单校验（零运行时依赖） |
+| `packages/plugin-sdk/` | 9 | [packages/plugin-sdk/README.md](../packages/plugin-sdk/README.md) | `packages/plugin-sdk/src/index.ts` | 跨仓公共插件契约（独立 semver，零运行时依赖） |
+| `packages/desktop-contracts/` | 45 | [packages/desktop-contracts/README.md](../packages/desktop-contracts/README.md) | `packages/desktop-contracts/src/index.ts` | 桌面端内部私有共享协议（壳层/探针/IPC，零运行时依赖） |
 | `packages/cordis/` | 15 | [packages/cordis/README.md](../packages/cordis/README.md) | `packages/cordis/src/index.ts` | 内聚组合运行时（Context/Fiber/effect/事件总线） |
 | `packages/browser-core/` | 43 | [packages/browser-core/README.md](../packages/browser-core/README.md) | `packages/browser-core/src/index.ts` | 浏览器纯领域层（会话/标签/租约/双锁/Schema/迁移） |
 | `packages/control-plane/` | 40 | [packages/control-plane/README.md](../packages/control-plane/README.md) | `packages/control-plane/src/index.ts` | 控制面内核（ControlGate/目录/Grant/确认卡/审计/写闸） |
@@ -192,38 +193,50 @@
 
 ## 6. 公共包源文件索引（自动提取顶部摘要）
 
-### 6.1 `packages/contracts/src/`（26 文件）
+### 6.1 `packages/plugin-sdk/src/`（7 文件）
 
 | 文件 | 摘要 |
 | --- | --- |
-| `packages/contracts/src/capability-spec.ts` | 能力声明元数据契约：类型、运行期 Schema、MCP 导出、目标反查与审计脱敏同源绑定 |
-| `packages/contracts/src/companion-rpa.ts` | 伴生 RPA 采集器与底座声明式只读三原语共享契约 |
-| `packages/contracts/src/decision.ts` | 决定内核契约：记录、视图、状态机与解析结果 |
-| `packages/contracts/src/diagnostics.ts` | 诊断日志端口契约（纯类型，零 Node / Electron） |
-| `packages/contracts/src/events.ts` | 事件平面契约：双层因果信封、单出站流通道名与壳层视图种类（零运行时依赖） |
-| `packages/contracts/src/geometry.ts` | 壳层 ↔ main 共用的几何类型（纯数据，零依赖） |
-| `packages/contracts/src/index.ts` | @ginko/contracts 入口：协议、快照、探针契约与共享纯数据/纯常量的唯一出口 |
-| `packages/contracts/src/outbound.ts` | 单出站流与壳层桥形状（从 protocol / projection 拆出，打破循环导入） |
-| `packages/contracts/src/packages.ts` | 官方托管插件商店与已安装平台包契约（跨 main / renderer 共享的纯类型与纯函数） |
-| `packages/contracts/src/permissions.ts` | 设备权限种类的共享真源（contracts 无依赖，browser-core 与壳层都从这里取） |
-| `packages/contracts/src/platform-declarations.ts` | 平台包声明层契约（M2 D1 / P1）：endpoints.yaml / script manifest / sources/*.yaml / |
-| `packages/contracts/src/platform-package.ts` | 平台包组件图契约（M2 D1 / P1）：清单校验与激活集解析的纯类型 + 纯函数 |
-| `packages/contracts/src/plugin-bridge.ts` | ginko-pkg:// 插件视图 ↔ main 宿主的窄桥契约 |
-| `packages/contracts/src/probe-protocol.ts` | 页面探针（isolated world preload）与 main 之间的私有 IPC 契约 |
-| `packages/contracts/src/projection.ts` | 按 viewKind 裁剪的窗口投影切片与单出站流 tagged union（纯类型） |
-| `packages/contracts/src/protocol.ts` | 壳层 ↔ main 进程的窄通道协议（唯一真源） |
-| `packages/contracts/src/search-engines.ts` | 默认搜索引擎清单（单一真源）：设置页下拉、地址栏占位符、main 侧默认模板都从这里取 |
-| `packages/contracts/src/skills.ts` | 协议化 Skill 契约与纯解析校验器（0032 / 决策 0067） |
-| `packages/contracts/src/surface.ts` | 窗口与浮层的声明式契约（Window & Surface，唯一真源） |
-| `packages/contracts/src/system-integration.ts` | 系统托盘 / 任务栏入口与关闭行为的纯函数真源 |
-| `packages/contracts/src/theme.ts` | 壳层主题偏好与生效主题（跨 main / renderer 共享的纯函数与常量） |
-| `packages/contracts/src/tool-derivation.ts` | 工具派生契约（M2 D1 / P5）：从组件图激活集与声明集派生当前可注册的工具 |
-| `packages/contracts/src/ui-scale.ts` | 界面整体缩放契约 |
-| `packages/contracts/src/view-allowlist.ts` | 每个 viewKind 的能力白名单（preload 第一层 + ControlGate 第二层同源） |
-| `packages/contracts/src/window-chrome.ts` | 窗口外壳（标题栏 / 系统窗口按钮 Overlay）的布局纯函数与常量 |
-| `packages/contracts/src/window.ts` | 窗口记录、视图计划与焦点归属（纯类型 + 常量） |
+| `packages/plugin-sdk/src/common.ts` | 宿主与外部插件共享的最小基础值类型（错误信封、会话健康态、主题、代理配置、标签摘要） |
+| `packages/plugin-sdk/src/companion.ts` | 伴生进程协议、通用旁路原生运行时（nativeRuntimes）、官方进程内扩展模块（extendsPackage）与只读三原语共享契约 |
+| `packages/plugin-sdk/src/index.ts` | @ginko/plugin-sdk 唯一公共出口：外部插件与 Ginko 开源底座之间的跨仓契约（零运行时依赖） |
+| `packages/plugin-sdk/src/json-schema.ts` | 插件动态工具与控制面共享的能力档位与 JSON Schema 子集类型（零运行时依赖） |
+| `packages/plugin-sdk/src/manifest.ts` | 外部插件清单、官方扩展模块（extendsPackage）、通用旁路运行时（nativeRuntimes）与商店展示共享契约 |
+| `packages/plugin-sdk/src/plugin-bridge.ts` | ginko-pkg:// 插件视图 ↔ main 宿主的窄桥契约（零 node: / electron / vue 依赖） |
+| `packages/plugin-sdk/src/skills.ts` | 协议化 Skill 契约与纯解析校验器（零 node: / electron / vue 依赖） |
 
-### 6.2 `packages/cordis/src/`（10 文件）
+### 6.2 `packages/desktop-contracts/src/`（26 文件）
+
+| 文件 | 摘要 |
+| --- | --- |
+| `packages/desktop-contracts/src/capability-spec.ts` | 能力声明元数据契约：类型、运行期 Schema、MCP 导出、目标反查与审计脱敏同源绑定 |
+| `packages/desktop-contracts/src/companion-rpa.ts` | 伴生进程与只读三原语共享契约：单一真源位于 @ginko/plugin-sdk，内部桌面契约按需重导出 |
+| `packages/desktop-contracts/src/decision.ts` | 决定内核契约：记录、视图、状态机与解析结果 |
+| `packages/desktop-contracts/src/diagnostics.ts` | 诊断日志端口契约（纯类型，零 Node / Electron） |
+| `packages/desktop-contracts/src/events.ts` | 事件平面契约：双层因果信封、单出站流通道名与壳层视图种类（零运行时依赖） |
+| `packages/desktop-contracts/src/geometry.ts` | 壳层 ↔ main 共用的几何类型（纯数据，零依赖） |
+| `packages/desktop-contracts/src/index.ts` | @ginko/desktop-contracts 入口：协议、快照、探针契约与共享纯数据/纯常量的唯一出口 |
+| `packages/desktop-contracts/src/outbound.ts` | 单出站流与壳层桥形状（从 protocol / projection 拆出，打破循环导入） |
+| `packages/desktop-contracts/src/packages.ts` | 官方托管插件商店与已安装平台包契约（跨 main / renderer 共享的纯类型与纯函数） |
+| `packages/desktop-contracts/src/permissions.ts` | 设备权限种类的共享真源（contracts 无依赖，browser-core 与壳层都从这里取） |
+| `packages/desktop-contracts/src/platform-declarations.ts` | 平台包声明层契约（M2 D1 / P1）：endpoints.yaml / script manifest / tools.yaml 的纯类型… |
+| `packages/desktop-contracts/src/platform-package.ts` | 平台包组件图契约（M2 D1 / P1）：清单校验与激活集解析的纯类型 + 纯函数 |
+| `packages/desktop-contracts/src/plugin-bridge.ts` | ginko-pkg:// 插件视图窄桥契约：单一真源位于 @ginko/plugin-sdk，内部桌面契约按需重导出 |
+| `packages/desktop-contracts/src/probe-protocol.ts` | 页面探针（isolated world preload）与 main 之间的私有 IPC 契约 |
+| `packages/desktop-contracts/src/projection.ts` | 按 viewKind 裁剪的窗口投影切片与单出站流 tagged union（纯类型） |
+| `packages/desktop-contracts/src/protocol.ts` | 壳层 ↔ main 进程的窄通道协议（唯一真源） |
+| `packages/desktop-contracts/src/search-engines.ts` | 默认搜索引擎清单（单一真源）：设置页下拉、地址栏占位符、main 侧默认模板都从这里取 |
+| `packages/desktop-contracts/src/skills.ts` | 协议化 Skill 契约：单一真源位于 @ginko/plugin-sdk，内部桌面契约按需重导出 |
+| `packages/desktop-contracts/src/surface.ts` | 窗口与浮层的声明式契约（Window & Surface，唯一真源） |
+| `packages/desktop-contracts/src/system-integration.ts` | 系统托盘 / 任务栏入口与关闭行为的纯函数真源 |
+| `packages/desktop-contracts/src/theme.ts` | 壳层主题偏好与生效主题（跨 main / renderer 共享的纯函数与常量） |
+| `packages/desktop-contracts/src/tool-derivation.ts` | 工具派生契约（M2 D1 / P5）：从组件图激活集与声明集派生当前可注册的工具 |
+| `packages/desktop-contracts/src/ui-scale.ts` | 界面整体缩放契约 |
+| `packages/desktop-contracts/src/view-allowlist.ts` | 每个 viewKind 的能力白名单（preload 第一层 + ControlGate 第二层同源） |
+| `packages/desktop-contracts/src/window-chrome.ts` | 窗口外壳（标题栏 / 系统窗口按钮 Overlay）的布局纯函数与常量 |
+| `packages/desktop-contracts/src/window.ts` | 窗口记录、视图计划与焦点归属（纯类型 + 常量） |
+
+### 6.3 `packages/cordis/src/`（10 文件）
 
 | 文件 | 摘要 |
 | --- | --- |
@@ -238,7 +251,7 @@
 | `packages/cordis/src/shim.ts` | Inlined helpers from cosmokit (MIT, Copyright (c) 2020-present Shigma) |
 | `packages/cordis/src/utils.ts` | Copyright (c) 2021-present Shigma |
 
-### 6.3 `packages/browser-core/src/`（24 文件）
+### 6.4 `packages/browser-core/src/`（24 文件）
 
 | 文件 | 摘要 |
 | --- | --- |
@@ -267,7 +280,7 @@
 | `packages/browser-core/src/time.ts` | 时间来源抽象：所有领域逻辑通过注入 Clock 取时间，保证单测可确定性复现 |
 | `packages/browser-core/src/url.ts` | URL / Origin 规范化与小工具 |
 
-### 6.4 `packages/control-plane/src/`（16 文件）
+### 6.5 `packages/control-plane/src/`（16 文件）
 
 | 文件 | 摘要 |
 | --- | --- |

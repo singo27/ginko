@@ -4,7 +4,7 @@
 import { app, type WebContents } from 'electron'
 import { cpSync, existsSync, mkdirSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
-import { WINDOW_TOP_ROW_HEIGHT } from '@ginko/contracts'
+import { WINDOW_TOP_ROW_HEIGHT } from '@ginko/desktop-contracts'
 import { readSandboxFlag } from '../window-host'
 import { assert, HEADLESS, sleep, waitFor } from './helpers'
 import type { Phase1SelfTestContext } from './types'

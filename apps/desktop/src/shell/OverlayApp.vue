@@ -49,7 +49,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onErrorCaptured, ref, watch } from 'vue'
-import type { SurfaceSpec } from '@ginko/contracts'
+import type { SurfaceSpec } from '@ginko/desktop-contracts'
 import { getBridge } from './bridge'
 import { cn } from './cn'
 import ErrorBoundaryFallback from './components/layout/ErrorBoundaryFallback.vue'

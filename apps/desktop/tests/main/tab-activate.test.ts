@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@ginko/cordis'
 import { GinkoError } from '@ginko/browser-core'
-import type { CommandName, TabSummary } from '@ginko/contracts'
+import type { CommandName, TabSummary } from '@ginko/desktop-contracts'
 import { assertCanActivateTab } from '../../src/main/session-runtime/tab-window-binding'
 import { bindTabCommands } from '../../src/main/plugins/tabs-navigation/tab-commands'
 

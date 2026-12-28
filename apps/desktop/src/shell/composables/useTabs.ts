@@ -4,7 +4,7 @@
  * 标签数据本身只来自快照（Pinia）；这里只放壳层瞬态（拖拽中的 tabId、Agent 组展开态、已读提示刷新时钟）。
  */
 import { computed, getCurrentScope, onScopeDispose, ref, watch } from 'vue'
-import { READ_TAB_HINT_MS } from '@ginko/contracts'
+import { READ_TAB_HINT_MS } from '@ginko/desktop-contracts'
 import { setActiveShellDragPayload, writeExternalUrlDragData } from '../components/bookmarks/bookmark-drag'
 import { useShellStore } from '../store'
 import { registerShellComposableReset } from './reset'

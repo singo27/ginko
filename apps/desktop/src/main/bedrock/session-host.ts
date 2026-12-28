@@ -16,7 +16,7 @@ import {
   type PermissionKind,
   type Session,
 } from '@ginko/browser-core'
-import type { SessionSummary } from '@ginko/contracts'
+import type { SessionSummary } from '@ginko/desktop-contracts'
 import type { TabLookup } from '@ginko/control-plane'
 import type { Session as ElectronSession, WebContents } from 'electron'
 import type { KeepaliveHost } from '../../adapters/electron/keepalive-host'

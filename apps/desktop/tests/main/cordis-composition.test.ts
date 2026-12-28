@@ -11,7 +11,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { FiberState, type Plugin } from '@ginko/cordis'
 import { GinkoError, ManualClock, MemoryBrowserStore } from '@ginko/browser-core'
-import type { InvokeResult, LogRecord, LogSink } from '@ginko/contracts'
+import type { InvokeResult, LogRecord, LogSink } from '@ginko/desktop-contracts'
 import { SessionPartitionHost, type ElectronSessionLike } from '../../src/adapters/partition'
 import { createBedrockContext, type BedrockHandle } from '../../src/main/bedrock/context'
 import {

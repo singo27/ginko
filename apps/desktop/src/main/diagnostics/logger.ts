@@ -2,7 +2,7 @@
  * 诊断日志文件实现（`decisions/0041`）：异步批量、容量上限、轮转、脱敏、查询与导出。
  *
  * 边界：
- * - 只在 main 进程使用（需要 `userData` 与进程钩子）；端口类型在 `@ginko/contracts`。
+ * - 只在 main 进程使用（需要 `userData` 与进程钩子）；端口类型在 `@ginko/desktop-contracts`。
  * - 写日志失败**绝不抛出**：只累加失败 / 丢弃计数，由下一条 `info` 带出。
  * - 与安全审计（`AuditLog`）物理分离：不同目录、不同写入路径、不互相回填。
  */
@@ -16,7 +16,7 @@ import {
   DIAG_LOG_RETENTION_DAYS,
   DIAG_LOG_TOTAL_MAX_BYTES,
 } from '@ginko/browser-core'
-import type { DiagnosticQueryInput, DiagnosticQueryResult, LogRecord, LogSink } from '@ginko/contracts'
+import type { DiagnosticQueryInput, DiagnosticQueryResult, LogRecord, LogSink } from '@ginko/desktop-contracts'
 import { redactRecord } from './redact'
 
 const DAY_MS = 24 * 60 * 60 * 1_000

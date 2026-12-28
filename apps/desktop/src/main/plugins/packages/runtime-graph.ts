@@ -15,7 +15,7 @@ import {
   type PlatformPackageSnapshot,
   type ToolDeclarationSet,
   type ToolDerivation,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import type { LoadedPackage, PackageDeclarations } from './loader'
 
 /**
@@ -63,13 +63,6 @@ function missingDeclarationProblem(
     const scriptId = key.slice('script:'.length)
     if (declarations?.scripts.has(scriptId) !== true) {
       return `缺少 scripts/${scriptId}/manifest.yaml 中的脚本声明`
-    }
-    return undefined
-  }
-  if (key.startsWith('source:')) {
-    const sourceId = key.slice('source:'.length)
-    if (declarations?.sources.has(sourceId) !== true) {
-      return `缺少 sources/*.yaml 中的 source 声明（${sourceId}）`
     }
     return undefined
   }

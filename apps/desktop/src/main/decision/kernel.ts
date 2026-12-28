@@ -14,7 +14,7 @@ import {
   type DecisionResolution,
   type DecisionState,
   type DecisionView,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 
 export type DecisionKernelOptions = {
   clock: Clock

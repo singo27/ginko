@@ -31,7 +31,7 @@ import type {
   PackageTrialOutput,
   ShellSnapshot,
   StoreRevokedEntry,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { approveConfirmation } from '../../src/main/plugins/control-mcp/confirmations'
 import { diagnosticsPlugin, type DiagnosticsUpdateConfig } from '../../src/main/plugins/diagnostics'

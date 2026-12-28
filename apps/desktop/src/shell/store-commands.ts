@@ -9,7 +9,7 @@ import type {
   ShellSnapshot,
   TabSummary,
   UiCommand,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import type { PersonalDataSection, SettingsSection, UiState } from './store-types'
 
 let uiCommandDispatchSeq = 0

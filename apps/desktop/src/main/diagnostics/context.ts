@@ -5,7 +5,7 @@
  * 续接的轮次；帧外为空。作用域字段由调用方显式传入（不从渲染器透传）。
  */
 import { getCurrentCause } from '@ginko/control-plane'
-import type { LogRecord } from '@ginko/contracts'
+import type { LogRecord } from '@ginko/desktop-contracts'
 
 export type LogContext = {
   windowId?: string

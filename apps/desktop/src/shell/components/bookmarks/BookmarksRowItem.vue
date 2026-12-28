@@ -274,7 +274,7 @@
 
 <script setup lang="ts">
 import { nextTick, ref, watch } from 'vue'
-import type { BookmarkNodeView, SessionSummary } from '@ginko/contracts'
+import type { BookmarkNodeView, SessionSummary } from '@ginko/desktop-contracts'
 import { cn } from '../../cn'
 import SiteFavicon from '../browser/SiteFavicon.vue'
 import type { BookmarkDropPlacement } from './bookmark-drag'

@@ -1,4 +1,4 @@
-import type { ShellBridge } from '@ginko/contracts'
+import type { ShellBridge } from '@ginko/desktop-contracts'
 
 declare global {
   interface Window {

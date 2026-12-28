@@ -4,7 +4,7 @@
 </template>
 
 <script setup lang="ts">
-import type { SurfaceSpec } from '@ginko/contracts'
+import type { SurfaceSpec } from '@ginko/desktop-contracts'
 import CommandPalette from './CommandPalette.vue'
 
 defineProps<{ surface: SurfaceSpec }>()

@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { ManualClock } from '@ginko/browser-core'
-import { EVENT_HUB_COALESCE_FLUSH_MS, EVENT_HUB_RING_SIZE, EVENT_HUB_SIGNAL_QUEUE_LIMIT } from '@ginko/contracts'
+import {
+  EVENT_HUB_COALESCE_FLUSH_MS,
+  EVENT_HUB_RING_SIZE,
+  EVENT_HUB_SIGNAL_QUEUE_LIMIT,
+} from '@ginko/desktop-contracts'
 import { EventHub } from '../../src/main/event/hub'
 import { runSystemEventFrame } from '../../src/main/event/cause'
 import { buildHandshakeOutbounds } from '../../src/main/event/handshake'

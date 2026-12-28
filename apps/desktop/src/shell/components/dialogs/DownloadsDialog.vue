@@ -37,7 +37,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import type { DownloadSummary, OverlayAnchorRect, SurfaceSpec } from '@ginko/contracts'
+import type { DownloadSummary, OverlayAnchorRect, SurfaceSpec } from '@ginko/desktop-contracts'
 import { useRecords } from '../../composables/useRecords'
 import { useShellStore } from '../../store'
 import DownloadsList from '../downloads/DownloadsList.vue'

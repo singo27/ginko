@@ -9,7 +9,7 @@
  *   绝不把值或明文拼进 `content` 或 `headings`，原地替换为 `[REDACTED]`；
  * - `maxChars` 封顶 `PAGE_READ_MAX_CHARS`，准确回传 `truncated` 与 `omittedChars`。
  */
-import { PAGE_READ_MAX_CHARS, type ProbeReadResult } from '@ginko/contracts'
+import { PAGE_READ_MAX_CHARS, type ProbeReadResult } from '@ginko/desktop-contracts'
 import {
   extractTextExcluding,
   getComputedStyleCached,

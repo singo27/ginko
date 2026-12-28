@@ -27,7 +27,7 @@
 
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from 'vue'
-import type { MirrorFrame } from '@ginko/contracts'
+import type { MirrorFrame } from '@ginko/desktop-contracts'
 import { useTabs } from '../../composables/useTabs'
 
 const { mirroringTabId, mirrorFrame, stopMirrorFor, takeOverAgentTab } = useTabs()

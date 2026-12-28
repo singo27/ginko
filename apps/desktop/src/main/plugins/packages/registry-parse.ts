@@ -8,7 +8,7 @@ import {
   PACKAGE_FEED_TRUST_MODES,
   PACKAGE_SEMVER_PATTERN,
   type PackageFeedTrustMode,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import { isRecord } from './utils'
 
 export type PackageRegistrySource = 'official-store' | 'local'

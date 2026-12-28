@@ -2,7 +2,7 @@
  * 标签借出 / 镜像 / 在此处理（Tier A，12 条能力）。
  */
 import type { Context, Plugin } from '@ginko/cordis'
-import type { CommandName } from '@ginko/contracts'
+import type { CommandName } from '@ginko/desktop-contracts'
 import {
   approveLend,
   clearLendTtlTimer,

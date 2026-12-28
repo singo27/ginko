@@ -213,7 +213,7 @@
 </template>
 
 <script setup lang="ts">
-import type { BookmarkScope, SessionSummary } from '@ginko/contracts'
+import type { BookmarkScope, SessionSummary } from '@ginko/desktop-contracts'
 import { cn } from '../../cn'
 import { identityClass } from '../../identity'
 import type { BookmarkRootKind } from './bookmarks-outline'

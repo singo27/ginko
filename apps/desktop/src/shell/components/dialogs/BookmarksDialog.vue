@@ -100,7 +100,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import type { OverlayAnchorRect, SurfaceSpec } from '@ginko/contracts'
+import type { OverlayAnchorRect, SurfaceSpec } from '@ginko/desktop-contracts'
 import { anchorRectFromEvent, useRecords } from '../../composables/useRecords'
 import { useShellStore } from '../../store'
 import SiteFavicon from '../browser/SiteFavicon.vue'

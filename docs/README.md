@@ -23,7 +23,7 @@
 | `docs/research/README.md` | 外部研究提炼索引 |
 | `docs/archive/README.md` | 已退役底座规格台账 |
 
-> 模块卡片：[desktop](../apps/desktop/README.md) · [store-web](../apps/store-web/README.md) · [contracts](../packages/contracts/README.md) · [cordis](../packages/cordis/README.md) · [browser-core](../packages/browser-core/README.md) · [control-plane](../packages/control-plane/README.md)
+> 模块卡片：[desktop](../apps/desktop/README.md) · [store-web](../apps/store-web/README.md) · [contracts](../packages/desktop-contracts/README.md) · [cordis](../packages/cordis/README.md) · [browser-core](../packages/browser-core/README.md) · [control-plane](../packages/control-plane/README.md)
 
 ### 1.1 `design/`（共 13 篇：顶层 4 + 三层 9）
 
@@ -62,5 +62,5 @@
 | 壳层布局、视觉护栏、浏览、防错号、配对 | `01-browser/browser-shell.md` §1、§2、§3、§4、§5 | `apps/desktop/src/shell/components/` | 7KB |
 | 宿主、Bedrock、Seam、`ginko:*`、事件平面 | `host-composition.md` §1、§2、§4、§5；`event-plane.md` §4、§6 | `apps/desktop/src/main/bedrock/` | 6KB |
 | 插件商店、组件图、脚本运行时 | `03-packages/packages.md` §4、§6、§7、§10 | `apps/desktop/src/main/plugins/packages/` | 5KB |
-| 伴生托管、三原语、动态网关 | `03-packages/companion-rpa.md` §2、§3、§4、§5 | `packages/contracts/src/companion-rpa.ts` | 4KB |
+| 伴生托管、三原语、动态网关 | `03-packages/companion-rpa.md` §2、§3、§4、§5 | `packages/desktop-contracts/src/companion-rpa.ts` | 4KB |
 | 查进度、缺口与治理 | `state/status.md` §1、§3；`governance.md` §1、§2 | `scripts/check-docs.mjs` | 5KB |

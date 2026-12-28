@@ -4,7 +4,7 @@
  * 切换身份时立即清空内存书签/历史缓存并递增请求代次，彻底阻断在途异步请求跨会话串味。
  */
 import { computed, onScopeDispose, ref, watch } from 'vue'
-import type { BookmarkSummary, HistorySummary } from '@ginko/contracts'
+import type { BookmarkSummary, HistorySummary } from '@ginko/desktop-contracts'
 import { isImeComposing } from '../ime'
 import { buildOmniboxSuggestions, type OmniboxSuggestion } from '../omnibox'
 import { useShellStore } from '../store'

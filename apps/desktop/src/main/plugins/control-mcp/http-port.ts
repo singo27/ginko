@@ -3,7 +3,7 @@
  */
 import type { Context } from '@ginko/cordis'
 import { GinkoError } from '@ginko/browser-core'
-import type { McpHttpRuntimeStatus } from '@ginko/contracts'
+import type { McpHttpRuntimeStatus } from '@ginko/desktop-contracts'
 import { DEFAULT_MCP_HTTP_PORT } from '../../../adapters/mcp/http-transport'
 import { removeMcpRuntimeInfo, writeMcpRuntimeInfo } from '../../../mcp/runtime-info'
 import { logRecord } from '../../diagnostics'

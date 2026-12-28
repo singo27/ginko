@@ -10,7 +10,7 @@ import {
   type InvocationContext,
   type PrecheckResult,
 } from '@ginko/control-plane'
-import type { CapabilityTier, CompanionDynamicToolSpec } from '@ginko/contracts'
+import type { CapabilityTier, CompanionDynamicToolSpec } from '@ginko/desktop-contracts'
 import { assertLoopbackControlEndpoint, type CompanionControlFetchFn } from './companion-discovery'
 
 export const COMPANION_TOOL_DEFAULT_TIMEOUT_MS = 30_000

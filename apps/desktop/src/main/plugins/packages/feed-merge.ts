@@ -14,7 +14,7 @@ import {
   type StoreCatalog,
   type StorePackageEntry,
   type StoreRevokedEntry,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 
 export type ScopedRevokedEntry = StoreRevokedEntry & {
   readonly scopeTrustMode: PackageFeedTrustMode

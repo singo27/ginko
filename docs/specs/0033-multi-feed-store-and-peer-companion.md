@@ -52,13 +52,13 @@ peerAccess:
   bindingScopes: [scope-a]         # 可选，按 scopeTag 过滤目标绑定
 ```
 
-- `packages/contracts/src/platform-package.ts` 将 `peerExports` / `peerAccess` 入白名单（未知字段 fail-closed）；
+- `packages/desktop-contracts/src/platform-package.ts` 将 `peerExports` / `peerAccess` 入白名单（未知字段 fail-closed）；
 - **双向交集**：生效工具严格为 `caller.peerAccess.tools ∩ target.peerExports.tools`；仅当 `target.peerExports.allowShareEntityBindings === true` 且调用方满足 `trustPolicy` 时生效；
 - `PackagePermissionDiff` / `StorePackageRiskSummary` 纳入 `addedPeerTools` / `removedPeerTools` / `addedPeerBindingScopes` / `addedPeerExports`，新增即置 `hasRiskExpansion: true`。
 
 ### 3.2 契约扩展、控制面特例、临时探测租约与窄桥
 
-1. **按 `scopeTag` 隔离共享绑定**：`packages/contracts/src/companion-rpa.ts` 的 `CompanionEntityBindingSyncItem` 与 `apps/desktop/src/main/plugins/packages/entity-bindings.ts`（`pkg.entityBindings`）增可选 `scopeTag?: string`；`companion-capabilities.ts` 按 `peerAccess.bindingScopes` 过滤 `scopeTag`，仅授命中会话 × 本包 `manifest.origins` 的最小采集 Grant。
+1. **按 `scopeTag` 隔离共享绑定**：`packages/desktop-contracts/src/companion-rpa.ts` 的 `CompanionEntityBindingSyncItem` 与 `apps/desktop/src/main/plugins/packages/entity-bindings.ts`（`pkg.entityBindings`）增可选 `scopeTag?: string`；`companion-capabilities.ts` 按 `peerAccess.bindingScopes` 过滤 `scopeTag`，仅授命中会话 × 本包 `manifest.origins` 的最小采集 Grant。
 2. **专用 `peer` Grant、`ControlGate` 极窄特例与宿主签认**：
    - `packages/control-plane/src/grants.ts` 增 `createCompanionPeerGrant`（`source: 'peer'`）授交集工具与命中 `sessions`/`entities`（外部请求/卡片/预设仍禁写档长期 Grant）；
    - `packages/control-plane/src/policy.ts` 仅对 `clientRole === 'companion' && grant.source === 'peer' && tier === 'data.write'` 命中显式工具与作用域时免确认卡（**严禁**放宽 `platform.write`/`system`/外部客户端），两阶段审计照常；
@@ -73,7 +73,7 @@ peerAccess:
 
 ## 4. 实施落点、红线与验收
 
-- **P0（契约/控制面/多源）**：`packages/contracts/src/{platform-package,packages,protocol,companion-rpa}.ts`、`packages/control-plane/src/{capability-catalog,tool-schemas,grants,policy}.ts`、`apps/desktop/src/main/plugins/packages/{registry,catalog-validation,store,store-helpers,store-install,entity-bindings}.ts`（含 `safeStorage` 凭据存储）、`scripts/pkg-tool.mjs`。
+- **P0（契约/控制面/多源）**：`packages/desktop-contracts/src/{platform-package,packages,protocol,companion-rpa}.ts`、`packages/control-plane/src/{capability-catalog,tool-schemas,grants,policy}.ts`、`apps/desktop/src/main/plugins/packages/{registry,catalog-validation,store,store-helpers,store-install,entity-bindings}.ts`（含 `safeStorage` 凭据存储）、`scripts/pkg-tool.mjs`。
 - **P1（双向 `peerAccess` 宿主）**：`apps/desktop/src/main/plugins/packages/{companion-capabilities,companion-host,companion-discovery,companion-tools,index}.ts`、`apps/desktop/src/adapters/electron/plugin-ipc.ts`。
 - **P2（壳层/网页商店）**：`apps/desktop/src/shell/components/settings/sections/PackagesSection.vue`、`apps/desktop/src/shell/composables/usePackages.ts`、`apps/desktop/src/shell/components/dialogs/PackageInstallDialog.vue`、`apps/store-web/store.js`。
 - **红线**：零商业耦合；`pkg_feed_*` 与 `rpa_companion_control` 恒 `human-only`；Token/私钥永不落明文/日志/快照/子进程；同步 `check:caps` 与 `docs/state/status.md`；`registry.json` 无损兼容旧版。

@@ -5,7 +5,7 @@
 import { clipboard, Menu, type BrowserWindow } from 'electron'
 import type { Context } from '@ginko/cordis'
 import { GinkoError, isAllowedNavigationUrl } from '@ginko/browser-core'
-import type { DecisionResolution, PasswordScope, SavedPasswordSummary } from '@ginko/contracts'
+import type { DecisionResolution, PasswordScope, SavedPasswordSummary } from '@ginko/desktop-contracts'
 
 export function buildPasswordMenuTemplate(options: {
   item: SavedPasswordSummary

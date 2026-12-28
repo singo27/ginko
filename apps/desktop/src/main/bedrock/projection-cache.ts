@@ -4,7 +4,7 @@
  * 当注入的最小测试桩未实现 `domainVersion` 时透明退回直读，保证零静默陈旧数据。
  */
 import type { BrowserStore, Session, StoreDomain } from '@ginko/browser-core'
-import type { DownloadSummary, ShellPreferences } from '@ginko/contracts'
+import type { DownloadSummary, ShellPreferences } from '@ginko/desktop-contracts'
 
 const MAX_BOOKMARK_URL_CACHE_ENTRIES = 512
 

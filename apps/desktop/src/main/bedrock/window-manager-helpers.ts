@@ -3,7 +3,7 @@
  */
 import type { BrowserWindow } from 'electron'
 import type { Context } from '@ginko/cordis'
-import type { DecisionInput, DecisionResolution, SurfaceRequest } from '@ginko/contracts'
+import type { DecisionInput, DecisionResolution, SurfaceRequest } from '@ginko/desktop-contracts'
 import type { AuditTier, WindowActiveTarget } from '@ginko/control-plane'
 import type { BoundWindowHost } from '../session-runtime'
 import type { WindowManagerService, WindowState } from './types-host'

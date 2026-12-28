@@ -8,7 +8,7 @@
  * `constraints` 恒为 `{}`、`presence` 恒为 `'none'`（M2 才求值）；写类长期 Grant 不创建。
  */
 import { GinkoError, GRANT_TEMPLATE_TTL_DAYS, newId } from '@ginko/browser-core'
-import { normalizeCapabilityId } from '@ginko/contracts'
+import { normalizeCapabilityId } from '@ginko/desktop-contracts'
 import type { BrowserStore, Clock, GrantRecord } from '@ginko/browser-core'
 import {
   PLUGIN_READ_CAPABILITY,

@@ -20,7 +20,7 @@ import {
   type PasswordPageCommand,
   type ProbeRequest,
   type ProbeResponse,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import { createProbeEngine } from './probe-engine'
 import { installPasswordProbe } from './probe-password'
 

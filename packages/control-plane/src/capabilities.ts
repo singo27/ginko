@@ -20,7 +20,7 @@ import type {
   InvokeResult,
   JsonSchema,
   TabAccess,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import { ALL_CAPABILITY_SCHEMAS, assertTargetFieldInSchema } from './tool-schemas'
 
 export type { CapabilitySpec, CapabilityTargetKind, CapabilityTier, TabAccess }

@@ -5,7 +5,12 @@ import { EventEmitter } from 'node:events'
 import { effectScope, nextTick, ref } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { THEME_CHROME_PALETTE, THEME_WINDOW_BACKGROUND, type ShellBridge, type ShellSnapshot } from '@ginko/contracts'
+import {
+  THEME_CHROME_PALETTE,
+  THEME_WINDOW_BACKGROUND,
+  type ShellBridge,
+  type ShellSnapshot,
+} from '@ginko/desktop-contracts'
 
 type OverlayCall = { height: number; color: string; symbolColor: string }
 

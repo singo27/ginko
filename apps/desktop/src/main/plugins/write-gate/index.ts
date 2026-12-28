@@ -2,7 +2,7 @@
  * 写端点闸门（Tier A，0 条独立能力）：向 `ctx.writeGateSource` 注册卡核销。
  */
 import type { Context, Plugin } from '@ginko/cordis'
-import type { CommandName } from '@ginko/contracts'
+import type { CommandName } from '@ginko/desktop-contracts'
 import type { WriteGateRule } from '@ginko/control-plane'
 import { createWriteGateResolver, failRemainingPaused } from './resolver'
 

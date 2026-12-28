@@ -20,7 +20,7 @@ import {
   type WindowContentMode,
   type WindowLifecycle,
   type WindowRecord,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import { ResolutionCenter, type AuditLog, type AuditTier, type ConfirmationService } from '@ginko/control-plane'
 import type { BaseWindow, WebContents } from 'electron'
 import type { PlanTraceEntry } from '../../adapters/electron/window-host'

@@ -15,7 +15,7 @@ import {
   TabLeaseManager,
   TabRegistry,
 } from '@ginko/browser-core'
-import type { EndpointDecl, ShellSnapshot } from '@ginko/contracts'
+import type { EndpointDecl, ShellSnapshot } from '@ginko/desktop-contracts'
 import type { WebContents } from 'electron'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 

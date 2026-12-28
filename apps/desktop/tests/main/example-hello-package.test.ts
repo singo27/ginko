@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { Context } from '@ginko/cordis'
-import { diffPackageManifests } from '@ginko/contracts'
+import { diffPackageManifests } from '@ginko/desktop-contracts'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { resolvePluginUiRoot } from '../../src/adapters/electron/plugin-protocol'

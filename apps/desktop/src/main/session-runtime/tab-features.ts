@@ -4,7 +4,7 @@
  * 权威出处：`docs/design/01-browser/tab-model.md` §4 / `browser-shell.md` 查找条。
  */
 import { tryNormalizeOrigin } from '@ginko/browser-core'
-import type { FindStateView } from '@ginko/contracts'
+import type { FindStateView } from '@ginko/desktop-contracts'
 import { applyResolvedSessionUserAgent, resolveHydrationTargetUrl } from './tab-hydration'
 import {
   isAnyInternalUrl,

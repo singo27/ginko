@@ -9,7 +9,7 @@ import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Context, type Plugin } from '@ginko/cordis'
 import { createSessionRecord, MemoryBrowserStore, systemClock } from '@ginko/browser-core'
-import type { InstalledPackageView, PackageSkillEntry, ShellSnapshot } from '@ginko/contracts'
+import type { InstalledPackageView, PackageSkillEntry, ShellSnapshot } from '@ginko/desktop-contracts'
 import {
   AuditLog,
   CapabilityRegistry,

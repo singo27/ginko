@@ -10,7 +10,7 @@ import { homedir } from 'node:os'
 import { delimiter, dirname, join, resolve } from 'node:path'
 import type { Context } from '@ginko/cordis'
 import { GinkoError } from '@ginko/browser-core'
-import type { CliPathStatus } from '@ginko/contracts'
+import type { CliPathStatus } from '@ginko/desktop-contracts'
 
 export const GINKO_CLI_WRAPPER_MARKER = '# Ginko CLI wrapper (managed by Ginko)'
 

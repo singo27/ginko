@@ -3,7 +3,7 @@
  *
  * 不含书签、历史、页面内容与登录态；`meta.settings` 由调用方传入**已脱敏**的快照。
  */
-import type { LogRecord } from '@ginko/contracts'
+import type { LogRecord } from '@ginko/desktop-contracts'
 import { buildZip } from './zip'
 
 export type DiagnosticPackageMeta = {

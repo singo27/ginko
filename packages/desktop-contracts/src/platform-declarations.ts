@@ -1,24 +1,7 @@
 /**
- * 平台包声明层契约（M2 D1 / P1）：`endpoints.yaml` / `script manifest` / `sources/*.yaml` /
- * `tools.yaml` 的纯类型、运行期校验与工具档位推导。
+ * 平台包声明层契约（M2 D1 / P1）：`endpoints.yaml` / `script manifest` / `tools.yaml` 的纯类型、运行期校验与工具档位推导。
  *
- * 权威出处：`docs/design/03-packages/packages.md` §5（档位推导）、§6（脚本运行时）、§7（声明文件）、§8（endpoints Schema）。
- *
- * 纯度（`docs/decisions/0033`）：本模块零 `node:` / `electron` / `vue` / 第三方运行时依赖，
- * 只含纯类型与纯函数；不读文件、不解析 YAML、不联网。交叉校验（包 id、端点 effect、组件
- * 激活态、`gate.capability` 与包 id 的绑定）由 loader 负责，本模块只做「单条声明 + 集合查找」。
- *
- * 命名：
- * - 端点 `id` 形如 `<platform>.<name>`（如 `compass.get_shop_info`）；端点的授权名
- *   `endpoint:<pkg>.<id>` 由 loader 拼包前缀后写入 `gate.capability`，本模块只校验非空。
- * - `uses` 只允许规范写法 `endpoint:<endpointId>` / `script:<id>` / `action:<id>` /
- *   `identity:<id>`（§5 档位铁律），**不接受**额外包前缀写法；未知前缀或目标不存在时
- *   `deriveToolTier` 抛 `DeclError`，绝不回退到低档位。`toolUsesProvideKey` 是工具派生与
- *   loader 交叉校验共用的唯一归一化入口。
- * - source 声明在 YAML 里是 `into: { entity, grain, keys }`（`packages.md` §7）。为兼容调用方，校验器同时接受顶层 `entity` / `grain` / `keys` 写法，归一化输出统一为
- *   顶层字段；两种写法同时出现视为含混声明并拒收。
- * - 所有声明对象**未知字段一律 fail-closed**：只读取白名单字段，出现白名单外字段即报
- *   `DeclIssue('invalid-decl', path=字段路径)`，不抛异常、不静默丢弃。
+ * 纪律：本模块零 `node:` / `electron` / `vue` / 第三方运行时依赖，不含任何行业 ETL 源表契约。
  */
 
 import type {
@@ -91,26 +74,6 @@ export type ScriptInputType = (typeof SCRIPT_INPUT_TYPES)[number]
 export const SCRIPT_OUTPUT_KINDS = ['file', 'json'] as const
 
 export type ScriptOutputKind = (typeof SCRIPT_OUTPUT_KINDS)[number]
-
-/** source 产物格式闭集。 */
-export const SOURCE_ARTIFACT_KINDS = ['xlsx', 'csv'] as const
-
-export type SourceArtifactKind = (typeof SOURCE_ARTIFACT_KINDS)[number]
-
-/** source 日期口径闭集。 */
-export const SOURCE_DATE_BASES = ['payment_day', 'stat_day'] as const
-
-export type SourceDateBasis = (typeof SOURCE_DATE_BASES)[number]
-
-/** 空值策略闭集：`nullable` 记 NULL，`reject_row` 整行拒收，绝不静默转 0。 */
-export const SOURCE_NULL_POLICIES = ['nullable', 'reject_row'] as const
-
-export type SourceNullPolicy = (typeof SOURCE_NULL_POLICIES)[number]
-
-/** source 完整度闭集：`partial` 文件不得替换完整日（`packages.md` §7）。 */
-export const SOURCE_COMPLETENESS = ['complete', 'partial'] as const
-
-export type SourceCompleteness = (typeof SOURCE_COMPLETENESS)[number]
 
 /** 工具 `uses` 允许的前缀闭集（§5 档位铁律）。 */
 export const TOOL_USES_PREFIXES = ['endpoint', 'script', 'action', 'identity'] as const
@@ -191,7 +154,7 @@ export type EndpointDecl = {
   csrf?: CsrfDecl
   /** 可选：页内签名请求传输通道（默认 `fetch`）。 */
   transport?: EndpointTransport
-  /** 可选：静态声明的非敏感业务请求头（如 `agw-js-conv` / `x-e2e-platform`；禁 `cookie`/`authorization`/`host`/`origin`）。 */
+  /** 可选：静态声明的非敏感业务请求头（如 `x-client-format` / `x-e2e-platform`；禁 `cookie`/`authorization`/`host`/`origin`）。 */
   headers?: Readonly<Record<string, string>>
   response: EndpointResponseDecl
   gate?: EndpointGateDecl
@@ -237,34 +200,6 @@ export type ScriptManifest = {
   limits: ScriptLimits
 }
 
-/** source 字段映射：列名 + 单位。 */
-export type SourceFieldDecl = {
-  column: string
-  unit?: string
-}
-
-/** source 产物指纹 / 必含列声明（`packages.md` §7；只做结构校验）。 */
-export type SourceDetectDecl = {
-  requiredColumns?: readonly string[]
-  /** `sha256:<64 hex>` 或普通字符串；宽松校验，只要求非空。 */
-  fingerprints?: readonly string[]
-}
-
-/** 一个入库 source 声明（归一化后为顶层 `entity` / `grain` / `keys`）。 */
-export type SourceDecl = {
-  id: string
-  artifact: { kind: SourceArtifactKind }
-  entity: string
-  grain: string
-  dateBasis?: SourceDateBasis
-  nullPolicy: SourceNullPolicy
-  completeness?: SourceCompleteness
-  emptySentinels?: readonly string[]
-  keys?: Readonly<Record<string, string>>
-  fields?: Readonly<Record<string, SourceFieldDecl>>
-  detect?: SourceDetectDecl
-}
-
 /** 贡献工具声明：只声明 `uses`，档位由 `deriveToolTier` 强制推导。 */
 export type ToolDecl = {
   name: string
@@ -302,19 +237,12 @@ const SCRIPT_PERMISSION_SET: ReadonlySet<string> = new Set<string>(SCRIPT_PERMIS
 const SCRIPT_SESSION_HEALTH_SET: ReadonlySet<string> = new Set<string>(SCRIPT_SESSION_HEALTH)
 const SCRIPT_INPUT_TYPE_SET: ReadonlySet<string> = new Set<string>(SCRIPT_INPUT_TYPES)
 const SCRIPT_OUTPUT_KIND_SET: ReadonlySet<string> = new Set<string>(SCRIPT_OUTPUT_KINDS)
-const SOURCE_ARTIFACT_KIND_SET: ReadonlySet<string> = new Set<string>(SOURCE_ARTIFACT_KINDS)
-const SOURCE_DATE_BASE_SET: ReadonlySet<string> = new Set<string>(SOURCE_DATE_BASES)
-const SOURCE_NULL_POLICY_SET: ReadonlySet<string> = new Set<string>(SOURCE_NULL_POLICIES)
-const SOURCE_COMPLETENESS_SET: ReadonlySet<string> = new Set<string>(SOURCE_COMPLETENESS)
 const ENDPOINT_BODY_ENCODING_SET: ReadonlySet<string> = new Set<string>(ENDPOINT_BODY_ENCODINGS)
 const READ_ENDPOINT_METHOD_SET: ReadonlySet<string> = new Set<string>(READ_ENDPOINT_METHODS)
 const PARAMS_ITEMS_TYPE_SET: ReadonlySet<string> = new Set<string>(['string', 'number', 'integer', 'boolean'])
 
 /** `<platform>.<name>`：至少两段非空标识符，禁止空白与空段。 */
 const ENDPOINT_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]*(?:\.[A-Za-z0-9][A-Za-z0-9_-]*)+$/
-
-/** `<domain>.<entity>`：如 `workspace.record`。 */
-const ENTITY_ID_PATTERN = /^[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)+$/
 
 /** `<prefix>:<target>`，prefix 允许未知值，由 `deriveToolTier` / `toolUsesProvideKey` 报 `UNKNOWN_USES`。 */
 const USES_PATTERN = /^([a-z][a-z0-9_-]*):(.+)$/
@@ -387,23 +315,6 @@ const SCRIPT_LIMITS_FIELDS: ReadonlySet<string> = new Set([
   'max_poll_attempts',
   'max_artifact_bytes',
 ])
-const SOURCE_FIELDS: ReadonlySet<string> = new Set([
-  'id',
-  'artifact',
-  'into',
-  'entity',
-  'grain',
-  'keys',
-  'dateBasis',
-  'nullPolicy',
-  'completeness',
-  'emptySentinels',
-  'fields',
-  'detect',
-])
-const SOURCE_ARTIFACT_FIELDS: ReadonlySet<string> = new Set(['kind'])
-const SOURCE_FIELD_FIELDS: ReadonlySet<string> = new Set(['column', 'unit'])
-const SOURCE_DETECT_FIELDS: ReadonlySet<string> = new Set(['requiredColumns', 'fingerprints'])
 const TOOL_FIELDS: ReadonlySet<string> = new Set(['name', 'uses', 'label'])
 const PARAMS_SCHEMA_TYPE_SET: ReadonlySet<string> = new Set<string>([...PARAMS_SCHEMA_TYPES])
 
@@ -622,205 +533,6 @@ export function validateScriptManifest(input: unknown): DeclValidationResult<Scr
       ...(inputs === undefined ? {} : { inputs }),
       outputs,
       limits,
-    },
-  }
-}
-
-/**
- * 校验一个 source 声明。
- *
- * 输入兼容两种写法：设计文档 YAML 的 `into: { entity, grain, keys }`，以及便捷的顶层
- * `entity` / `grain` / `keys`；归一化输出统一为顶层字段。两种写法不得同时出现。
- *
- * 覆盖：id 非空、artifact.kind 闭集、entity 形如 `<domain>.<entity>`、grain 非空、
- * nullPolicy / dateBasis / completeness 闭集、emptySentinels 为字符串数组（允许空串）、
- * keys / fields 形状、`detect`（指纹 / 必含列，结构校验，本刀不消费，`drift` 待续）；
- * 声明与子结构未知字段 fail-closed。
- */
-export function validateSourceDecl(input: unknown): DeclValidationResult<SourceDecl> {
-  if (!isRecord(input)) {
-    return { ok: false, issues: [declIssue('invalid-decl', 'source 声明必须是对象')] }
-  }
-
-  const issues: DeclIssue[] = []
-  rejectUnknownFields(input, SOURCE_FIELDS, '', issues)
-
-  const id = nonEmptyString(input['id'])
-  if (id === undefined) issues.push(declIssue('invalid-decl', 'source id 必须是非空字符串', 'id'))
-
-  let artifact: { kind: SourceArtifactKind } | undefined
-  const artifactValue = input['artifact']
-  if (!isRecord(artifactValue)) {
-    issues.push(declIssue('invalid-decl', 'artifact 必须是对象', 'artifact'))
-  } else {
-    rejectUnknownFields(artifactValue, SOURCE_ARTIFACT_FIELDS, 'artifact', issues)
-    const kindValue = artifactValue['kind']
-    if (typeof kindValue !== 'string' || !SOURCE_ARTIFACT_KIND_SET.has(kindValue)) {
-      issues.push(
-        declIssue('invalid-decl', `artifact.kind 必须是 ${SOURCE_ARTIFACT_KINDS.join(' / ')} 之一`, 'artifact.kind'),
-      )
-    } else {
-      artifact = { kind: kindValue as SourceArtifactKind }
-    }
-  }
-
-  const intoValue = input['into']
-  let entityRaw: unknown
-  let grainRaw: unknown
-  let keysRaw: unknown
-  let entityPath = 'entity'
-  let grainPath = 'grain'
-  let keysPath = 'keys'
-
-  if (intoValue === undefined) {
-    entityRaw = input['entity']
-    grainRaw = input['grain']
-    keysRaw = input['keys']
-  } else {
-    entityPath = 'into.entity'
-    grainPath = 'into.grain'
-    keysPath = 'into.keys'
-    if (!isRecord(intoValue)) {
-      issues.push(declIssue('invalid-decl', 'into 必须是对象', 'into'))
-    } else {
-      rejectUnknownFields(intoValue, new Set(['entity', 'grain', 'keys']), 'into', issues)
-      entityRaw = intoValue['entity']
-      grainRaw = intoValue['grain']
-      keysRaw = intoValue['keys']
-      if (input['entity'] !== undefined || input['grain'] !== undefined || input['keys'] !== undefined) {
-        issues.push(declIssue('invalid-decl', 'source 只能使用 into 或顶层 entity/grain/keys 其中一种写法', 'into'))
-      }
-    }
-  }
-
-  let entity: string | undefined
-  if (typeof entityRaw !== 'string' || !ENTITY_ID_PATTERN.test(entityRaw)) {
-    issues.push(declIssue('invalid-decl', 'entity 必须形如 <domain>.<entity>（如 workspace.record）', entityPath))
-  } else {
-    entity = entityRaw
-  }
-
-  let grain: string | undefined
-  if (nonEmptyString(grainRaw) === undefined) {
-    issues.push(declIssue('invalid-decl', 'grain 必须是非空字符串', grainPath))
-  } else {
-    grain = grainRaw as string
-  }
-
-  let keys: Record<string, string> | undefined
-  if (keysRaw !== undefined) {
-    if (!isRecord(keysRaw)) {
-      issues.push(declIssue('invalid-decl', `${keysPath} 必须是 { string: string } 对象`, keysPath))
-    } else {
-      const entries: [string, string][] = []
-      let invalid = false
-      for (const [key, column] of Object.entries(keysRaw)) {
-        if (key.trim().length === 0 || typeof column !== 'string' || column.trim().length === 0) {
-          issues.push(declIssue('invalid-decl', `${keysPath}.${key} 必须映射到非空列名`, keysPath))
-          invalid = true
-        } else {
-          entries.push([key, column])
-        }
-      }
-      if (!invalid) keys = Object.fromEntries(entries)
-    }
-  }
-
-  let nullPolicy: SourceNullPolicy | undefined
-  const nullPolicyValue = input['nullPolicy']
-  if (typeof nullPolicyValue !== 'string' || !SOURCE_NULL_POLICY_SET.has(nullPolicyValue)) {
-    issues.push(declIssue('invalid-decl', `nullPolicy 必须是 ${SOURCE_NULL_POLICIES.join(' / ')} 之一`, 'nullPolicy'))
-  } else {
-    nullPolicy = nullPolicyValue as SourceNullPolicy
-  }
-
-  let dateBasis: SourceDateBasis | undefined
-  const dateBasisValue = input['dateBasis']
-  if (dateBasisValue !== undefined) {
-    if (typeof dateBasisValue !== 'string' || !SOURCE_DATE_BASE_SET.has(dateBasisValue)) {
-      issues.push(declIssue('invalid-decl', `dateBasis 必须是 ${SOURCE_DATE_BASES.join(' / ')} 之一`, 'dateBasis'))
-    } else {
-      dateBasis = dateBasisValue as SourceDateBasis
-    }
-  }
-
-  let completeness: SourceCompleteness | undefined
-  const completenessValue = input['completeness']
-  if (completenessValue !== undefined) {
-    if (typeof completenessValue !== 'string' || !SOURCE_COMPLETENESS_SET.has(completenessValue)) {
-      issues.push(
-        declIssue('invalid-decl', `completeness 必须是 ${SOURCE_COMPLETENESS.join(' / ')} 之一`, 'completeness'),
-      )
-    } else {
-      completeness = completenessValue as SourceCompleteness
-    }
-  }
-
-  let emptySentinels: string[] | undefined
-  const sentinelsValue = input['emptySentinels']
-  if (sentinelsValue !== undefined) {
-    if (!Array.isArray(sentinelsValue)) {
-      issues.push(declIssue('invalid-decl', 'emptySentinels 必须是字符串数组', 'emptySentinels'))
-    } else {
-      const collected: string[] = []
-      let invalid = false
-      for (const [index, sentinel] of sentinelsValue.entries()) {
-        // 空串是合法哨兵（如 `['-', '', '数据暂未更新']`）。
-        if (typeof sentinel !== 'string') {
-          issues.push(declIssue('invalid-decl', `emptySentinels[${index}] 必须是字符串`, `emptySentinels[${index}]`))
-          invalid = true
-        } else {
-          collected.push(sentinel)
-        }
-      }
-      if (!invalid) emptySentinels = collected
-    }
-  }
-
-  let fields: Record<string, SourceFieldDecl> | undefined
-  const fieldsValue = input['fields']
-  if (fieldsValue !== undefined) {
-    if (!isRecord(fieldsValue)) {
-      issues.push(declIssue('invalid-decl', 'fields 必须是对象', 'fields'))
-    } else {
-      const entries: [string, SourceFieldDecl][] = []
-      let invalid = false
-      for (const [name, rawField] of Object.entries(fieldsValue)) {
-        const parsed = parseSourceField(rawField, name, issues)
-        if (parsed === undefined) invalid = true
-        else entries.push([name, parsed])
-      }
-      if (!invalid) fields = Object.fromEntries(entries)
-    }
-  }
-
-  const detect = input['detect'] === undefined ? undefined : parseSourceDetect(input['detect'], issues)
-
-  if (issues.length > 0) return { ok: false, issues }
-  if (
-    id === undefined ||
-    artifact === undefined ||
-    entity === undefined ||
-    grain === undefined ||
-    nullPolicy === undefined
-  ) {
-    return { ok: false, issues: [declIssue('invalid-decl', 'source 声明字段不完整')] }
-  }
-
-  return {
-    ok: true,
-    decl: {
-      id,
-      artifact,
-      entity,
-      grain,
-      ...(dateBasis === undefined ? {} : { dateBasis }),
-      nullPolicy,
-      ...(completeness === undefined ? {} : { completeness }),
-      ...(emptySentinels === undefined ? {} : { emptySentinels }),
-      ...(keys === undefined ? {} : { keys }),
-      ...(fields === undefined ? {} : { fields }),
-      ...(detect === undefined ? {} : { detect }),
     },
   }
 }
@@ -1624,30 +1336,6 @@ function parseScriptLimits(value: unknown, issues: DeclIssue[]): ScriptLimits | 
   }
 }
 
-function parseSourceField(value: unknown, name: string, issues: DeclIssue[]): SourceFieldDecl | undefined {
-  const path = `fields.${name}`
-  if (!isRecord(value)) {
-    issues.push(declIssue('invalid-decl', `${path} 必须是对象`, path))
-    return undefined
-  }
-  rejectUnknownFields(value, SOURCE_FIELD_FIELDS, path, issues)
-
-  const column = nonEmptyString(value['column'])
-  if (column === undefined) issues.push(declIssue('invalid-decl', `${path}.column 必须是非空字符串`, `${path}.column`))
-
-  let unit: string | undefined
-  const unitValue = value['unit']
-  if (unitValue !== undefined) {
-    const parsed = nonEmptyString(unitValue)
-    if (parsed === undefined)
-      issues.push(declIssue('invalid-decl', `${path}.unit 若声明必须是非空字符串`, `${path}.unit`))
-    else unit = parsed
-  }
-
-  if (column === undefined) return undefined
-  return { column, ...(unit === undefined ? {} : { unit }) }
-}
-
 /**
  * 声明对象未知字段 fail-closed：白名单外字段一律报 `invalid-decl` 并带完整字段路径。
  *
@@ -1686,23 +1374,6 @@ function readOptionalStringList(value: unknown, path: string, issues: DeclIssue[
     }
   }
   return invalid ? undefined : items
-}
-
-/** source `detect`：必含列 / 指纹，结构校验；指纹形态宽松（`sha256:<64 hex>` 或普通字符串）。 */
-function parseSourceDetect(value: unknown, issues: DeclIssue[]): SourceDetectDecl | undefined {
-  if (!isRecord(value)) {
-    issues.push(declIssue('invalid-decl', 'detect 必须是对象', 'detect'))
-    return undefined
-  }
-  rejectUnknownFields(value, SOURCE_DETECT_FIELDS, 'detect', issues)
-
-  const requiredColumns = readOptionalStringList(value['requiredColumns'], 'detect.requiredColumns', issues)
-  const fingerprints = readOptionalStringList(value['fingerprints'], 'detect.fingerprints', issues)
-
-  return {
-    ...(requiredColumns === undefined ? {} : { requiredColumns }),
-    ...(fingerprints === undefined ? {} : { fingerprints }),
-  }
 }
 
 function positiveIntegerField(

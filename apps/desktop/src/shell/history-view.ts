@@ -1,5 +1,5 @@
 /** 浏览历史展示口径（纯函数）：条目类型与按本地日期分组。设置分栏与气泡共用。 */
-import type { HistorySummary } from '@ginko/contracts'
+import type { HistorySummary } from '@ginko/desktop-contracts'
 
 /**
  * 历史条目视图（与 `history_search` 输出同构）。

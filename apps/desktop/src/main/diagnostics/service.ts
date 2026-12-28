@@ -3,7 +3,7 @@
  * 由 capabilities 的 `human-only` 能力调用；不暴露给渲染器的全量日志。
  */
 import { app } from 'electron'
-import type { DiagnosticQueryInput, DiagnosticQueryResult } from '@ginko/contracts'
+import type { DiagnosticQueryInput, DiagnosticQueryResult } from '@ginko/desktop-contracts'
 import { buildDiagnosticPackage, type DiagnosticPackageMeta } from './export'
 import type { DiagnosticLogger } from './logger'
 

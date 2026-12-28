@@ -82,7 +82,7 @@ TTL 为 `GRANT_TEMPLATE_TTL_DAYS`（§9），范围默认全空：① **只读�
 
 ## 9. 策略默认常量表（单一真源，`packages/browser-core/src/limits.ts`）
 
-浮层/提示常量在 `packages/contracts/src/surface.ts`，并发/收回常量见 `../01-browser/session-model.md` §5.2：
+浮层/提示常量在 `packages/desktop-contracts/src/surface.ts`，并发/收回常量见 `../01-browser/session-model.md` §5.2：
 
 | 分组 | 常量与默认值 |
 | --- | --- |

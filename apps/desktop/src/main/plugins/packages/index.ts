@@ -10,7 +10,7 @@ import {
   type CommandName,
   type InstalledPackageView,
   type PackageFeedTrustMode,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import { STARTED_PACKAGES_SETTING_KEY } from '../../bedrock/api'
 import { bindPackageLifecycleAndStoreCommands } from './bind-package-commands'
 import { bindCompanionCapabilities, ensureCompanionCollectGrantForBindings } from './companion-capabilities'

@@ -19,7 +19,7 @@ import {
   partitionKeyForSession,
   type Session,
 } from '@ginko/browser-core'
-import type { CommandInput, CommandName } from '@ginko/contracts'
+import type { CommandInput, CommandName } from '@ginko/desktop-contracts'
 import type { CapabilityHandler } from '@ginko/control-plane'
 import { createBedrockContext } from '../../src/main/bedrock/context'
 import type { SessionPartitionHost } from '../../src/adapters/partition'

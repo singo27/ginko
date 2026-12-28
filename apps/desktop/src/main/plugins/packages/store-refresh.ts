@@ -11,7 +11,7 @@ import {
   type PackageFeedConfig,
   type PackageFeedRuntimeStatus,
   type PackageFeedUpdateInput,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import { parseStoreCatalog } from './catalog-validation'
 import type { FeedCatalogSnapshot } from './feed-merge'
 import {

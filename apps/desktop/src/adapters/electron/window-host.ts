@@ -25,7 +25,7 @@ import {
   type ViewPlan,
   type ViewportRect,
   type WindowLifecycle,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import { WindowHostDevToolsController } from './window-host-devtools'
 import {
   syncViewsSpellcheck,

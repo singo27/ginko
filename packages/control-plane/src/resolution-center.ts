@@ -5,7 +5,7 @@
  * M1 不改 SQLite DDL。
  */
 import { GinkoError } from '@ginko/browser-core'
-import type { DecisionResolution, ResolutionSummary } from '@ginko/contracts'
+import type { DecisionResolution, ResolutionSummary } from '@ginko/desktop-contracts'
 import type { ConfirmationService } from './confirmations'
 
 export type DecisionPort = {

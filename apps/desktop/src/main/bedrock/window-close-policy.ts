@@ -1,7 +1,7 @@
 /**
  * 关闭 / 空闲退出的纯判定（零 electron），供 close-ops 与单测共用。
  */
-import type { CloseBehavior } from '@ginko/contracts'
+import type { CloseBehavior } from '@ginko/desktop-contracts'
 
 export type QuitWhenIdleInput = {
   quitting: boolean

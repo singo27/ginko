@@ -11,7 +11,7 @@ import type {
   SurfaceSpec,
   TabSummary,
   WindowProjection,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import { applyViewMode, deriveFocusOwner, sameFocusOwner, type ShellStoreState } from './store-types'
 
 /** 出站事件渲染侧去重 LRU 上限（event-plane.md §4）。 */

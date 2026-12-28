@@ -3,7 +3,7 @@
  */
 import type { Context } from '@ginko/cordis'
 import { sortSessionsForDisplay, type BrowserStore, type PermissionKind, type Session } from '@ginko/browser-core'
-import type { SessionSummary } from '@ginko/contracts'
+import type { SessionSummary } from '@ginko/desktop-contracts'
 import type { TabLookup } from '@ginko/control-plane'
 import { safeOrigin } from './tab-summary'
 import type { FoundHostTab, LendRequestView, NeedsHumanItem, SessionHostService, SessionWriteGateInfo } from './types'

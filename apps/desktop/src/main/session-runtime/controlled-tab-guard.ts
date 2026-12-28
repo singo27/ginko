@@ -7,7 +7,7 @@
 import type { WebContents } from 'electron'
 import { GinkoError, NETWORK_IDLE_QUIET_MS, RECLAIM_NETSETTLE_MS, SESSION_LOCK_WAIT_MS } from '@ginko/browser-core'
 import type { Clock } from '@ginko/browser-core'
-import type { CommandOutput, PageConsoleEntry, PageConsoleLevel, PageWaitUntil } from '@ginko/contracts'
+import type { CommandOutput, PageConsoleEntry, PageConsoleLevel, PageWaitUntil } from '@ginko/desktop-contracts'
 import type { GateRequestDetails } from '@ginko/control-plane'
 import { CdpSession } from '../../adapters/electron/cdp-session'
 import { ProbeBridge } from '../../adapters/electron/probe-bridge'

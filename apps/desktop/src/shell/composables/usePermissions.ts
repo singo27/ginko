@@ -5,7 +5,7 @@
  * 因此撤销后站点再次请求会重新弹卡，而不是继续静默放行。
  */
 import { computed, ref } from 'vue'
-import type { DevicePermissionKind } from '@ginko/contracts'
+import type { DevicePermissionKind } from '@ginko/desktop-contracts'
 import { useShellStore } from '../store'
 import { registerShellComposableReset } from './reset'
 

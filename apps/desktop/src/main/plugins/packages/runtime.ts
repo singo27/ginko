@@ -26,14 +26,14 @@ import {
   type PackageComponent,
   type PlatformPackageManifest,
   type PlatformPackageSnapshot,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import type { LoadedPackage } from './loader'
 import { buildSnapshot, validateActiveProvidesClosure } from './runtime-graph'
 
 /** 节点注册函数；返回 disposer 时由 `ctx.effect` 在停包时逆序调用。 */
 export type PackageNodeRegistrar = (node: PackageComponent) => void | (() => void | Promise<void>)
 
-/** 包快照（投影，不是第二套状态真源）；类型单一真源在 `@ginko/contracts`。 */
+/** 包快照（投影，不是第二套状态真源）；类型单一真源在 `@ginko/desktop-contracts`。 */
 export type PackageSnapshot = PlatformPackageSnapshot
 
 /** `start` 的结果：成功给快照，失败给图问题 / active 引用闭合问题。 */

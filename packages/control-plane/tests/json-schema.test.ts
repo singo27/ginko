@@ -3,7 +3,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { GinkoError } from '@ginko/browser-core'
-import type { JsonSchema } from '@ginko/contracts'
+import type { JsonSchema } from '@ginko/desktop-contracts'
 import { validateAgainstJsonSchema } from '../src/json-schema'
 import { TOOL_INPUT_SCHEMAS } from '../src/tool-schemas'
 

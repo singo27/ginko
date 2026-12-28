@@ -15,7 +15,7 @@ import {
   type PackageFeedTrustMode,
   type StoreCatalog,
   type StoreRevokedEntry,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import { STARTED_PACKAGES_SETTING_KEY } from '../../bedrock/api'
 import { parseStoreCatalog } from './catalog-validation'
 import type { CompanionHost } from './companion-host'

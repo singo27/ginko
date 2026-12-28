@@ -31,7 +31,7 @@ import {
   type ProbeSnapshotNode,
   type ViewKind,
   type ViewPlan,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import type { NativeImage } from 'electron'
 import { readChromeHistoryOffThread } from '../../src/adapters/chrome-history-worker'
 import {

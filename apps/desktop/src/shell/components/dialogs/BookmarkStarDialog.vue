@@ -126,7 +126,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import type { BookmarkNodeView, BookmarkScope, OverlayAnchorRect, SurfaceSpec } from '@ginko/contracts'
+import type { BookmarkNodeView, BookmarkScope, OverlayAnchorRect, SurfaceSpec } from '@ginko/desktop-contracts'
 import { cn } from '../../cn'
 import { identityClass } from '../../identity'
 import { onImeSafeEnter } from '../../ime'

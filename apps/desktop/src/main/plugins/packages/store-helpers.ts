@@ -15,7 +15,7 @@ import {
   type StoreCatalog,
   type StorePackageEntry,
   type StoreVersionEntry,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import { PackageArchiveError } from './archive'
 import { CatalogValidationError, parseStoreCatalog } from './catalog-validation'
 import {

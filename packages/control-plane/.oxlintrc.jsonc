@@ -15,6 +15,7 @@
               "@ginko/desktop/**",
               "../**/apps/**",
               "@ginko/plugin-*",
+              "!@ginko/plugin-sdk",
               "@ginko/plugin-*/**",
               "../**/plugins/**",
             ],

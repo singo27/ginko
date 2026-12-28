@@ -2,7 +2,7 @@
  * 书签管理器原生右键触发、定位高亮滚动与主进程 `UiCommand` 协同（从 `useBookmarksWorkspace` 拆出保持单文件 < 450 行）。
  */
 import { nextTick, onBeforeUnmount, ref, watch, type ComputedRef, type Ref } from 'vue'
-import type { BookmarkNodeView, BookmarkScope } from '@ginko/contracts'
+import type { BookmarkNodeView, BookmarkScope } from '@ginko/desktop-contracts'
 import type { useShellStore } from '../../store'
 import type { BookmarkRootKind, CreateTarget } from './bookmarks-outline'
 

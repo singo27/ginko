@@ -13,7 +13,7 @@
 
 <script setup lang="ts">
 import { watch } from 'vue'
-import type { OverlayAnchorRect } from '@ginko/contracts'
+import type { OverlayAnchorRect } from '@ginko/desktop-contracts'
 import { useShellStore } from '../../store'
 
 const props = withDefaults(

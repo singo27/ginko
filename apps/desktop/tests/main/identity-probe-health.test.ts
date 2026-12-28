@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ManualClock, MemoryBrowserStore } from '@ginko/browser-core'
-import type { EndpointDecl, PlatformPackageManifest } from '@ginko/contracts'
+import type { EndpointDecl, PlatformPackageManifest } from '@ginko/desktop-contracts'
 import { createBedrockContext } from '../../src/main/bedrock/context'
 import type { SessionPartitionHost } from '../../src/adapters/partition'
 import {

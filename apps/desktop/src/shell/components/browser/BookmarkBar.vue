@@ -218,7 +218,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import type { BookmarkNodeView, BookmarkScope } from '@ginko/contracts'
+import type { BookmarkNodeView, BookmarkScope } from '@ginko/desktop-contracts'
 import { cn } from '../../cn'
 import { identityClass } from '../../identity'
 import { useNavigation } from '../../composables/useNavigation'

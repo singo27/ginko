@@ -14,7 +14,7 @@ import {
 import { parseCliArgs, launchGinkoDesktop, runGinkoCli } from '../../src/mcp/ginko-cli'
 import { inspectRouterSkillTargets, syncRouterSkillTargets } from '../../src/mcp/router-skill'
 import { resolveMcpSocketPath } from '../../src/mcp/ginko-mcp'
-import { buildGinkoRouterSkillMarkdown, GINKO_ROUTER_SKILL_MARKER } from '@ginko/contracts'
+import { buildGinkoRouterSkillMarkdown, GINKO_ROUTER_SKILL_MARKER } from '@ginko/desktop-contracts'
 import {
   buildPosixCliWrapper,
   GINKO_CLI_WRAPPER_MARKER,

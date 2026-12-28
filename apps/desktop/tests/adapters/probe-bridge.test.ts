@@ -12,7 +12,7 @@ import {
   type ProbeResolveResult,
   type ProbeResponse,
   type ProbeSnapshot,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 
 type IpcListener = (
   event: { sender: { id: number }; senderFrame?: { frameTreeNodeId: number } | null },

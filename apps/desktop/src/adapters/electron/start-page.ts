@@ -12,7 +12,12 @@ import { randomBytes } from 'node:crypto'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { BrowserStore, Clock } from '@ginko/browser-core'
 import { GinkoError } from '@ginko/browser-core'
-import { buildSearchUrl, DEFAULT_SEARCH_ENGINE_TEMPLATE, SEARCH_ENGINES, searchEngineName } from '@ginko/contracts'
+import {
+  buildSearchUrl,
+  DEFAULT_SEARCH_ENGINE_TEMPLATE,
+  SEARCH_ENGINES,
+  searchEngineName,
+} from '@ginko/desktop-contracts'
 import {
   escapeHtml,
   readStaticPageAsset,

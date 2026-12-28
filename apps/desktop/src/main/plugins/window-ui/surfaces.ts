@@ -3,7 +3,7 @@
  */
 import type { Context } from '@ginko/cordis'
 import { GinkoError } from '@ginko/browser-core'
-import type { PointDelta, Size, SurfaceRequest } from '@ginko/contracts'
+import type { PointDelta, Size, SurfaceRequest } from '@ginko/desktop-contracts'
 
 function scaleSurfaceRequest(request: SurfaceRequest, scale: number): SurfaceRequest {
   const geometry = request.geometry

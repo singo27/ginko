@@ -16,7 +16,7 @@ import {
   type RouterSkillAgentId,
   type RouterSkillSyncResult,
   type RouterSkillTargetStatus,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 
 type TargetSpec = {
   readonly agentId: RouterSkillAgentId

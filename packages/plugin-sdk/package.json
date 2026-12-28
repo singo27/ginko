@@ -1,21 +1,27 @@
 {
-  "name": "@ginko/contracts",
-  "version": "0.5.0",
+  "name": "@ginko/plugin-sdk",
+  "version": "0.6.0",
   "license": "MPL-2.0",
   "homepage": "https://github.com/singo27/ginko",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/singo27/ginko.git",
-    "directory": "packages/contracts"
+    "directory": "packages/plugin-sdk"
   },
   "bugs": {
     "url": "https://github.com/singo27/ginko/issues"
   },
-  "description": "协议与共享纯数据：能力命令映射、壳层快照、页面探针协议、平台插件与伴生契约、主题与窗口外壳常量。零 node / electron / vue 依赖。",
+  "description": "Ginko 官方外部插件公共 SDK 契约：伴生协议、ginko-pkg 窄桥、协议化技能、通用旁路运行时（nativeRuntimes）与官方扩展模块（extendsPackage）清单校验。零运行时依赖，独立 semver 发版。",
   "type": "module",
   "sideEffects": false,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
   "exports": {
-    ".": "./src/index.ts"
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
   },
   "files": [
     "dist",
@@ -34,8 +40,8 @@
     }
   },
   "scripts": {
-    "build": "node ../../scripts/build-contracts.mjs",
-    "prepack": "node ../../scripts/build-contracts.mjs",
+    "build": "node ../../scripts/build-plugin-sdk.mjs",
+    "prepack": "node ../../scripts/build-plugin-sdk.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.tests.json",
     "lint": "oxlint -c .oxlintrc.jsonc --deny-warnings src tests",
     "test": "vitest run"

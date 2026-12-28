@@ -25,7 +25,7 @@ import type {
   OverlayProjection,
   SessionSummary,
   TabSummary,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import { readGitRefsStamp } from '../../scripts/resolve-app-version.mjs'
 import { EventHub } from '../../src/main/event/hub'
 import { SessionRuntimeManager } from '../../src/main/session-runtime/session-runtime-manager'

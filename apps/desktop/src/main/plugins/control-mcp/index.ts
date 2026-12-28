@@ -3,7 +3,7 @@
  */
 import { FiberState, type Context, type Plugin } from '@ginko/cordis'
 import { isCompanionPairing } from '@ginko/control-plane'
-import type { CommandName } from '@ginko/contracts'
+import type { CommandName } from '@ginko/desktop-contracts'
 import { McpServer } from '../../../adapters/mcp/mcp-server'
 import { logRecord } from '../../diagnostics'
 import type { McpServerService } from '../../bedrock/api'

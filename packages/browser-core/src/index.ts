@@ -2,7 +2,7 @@
  * `@ginko/browser-core` 入口：浏览器纯 TypeScript 领域层（会话、标签、租约、双锁、存储端口、迁移解析）。
  *
  * 纪律（`docs/decisions/0033`）：**严禁 `import 'electron'`**；Electron API 全部封装在
- * `apps/desktop/src/adapters/`；只允许 `node:*` 内置与 `@ginko/contracts`。
+ * `apps/desktop/src/adapters/`；只允许 `node:*` 内置与 `@ginko/desktop-contracts`。
  */
 export * from './errors'
 export * from './favicon'

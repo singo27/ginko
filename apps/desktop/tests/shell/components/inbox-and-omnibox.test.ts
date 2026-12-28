@@ -7,7 +7,7 @@
 import { mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ConfirmationSummary, OmniboxSuggestionItem } from '@ginko/contracts'
+import type { ConfirmationSummary, OmniboxSuggestionItem } from '@ginko/desktop-contracts'
 import InboxDialog from '../../../src/shell/components/dialogs/InboxDialog.vue'
 import OmniboxDropdownDialog from '../../../src/shell/components/dialogs/OmniboxDropdownDialog.vue'
 import { useShellStore } from '../../../src/shell/store'

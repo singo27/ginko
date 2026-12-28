@@ -16,7 +16,7 @@ import {
   type ChromeProjection,
   type PackageInstallPreview,
   type PackageStoreState,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import OverlayApp from '../../../src/shell/OverlayApp.vue'
 import PackageInstallDialog from '../../../src/shell/components/dialogs/PackageInstallDialog.vue'
 import { useShellStore } from '../../../src/shell/store'

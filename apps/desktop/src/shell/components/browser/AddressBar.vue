@@ -349,7 +349,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
-import type { AddressBarPinKey, CommandName } from '@ginko/contracts'
+import type { AddressBarPinKey, CommandName } from '@ginko/desktop-contracts'
 import { cn } from '../../cn'
 import { useInbox } from '../../composables/useInbox'
 import { useNavigation } from '../../composables/useNavigation'

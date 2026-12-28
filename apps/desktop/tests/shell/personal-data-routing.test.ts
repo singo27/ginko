@@ -7,7 +7,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ShellBridge } from '@ginko/contracts'
+import type { ShellBridge } from '@ginko/desktop-contracts'
 import { useShellStore } from '../../src/shell/store'
 
 const invokeSpy = vi.fn()

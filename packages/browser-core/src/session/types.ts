@@ -6,7 +6,7 @@
  *
  * 本文件是纯领域层（零 Electron / 零存储实现），只做形状、校验与状态机。
  */
-import { DEVICE_PERMISSION_KINDS, type DevicePermissionKind } from '@ginko/contracts'
+import { DEVICE_PERMISSION_KINDS, type DevicePermissionKind } from '@ginko/desktop-contracts'
 import { GinkoError } from '../errors'
 
 /**
@@ -75,7 +75,7 @@ export const SOFTWARE_PROXY_SETTING_KEY = 'softwareProxy'
 export const PROXY_PROTOCOLS = ['http', 'https', 'socks5'] as const
 export type ProxyProtocol = (typeof PROXY_PROTOCOLS)[number]
 
-/** 设备权限种类（默认全拒，仅按「会话 × 站点」显式放行；真源在 `@ginko/contracts`）。 */
+/** 设备权限种类（默认全拒，仅按「会话 × 站点」显式放行；真源在 `@ginko/desktop-contracts`）。 */
 export type PermissionKind = DevicePermissionKind
 
 export const PERMISSION_KINDS: readonly PermissionKind[] = DEVICE_PERMISSION_KINDS

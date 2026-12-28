@@ -12,7 +12,7 @@
     "url": "https://github.com/singo27/ginko/issues"
   },
   "type": "module",
-  "description": "Ginko 开源多身份浏览器与 Agent 控制面底座：apps/{desktop,store-web} + packages/{contracts,cordis,browser-core,control-plane}。",
+  "description": "Ginko 开源多身份浏览器与 Agent 控制面底座：apps/{desktop,store-web} + packages/{plugin-sdk,desktop-contracts,cordis,browser-core,control-plane}。",
   "packageManager": "pnpm@11.28.5",
   "engines": {
     "node": ">=24.0.0",
@@ -25,10 +25,10 @@
     "dev": "pnpm --filter @ginko/desktop dev",
     "start": "pnpm --filter @ginko/desktop start",
     "logs": "node apps/desktop/scripts/logs.mjs",
-    "build": "node scripts/build-contracts.mjs && node apps/desktop/scripts/build.mjs",
-    "build:contracts": "node scripts/build-contracts.mjs",
+    "build": "node scripts/build-plugin-sdk.mjs && node apps/desktop/scripts/build.mjs",
+    "build:sdk": "node scripts/build-plugin-sdk.mjs",
     "check": "node scripts/check.mjs",
-    "check:all": "node scripts/build-contracts.mjs && node scripts/check.mjs && node apps/desktop/scripts/build.mjs && node apps/desktop/scripts/m1-check.mjs",
+    "check:all": "node scripts/build-plugin-sdk.mjs && node scripts/check.mjs && node apps/desktop/scripts/build.mjs && node apps/desktop/scripts/m1-check.mjs",
     "check:docs": "node scripts/check-docs.mjs",
     "check:code-map": "node scripts/gen-code-map.mjs --check",
     "docs:code-map": "node scripts/gen-code-map.mjs",

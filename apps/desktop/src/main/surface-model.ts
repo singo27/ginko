@@ -18,7 +18,7 @@ import {
   type SurfaceRequest,
   type SurfaceSpec,
   type ViewportRect,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import { noticeRegionBounds, overlayPlaneBounds } from './window-runtime/plan'
 
 export { noticeRegionBounds, overlayPlaneBounds }

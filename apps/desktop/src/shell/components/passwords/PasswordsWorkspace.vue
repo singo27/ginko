@@ -309,7 +309,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import type { PasswordScope, SavedPasswordSummary } from '@ginko/contracts'
+import type { PasswordScope, SavedPasswordSummary } from '@ginko/desktop-contracts'
 import { cn } from '../../cn'
 import { identityClass } from '../../identity'
 import { useShellStore } from '../../store'

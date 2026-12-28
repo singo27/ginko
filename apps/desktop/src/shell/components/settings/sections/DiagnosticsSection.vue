@@ -212,7 +212,7 @@ import {
   type LogErrorSummary,
   type LogLevel,
   type LogRecord,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import { getBridge } from '../../../bridge'
 import { cn } from '../../../cn'
 import { formatClock } from '../../../format'

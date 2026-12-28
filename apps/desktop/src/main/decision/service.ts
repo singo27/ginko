@@ -21,7 +21,7 @@ import type {
   DecisionResolution,
   DecisionView,
   ResolutionSummary,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import { DECISION_TERMINAL_RECORD_LIMIT, DecisionKernel } from './kernel'
 
 export type DecisionServiceOptions = {

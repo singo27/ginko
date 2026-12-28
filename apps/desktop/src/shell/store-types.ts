@@ -23,8 +23,8 @@ import type {
   UiCommand,
   ViewportRect,
   WindowViewModeView,
-} from '@ginko/contracts'
-import { DEFAULT_DATA_PANEL_ID, DEFAULT_THEME_PREFERENCE, resolveEffectiveTheme } from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
+import { DEFAULT_DATA_PANEL_ID, DEFAULT_THEME_PREFERENCE, resolveEffectiveTheme } from '@ginko/desktop-contracts'
 
 export type RightViewMode = 'session' | 'package' | 'settings'
 export type PersonalDataSection = 'downloads' | 'history' | 'bookmarks'

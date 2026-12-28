@@ -19,7 +19,7 @@
 | **2. 100% 能力对等** | 壳层/插件视图/MCP 共用唯一 `ControlGate`；非 `human-only` 全暴露 | `capability-parity.test.ts` 零私有写 IPC；`check:host` 零模型依赖 |
 | **3. 协议化全栈插件** | 签名包声明白名单，独立插件自持 `ui/` 与 `companion/` 动态注册 `<pkg>_*` | 接入新平台插件时宿主与控制面零平台硬编码分支改动 |
 
-**三层契约与单向拓扑**：`01-browser` / `02-control` / `03-packages`（宿主组装见 [`host-composition.md`](host-composition.md)）。底座单向依赖：`{contracts,cordis}`（纯 TS，禁 `node:`/`electron`/`vue`）→ `browser-core` → `control-plane` → `apps/desktop`（`src/{shell,pages,mcp}/` 禁引 `electron`）；外部插件仅依赖 `@ginko/contracts` 纯类型与清单协议。`01-browser` 不识业务领域，仅经 `pkg.entityBindings` 锁 I21；伴生不碰分区与 DOM；前端零 DB 句柄。
+**三层契约与单向拓扑**：`01-browser` / `02-control` / `03-packages`（宿主组装见 [`host-composition.md`](host-composition.md)）。底座单向依赖：`{contracts,cordis}`（纯 TS，禁 `node:`/`electron`/`vue`）→ `browser-core` → `control-plane` → `apps/desktop`（`src/{shell,pages,mcp}/` 禁引 `electron`）；外部插件仅依赖 `@ginko/desktop-contracts` 纯类型与清单协议。`01-browser` 不识业务领域，仅经 `pkg.entityBindings` 锁 I21；伴生不碰分区与 DOM；前端零 DB 句柄。
 
 ## 2. 技术栈与工程约束
 

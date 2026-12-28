@@ -6,7 +6,7 @@ import {
   DEFAULT_COMPANION_MAX_OLD_SPACE_MB,
   type CompanionManifest,
   type CompanionPlanSummary,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 
 /** 计算单个伴生子进程最终生效的 V8 老生代堆上限（MiB，强制夹取至 `[256, 4096]` 安全范围）。 */
 export function resolveCompanionMaxOldSpaceMb(

@@ -37,7 +37,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { devicePermissionLabel, type OverlayAnchorRect, type SurfaceSpec } from '@ginko/contracts'
+import { devicePermissionLabel, type OverlayAnchorRect, type SurfaceSpec } from '@ginko/desktop-contracts'
 import { usePermissions } from '../../composables/usePermissions'
 import { useShellStore } from '../../store'
 import PopoverSurface from '../overlay/PopoverSurface.vue'
@@ -72,7 +72,7 @@ const revoking = ref(false)
 
 async function revokeGuarded(
   origin: string,
-  permission?: import('@ginko/contracts').DevicePermissionKind,
+  permission?: import('@ginko/desktop-contracts').DevicePermissionKind,
 ): Promise<void> {
   if (revoking.value) return
   revoking.value = true

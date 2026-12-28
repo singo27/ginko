@@ -16,7 +16,7 @@ import {
   type PackageFeedCustomTrustRoot,
   type PackageFeedTrustMode,
   type PackageFeedUpdateInput,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import { hasFeedAuthToken } from './feed-tokens'
 import { trimTrailingSlash } from './store-helpers'
 import { OFFICIAL_PACKAGE_TRUST_ROOTS, type PackageTrustRoots } from './trust-roots'

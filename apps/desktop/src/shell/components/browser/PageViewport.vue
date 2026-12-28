@@ -32,7 +32,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import type { ViewportRect } from '@ginko/contracts'
+import type { ViewportRect } from '@ginko/desktop-contracts'
 import { useShellStore } from '../../store'
 
 const DEVTOOLS_SPLIT_GAP_PX = 6

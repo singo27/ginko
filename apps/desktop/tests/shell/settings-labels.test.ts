@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ShellBridge, SurfaceSpec } from '@ginko/contracts'
+import type { ShellBridge, SurfaceSpec } from '@ginko/desktop-contracts'
 import { useNavigation } from '../../src/shell/composables/useNavigation'
 import {
   exposureFromLabel,

@@ -15,7 +15,7 @@ import {
   type CompanionManifest,
   type CompanionPlanSummary,
   type CompanionRuntimeState,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import type { CompanionControlFetchFn } from './companion-control'
 import { formatCompanionNodeOptions, injectCompanionV8Args } from './companion-v8'
 

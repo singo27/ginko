@@ -15,8 +15,8 @@ import type {
   JsonSchema,
   TabAccess,
   ViewKind,
-} from '@ginko/contracts'
-import { isCapabilityAllowedForViewKind, normalizeCapabilityId } from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
+import { isCapabilityAllowedForViewKind, normalizeCapabilityId } from '@ginko/desktop-contracts'
 import { runCapabilityFrame, setCauseAuditId } from './cause'
 import type { AuditLog, AuditTier } from './audit-log'
 import { projectAuditParams } from './audit-fields'

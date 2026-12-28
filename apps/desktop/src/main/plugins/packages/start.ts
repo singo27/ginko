@@ -8,7 +8,7 @@ import { readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Context } from '@ginko/cordis'
 import { GinkoError } from '@ginko/browser-core'
-import { compareSemver, type GraphIssue } from '@ginko/contracts'
+import { compareSemver, type GraphIssue } from '@ginko/desktop-contracts'
 import { assertPackageNotRevoked, readCachedCatalogForCrl } from './crl'
 import { loadPackageDirectory, parsePackageDirectoryName, PackageLoadError, type LoadedPackage } from './loader'
 import {

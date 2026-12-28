@@ -2,7 +2,7 @@
  * 设置页 Grant 权限管理共享状态（0025：四范围 × 二深度 + 有效期 + 即时撤销）。
  */
 import { ref } from 'vue'
-import type { AdminGrantView, GrantAdminDepth, GrantAdminScopeKind, GrantAdminTtl } from '@ginko/contracts'
+import type { AdminGrantView, GrantAdminDepth, GrantAdminScopeKind, GrantAdminTtl } from '@ginko/desktop-contracts'
 import { useShellStore } from '../store'
 import { registerShellComposableReset } from './reset'
 

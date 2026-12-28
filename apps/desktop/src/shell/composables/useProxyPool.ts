@@ -2,7 +2,7 @@
  * 设置「身份与浏览」顶部的命名代理配置池（0014 C：可填一次性账密，密码不回显）。
  */
 import { onMounted, reactive, ref } from 'vue'
-import type { ProxyProfileSummary, SoftwareProxyInput } from '@ginko/contracts'
+import type { ProxyProfileSummary, SoftwareProxyInput } from '@ginko/desktop-contracts'
 import { useShellStore } from '../store'
 import { registerShellComposableReset } from './reset'
 

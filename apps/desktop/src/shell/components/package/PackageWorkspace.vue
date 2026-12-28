@@ -26,7 +26,7 @@
 
 <script setup lang="ts">
 import { onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
-import type { ViewportRect } from '@ginko/contracts'
+import type { ViewportRect } from '@ginko/desktop-contracts'
 import { usePackages } from '../../composables/usePackages'
 import { useShellStore } from '../../store'
 

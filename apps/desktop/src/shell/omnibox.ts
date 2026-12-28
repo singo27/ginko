@@ -5,7 +5,7 @@
  * - 任何跨身份（`sessionId !== activeSessionId`）的标签、书签或历史条目一律物理丢弃；
  * - `activeSessionId === null` 时仅返回基础搜索/网址动作，零跨会话数据泄漏。
  */
-import type { BookmarkSummary, HistorySummary, OmniboxSuggestionItem, TabSummary } from '@ginko/contracts'
+import type { BookmarkSummary, HistorySummary, OmniboxSuggestionItem, TabSummary } from '@ginko/desktop-contracts'
 
 const DANGEROUS_PROTOCOL_RE = /^(javascript|file|data|blob|chrome|view-source):/i
 const DOMAIN_LIKE_RE = /^(?:localhost|(?:[a-zA-Z0-9-]+\.)+[a-zA-Z]{2,}|\d{1,3}(?:\.\d{1,3}){3})(?::\d+)?(?:[/?#].*)?$/

@@ -7,7 +7,7 @@
  *
  * 纪律：
  * - 工具 `name` / `description` 由能力注册表动态派生；本文件只补「协议入参」这一层。
- *   `packages/contracts/src/protocol.ts` 的 `CommandMap` 是入参类型唯一真源。
+ *   `packages/desktop-contracts/src/protocol.ts` 的 `CommandMap` 是入参类型唯一真源。
  * - `human-only` 能力与纯视图动作（`viewAction`）物理不存在于工具面（I16 / I13），
  *   因此本表只覆盖注册表里的非 human-only、非 viewAction 能力。
  * - `confirmationId` 不写进静态表：所有非 `read` 工具的该字段由本模块生成 `tools/list`
@@ -26,7 +26,7 @@ import {
   type JsonSchema,
   type JsonSchemaObjectProperty,
   type JsonSchemaProperty,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 
 /** `buildToolList` 所需的最小能力面（避免与 `capabilities.ts` 循环依赖）。 */
 export type ToolListCapability = {
@@ -51,7 +51,7 @@ export type {
   JsonSchemaObjectProperty,
   JsonSchemaPrimitiveType,
   JsonSchemaProperty,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 
 /**
  * 无入参能力（`CommandMap` 中 `Record<string, never>`）的空对象 Schema。

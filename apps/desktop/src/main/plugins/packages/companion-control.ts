@@ -11,7 +11,7 @@ import {
   type CompanionControlResult,
   type CompanionPlanSummary,
   type CompanionRuntimeState,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 
 export type CompanionControlFetchFn = (
   url: string,

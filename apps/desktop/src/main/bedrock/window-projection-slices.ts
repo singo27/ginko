@@ -3,7 +3,7 @@
  */
 import type { Context } from '@ginko/cordis'
 import type { Session } from '@ginko/browser-core'
-import type { AgentTabSummary, SessionSummary, TabSummary } from '@ginko/contracts'
+import type { AgentTabSummary, SessionSummary, TabSummary } from '@ginko/desktop-contracts'
 import type { SessionTabRuntime } from '../session-runtime'
 import type { ProjectionDomainCache } from './projection-cache'
 import { listSessionsOf } from './session-host-queries'

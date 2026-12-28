@@ -9,7 +9,7 @@ import {
   type PackageFeedRuntimeStatus,
   type PackageStoreState,
   type StoreCatalog,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import { mergeFeedCatalogs, type FeedCatalogSnapshot, type ScopedRevokedEntry } from './feed-merge'
 import { scanInstalledPackages } from './installed'
 import { readPackageRegistry } from './registry'

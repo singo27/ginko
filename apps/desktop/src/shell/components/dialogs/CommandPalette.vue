@@ -191,7 +191,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref } from 'vue'
-import type { SurfaceSpec } from '@ginko/contracts'
+import type { SurfaceSpec } from '@ginko/desktop-contracts'
 import { cn } from '../../cn'
 import { useCommandPalette } from '../../composables/useCommandPalette'
 import { healthClass, healthLabel, identityClass } from '../../identity'

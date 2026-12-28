@@ -19,7 +19,7 @@ import {
   type SavedCredentialRecord,
   type SavedCredentialScope,
 } from '@ginko/browser-core'
-import type { PasswordScope, SavedPasswordSummary } from '@ginko/contracts'
+import type { PasswordScope, SavedPasswordSummary } from '@ginko/desktop-contracts'
 
 export const PASSWORD_MASTER_KEY_SETTING = 'ginko.passwords.masterKey'
 const CIPHER_VERSION = 'v1'

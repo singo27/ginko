@@ -7,7 +7,7 @@
  * - 凭据绝不进入快照、浮层 props 或审计日志；`realm` 经控制字符清洗与长度截断防欺骗（W9）。
  */
 import { GinkoError, newId, type Clock } from '@ginko/browser-core'
-import type { HttpAuthPromptProps, SurfaceSpec } from '@ginko/contracts'
+import type { HttpAuthPromptProps, SurfaceSpec } from '@ginko/desktop-contracts'
 
 const MAX_REALM_CHARS = 200
 const MAX_URL_DISPLAY_CHARS = 240

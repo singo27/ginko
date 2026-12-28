@@ -91,7 +91,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import type { OmniboxDropdownProps, OmniboxSuggestionItem, SurfaceSpec } from '@ginko/contracts'
+import type { OmniboxDropdownProps, OmniboxSuggestionItem, SurfaceSpec } from '@ginko/desktop-contracts'
 import { cn } from '../../cn'
 import { useShellStore } from '../../store'
 import SiteFavicon from '../browser/SiteFavicon.vue'

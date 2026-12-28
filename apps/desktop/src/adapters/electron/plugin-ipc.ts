@@ -19,7 +19,7 @@ import {
   type PluginInvokeResult,
   type ShellSnapshot,
   type StorePackageDisplay,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 
 export const PLUGIN_COLD_START_WAIT_MS = 6_000
 const PLUGIN_COLD_START_POLL_MS = 50

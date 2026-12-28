@@ -4,7 +4,7 @@
 
 实现 Ginko 100% 能力对等与安全边界的纯 TypeScript 控制面：唯一入口 `ControlGate`、168 静态能力目录、50 暴露工具 Schema、配对令牌、Grant 策略、单次 CAS 确认卡、两阶段哈希链审计与 CDP 写端点闸门规则。
 
-- **允许依赖**：`@ginko/contracts`、`@ginko/browser-core`、Node 标准库。
+- **允许依赖**：`@ginko/desktop-contracts`、`@ginko/browser-core`、Node 标准库。
 - **depcruise 硬红线**：**严禁**依赖 `electron`、`vue`、`pinia` 或 `apps/`。
 
 ## 2. 目录与关键入口

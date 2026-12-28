@@ -178,6 +178,8 @@ export type StorePackageRiskSummary = {
   downloadHosts: readonly string[]
   writeActions: readonly string[]
   hasAdapterJs: boolean
+  /** 诚实原生扩展披露：该插件是否包含在用户 OS 账户下运行的独立伴生原生后台进程。 */
+  hasCompanion?: boolean
   /** 可选：该版本声明访问的目标包 id（来自 `peerAccess.targetPackageId`）。 */
   peerAccessTarget?: PlatformPackageId
   /** 可选：该版本声明调用的跨包工具（来自 `peerAccess.tools`）。 */

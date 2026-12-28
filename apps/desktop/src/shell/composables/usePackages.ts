@@ -16,7 +16,7 @@ import {
   type PackageFeedUpdateInput,
   type PackageStoreState,
   type StorePackageEntry,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import { useShellStore, type PackageId } from '../store'
 import { isBuiltinOfficialFeed, safeExternalHttpUrl } from './packageDisplay'
 import { registerShellComposableReset } from './reset'

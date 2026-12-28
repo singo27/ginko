@@ -9,7 +9,7 @@ import {
   parsePackageDeepLink,
   type CloseBehavior,
   type PackageDeepLink,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import { runSystemEventFrame } from '../event/cause'
 import { parseLaunchCommand } from './launch-command'
 import { buildTrayMenuModel, identityMenuLabel } from './menu-model'

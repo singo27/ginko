@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { SHELL_OUTBOUND_PROTOCOL_VERSION } from '@ginko/contracts'
+import { SHELL_OUTBOUND_PROTOCOL_VERSION } from '@ginko/desktop-contracts'
 import { isCompatibleShellProtocol, protocolMismatchMessage } from '../../src/shell/protocol-guard'
 
 describe('shell protocol guard', () => {

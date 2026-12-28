@@ -49,7 +49,7 @@ import {
   type DevToolsDockMode,
   type OverlayAnchorRect,
   type SurfaceSpec,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import { useNavigation } from '../../composables/useNavigation'
 import { useShellStore } from '../../store'
 import PopoverSurface from '../overlay/PopoverSurface.vue'

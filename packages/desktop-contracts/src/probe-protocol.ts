@@ -12,7 +12,7 @@
  *
  * 为什么放在 contracts 而不是 `@ginko/browser-core/limits`：这两个值同时被**沙箱化的页面探针**
  * （`apps/desktop/src/probe/page-probe.ts`）与 main 侧使用，而探针只能依赖 electron 与
- * `@ginko/contracts`（不得依赖领域层）。权威数值出处仍是
+ * `@ginko/desktop-contracts`（不得依赖领域层）。权威数值出处仍是
  * `docs/design/02-control/control-plane.md` §9；`browser-core` 的 `DEFAULT_LIMITS` 从这里再导出。
  */
 export const PAGE_SNAPSHOT_MAX_NODES = 2_000

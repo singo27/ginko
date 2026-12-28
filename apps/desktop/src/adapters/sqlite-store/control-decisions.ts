@@ -9,7 +9,7 @@ import type {
   DecisionResolution,
   DecisionScope,
   DecisionState,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import { GinkoError } from '@ginko/browser-core'
 import type {
   ConfirmationRecord,

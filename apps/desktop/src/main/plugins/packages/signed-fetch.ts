@@ -13,7 +13,12 @@ import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { GinkoError } from '@ginko/browser-core'
-import type { CsrfDecl, EndpointDecl, PlatformSignedFetchInput, PlatformSignedFetchOutput } from '@ginko/contracts'
+import type {
+  CsrfDecl,
+  EndpointDecl,
+  PlatformSignedFetchInput,
+  PlatformSignedFetchOutput,
+} from '@ginko/desktop-contracts'
 import { validateAgainstJsonSchema } from '@ginko/control-plane'
 import type { LoadedPackage } from './loader'
 import type { MainWorldFetchArgs, MainWorldFetchRawResult } from './signed-fetch-cdp'

@@ -48,7 +48,7 @@
 ### 3.2 协议化 Skill 契约与一源四出
 
 - **底座 3 项通用技能**：`ginko/multi-account-browse`、`ginko/collaborate-current-tab`、`ginko/human-handoff`。
-- **插件随包技能（`@ginko/contracts` 扩展）**：自动扫描包根目录 `skills/*.md`（纳入 I24 整目录 `dirSha256` 验签，启包热加载、停包卸载；`examples/hello-plugin` 补最小范本）。采用 **L1 Frontmatter（`id`/`name`/`whenToUse`/`avoidWhen`/`tools`/`samplePrompts`）+ L2 正文（按需加载 SOP 与样例）**。
+- **插件随包技能（`@ginko/desktop-contracts` 扩展）**：自动扫描包根目录 `skills/*.md`（纳入 I24 整目录 `dirSha256` 验签，启包热加载、停包卸载；`examples/hello-plugin` 补最小范本）。采用 **L1 Frontmatter（`id`/`name`/`whenToUse`/`avoidWhen`/`tools`/`samplePrompts`）+ L2 正文（按需加载 SOP 与样例）**。
 
 | 通道 | 面向客户端 | 暴露形态 |
 | --- | --- | --- |

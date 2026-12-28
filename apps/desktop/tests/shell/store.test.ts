@@ -6,7 +6,7 @@
  */
 import { createPinia, setActivePinia } from 'pinia'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { asDipDelta, type OverlayProjection, type ShellBridge } from '@ginko/contracts'
+import { asDipDelta, type OverlayProjection, type ShellBridge } from '@ginko/desktop-contracts'
 import { resetAllShellComposables } from '../../src/shell/composables/reset'
 import { useNavigation } from '../../src/shell/composables/useNavigation'
 import { MAX_SEEN_EVENT_IDS, shallowEqualRecord, useShellStore } from '../../src/shell/store'

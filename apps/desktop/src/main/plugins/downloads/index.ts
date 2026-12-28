@@ -3,7 +3,7 @@
  */
 import type { DownloadItem, Session as ElectronSession, WebContents } from 'electron'
 import type { Context, Plugin } from '@ginko/cordis'
-import type { CommandName } from '@ginko/contracts'
+import type { CommandName } from '@ginko/desktop-contracts'
 import { bindDownloadCommands } from './commands'
 import { handleWillDownload } from './provider'
 

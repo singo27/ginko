@@ -7,7 +7,7 @@
  */
 import type { Context } from '@ginko/cordis'
 import { GinkoError } from '@ginko/browser-core'
-import { normalizeStartedPackageIds } from '@ginko/contracts'
+import { normalizeStartedPackageIds } from '@ginko/desktop-contracts'
 import type { PackageRuntime } from './runtime'
 import { startPackageFromDisk } from './start'
 

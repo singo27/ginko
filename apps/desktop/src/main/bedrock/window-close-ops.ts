@@ -11,7 +11,7 @@ import {
   type CloseDisposition,
   type ViewportRect,
   type WindowContentMode,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import type { Context } from '@ginko/cordis'
 import { ensurePluginPartitionSession, resolvePluginUiRoot } from '../../adapters/electron/plugin-protocol'
 import { buildPluginHostState } from '../../adapters/electron/plugin-ipc'

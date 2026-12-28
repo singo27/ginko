@@ -6,7 +6,7 @@
  * 2. 顶部标签条拖出的浏览标签（直接收藏）；
  * 3. 地址栏协议锁图标或外部拖入的 `http(s)://` 网址链接。
  */
-import type { BookmarkNodeView } from '@ginko/contracts'
+import type { BookmarkNodeView } from '@ginko/desktop-contracts'
 
 export const MIME_GINKO_BOOKMARK = 'application/x-ginko-bookmark'
 export const MIME_GINKO_TAB = 'application/x-ginko-tab'

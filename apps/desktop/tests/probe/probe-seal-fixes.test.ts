@@ -10,7 +10,7 @@
 import type { WebContents } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ManualClock } from '@ginko/browser-core'
-import { PROBE_RESPONSE_CHANNEL, type ProbeRequest, type ProbeResponse } from '@ginko/contracts'
+import { PROBE_RESPONSE_CHANNEL, type ProbeRequest, type ProbeResponse } from '@ginko/desktop-contracts'
 import { createProbeEngine } from '../../src/probe/probe-engine'
 import { createFakeDom, type FakeElement } from './dom-harness'
 

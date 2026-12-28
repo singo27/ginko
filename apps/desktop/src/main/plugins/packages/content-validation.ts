@@ -21,7 +21,7 @@ import {
   type PlatformPackageManifest,
   type ToolTierLookup,
   type ToolUsesPrefix,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import type { PackageDeclarations } from './declarations-types'
 import { PackageLoadError } from './package-error'
 
@@ -69,10 +69,6 @@ export function validatePackageContent(manifest: PlatformPackageManifest, declar
     if (!providersByKey.has(key)) {
       problems.push(`scripts/${id}/manifest.yaml：脚本 ${id} 未被任何组件覆盖（缺少 provides ${key}）`)
     }
-  }
-  for (const id of declarations.sources.keys()) {
-    const key = `source:${id}`
-    if (!providersByKey.has(key)) problems.push(`sources：source ${id} 未被任何组件覆盖（缺少 provides ${key}）`)
   }
 
   validateToolUses(manifest, declarations, providersByKey, problems)
@@ -125,14 +121,6 @@ function checkProvidesEntry(
     if (!declarations.scripts.has(scriptId)) {
       if (activation === 'gated') return undefined
       return `组件 ${componentId} 的 provides ${key} 在 scripts/${scriptId}/manifest.yaml 中没有对应脚本声明`
-    }
-    return undefined
-  }
-  if (key.startsWith('source:')) {
-    const sourceId = key.slice('source:'.length)
-    if (!declarations.sources.has(sourceId)) {
-      if (activation === 'gated') return undefined
-      return `组件 ${componentId} 的 provides ${key} 在 sources/*.yaml 中没有对应 source 声明`
     }
     return undefined
   }

@@ -9,7 +9,7 @@ import {
   type BookmarkTarget,
   type BrowserStore,
 } from '@ginko/browser-core'
-import type { BookmarkNodeView, BookmarkScope } from '@ginko/contracts'
+import type { BookmarkNodeView, BookmarkScope } from '@ginko/desktop-contracts'
 
 export type BookmarkNotify = (sessionId: string | null) => void
 

@@ -5,7 +5,7 @@ import {
   syncWindowRecord,
   takesKeyboardFocus,
 } from '../../src/main/window-focus'
-import { parseWindowContentJson, type SurfaceSpec } from '@ginko/contracts'
+import { parseWindowContentJson, type SurfaceSpec } from '@ginko/desktop-contracts'
 
 function surface(patch: Partial<SurfaceSpec> & Pick<SurfaceSpec, 'modality' | 'geometry'>): SurfaceSpec {
   return {

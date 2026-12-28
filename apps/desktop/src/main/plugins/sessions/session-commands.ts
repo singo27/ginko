@@ -11,7 +11,7 @@ import {
   resolveSessionUserAgent,
   type Session,
 } from '@ginko/browser-core'
-import type { DecisionResolution } from '@ginko/contracts'
+import type { DecisionResolution } from '@ginko/desktop-contracts'
 import { applyProxySinkhole, toElectronProxy } from '../../bedrock/api'
 import { inspectSessionExposure } from './inspect-exposure'
 

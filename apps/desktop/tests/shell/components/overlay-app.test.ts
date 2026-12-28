@@ -7,7 +7,7 @@
 import { mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import type { DecisionView, SurfaceSpec } from '@ginko/contracts'
+import type { DecisionView, SurfaceSpec } from '@ginko/desktop-contracts'
 import OverlayApp from '../../../src/shell/OverlayApp.vue'
 import { useShellStore } from '../../../src/shell/store'
 import { installMockShellBridge, makeOverlayProjection, makeSurface, type MockShellEnv } from './helpers'

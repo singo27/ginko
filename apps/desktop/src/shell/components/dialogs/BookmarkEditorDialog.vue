@@ -132,7 +132,7 @@ import type {
   BookmarkScope,
   OverlayAnchorRect,
   SurfaceSpec,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import { cn } from '../../cn'
 import { identityClass } from '../../identity'
 import { onImeSafeEnter } from '../../ime'

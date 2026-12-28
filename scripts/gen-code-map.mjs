@@ -264,10 +264,16 @@ function parseEventsMatrix() {
 function renderSubsystemOverview() {
   const modules = [
     {
-      dir: 'packages/contracts',
-      readme: 'packages/contracts/README.md',
-      entry: 'packages/contracts/src/index.ts',
-      role: '唯一跨仓/插件纯协议与清单校验（零运行时依赖）',
+      dir: 'packages/plugin-sdk',
+      readme: 'packages/plugin-sdk/README.md',
+      entry: 'packages/plugin-sdk/src/index.ts',
+      role: '跨仓公共插件契约（独立 semver，零运行时依赖）',
+    },
+    {
+      dir: 'packages/desktop-contracts',
+      readme: 'packages/desktop-contracts/README.md',
+      entry: 'packages/desktop-contracts/src/index.ts',
+      role: '桌面端内部私有共享协议（壳层/探针/IPC，零运行时依赖）',
     },
     {
       dir: 'packages/cordis',
@@ -486,7 +492,8 @@ function renderDesktopDetails() {
 
 function renderPackagesIndex() {
   const pkgDirs = [
-    'packages/contracts/src',
+    'packages/plugin-sdk/src',
+    'packages/desktop-contracts/src',
     'packages/cordis/src',
     'packages/browser-core/src',
     'packages/control-plane/src',

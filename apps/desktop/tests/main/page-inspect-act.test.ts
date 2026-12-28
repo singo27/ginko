@@ -12,7 +12,13 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Context } from '@ginko/cordis'
 import { GinkoError, ManualClock, MemoryBrowserStore } from '@ginko/browser-core'
-import type { CommandInput, CommandName, ProbeReadResult, ProbeResolveResult, ProbeSnapshot } from '@ginko/contracts'
+import type {
+  CommandInput,
+  CommandName,
+  ProbeReadResult,
+  ProbeResolveResult,
+  ProbeSnapshot,
+} from '@ginko/desktop-contracts'
 import type { CapabilityHandler } from '@ginko/control-plane'
 import { createBedrockContext } from '../../src/main/bedrock/context'
 import type { SessionPartitionHost } from '../../src/adapters/partition'

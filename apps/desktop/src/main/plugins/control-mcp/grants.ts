@@ -15,7 +15,7 @@ import {
   type Grant,
   type PolicyTier,
 } from '@ginko/control-plane'
-import type { AdminGrantView, CommandInput, CommandOutput } from '@ginko/contracts'
+import type { AdminGrantView, CommandInput, CommandOutput } from '@ginko/desktop-contracts'
 
 function toAdminGrantView(grant: Grant): AdminGrantView {
   return {

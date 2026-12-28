@@ -1,5 +1,5 @@
 /** 下载条目展示口径（纯函数）：状态文案、可执行动作、进度百分比。壳层多处复用。 */
-import type { DownloadSummary } from '@ginko/contracts'
+import type { DownloadSummary } from '@ginko/desktop-contracts'
 import { formatBytes } from './format'
 
 export type DownloadTone = 'active' | 'success' | 'muted' | 'danger'

@@ -3,7 +3,7 @@
  */
 import type { Context, Plugin } from '@ginko/cordis'
 import { GinkoError, type PermissionKind } from '@ginko/browser-core'
-import type { CommandName, DecisionResolution, DevicePermissionKind } from '@ginko/contracts'
+import type { CommandName, DecisionResolution, DevicePermissionKind } from '@ginko/desktop-contracts'
 import { PERMISSION_PROMPT_TIMEOUT_MS } from '../../../adapters/partition'
 import { permissionLabel } from '../../bedrock/api'
 import { runSystemEventFrame } from '../../event/cause'

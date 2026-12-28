@@ -16,7 +16,7 @@ import {
   type HelloPayload,
   type Outbound,
   type ShellBridge,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 
 const viewKind = parseViewKindArg(process.argv)
 

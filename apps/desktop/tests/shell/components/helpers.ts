@@ -12,7 +12,7 @@ import type {
   ShellBridge,
   SurfaceSpec,
   TabSummary,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import { resetAllShellComposables } from '../../../src/shell/composables/reset'
 
 export type MockShellEnv = {

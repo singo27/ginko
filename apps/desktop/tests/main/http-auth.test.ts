@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import type { HttpAuthPromptProps } from '@ginko/contracts'
+import type { HttpAuthPromptProps } from '@ginko/desktop-contracts'
 import { HttpAuthManager, type HttpAuthTarget } from '../../src/main/http-auth'
 import { SurfaceManager } from '../../src/main/surface-model'
 

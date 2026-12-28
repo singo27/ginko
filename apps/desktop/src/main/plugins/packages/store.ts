@@ -23,7 +23,7 @@ import {
   type PackageInstallPreview,
   type PackageStoreState,
   type StoreCatalog,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import { orderFeedsForMerge, type FeedCatalogSnapshot, type ScopedRevokedEntry } from './feed-merge'
 import type { FeedSafeStoragePort } from './feed-tokens'
 import { loadConfiguredFeeds } from './feeds'

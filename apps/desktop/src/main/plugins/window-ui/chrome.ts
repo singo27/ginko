@@ -9,7 +9,7 @@ import {
   isValidPackageId,
   normalizeStartedPackageIds,
   type WindowViewModeView,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import { isSettingsSection, offsetGeometry, STARTED_PACKAGES_SETTING_KEY } from '../../bedrock/api'
 import { logRecord } from '../../diagnostics'
 import { routeDesktopNotification, routeInboxUpgrade, routeNotice } from '../../notice-router'

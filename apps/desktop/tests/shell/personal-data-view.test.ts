@@ -1,6 +1,6 @@
 /** 个人数据展示纯函数单测：下载过滤（trim / 大小写 / 文件名 / URL / 主机名）与历史按日分组。 */
 import { describe, expect, it } from 'vitest'
-import type { DownloadSummary, HistorySummary } from '@ginko/contracts'
+import type { DownloadSummary, HistorySummary } from '@ginko/desktop-contracts'
 import { filterDownloads } from '../../src/shell/downloads-view'
 import { groupHistoryByDay } from '../../src/shell/history-view'
 

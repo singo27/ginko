@@ -6,7 +6,7 @@
 import { join } from 'node:path'
 import type { Context } from '@ginko/cordis'
 import { GinkoError } from '@ginko/browser-core'
-import type { CommandName, CsrfDecl } from '@ginko/contracts'
+import type { CommandName, CsrfDecl } from '@ginko/desktop-contracts'
 import {
   ensureEphemeralGrantOverlay,
   INVOKE_ACTION_MAX_TIMEOUT_MS,

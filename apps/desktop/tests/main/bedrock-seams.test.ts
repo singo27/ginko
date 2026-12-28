@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@ginko/cordis'
 import { createDefaultSessionPolicy, type Session } from '@ginko/browser-core'
-import type { CommandName } from '@ginko/contracts'
+import type { CommandName } from '@ginko/desktop-contracts'
 import { CapabilityRegistry, type CapabilityHandler, type WriteGateRule } from '@ginko/control-plane'
 import { installSeams } from '../../src/main/bedrock/seams'
 import type {

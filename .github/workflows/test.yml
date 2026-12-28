@@ -24,40 +24,10 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
 
-      - name: 构建跨仓协议契约（@ginko/contracts）
-        run: node scripts/build-contracts.mjs
+      - name: 运行统一质量门禁（pnpm run check，含文档/代码地图/依赖图/lint/format/typecheck/单测）
+        run: pnpm run check -- --no-cache
 
-      - name: 文档门禁（索引 / 链接 / § 引用 / 状态枚举 / 预算 / 决策与归档索引）
-        run: node scripts/check-docs.mjs
-
-      - name: 能力面交叉校验（注册表 ↔ mcp-protocol §3.1 ↔ status 暴露数）
-        run: node scripts/check-capabilities.mjs
-
-      - name: 平台包目录与示例插件契约校验
-        run: node scripts/check-packages.mjs --require-assets
-
-      - name: 宿主组合层契约（ginko:* 事件声明/使用/文档词汇一致；Bedrock/插件行数上限）
-        run: node scripts/check-host-composition.mjs
-
-      - name: UI 样式纪律（无 style 块 / 颜色单一真源 / cn()）
-        run: node scripts/check-ui-rules.mjs
-
-      - name: 依赖图门禁（包边界与跨层单向依赖）
-        run: pnpm run depcruise
-
-      - name: lint（oxlint）
-        run: pnpm run lint
-
-      - name: format（oxfmt --check）
-        run: pnpm run format:check
-
-      - name: 类型检查（tsc + vue-tsc）
-        run: pnpm run typecheck
-
-      - name: 单元测试（全部 workspace 包）
-        run: pnpm run test
-
-      - name: 构建（main / preload / shield / probe / mcp / shell）
+      - name: 构建（plugin-sdk / main / preload / shield / probe / mcp / shell）
         run: pnpm run build
 
   headless-e2e:

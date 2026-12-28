@@ -12,7 +12,7 @@ import {
   DEFAULT_SHELL_TRANSPARENCY,
   DEFAULT_THEME_PREFERENCE,
   type ChromeProjection,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import SettingsWorkspace from '../../../src/shell/components/settings/SettingsWorkspace.vue'
 import { useShellStore } from '../../../src/shell/store'
 import { installMockShellBridge, makeSession, type MockShellEnv } from './helpers'

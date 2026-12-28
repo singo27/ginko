@@ -9,7 +9,7 @@
  *   并按 `NETWORK_IDLE_STALE_REQUEST_MS` 自动淘汰陈旧在途记录，防死锁。
  */
 import { NETWORK_IDLE_QUIET_MS, NETWORK_IDLE_STALE_REQUEST_MS, type Clock } from '@ginko/browser-core'
-import type { PageNetworkEntry } from '@ginko/contracts'
+import type { PageNetworkEntry } from '@ginko/desktop-contracts'
 
 export type WebRequestStartDetails = {
   id: number

@@ -5,7 +5,7 @@
  * 读同一份数据，避免「分栏和气泡各拉一份、互相不同步」。
  */
 import { computed, ref } from 'vue'
-import type { BookmarkNodeView, BookmarkScope, BookmarkSummary, OverlayAnchorRect } from '@ginko/contracts'
+import type { BookmarkNodeView, BookmarkScope, BookmarkSummary, OverlayAnchorRect } from '@ginko/desktop-contracts'
 import { pairAuditLines, type TimelineLine } from '../audit-view'
 import type { HistoryEntry } from '../history-view'
 import { useShellStore } from '../store'

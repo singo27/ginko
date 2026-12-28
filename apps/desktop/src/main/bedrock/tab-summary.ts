@@ -26,7 +26,7 @@ import {
   type ThemePreference,
   type UiScale,
   type ViewportRect,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 
 export type WindowGeometry = { x: number; y: number; width: number; height: number }
 
@@ -174,7 +174,7 @@ export function offsetGeometry(geometry: WindowGeometry): WindowGeometry {
   }
 }
 
-/** 设置分栏白名单（viewMode 校验，直连 `@ginko/contracts` 单一真源）。 */
+/** 设置分栏白名单（viewMode 校验，直连 `@ginko/desktop-contracts` 单一真源）。 */
 export function isSettingsSection(value: unknown): value is SettingsSectionView {
   return isSettingsSectionView(value)
 }

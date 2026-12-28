@@ -9,7 +9,7 @@ import {
   type CompanionControlResult,
   type CompanionRuntimeState,
   type CompanionStateReport,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import {
   assertNoActiveTasks,
   collectActiveTasksForPackage,

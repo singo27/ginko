@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { SurfaceSpec } from '@ginko/contracts'
+import type { SurfaceSpec } from '@ginko/desktop-contracts'
 import { intersectArea, planWindowViews, overlayPlaneBounds } from '../../src/main/window-runtime/plan'
 import { normalizeSurfaceRequest } from '../../src/main/surface-model'
 

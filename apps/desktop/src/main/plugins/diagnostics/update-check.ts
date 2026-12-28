@@ -12,7 +12,7 @@ import {
   PACKAGE_SEMVER_PATTERN,
   type AppUpdateCheckInput,
   type AppUpdateCheckOutput,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 
 export const DEFAULT_APP_UPDATE_ENDPOINT = 'https://ginko.tapi.fun/releases/latest.json'
 const UPDATE_CHECK_TIMEOUT_MS = 10_000

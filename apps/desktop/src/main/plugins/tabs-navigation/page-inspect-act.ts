@@ -3,7 +3,7 @@
  */
 import type { Context } from '@ginko/cordis'
 import { GinkoError } from '@ginko/browser-core'
-import type { ProbeResolveResult } from '@ginko/contracts'
+import type { ProbeResolveResult } from '@ginko/desktop-contracts'
 import type { CdpSession } from '../../../adapters/electron/cdp-session'
 import { withTabLease } from './lease-helper'
 import { requireClientMayNavigate } from './page-nav-wait'

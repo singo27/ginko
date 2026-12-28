@@ -10,7 +10,7 @@
 import { execFileSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
-import type { CompanionRuntimeState } from '@ginko/contracts'
+import type { CompanionRuntimeState } from '@ginko/desktop-contracts'
 import type { AuditLog, GrantService, PairingService } from '@ginko/control-plane'
 
 type InvokeFn = (

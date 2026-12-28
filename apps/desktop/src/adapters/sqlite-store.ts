@@ -12,7 +12,7 @@
  * - `settings.ts`：应用设置、命名代理配置池与维护游标
  * - `control-decisions.ts`：配对、授权、确认卡与跨重启决定持久化
  */
-import type { DecisionState } from '@ginko/contracts'
+import type { DecisionState } from '@ginko/desktop-contracts'
 import { MIGRATIONS } from '@ginko/browser-core'
 import type {
   AppSettingRecord,

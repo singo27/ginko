@@ -301,7 +301,7 @@ describe('开发态路径隔离与非壳层增量重编规划器', () => {
     expect(classifyChangedBuildJobs('apps/desktop/src/probe/probe-engine.ts')).toEqual(['probe'])
     expect(classifyChangedBuildJobs('apps/desktop/src/pages/start/main.ts')).toEqual(['pages'])
     expect(classifyChangedBuildJobs('apps/desktop/src/mcp/ginko-cli.ts')).toEqual(['mcp', 'cli', 'main'])
-    expect(classifyChangedBuildJobs('packages/contracts/src/packages.ts')).toEqual([
+    expect(classifyChangedBuildJobs('packages/desktop-contracts/src/packages.ts')).toEqual([
       'main',
       'preload',
       'shield',

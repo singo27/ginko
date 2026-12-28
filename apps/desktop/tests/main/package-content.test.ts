@@ -147,24 +147,6 @@ components:
     provides: [script:compass-finance-analysis]
 `
 
-const SOURCE_ONLY_MANIFEST = `id: alpha
-version: 1.0.0
-sdk: 1
-kind: platform
-origins:
-  - https://fxg.portal-alpha.com
-components:
-  - id: compass.platform
-    kind: platform
-    activation: required
-    provides: [platform:compass]
-  - id: compass.sources.finance
-    kind: source
-    activation: optional
-    requires: [platform:compass]
-    provides: [source:alpha-compass-finance-analysis]
-`
-
 /** gated 节点：订单端点 / 脚本未录制（声明暂缺）但先挂图（`packages.md` §10.3 形态）。 */
 const GATED_MANIFEST = `id: alpha
 version: 1.0.0
@@ -343,7 +325,6 @@ describe('package content loading', () => {
     expect(loaded.manifest.id).toBe('alpha')
     expect(loaded.declarations).toBeDefined()
     expect(loaded.declarations?.endpoints.size).toBe(0)
-    expect(loaded.declarations?.sources.size).toBe(0)
     expect(loaded.declarations?.scripts.size).toBe(0)
     expect(loaded.declarations?.tools).toEqual([])
     expect(loaded.declarations?.schemas.size).toBe(0)
@@ -371,21 +352,6 @@ describe('package content loading', () => {
       effect: 'read',
       gate: { capability: 'endpoint:alpha.compass.get_shop_info' },
       response: { kind: 'json', schema: './schemas/shop-info.json' },
-    })
-
-    expect([...declarations.sources.keys()].sort()).toEqual([
-      'alpha-compass-delivery-analysis',
-      'alpha-compass-finance-analysis',
-    ])
-    expect(declarations.sources.get('alpha-compass-finance-analysis')).toMatchObject({
-      id: 'alpha-compass-finance-analysis',
-      entity: 'workspace.income_expense',
-      grain: 'day',
-      nullPolicy: 'nullable',
-      detect: {
-        requiredColumns: ['日期', '金额'],
-        fingerprints: ['sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'],
-      },
     })
 
     expect([...declarations.scripts.keys()]).toEqual(['compass-finance-analysis'])
@@ -535,14 +501,6 @@ components:
       },
     })
     await expectContentFailure(dir, 'compass-finance-analysis', 'compass-orders', 'manifest.id')
-  })
-
-  it('source id 跨文件重复时拒绝', async () => {
-    const dir = createPackage({
-      manifest: SOURCE_ONLY_MANIFEST,
-      sources: { 'a.yaml': SOURCE_FINANCE, 'b.yaml': SOURCE_FINANCE },
-    })
-    await expectContentFailure(dir, 'source id', 'alpha-compass-finance-analysis', 'b.yaml')
   })
 
   it('endpoint id 重复时拒绝', async () => {

@@ -3,7 +3,7 @@
  */
 import type { Context } from '@ginko/cordis'
 import { resolveSessionUserAgent } from '@ginko/browser-core'
-import type { normalizeUiScale } from '@ginko/contracts'
+import type { normalizeUiScale } from '@ginko/desktop-contracts'
 import { logRecord } from '../../diagnostics'
 
 const UI_SCALE_TIMEOUT_MS = 300

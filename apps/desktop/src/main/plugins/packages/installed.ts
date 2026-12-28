@@ -17,7 +17,7 @@ import {
   type PackageAccent,
   type PackageFeedTrustMode,
   type StoreCatalog,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import { findScopedRevokedEntry, type ScopedRevokedEntry } from './feed-merge'
 import { loadPackageDirectory, parsePackageDirectoryName, type LoadedPackage } from './loader'
 import {

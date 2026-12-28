@@ -18,10 +18,11 @@
               "../**/control-plane/**",
               "../**/apps/**",
               "@ginko/plugin-*",
+              "!@ginko/plugin-sdk",
               "@ginko/plugin-*/**",
               "../**/plugins/**"
             ],
-            "message": "@ginko/browser-core 只允许依赖 @ginko/contracts 与 @ginko/cordis（I9）"
+            "message": "@ginko/browser-core 只允许依赖 @ginko/desktop-contracts 与 @ginko/cordis（I9）"
           }
         ]
       }

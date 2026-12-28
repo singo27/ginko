@@ -426,7 +426,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import type { AdminGrantView } from '@ginko/contracts'
+import type { AdminGrantView } from '@ginko/desktop-contracts'
 import { cn } from '../../../cn'
 import { formatTime } from '../../../format'
 import { describeGrantDepth, describeGrantExpiry, describeGrantScope, useGrants } from '../../../composables/useGrants'

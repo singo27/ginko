@@ -5,7 +5,7 @@
  * 少了这一步，缩放不为 1 时气泡会按缩放倍数向右下漂移并整体放大；窗口越大漂得越远，
  * 最大化时直接被窗口右缘裁掉。
  */
-import type { ViewportRect } from '@ginko/contracts'
+import type { ViewportRect } from '@ginko/desktop-contracts'
 
 export type CssBox = { left: number; top: number; width: number; height: number }
 

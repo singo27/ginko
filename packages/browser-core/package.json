@@ -14,7 +14,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@ginko/contracts": "workspace:*"
+    "@ginko/desktop-contracts": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "26.6.6",

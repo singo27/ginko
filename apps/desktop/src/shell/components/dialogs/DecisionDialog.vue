@@ -60,7 +60,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref } from 'vue'
-import type { DecisionAction, DecisionActionTone, DecisionView, SurfaceSpec } from '@ginko/contracts'
+import type { DecisionAction, DecisionActionTone, DecisionView, SurfaceSpec } from '@ginko/desktop-contracts'
 import { useShellStore } from '../../store'
 
 const props = defineProps<{ surface: SurfaceSpec }>()

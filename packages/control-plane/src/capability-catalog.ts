@@ -7,7 +7,7 @@
  * 纪律：每条目精确两空格 `  {` 起始、精确两空格 `  },` 闭合，块内四空格 `id: '...'`；
  * 纯字面量、零函数、零展开。`scripts/check-capabilities.mjs` 按此格式状态机解析。
  */
-import type { CapabilitySpec } from '@ginko/contracts'
+import type { CapabilitySpec } from '@ginko/desktop-contracts'
 
 export const M1_CAPABILITY_SPECS = [
   // ── 壳层几何：唯一允许的非业务通道（browser-shell §1.2）──────────────────

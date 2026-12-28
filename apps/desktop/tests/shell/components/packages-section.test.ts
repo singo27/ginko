@@ -20,7 +20,7 @@ import {
   type InstalledPackageView,
   type PackageFeedConfig,
   type PackageStoreState,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import PackagesSection from '../../../src/shell/components/settings/sections/PackagesSection.vue'
 import { useShellStore } from '../../../src/shell/store'
 import { installMockShellBridge, makeSession, type MockShellEnv } from './helpers'

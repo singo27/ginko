@@ -14,7 +14,7 @@ import {
   type PackageInstallPreview,
   type PlatformPackageManifest,
   type StoreCatalog,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import type { CompanionHost } from './companion-host'
 import { assertPackageNotRevoked } from './crl'
 import { isPrivateShowcaseEntry, type ScopedRevokedEntry } from './feed-merge'

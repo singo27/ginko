@@ -12,7 +12,7 @@
  */
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import type { RouterSkillAgentId, RouterSkillTargetStatus } from '@ginko/contracts'
+import type { RouterSkillAgentId, RouterSkillTargetStatus } from '@ginko/desktop-contracts'
 import { runStdioBridge } from './ginko-mcp'
 import { inspectRouterSkillTargets, isRouterSkillAgentId, syncRouterSkillTargets } from './router-skill'
 import { isProcessAlive, readMcpRuntimeInfo, resolveDefaultUserDataDir } from './runtime-info'

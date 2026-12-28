@@ -16,7 +16,7 @@ import {
   type AddressBarPinKey,
   type DataPanelId,
   type ShellTransparency,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import type { SettingsSection } from '../store'
 import { useShellStore } from '../store'
 import { registerShellComposableReset } from './reset'

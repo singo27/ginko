@@ -22,7 +22,7 @@ import type {
   PackageFeedTrustMode,
   PlatformPackageManifest,
   ShellSnapshot,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import {
   buildPluginHostState,
   handlePluginInvoke,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ManualClock, MemoryBrowserStore } from '@ginko/browser-core'
-import type { DecisionResolution, ResolutionSummary } from '@ginko/contracts'
+import type { DecisionResolution, ResolutionSummary } from '@ginko/desktop-contracts'
 import { ConfirmationService } from '../src/confirmations'
 import { GrantService } from '../src/grants'
 import { ResolutionCenter, type DecisionPort } from '../src/resolution-center'

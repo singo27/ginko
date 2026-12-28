@@ -3,7 +3,7 @@
  */
 import type { Context } from '@ginko/cordis'
 import { COMPANION_COLLECT_CAPABILITIES, isStaticCapabilityId, type Grant } from '@ginko/control-plane'
-import { resolvePeerTrustPolicy, type PackageFeedTrustMode } from '@ginko/contracts'
+import { resolvePeerTrustPolicy, type PackageFeedTrustMode } from '@ginko/desktop-contracts'
 import type { ManagedCompanion } from './companion-discovery'
 import { readPackageEntityBindings } from './entity-bindings'
 import type { PackageRuntime } from './runtime'

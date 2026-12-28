@@ -142,7 +142,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { OverlayAnchorRect, SurfaceSpec } from '@ginko/contracts'
+import type { OverlayAnchorRect, SurfaceSpec } from '@ginko/desktop-contracts'
 import { cn } from '../../cn'
 import { useTabs } from '../../composables/useTabs'
 import { useShellStore } from '../../store'

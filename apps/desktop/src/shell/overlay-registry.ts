@@ -3,7 +3,7 @@
  * 未知键不得渲染空白遮罩（R3）——回退到显式占位。
  */
 import type { Component } from 'vue'
-import type { SurfaceContentKey } from '@ginko/contracts'
+import type { SurfaceContentKey } from '@ginko/desktop-contracts'
 import AgentTabsDialog from './components/dialogs/AgentTabsDialog.vue'
 import BookmarkEditorDialog from './components/dialogs/BookmarkEditorDialog.vue'
 import BookmarkStarDialog from './components/dialogs/BookmarkStarDialog.vue'

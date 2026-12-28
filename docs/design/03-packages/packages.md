@@ -32,7 +32,7 @@
 
 ## 5. 工具档位推导与 WebMCP
 
-`tools.yaml` 禁自定档位，由 `uses` 强推：`endpoint(read)`/`identity`→`read`、`script`→`act`、`action`→`platform.write`（`packages/contracts/src/tool-derivation.ts`，仅从 active 节点派生；重名 `tool.name` 二次出现记入 `issues` 不覆写）。WebMCP 按「会话+Origin」挂 `webmcp_<sessionId>_<tool>`，单向收紧档位，返回 `untrusted:true` 并受写闸门监管。
+`tools.yaml` 禁自定档位，由 `uses` 强推：`endpoint(read)`/`identity`→`read`、`script`→`act`、`action`→`platform.write`（`packages/desktop-contracts/src/tool-derivation.ts`，仅从 active 节点派生；重名 `tool.name` 二次出现记入 `issues` 不覆写）。WebMCP 按「会话+Origin」挂 `webmcp_<sessionId>_<tool>`，单向收紧档位，返回 `untrusted:true` 并受写闸门监管。
 
 ## 6. 页外脚本运行时边界（草案，保留契约）
 
@@ -41,11 +41,11 @@
 
 ## 7. `package.yaml` 声明白名单
 
-真源 `packages/contracts/src/platform-package.ts`，未知字段 fail-closed 拒载：校 `display.portals[].url` 必为 `https://` 且 `origin ∈ origins`、`download.allowedHosts` 精确 host、`components` 含 `required` `platform` 节点、**`partial` 禁替完整日**。
+真源 `packages/desktop-contracts/src/platform-package.ts`，未知字段 fail-closed 拒载：校 `display.portals[].url` 必为 `https://` 且 `origin ∈ origins`、`download.allowedHosts` 精确 host、`components` 含 `required` `platform` 节点、**`partial` 禁替完整日**。
 
 ## 8. `endpoints.yaml` 白名单
 
-真源 `packages/contracts/src/platform-declarations.ts`：限 `read` 为 `GET/HEAD/POST`、`PUT/PATCH/DELETE` 必 `write`（配 `gate.capability = endpoint:<pkg>.<id>`）、`GET/HEAD` 禁 `body`、合法端口且 `headers` 禁 CRLF/NUL 注入、`csrf.source` 不入日志、`json`/`text` 配 schema、`hostFetch` ≤5 跳验白，超 `maxBytes` 拒收（脚本 `step_timeout_ms ≤ total_timeout_ms`）。
+真源 `packages/desktop-contracts/src/platform-declarations.ts`：限 `read` 为 `GET/HEAD/POST`、`PUT/PATCH/DELETE` 必 `write`（配 `gate.capability = endpoint:<pkg>.<id>`）、`GET/HEAD` 禁 `body`、合法端口且 `headers` 禁 CRLF/NUL 注入、`csrf.source` 不入日志、`json`/`text` 配 schema、`hostFetch` ≤5 跳验白，超 `maxBytes` 拒收（脚本 `step_timeout_ms ≤ total_timeout_ms`）。
 
 ## 10. 平台包组件图（子 fiber 挂载）
 

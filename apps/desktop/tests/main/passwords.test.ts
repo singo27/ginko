@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ManualClock, MemoryBrowserStore, newId, partitionKeyForSession } from '@ginko/browser-core'
-import type { PasswordPageCommand, SurfaceRequest, SurfaceSpec } from '@ginko/contracts'
+import type { PasswordPageCommand, SurfaceRequest, SurfaceSpec } from '@ginko/desktop-contracts'
 import { SqliteBrowserStore } from '../../src/adapters/sqlite-store'
 import {
   decryptChromeCbcBlob,

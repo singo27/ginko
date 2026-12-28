@@ -10,7 +10,7 @@
  */
 import type { Context } from '@ginko/cordis'
 import { GinkoError } from '@ginko/browser-core'
-import { isValidPackageId, type CompanionEntityBindingSyncItem } from '@ginko/contracts'
+import { isValidPackageId, type CompanionEntityBindingSyncItem } from '@ginko/desktop-contracts'
 
 export const PKG_ENTITY_BINDINGS_SETTING_KEY = 'pkg.entityBindings'
 export const LEGACY_DATA_BINDINGS_SETTING_KEY = 'data.bindings'

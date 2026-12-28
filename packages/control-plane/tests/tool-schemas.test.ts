@@ -28,7 +28,7 @@ import {
 import type { JsonSchema, JsonSchemaProperty } from '../src/tool-schemas'
 import { validateAgainstJsonSchema } from '../src/json-schema'
 import { GinkoError, IDENTITY_COLOR_TOKENS } from '@ginko/browser-core'
-import type { CommandName } from '@ginko/contracts'
+import type { CommandName } from '@ginko/desktop-contracts'
 
 /** 静态目录即可派生 tools/list，无需绑定 handler。 */
 const registry = new CapabilityRegistry().loadCatalog(M1_CAPABILITY_SPECS)

@@ -3,7 +3,7 @@
  * 紧急收回直连 Bedrock `sessionHost.reclaimFocusedWindowTab`（`docs/design/architecture.md` §1）。
  */
 import { app, Menu } from 'electron'
-import { parsePackageDeepLink, type ErrorPayloadView, type UiCommand, type ViewKind } from '@ginko/contracts'
+import { parsePackageDeepLink, type ErrorPayloadView, type UiCommand, type ViewKind } from '@ginko/desktop-contracts'
 import type { ControlGate } from '@ginko/control-plane'
 import { runSystemEventFrame } from './event/cause'
 import type { SessionHostService, WindowManagerService } from './bedrock/types-host'

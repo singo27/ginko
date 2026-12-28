@@ -86,7 +86,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { CommandName, DownloadSummary } from '@ginko/contracts'
+import type { CommandName, DownloadSummary } from '@ginko/desktop-contracts'
 import { describeDownload, downloadHostLabel, type DownloadTone } from '../../downloads-view'
 import { useShellStore } from '../../store'
 

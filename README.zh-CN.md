@@ -147,14 +147,14 @@ flowchart LR
 底座严格遵循单向依赖，由 `dependency-cruiser` 与 `oxlint` 自动守门：
 
 ```text
-{packages/contracts, packages/cordis} ──▶ packages/browser-core ──▶ packages/control-plane ──▶ apps/desktop
+{packages/desktop-contracts, packages/cordis} ──▶ packages/browser-core ──▶ packages/control-plane ──▶ apps/desktop
 ```
 
 | 目录 | 职责 |
 | --- | --- |
 | `apps/desktop/` | Electron 宿主、Vue 3 壳层、MCP 服务与 CLI 薄桥、`ginko-pkg://` 容器及真机自测 |
 | `apps/store-web/` | 官方 Ed25519 签名插件商店静态前端 |
-| `packages/contracts/` | 零运行时依赖的跨仓协议类型、清单校验与插件窄桥契约（`@ginko/contracts`） |
+| `packages/desktop-contracts/` | 零运行时依赖的跨仓协议类型、清单校验与插件窄桥契约（`@ginko/desktop-contracts`） |
 | `packages/cordis/` | 轻量可逆宿主插件组合运行时 |
 | `packages/browser-core/` | 多身份会话、标签、租约与核心领域模型 |
 | `packages/control-plane/` | 能力注册表、`ControlGate`、Grant、确认卡、写闸门与哈希链审计 |
@@ -162,7 +162,7 @@ flowchart LR
 
 ## 插件开发
 
-外部全栈插件（隔离工作台 + 伴生子进程 + 动态 `<pkg>_*` MCP 工具 + `skills/*.md`）只需依赖 [`@ginko/contracts`](packages/contracts/README.md)，可从参考范本 [`examples/hello-plugin`](examples/README.md) 起步。
+外部全栈插件（隔离工作台 + 伴生子进程 + 动态 `<pkg>_*` MCP 工具 + `skills/*.md`）只需依赖 [`@ginko/desktop-contracts`](packages/desktop-contracts/README.md)，可从参考范本 [`examples/hello-plugin`](examples/README.md) 起步。
 
 开发期可通过环境变量将本地插件目录挂载至 `pnpm run dev` 的内置签名商店与热重载链路：
 

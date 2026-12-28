@@ -10,14 +10,12 @@
 import {
   validateEndpointDecl,
   validateScriptManifest,
-  validateSourceDecl,
   validateToolDecl,
   type EndpointDecl,
   type PlatformPackageManifest,
   type ScriptManifest,
-  type SourceDecl,
   type ToolDecl,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import { load as loadYaml } from 'js-yaml'
 import { formatDeclIssues, validatePackageContent } from './content-validation'
 import { PackageLoadError } from './package-error'
@@ -56,10 +54,9 @@ export async function loadPackageContent(
   const endpoints = loadEndpointDeclarations(dir, snapshot)
   const schemas = loadSchemaDeclarations(dir, snapshot)
   validateSchemaReferences(endpoints, schemas)
-  const sources = loadSourceDeclarations(dir, snapshot)
   const scripts = loadScriptDeclarations(dir, snapshot)
   const tools = loadToolDeclarations(dir, snapshot)
-  const declarations: PackageDeclarations = { endpoints, sources, scripts, tools, schemas }
+  const declarations: PackageDeclarations = { endpoints, scripts, tools, schemas }
   validatePackageContent(manifest, declarations)
   return declarations
 }
@@ -84,32 +81,6 @@ function loadEndpointDeclarations(dir: string, snapshot: PackageFileSnapshot): M
       throw new PackageLoadError('INVALID_CONTENT', `${relativePath} 中端点 id 重复：${result.decl.id}`)
     }
     declarations.set(result.decl.id, result.decl)
-  }
-  return declarations
-}
-
-/** `sources/*.yaml`：单文件单条声明，或 `{ sources: [...] }`；跨文件拒绝重复 id。 */
-function loadSourceDeclarations(dir: string, snapshot: PackageFileSnapshot): Map<string, SourceDecl> {
-  const declarations = new Map<string, SourceDecl>()
-  for (const relativePath of listSnapshotFiles(dir, snapshot, 'sources', /\.yaml$/i)) {
-    const root = readYamlFile(dir, snapshot, relativePath)
-    const items = readSourceItems(root, relativePath)
-    for (const [index, item] of items.entries()) {
-      const result = validateSourceDecl(item)
-      if (!result.ok) {
-        throw new PackageLoadError(
-          'INVALID_CONTENT',
-          `${relativePath} 第 ${index + 1} 条 source 声明校验失败：${formatDeclIssues(result.issues)}`,
-        )
-      }
-      if (declarations.has(result.decl.id)) {
-        throw new PackageLoadError(
-          'INVALID_CONTENT',
-          `${relativePath} 中 source id 与已加载声明重复：${result.decl.id}`,
-        )
-      }
-      declarations.set(result.decl.id, result.decl)
-    }
   }
   return declarations
 }
@@ -188,21 +159,6 @@ function readYamlList(root: unknown, field: 'endpoints' | 'tools', relativePath:
     if (Array.isArray(value)) return value
   }
   throw new PackageLoadError('INVALID_CONTENT', `${relativePath} 顶层必须是数组或 { ${field}: [...] }`)
-}
-
-/** source 文件既可是单条声明，也可是 `{ sources: [...] }`；数组包裹不是合法形态。 */
-function readSourceItems(root: unknown, relativePath: string): unknown[] {
-  if (Array.isArray(root)) {
-    throw new PackageLoadError('INVALID_CONTENT', `${relativePath} 必须是单个 SourceDecl 或 { sources: [...] }`)
-  }
-  if (isRecord(root) && Object.hasOwn(root, 'sources')) {
-    const value = root['sources']
-    if (!Array.isArray(value)) {
-      throw new PackageLoadError('INVALID_CONTENT', `${relativePath} 的 sources 必须是数组`)
-    }
-    return value
-  }
-  return [root]
 }
 
 /**

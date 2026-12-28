@@ -22,8 +22,13 @@ const MIN_PNPM = [11, 0, 0]
  */
 const WORKSPACES = [
   {
-    name: '@ginko/contracts',
-    rel: 'packages/contracts',
+    name: '@ginko/plugin-sdk',
+    rel: 'packages/plugin-sdk',
+    consumers: ['packages/desktop-contracts'],
+  },
+  {
+    name: '@ginko/desktop-contracts',
+    rel: 'packages/desktop-contracts',
     consumers: ['apps/desktop', 'packages/browser-core', 'packages/control-plane'],
   },
   {

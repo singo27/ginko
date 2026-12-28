@@ -8,7 +8,7 @@ import {
   type EventCursor,
   type Outbound,
   type WindowProjection,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import type { EventHub } from './hub'
 
 export function buildHandshakeOutbounds(

@@ -3,7 +3,7 @@
  * 复用单个透明 `WebContentsView`、同步状态胶囊并按 BR-SH4 同步更新当前 `ViewPlan`。
  */
 import { type BaseWindow, WebContentsView } from 'electron'
-import type { ViewPlan } from '@ginko/contracts'
+import type { ViewPlan } from '@ginko/desktop-contracts'
 import { emptyRect } from './window-host-layers'
 
 export type ShieldStatePayload = { clientName?: string; action?: string; visible: boolean }

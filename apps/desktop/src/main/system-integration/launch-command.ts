@@ -5,4 +5,4 @@ export {
   GINKO_OPEN_SETTINGS_FLAG,
   parseLaunchCommand,
   type LaunchCommand,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'

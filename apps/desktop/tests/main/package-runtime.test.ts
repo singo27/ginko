@@ -10,9 +10,8 @@ import {
   type PackageComponent,
   type PlatformPackageManifest,
   type ScriptManifest,
-  type SourceDecl,
   type ToolDecl,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import { describe, expect, it } from 'vitest'
 import type { LoadedPackage, PackageDeclarations } from '../../src/main/plugins/packages/loader'
 import { PackageRuntime, type PackageSnapshot, type PackageStartResult } from '../../src/main/plugins/packages/runtime'
@@ -167,16 +166,6 @@ function scriptManifest(id: string): ScriptManifest {
   }
 }
 
-function sourceDecl(id: string): SourceDecl {
-  return {
-    id,
-    artifact: { kind: 'xlsx' },
-    entity: 'workspace.income_expense',
-    grain: 'day',
-    nullPolicy: 'nullable',
-  }
-}
-
 /** 与 `components[].provides` 齐平的声明集：全部 active provides 都能闭合。 */
 function createDeclarations(): PackageDeclarations {
   const endpoints = new Map<string, EndpointDecl>([
@@ -195,17 +184,13 @@ function createDeclarations(): PackageDeclarations {
     ['compass-finance-analysis', scriptManifest('compass-finance-analysis')],
     ['compass-orders', scriptManifest('compass-orders')],
   ])
-  const sources = new Map<string, SourceDecl>([
-    ['alpha-compass-finance-analysis', sourceDecl('alpha-compass-finance-analysis')],
-    ['alpha-compass-orders', sourceDecl('alpha-compass-orders')],
-  ])
   const tools: ToolDecl[] = [
     { name: 'alpha_compass_getShopInfo', uses: 'endpoint:compass.get_shop_info' },
     { name: 'alpha_compass_collectFinanceAnalysis', uses: 'script:compass-finance-analysis' },
     { name: 'alpha_compass_identity', uses: 'identity:compass' },
     { name: 'alpha_compass_exportOrders', uses: 'endpoint:compass.order_export' },
   ]
-  return { endpoints, sources, scripts, tools, schemas: new Map() }
+  return { endpoints, scripts, tools, schemas: new Map() }
 }
 
 function createLoadedWithDeclarations(): LoadedPackage {
@@ -390,7 +375,6 @@ describe('package runtime', () => {
     declarations.endpoints.delete('compass.order_export')
     declarations.endpoints.delete('compass.order_export_status')
     declarations.scripts.delete('compass-orders')
-    declarations.sources.delete('alpha-compass-orders')
     loaded.declarations = declarations
 
     const gatedOnly = await runtime.start(loaded, READY_EXTERNAL_KEYS)
@@ -567,7 +551,6 @@ describe('package runtime', () => {
     }
     const declarations: PackageDeclarations = {
       endpoints: new Map(),
-      sources: new Map(),
       scripts: new Map([['compass-needs-runs', scriptManifest('compass-needs-runs')]]),
       tools: [],
       schemas: new Map(),

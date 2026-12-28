@@ -1,7 +1,7 @@
 /**
  * 书签管理器纯大纲模型与路径辅助函数（零 DOM / Electron 依赖）。
  */
-import type { BookmarkNodeView, BookmarkScope } from '@ginko/contracts'
+import type { BookmarkNodeView, BookmarkScope } from '@ginko/desktop-contracts'
 
 export type BookmarkRootKind = 'toolbar' | 'other'
 

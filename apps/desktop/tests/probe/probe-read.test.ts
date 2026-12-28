@@ -7,7 +7,7 @@
  * - S1 / I20 硬脱敏：密码、OTP、支付、隐藏域凭据与敏感标题零泄漏。
  */
 import { describe, expect, it } from 'vitest'
-import { PAGE_READ_MAX_CHARS } from '@ginko/contracts'
+import { PAGE_READ_MAX_CHARS } from '@ginko/desktop-contracts'
 import { createProbeEngine } from '../../src/probe/probe-engine'
 import { createFakeDom, type FakeDocument, type FakeWindow } from './dom-harness'
 

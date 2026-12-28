@@ -2,7 +2,7 @@
  * Tier B `start-page`：本地起始页 / 错误页 HTTP 服务，处理 `ginko://` 内部跳转。
  */
 import type { Context, Plugin } from '@ginko/cordis'
-import type { CommandName } from '@ginko/contracts'
+import type { CommandName } from '@ginko/desktop-contracts'
 import { startStartPageServer } from '../../../adapters/electron/start-page'
 import { runSystemEventFrame } from '../../event/cause'
 

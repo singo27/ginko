@@ -9,7 +9,7 @@
  * 测试与现场可用 `limitsWithOverrides()` 或 `limitsFromEnv()` 覆盖，不允许改常量本身。
  *
  * 例外：`PAGE_SNAPSHOT_MAX_*` / `PAGE_READ_MAX_CHARS`（探针共享）、`NOTICE_MAX_PER_WINDOW` / `READ_TAB_HINT_MS`（壳层共享）
- * 必须与只依赖 `@ginko/contracts` 的消费方共享，因此定义在 `@ginko/contracts`，本文件只汇总导出。
+ * 必须与只依赖 `@ginko/desktop-contracts` 的消费方共享，因此定义在 `@ginko/desktop-contracts`，本文件只汇总导出。
  */
 import {
   ACTIVATION_GRACE_MS,
@@ -22,7 +22,7 @@ import {
   PAGE_SNAPSHOT_MAX_NODES,
   READ_TAB_HINT_MS,
   SUBFRAME_PROBE_TIMEOUT_MS,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 
 // ── 浏览器并发 / 超时 / 收回 / 借出（session-model §5.2）────────────────────
 
@@ -36,7 +36,7 @@ export { DEFAULT_UI_SCALE }
 export const BOOT_REVEAL_DEADLINE_MS = 400
 /** 首屏显窗兜底的开发 / 未打包取值（Vite 首帧更慢，避免开发期误报）。 */
 export const BOOT_REVEAL_DEADLINE_DEV_MS = 3_000
-/** 窗口激活首击宽限（`decisions/0042`；契约常量在 `@ginko/contracts`）。 */
+/** 窗口激活首击宽限（`decisions/0042`；契约常量在 `@ginko/desktop-contracts`）。 */
 export { ACTIVATION_GRACE_MS }
 
 /** 单条页面 URL 上限：超过即拒绝导航（防超大 URL 撑爆快照 / 持久化 / IPC）。 */
@@ -120,7 +120,7 @@ export const WRITE_MAX_RELATIVE_DELTA = 0.2
 export const WRITE_MAX_PER_ACCOUNT_PER_HOUR = 5
 /** 每身份每小时采集脚本运行次数上限。 */
 export const SCRIPT_RUN_MAX_PER_IDENTITY_PER_HOUR = 12
-/** 壳层「已被〈客户端名〉读取」轻提示时长（契约常量在 `@ginko/contracts`）。 */
+/** 壳层「已被〈客户端名〉读取」轻提示时长（契约常量在 `@ginko/desktop-contracts`）。 */
 export { READ_TAB_HINT_MS }
 /** 跨身份粘贴来源标记的有效期。 */
 export const CLIPBOARD_SOURCE_TTL_MS = 1_800_000

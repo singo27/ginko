@@ -3,7 +3,7 @@
  */
 import { copyFileSync, mkdirSync, readdirSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { normalizeCapabilityId } from '@ginko/contracts'
+import { normalizeCapabilityId } from '@ginko/desktop-contracts'
 import { GinkoError, SCHEMA_VERSION } from '@ginko/browser-core'
 import type { SchemaMigration, SchemaMigrationRecord } from '@ginko/browser-core'
 import type { SqliteStoreCore } from './core'

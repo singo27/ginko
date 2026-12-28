@@ -6,8 +6,8 @@ Electron 桌面宿主、壳层三渲染器、基础设施适配层、页面探�
 
 - **允许依赖**：`@ginko/{contracts,cordis,browser-core,control-plane}`、`electron`、`vue`、`pinia`。
 - **depcruise + oxlint 硬红线**：
-  - `src/shell/`：仅可引 `@ginko/contracts` 与 `vue`/`pinia`；**严禁**引 `electron`、`node:*`、`browser-core`、`control-plane`、`cordis`。
-  - `src/preload/`、`src/probe/`：仅可引 `electron` 与 `@ginko/contracts`；**严禁**引 `node:*` 及领域包。
+  - `src/shell/`：仅可引 `@ginko/desktop-contracts` 与 `vue`/`pinia`；**严禁**引 `electron`、`node:*`、`browser-core`、`control-plane`、`cordis`。
+  - `src/preload/`、`src/probe/`：仅可引 `electron` 与 `@ginko/desktop-contracts`；**严禁**引 `node:*` 及领域包。
   - `src/pages/`：零特权网页，**严禁**引 `node:*`/`electron`。
   - `src/main/plugins/<id>/`：仅可引 `bedrock/api.ts` 白名单与核心包；**严禁**插件间横向 import 或直引 `bedrock/*`；Bedrock 单文件 ≤400 行、插件单文件 ≤350 行（`check:host` 校验）。
   - 严禁直接引用任何外部 `@ginko/plugin-*` 商业插件包。
@@ -43,7 +43,7 @@ Electron 桌面宿主、壳层三渲染器、基础设施适配层、页面探�
 ## 4. 高频改动落点
 
 - **新增/修改能力或 MCP 工具**：先改 `packages/control-plane/src/{capability-catalog,tool-schemas}.ts`，再改对应 `src/main/plugins/<id>/` 与 `src/main/plugins/mount.ts`，同步 `docs/design/02-control/mcp-protocol.md` §3.1，跑 `pnpm run check:caps`。
-- **改窗口几何、顶栏或新增浮层**：`packages/contracts/src/{window-chrome,surface}.ts` + `src/main/window-runtime/plan.ts` + `src/adapters/electron/window-host.ts` + `src/shell/overlay-registry.ts`。
+- **改窗口几何、顶栏或新增浮层**：`packages/desktop-contracts/src/{window-chrome,surface}.ts` + `src/main/window-runtime/plan.ts` + `src/adapters/electron/window-host.ts` + `src/shell/overlay-registry.ts`。
 - **增删 `ginko:*` 内部事件**：`src/main/bedrock/types.ts` + 收发插件 + `docs/design/host-composition.md` §5.2，跑 `pnpm run check:host`。
 - **改壳层样式或组件**：`src/shell/styles.css` + `src/shell/components/`，改完跑 `pnpm run check:ui`。
 

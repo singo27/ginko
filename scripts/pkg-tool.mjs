@@ -30,12 +30,12 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { gzipSync } from 'node:zlib'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const contractsDistPath = join(ROOT, 'packages/contracts/dist/index.js')
-if (!existsSync(contractsDistPath)) {
-  execFileSync(process.execPath, [join(ROOT, 'scripts/build-contracts.mjs')], { stdio: 'inherit' })
+const sdkDistPath = join(ROOT, 'packages/plugin-sdk/dist/index.js')
+if (!existsSync(sdkDistPath)) {
+  execFileSync(process.execPath, [join(ROOT, 'scripts/build-plugin-sdk.mjs')], { stdio: 'inherit' })
 }
 const { MAX_PACKAGE_ARCHIVE_BYTES, MAX_PACKAGE_FILES, MAX_PACKAGE_UNPACKED_BYTES, validatePlatformPackageManifest } =
-  await import(pathToFileURL(contractsDistPath).href)
+  await import(pathToFileURL(sdkDistPath).href)
 
 const requireFromDesktop = createRequire(join(ROOT, 'apps/desktop/package.json'))
 const { load: loadYaml } = requireFromDesktop('js-yaml')
@@ -47,7 +47,7 @@ const AUTHOR_FIELDS = new Set(['id', 'name', 'contact', 'url'])
 const ACCESS_VALUES = new Set(['public', 'private'])
 const SEMVER_PATTERN = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/
 const TAR_BLOCK = 512
-/** 与 `@ginko/contracts` 及 `apps/desktop/src/main/plugins/packages/archive.ts` 严格单源对齐。 */
+/** 与 `@ginko/desktop-contracts` 及 `apps/desktop/src/main/plugins/packages/archive.ts` 严格单源对齐。 */
 const MAX_ARCHIVE_BYTES = MAX_PACKAGE_ARCHIVE_BYTES
 const MAX_UNPACKED_BYTES = MAX_PACKAGE_UNPACKED_BYTES
 

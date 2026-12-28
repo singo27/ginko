@@ -15,7 +15,12 @@ import { dirname, join } from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { Context, type Plugin } from '@ginko/cordis'
 import { GinkoError } from '@ginko/browser-core'
-import type { InstalledPackageView, PackageInstallPreview, PackageStoreState, ShellSnapshot } from '@ginko/contracts'
+import type {
+  InstalledPackageView,
+  PackageInstallPreview,
+  PackageStoreState,
+  ShellSnapshot,
+} from '@ginko/desktop-contracts'
 import { afterEach, describe, expect, it } from 'vitest'
 import { packagesPlugin, type PackagesPluginConfig } from '../../src/main/plugins/packages'
 import { packDirectoryToGpkg, unpackGpkgSafely } from '../../src/main/plugins/packages/archive'

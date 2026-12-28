@@ -1,5 +1,5 @@
 /**
- * `@ginko/contracts` 纯度与 barrel 完整性守卫（`docs/governance.md`、`docs/decisions/0033`）。
+ * `@ginko/desktop-contracts` 纯度与 barrel 完整性守卫（`docs/governance.md`、`docs/decisions/0033`）。
  *
  * 两条断言：
  *  1. **纯度**：`src/` 源码零 `node:` / `electron` / `vue` / `pinia` 导入。与 depcruise 的
@@ -7,7 +7,7 @@
  *  2. **barrel 完整**：`src/index.ts` 覆盖 `src/` 下每个模块，且不指向已删除的模块。
  *     新增模块忘了导出会当场失败，而不是等到别处 import 不到才发现。
  *
- * 运行：`pnpm --filter @ginko/contracts test`
+ * 运行：`pnpm --filter @ginko/desktop-contracts test`
  */
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -54,7 +54,7 @@ function specifiersOf(source: string): string[] {
 /** 禁止在 contracts 源码里出现的模块（含子路径）。 */
 const FORBIDDEN = [/^node:/, /^electron($|\/)/, /^vue($|\/)/, /^pinia($|\/)/]
 
-describe('@ginko/contracts 纯度', () => {
+describe('@ginko/desktop-contracts 纯度', () => {
   const sources = collectSources()
 
   it('src 至少有 5 个模块（防空扫假绿）', () => {
@@ -85,7 +85,7 @@ describe('@ginko/contracts 纯度', () => {
   })
 })
 
-describe('@ginko/contracts barrel 完整性', () => {
+describe('@ginko/desktop-contracts barrel 完整性', () => {
   const barrel = readFileSync(BARREL, 'utf8')
   const exported = new Set([...barrel.matchAll(/export\s+\*\s+from\s+'\.\/([^']+)'/g)].map((match) => `${match[1]}.ts`))
   const modules = collectSources().filter((rel) => rel !== 'index.ts')

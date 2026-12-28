@@ -8,7 +8,7 @@
 import { Service } from '@ginko/cordis'
 import type { Context } from '@ginko/cordis'
 import { GinkoError, type Session } from '@ginko/browser-core'
-import type { CommandName } from '@ginko/contracts'
+import type { CommandName } from '@ginko/desktop-contracts'
 import type {
   CapabilityBindOptions,
   CapabilityDefinition,

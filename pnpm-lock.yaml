@@ -26,15 +26,15 @@ importers:
       '@ginko/browser-core':
         specifier: workspace:*
         version: link:../../packages/browser-core
-      '@ginko/contracts':
-        specifier: workspace:*
-        version: link:../../packages/contracts
       '@ginko/control-plane':
         specifier: workspace:*
         version: link:../../packages/control-plane
       '@ginko/cordis':
         specifier: workspace:*
         version: link:../../packages/cordis
+      '@ginko/desktop-contracts':
+        specifier: workspace:*
+        version: link:../../packages/desktop-contracts
       clsx:
         specifier: ^2.1.1
         version: 2.1.1
@@ -93,24 +93,9 @@ importers:
 
   packages/browser-core:
     dependencies:
-      '@ginko/contracts':
+      '@ginko/desktop-contracts':
         specifier: workspace:*
-        version: link:../contracts
-    devDependencies:
-      '@types/node':
-        specifier: 26.6.6
-        version: 26.6.6
-      oxlint:
-        specifier: ^1.94.0
-        version: 1.98.0
-      typescript:
-        specifier: 5.9.3
-        version: 5.9.3
-      vitest:
-        specifier: 4.1.12
-        version: 4.1.12(@types/node@26.6.6)(happy-dom@21.0.4)(vite@7.3.8(@types/node@26.6.6)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.16))
-
-  packages/contracts:
+        version: link:../desktop-contracts
     devDependencies:
       '@types/node':
         specifier: 26.6.6
@@ -130,9 +115,9 @@ importers:
       '@ginko/browser-core':
         specifier: workspace:*
         version: link:../browser-core
-      '@ginko/contracts':
+      '@ginko/desktop-contracts':
         specifier: workspace:*
-        version: link:../contracts
+        version: link:../desktop-contracts
     devDependencies:
       '@types/node':
         specifier: 26.6.6
@@ -148,6 +133,40 @@ importers:
         version: 4.1.12(@types/node@26.6.6)(happy-dom@21.0.4)(vite@7.3.8(@types/node@26.6.6)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.16))
 
   packages/cordis:
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.6
+        version: 26.6.6
+      oxlint:
+        specifier: ^1.94.0
+        version: 1.98.0
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: 4.1.12
+        version: 4.1.12(@types/node@26.6.6)(happy-dom@21.0.4)(vite@7.3.8(@types/node@26.6.6)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.16))
+
+  packages/desktop-contracts:
+    dependencies:
+      '@ginko/plugin-sdk':
+        specifier: workspace:*
+        version: link:../plugin-sdk
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.6
+        version: 26.6.6
+      oxlint:
+        specifier: ^1.94.0
+        version: 1.98.0
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: 4.1.12
+        version: 4.1.12(@types/node@26.6.6)(happy-dom@21.0.4)(vite@7.3.8(@types/node@26.6.6)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.16))
+
+  packages/plugin-sdk:
     devDependencies:
       '@types/node':
         specifier: 26.6.6

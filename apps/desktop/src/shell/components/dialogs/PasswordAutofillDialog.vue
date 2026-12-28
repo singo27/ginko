@@ -66,7 +66,7 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import type { PasswordAutofillPromptProps, SurfaceSpec } from '@ginko/contracts'
+import type { PasswordAutofillPromptProps, SurfaceSpec } from '@ginko/desktop-contracts'
 import { cn } from '../../cn'
 import { useShellStore } from '../../store'
 

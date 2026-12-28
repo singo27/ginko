@@ -2,7 +2,7 @@
  * Tier A `tabs-navigation`：标签条、人的导航查找与地址栏菜单、开发者工具、受控 page.*（39 条能力）。
  */
 import type { Plugin } from '@ginko/cordis'
-import type { CommandName } from '@ginko/contracts'
+import type { CommandName } from '@ginko/desktop-contracts'
 import { bindDevToolsCommands } from './devtools'
 import { bindAddressMenu } from './address-menu'
 import { bindHumanNavigation } from './human-navigation'

@@ -12,7 +12,7 @@ import {
   partitionKeyForSession,
   type Session,
 } from '@ginko/browser-core'
-import type { OverlayProjection, SessionSummary, ShellSnapshot, TabSummary } from '@ginko/contracts'
+import type { OverlayProjection, SessionSummary, ShellSnapshot, TabSummary } from '@ginko/desktop-contracts'
 
 type FakeWebContents = EventEmitter & {
   id: number

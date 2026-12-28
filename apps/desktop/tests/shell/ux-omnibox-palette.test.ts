@@ -21,7 +21,7 @@ import {
   type SessionSummary,
   type ShellBridge,
   type TabSummary,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import { buildCommandPaletteItems } from '../../src/shell/command-palette'
 import { useCommandPalette } from '../../src/shell/composables/useCommandPalette'
 import { useNavigation } from '../../src/shell/composables/useNavigation'

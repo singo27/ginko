@@ -24,7 +24,7 @@ import type {
   SkillSummary,
   ThemePreference,
   ViewKind,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import type {
   AuditLog,
   CapabilityBindOptions,
@@ -222,8 +222,8 @@ export type WindowSliceFn = (
 ) => Partial<ShellSnapshot['window']>
 export type SessionSummarySliceFn = (
   session: Session,
-  summary: import('@ginko/contracts').SessionSummary,
-) => import('@ginko/contracts').SessionSummary
+  summary: import('@ginko/desktop-contracts').SessionSummary,
+) => import('@ginko/desktop-contracts').SessionSummary
 
 export interface ProjectionComposerService {
   contributeApp(fn: AppSliceFn): () => void
@@ -235,7 +235,7 @@ export interface ProjectionComposerService {
   buildChromeProjection(state: WindowState, snapshot?: ShellSnapshot): ChromeProjection
   buildOverlayProjection(
     state: WindowState,
-    precomputed?: { snapshot?: ShellSnapshot; plan?: import('@ginko/contracts').ViewPlan | null },
+    precomputed?: { snapshot?: ShellSnapshot; plan?: import('@ginko/desktop-contracts').ViewPlan | null },
   ): OverlayProjection
   buildNoticeProjection(state: WindowState): NoticeProjection
 }

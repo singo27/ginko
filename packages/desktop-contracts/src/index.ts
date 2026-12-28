@@ -1,5 +1,5 @@
 /**
- * `@ginko/contracts` 入口：协议、快照、探针契约与共享纯数据/纯常量的唯一出口。
+ * `@ginko/desktop-contracts` 入口：协议、快照、探针契约与共享纯数据/纯常量的唯一出口。
  *
  * 纪律（`docs/decisions/0033`）：本包**零 `node:` / `electron` / `vue` 与第三方运行时依赖**，
  * 只允许纯 TypeScript 类型与纯函数；shell / probe / mcp 薄桥都能安全引用。

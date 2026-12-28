@@ -20,7 +20,7 @@ import {
   type PackageDraftInput,
   type PackageDraftOutput,
   type PackageDraftSkillInput,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import { dump as dumpYaml } from 'js-yaml'
 import { loadPackageContent, type PackageFileSnapshot } from './content'
 import { computePackageDirectoryHash } from './loader'

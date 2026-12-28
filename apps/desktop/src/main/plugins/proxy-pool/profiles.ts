@@ -8,7 +8,7 @@ import {
   type Session,
   type SoftwareProxy,
 } from '@ginko/browser-core'
-import type { ProxyProfileSummary } from '@ginko/contracts'
+import type { ProxyProfileSummary } from '@ginko/desktop-contracts'
 import type { Context } from '@ginko/cordis'
 import { applyProxySinkhole } from '../../bedrock/api'
 

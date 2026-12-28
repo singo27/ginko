@@ -8,7 +8,7 @@
 import { mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { DownloadSummary } from '@ginko/contracts'
+import type { DownloadSummary } from '@ginko/desktop-contracts'
 import DownloadsDialog from '../../../src/shell/components/dialogs/DownloadsDialog.vue'
 import { useShellStore } from '../../../src/shell/store'
 import { installMockShellBridge, makeOverlayProjection, makeSurface, type MockShellEnv } from './helpers'

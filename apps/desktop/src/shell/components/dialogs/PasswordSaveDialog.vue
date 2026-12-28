@@ -117,7 +117,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import type { PasswordSavePromptProps, PasswordScope, SurfaceSpec } from '@ginko/contracts'
+import type { PasswordSavePromptProps, PasswordScope, SurfaceSpec } from '@ginko/desktop-contracts'
 import { cn } from '../../cn'
 import { identityClass } from '../../identity'
 import { onImeSafeEnter } from '../../ime'

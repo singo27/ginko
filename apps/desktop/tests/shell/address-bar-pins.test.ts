@@ -12,7 +12,7 @@ import {
   DEFAULT_ADDRESS_BAR_PINS,
   isAddressBarPinKey,
   normalizeAddressBarPins,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 
 const shellDir = join(dirname(fileURLToPath(import.meta.url)), '../../src/shell')
 

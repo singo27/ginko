@@ -19,7 +19,7 @@ import {
   partitionKeyForSession,
   type Session,
 } from '@ginko/browser-core'
-import { PROBE_RESPONSE_CHANNEL, type ProbeResponse, type ShellSnapshot, type ViewPlan } from '@ginko/contracts'
+import { PROBE_RESPONSE_CHANNEL, type ProbeResponse, type ShellSnapshot, type ViewPlan } from '@ginko/desktop-contracts'
 import type { WebContents, WebContentsView } from 'electron'
 
 const { ipcListeners, createdFakeViews, fakeWindows, EE } = vi.hoisted(() => {

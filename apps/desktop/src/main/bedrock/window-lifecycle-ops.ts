@@ -3,7 +3,7 @@
  */
 import { screen } from 'electron'
 import { pickIdentityColor, type Session } from '@ginko/browser-core'
-import { clampRectToWorkAreas, normalizeUiScale, parseWindowGeometryJson } from '@ginko/contracts'
+import { clampRectToWorkAreas, normalizeUiScale, parseWindowGeometryJson } from '@ginko/desktop-contracts'
 import type { Context } from '@ginko/cordis'
 import { logRecord } from '../diagnostics'
 import { createWindowRecord, isWindowReadyForReveal } from '../window-focus'

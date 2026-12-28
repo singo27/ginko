@@ -3,7 +3,7 @@
  */
 import type { Context } from '@ginko/cordis'
 import { GinkoError } from '@ginko/browser-core'
-import { SURFACE_DEFAULT_FIND_SIZE, type DecisionResolution } from '@ginko/contracts'
+import { SURFACE_DEFAULT_FIND_SIZE, type DecisionResolution } from '@ginko/desktop-contracts'
 import { originOf } from '../../bedrock/api'
 import { setBaseFocus } from '../../window-focus'
 import { requireActiveSessionId, windowRuntime } from './tab-commands'

@@ -14,7 +14,7 @@ import {
   type SessionSummary,
   type SettingsSectionView,
   type TabSummary,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import { identitySubtitle } from './labels'
 
 export type CommandPaletteGroup = 'identity' | 'tab' | 'workbench' | 'settings'

@@ -24,7 +24,7 @@ import {
   type ViewPlan,
   type ViewportRect,
   type WindowContentMode,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 
 const NOTICE_REGION_MIN_WIDTH = 240
 export const DEVTOOLS_SPLIT_GAP_PX = 6

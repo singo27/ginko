@@ -4,7 +4,7 @@
 import { clipboard, Menu, type BrowserWindow } from 'electron'
 import type { Context, Plugin } from '@ginko/cordis'
 import { GinkoError, isAllowedNavigationUrl } from '@ginko/browser-core'
-import type { CommandName } from '@ginko/contracts'
+import type { CommandName } from '@ginko/desktop-contracts'
 import { applyHistoryNavigation, applyHistoryTitle, type LastVisit } from '../../session-runtime/history-visit'
 
 export const HISTORY_CAPABILITIES: readonly CommandName[] = [

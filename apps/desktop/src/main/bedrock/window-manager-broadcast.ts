@@ -11,7 +11,7 @@ import {
   type Outbound,
   type ViewKind,
   type ViewPlan,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import { buildPluginHostState } from '../../adapters/electron/plugin-ipc'
 import type { EventHub } from '../event/hub'
 import { buildHandshakeOutbounds } from '../event/handshake'

@@ -1,7 +1,7 @@
 /** 本地内置页服务：独立 HTML + 外部 CSS/JS 资产托管、起始页搜索同步、代理阻断页与崩溃页路由、源码回退与安全边界校验。 */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ManualClock, MemoryBrowserStore, createSessionRecord } from '@ginko/browser-core'
-import { SEARCH_ENGINES, buildSearchUrl } from '@ginko/contracts'
+import { SEARCH_ENGINES, buildSearchUrl } from '@ginko/desktop-contracts'
 import { startStartPageServer, type StartPageServer } from '../../src/adapters/electron/start-page'
 
 describe('startStartPageServer', () => {

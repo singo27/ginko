@@ -1,7 +1,7 @@
 /**
  * 多帧树遍历与跨 iframe 坐标换算纯函数（零 Electron 运行时依赖，决策 0059 / 规格 0017 §2.3）。
  */
-import { MAX_PROBE_FRAME_DEPTH, MAX_PROBE_FRAMES, type ProbeFrameInfo } from '@ginko/contracts'
+import { MAX_PROBE_FRAME_DEPTH, MAX_PROBE_FRAMES, type ProbeFrameInfo } from '@ginko/desktop-contracts'
 
 export type FrameRect = { x: number; y: number; width: number; height: number }
 

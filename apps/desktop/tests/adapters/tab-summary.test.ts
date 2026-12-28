@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { TabSummary } from '@ginko/contracts'
+import type { TabSummary } from '@ginko/desktop-contracts'
 import { enrichHumanTabSummary } from '../../src/main/bedrock/tab-summary'
 
 const TAB: TabSummary = {

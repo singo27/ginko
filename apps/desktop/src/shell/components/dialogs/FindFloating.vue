@@ -54,7 +54,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onMounted, watch } from 'vue'
-import type { SurfaceSpec } from '@ginko/contracts'
+import type { SurfaceSpec } from '@ginko/desktop-contracts'
 import { onImeSafeEnter, onImeSafeEscape } from '../../ime'
 import { useNavigation } from '../../composables/useNavigation'
 

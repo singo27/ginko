@@ -28,7 +28,7 @@ import type {
   WindowLifecycle,
   WindowRecord,
   WindowViewModeView,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import type { AuditTier, ResolutionCenter, TabLookup, WindowActiveTarget } from '@ginko/control-plane'
 import type { BaseWindow, Session as ElectronSession, WebContents } from 'electron'
 import type { ChromeImporter } from '../../adapters/electron/chrome-import'
@@ -170,7 +170,7 @@ export interface SessionHostService {
   findTab(tabId: string): FoundHostTab | null
   requireFoundTab(tabId: string): FoundHostTab
   lookupTab(tabId: string): TabLookup | null
-  listSessions(): import('@ginko/contracts').SessionSummary[]
+  listSessions(): import('@ginko/desktop-contracts').SessionSummary[]
   listLendRequests(): { requests: LendRequestView[] }
   listNeedsHuman(): { items: NeedsHumanItem[] }
   getWriteGateStatus(sessionId: string): SessionWriteGateInfo
@@ -204,7 +204,7 @@ export interface WindowManagerService {
   activateSession(state: WindowState, sessionId: string): Promise<void>
   switchSession(windowId: string, sessionId: string): Promise<{ ok: true }>
   handleHello(webContentsId: number, payload?: HelloPayload): void
-  applyPlan(windowId: string): import('@ginko/contracts').ViewPlan | null
+  applyPlan(windowId: string): import('@ginko/desktop-contracts').ViewPlan | null
   broadcast(windowId: string): void
   scheduleBroadcast(windowId: string): void
   broadcastAll(): void

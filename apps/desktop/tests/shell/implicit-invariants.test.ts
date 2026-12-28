@@ -4,7 +4,7 @@
  */
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it } from 'vitest'
-import type { ChromeProjection, ShellSnapshot } from '@ginko/contracts'
+import type { ChromeProjection, ShellSnapshot } from '@ginko/desktop-contracts'
 import { useShellStore } from '../../src/shell/store'
 
 function makeChromeProjection(revision: number, title: string, activeSessionName: string): ChromeProjection {

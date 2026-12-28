@@ -146,7 +146,7 @@ import {
   NOTICE_REGION_INSET_PX,
   type NoticeSeverity,
   type NoticeSpec,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import { useShellStore } from '../../store'
 
 const store = useShellStore()

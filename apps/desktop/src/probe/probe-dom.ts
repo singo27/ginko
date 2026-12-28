@@ -5,7 +5,7 @@
  * - 严禁 eval、严禁向页面 `window` 暴露任何属性、严禁把敏感元素明文流出；
  * - 敏感元素值恒为 `[REDACTED]`；遮挡者摘要同样过 `sensitivityOf` 判定。
  */
-import type { ProbeResolveResult, ProbeSensitivity } from '@ginko/contracts'
+import type { ProbeResolveResult, ProbeSensitivity } from '@ginko/desktop-contracts'
 import {
   safeChildNodes,
   safeDocumentBody,

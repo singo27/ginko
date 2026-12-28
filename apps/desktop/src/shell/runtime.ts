@@ -4,7 +4,7 @@
  */
 import { createApp, type App, type Component } from 'vue'
 import { createPinia } from 'pinia'
-import type { Outbound, ViewKind } from '@ginko/contracts'
+import type { Outbound, ViewKind } from '@ginko/desktop-contracts'
 import { getBridge } from './bridge'
 import ChromeApp from './App.vue'
 import NoticeApp from './NoticeApp.vue'

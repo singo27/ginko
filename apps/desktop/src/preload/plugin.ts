@@ -2,7 +2,7 @@
  * `ginko-pkg://` 插件视图沙箱窄桥（`dist/electron/plugin-preload.cjs`）。
  *
  * 纪律（`docs/decisions/0033`、`.oxlintrc.jsonc`、`depcruise`）：
- * - 只允许 `import ... from 'electron'` 与 `import ... from '@ginko/contracts'`（零 `node:*`、零其他包）；
+ * - 只允许 `import ... from 'electron'` 与 `import ... from '@ginko/desktop-contracts'`（零 `node:*`、零其他包）；
  * - `packageId` 由主进程 `webPreferences.additionalArguments` 注入，主进程按 `event.sender.id` 权威反查。
  */
 import { contextBridge, ipcRenderer } from 'electron'
@@ -17,7 +17,7 @@ import {
   type PluginFilePickResult,
   type PluginHostState,
   type PluginInvokeResult,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 
 const packageId = parsePluginIdArg(process.argv) ?? ''
 

@@ -9,7 +9,7 @@ import {
   type PackageFeedConfig,
   type PackageFeedRuntimeStatus,
   type ShellBridge,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import {
   isPrivateShowcaseEntry,
   resolveAuthorContact,

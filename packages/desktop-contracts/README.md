@@ -1,4 +1,4 @@
-# `@ginko/contracts`
+# `@ginko/desktop-contracts`
 
 Ginko 浏览器底座与外部全栈插件/伴生进程共享的唯一纯协议与类型契约包。
 
@@ -16,8 +16,8 @@ Ginko 浏览器底座与外部全栈插件/伴生进程共享的唯一纯协议�
 在 Ginko 仓库根目录执行（注意使用 `pnpm pack` / `pnpm publish` 以生效 `publishConfig.exports` 重写）：
 
 ```sh
-pnpm --filter @ginko/contracts build
-pnpm --filter @ginko/contracts pack
+pnpm --filter @ginko/desktop-contracts build
+pnpm --filter @ginko/desktop-contracts pack
 ```
 
 ## 许可证

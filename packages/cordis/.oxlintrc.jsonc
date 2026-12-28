@@ -17,8 +17,8 @@
           {
             "group": [
               "electron",
-              "@ginko/contracts",
-              "@ginko/contracts/**",
+              "@ginko/desktop-contracts",
+              "@ginko/desktop-contracts/**",
               "@ginko/browser-core",
               "@ginko/browser-core/**",
               "@ginko/control-plane",

@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { ShellSnapshot } from '@ginko/contracts'
+import type { ShellSnapshot } from '@ginko/desktop-contracts'
 import {
   buildPluginHostState,
   handlePluginInvoke,

@@ -9,7 +9,7 @@
 import type { WebContents } from 'electron'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { GinkoError, ManualClock, NETWORK_IDLE_QUIET_MS } from '@ginko/browser-core'
-import { PROBE_RESPONSE_CHANNEL, type ProbeRequest, type ProbeResponse } from '@ginko/contracts'
+import { PROBE_RESPONSE_CHANNEL, type ProbeRequest, type ProbeResponse } from '@ginko/desktop-contracts'
 import type {
   WebRequestEndDetails,
   WebRequestSessionLike,

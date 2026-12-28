@@ -12,21 +12,17 @@ import {
   ENDPOINT_METHODS,
   ENDPOINT_RESPONSE_KINDS,
   SCRIPT_PERMISSIONS,
-  SOURCE_ARTIFACT_KINDS,
-  SOURCE_NULL_POLICIES,
   DeclError,
   deriveToolTier,
   toolUsesProvideKey,
   validateEndpointDecl,
   validateScriptManifest,
-  validateSourceDecl,
   validateToolDecl,
   type DeclErrorCode,
   type DeclIssue,
   type DeclValidationResult,
   type EndpointDecl,
   type ScriptManifest,
-  type SourceDecl,
   type ToolTierLookup,
 } from '../src/platform-declarations'
 import { deriveToolTier as deriveToolTierFromBarrel, validateEndpointDecl as validateEndpointFromBarrel } from '../src'
@@ -67,17 +63,6 @@ const GOODS_SCRIPT: ScriptManifest = {
   },
 }
 
-const ADCENTER_SOURCE: SourceDecl = {
-  id: 'alpha-adcenter-omni',
-  artifact: { kind: 'xlsx' },
-  entity: 'workspace.goods',
-  grain: 'day',
-  nullPolicy: 'nullable',
-  emptySentinels: ['-', '', '数据暂未更新'],
-  keys: { goods: '商品ID', date: '日期' },
-  fields: { 'workspace.goods.ads_cost_omni': { column: '整体消耗', unit: 'yuan' } },
-}
-
 /** 断言校验成功并返回归一化声明。 */
 function expectOk<T>(result: DeclValidationResult<T>): T {
   expect(result.ok).toBe(true)
@@ -111,10 +96,6 @@ function script(overrides: Record<string, unknown> = {}): Record<string, unknown
   return { ...GOODS_SCRIPT, ...overrides }
 }
 
-function source(overrides: Record<string, unknown> = {}): Record<string, unknown> {
-  return { ...ADCENTER_SOURCE, ...overrides }
-}
-
 function tierLookup(): ToolTierLookup {
   return {
     endpoints: new Map<string, EndpointDecl>([
@@ -144,8 +125,6 @@ describe('声明闭集与设计文档一致', () => {
       'output',
       'session',
     ])
-    expect(SOURCE_ARTIFACT_KINDS).toEqual(['xlsx', 'csv'])
-    expect(SOURCE_NULL_POLICIES).toEqual(['nullable', 'reject_row'])
   })
 })
 
@@ -250,9 +229,7 @@ describe('validateEndpointDecl', () => {
       const issues = expectIssues(validateEndpointDecl(endpoint({ id })))
       expect(issues.some((entry) => entry.path === 'id')).toBe(true)
     }
-    expect(expectOk(validateEndpointDecl(endpoint({ id: 'adcenter.roi2_account_list' }))).id).toBe(
-      'adcenter.roi2_account_list',
-    )
+    expect(expectOk(validateEndpointDecl(endpoint({ id: 'portal.account_list' }))).id).toBe('portal.account_list')
   })
 })
 
@@ -322,61 +299,6 @@ describe('validateScriptManifest', () => {
       expectOk(validateScriptManifest(script({ session: { platform: 'compass', requireHealth: 'challenge' } }))).session
         .requireHealth,
     ).toBe('challenge')
-  })
-})
-
-describe('validateSourceDecl', () => {
-  it('接受设计文档的 into 写法并归一化为顶层字段', () => {
-    const decl = expectOk(
-      validateSourceDecl({
-        id: 'alpha-adcenter-omni',
-        artifact: { kind: 'xlsx' },
-        into: { entity: 'workspace.goods', grain: 'day', keys: { goods: '商品ID', date: '日期' } },
-        nullPolicy: 'nullable',
-        emptySentinels: ['-', '', '数据暂未更新'],
-        fields: { 'workspace.goods.ads_cost_omni': { column: '整体消耗', unit: 'yuan' } },
-      }),
-    )
-    expect(decl.entity).toBe('workspace.goods')
-    expect(decl.grain).toBe('day')
-    expect(decl.keys).toEqual({ goods: '商品ID', date: '日期' })
-    expect(decl.emptySentinels).toEqual(['-', '', '数据暂未更新'])
-    expect(decl.fields?.['workspace.goods.ads_cost_omni']).toEqual({ column: '整体消耗', unit: 'yuan' })
-  })
-
-  it('同时接受顶层 entity / grain / keys 写法', () => {
-    const decl = expectOk(validateSourceDecl(source()))
-    expect(decl.entity).toBe('workspace.goods')
-    expect(decl.keys).toEqual({ goods: '商品ID', date: '日期' })
-  })
-
-  it('into 与顶层写法同时出现时拒收', () => {
-    const issues = expectIssues(validateSourceDecl(source({ into: { entity: 'workspace.goods', grain: 'day' } })))
-    expect(issues.some((entry) => entry.path === 'into')).toBe(true)
-  })
-
-  it('entity 必须含 .、nullPolicy / artifact.kind / dateBasis 闭集、id 非空', () => {
-    expect(expectIssues(validateSourceDecl(source({ entity: 'commerce' })))[0]?.path).toBe('entity')
-    expect(expectIssues(validateSourceDecl(source({ nullPolicy: 'coerce_zero' })))[0]?.path).toBe('nullPolicy')
-    expect(expectIssues(validateSourceDecl(source({ artifact: { kind: 'json' } })))[0]?.path).toBe('artifact.kind')
-    expect(expectIssues(validateSourceDecl(source({ dateBasis: 'calendar_day' })))[0]?.path).toBe('dateBasis')
-    expect(expectIssues(validateSourceDecl(source({ completeness: 'full' })))[0]?.path).toBe('completeness')
-    expect(expectIssues(validateSourceDecl(source({ id: ' ' })))[0]?.path).toBe('id')
-  })
-
-  it('into.grain 缺失、fields.column 缺失时报出字段路径', () => {
-    const issues = expectIssues(
-      validateSourceDecl({
-        id: 'alpha-compass-orders',
-        artifact: { kind: 'csv' },
-        into: { entity: 'workspace.order_item' },
-        nullPolicy: 'reject_row',
-      }),
-    )
-    expect(issues.some((entry) => entry.path === 'into.grain')).toBe(true)
-
-    const fieldIssues = expectIssues(validateSourceDecl(source({ fields: { 'workspace.goods.x': { unit: 'yuan' } } })))
-    expect(fieldIssues.some((entry) => entry.path === 'fields.workspace.goods.x.column')).toBe(true)
   })
 })
 
@@ -607,44 +529,6 @@ describe('其余声明的未知字段 fail-closed', () => {
         (entry) => entry.path === 'limits.extra',
       ),
     ).toBe(true)
-  })
-
-  it('source 声明 / artifact / fields / detect 未知字段', () => {
-    expect(expectIssues(validateSourceDecl(source({ extra: 1 }))).some((entry) => entry.path === 'extra')).toBe(true)
-    expect(
-      expectIssues(validateSourceDecl(source({ artifact: { kind: 'xlsx', extra: 1 } }))).some(
-        (entry) => entry.path === 'artifact.extra',
-      ),
-    ).toBe(true)
-    expect(
-      expectIssues(validateSourceDecl(source({ fields: { 'workspace.goods.x': { column: 'a', extra: 1 } } }))).some(
-        (entry) => entry.path === 'fields.workspace.goods.x.extra',
-      ),
-    ).toBe(true)
-    expect(
-      expectIssues(validateSourceDecl(source({ detect: { requiredColumns: [], extra: 1 } }))).some(
-        (entry) => entry.path === 'detect.extra',
-      ),
-    ).toBe(true)
-  })
-
-  it('source detect：requiredColumns / fingerprints 结构校验（宽松指纹）', () => {
-    const decl = expectOk(
-      validateSourceDecl(
-        source({
-          detect: {
-            requiredColumns: ['商品ID', '日期', '整体消耗'],
-            fingerprints: ['sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', 'plain'],
-          },
-        }),
-      ),
-    )
-    expect(decl.detect).toEqual({
-      requiredColumns: ['商品ID', '日期', '整体消耗'],
-      fingerprints: ['sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', 'plain'],
-    })
-    expect(validateSourceDecl(source({ detect: { requiredColumns: [1] } })).ok).toBe(false)
-    expect(validateSourceDecl(source({ detect: { fingerprints: [''] } })).ok).toBe(false)
   })
 
   it('tool 声明未知字段与未知 uses 前缀', () => {

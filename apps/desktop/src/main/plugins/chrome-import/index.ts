@@ -4,7 +4,7 @@
 import type { BrowserWindow } from 'electron'
 import type { Context, Plugin } from '@ginko/cordis'
 import { GinkoError } from '@ginko/browser-core'
-import type { CommandName } from '@ginko/contracts'
+import type { CommandName } from '@ginko/desktop-contracts'
 
 export const CHROME_IMPORT_CAPABILITIES: readonly CommandName[] = [
   'migrate_chromeBookmarks',

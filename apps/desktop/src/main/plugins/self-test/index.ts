@@ -3,7 +3,7 @@
  */
 import type { Context, Plugin } from '@ginko/cordis'
 import { GinkoError, type ErrorCode } from '@ginko/browser-core'
-import type { CommandInput, CommandName, CommandOutput, DiagnosticQueryInput } from '@ginko/contracts'
+import type { CommandInput, CommandName, CommandOutput, DiagnosticQueryInput } from '@ginko/desktop-contracts'
 import type { TestHarnessService } from '../../bedrock/api'
 
 export const SELF_TEST_CAPABILITIES: readonly CommandName[] = []

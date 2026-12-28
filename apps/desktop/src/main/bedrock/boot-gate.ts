@@ -6,7 +6,7 @@
 import { existsSync, mkdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { GinkoError, systemClock, type Clock } from '@ginko/browser-core'
-import type { LogSink } from '@ginko/contracts'
+import type { LogSink } from '@ginko/desktop-contracts'
 import { SessionPartitionHost, type SessionFactoryLike } from '../../adapters/partition'
 import { SqliteBrowserStore } from '../../adapters/sqlite-store'
 import { purgePendingTombstones } from '../../adapters/tombstone-purge'

@@ -5,7 +5,7 @@
  * `docs/decisions/0038`。网关入口强制按能力 `inputSchema` 拒绝未知字段、缺参与类型失配。
  */
 import { GinkoError } from '@ginko/browser-core'
-import type { JsonSchema, JsonSchemaObjectProperty, JsonSchemaProperty } from '@ginko/contracts'
+import type { JsonSchema, JsonSchemaObjectProperty, JsonSchemaProperty } from '@ginko/desktop-contracts'
 
 const PRIMITIVE_TYPES = new Set(['string', 'number', 'integer', 'boolean', 'array', 'object'])
 const OBJECT_PROTO = Object.prototype

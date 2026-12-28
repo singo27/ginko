@@ -3,7 +3,7 @@
  * 与子树限定采集（`rootRef` / `maxDepth` / `truncatedChildren`）全覆盖单测。
  */
 import { describe, expect, it } from 'vitest'
-import { SNAPSHOT_RING_CACHE_SIZE, estimateSnapshotNodeChars } from '@ginko/contracts'
+import { SNAPSHOT_RING_CACHE_SIZE, estimateSnapshotNodeChars } from '@ginko/desktop-contracts'
 import { ProbeRequestError, createProbeEngine } from '../../src/probe/probe-engine'
 import { createFakeDom, type FakeDocument, type FakeWindow } from './dom-harness'
 

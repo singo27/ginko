@@ -25,7 +25,7 @@ import {
   type PackageTrialOutput,
   type PlatformPackageManifest,
   type SkillSummary,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import { validateAgainstJsonSchema } from '@ginko/control-plane'
 import { load as loadYaml } from 'js-yaml'
 import { loadPackageContent, type PackageFileSnapshot } from './content'

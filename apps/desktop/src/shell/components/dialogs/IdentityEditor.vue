@@ -81,7 +81,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import type { SurfaceSpec } from '@ginko/contracts'
+import type { SurfaceSpec } from '@ginko/desktop-contracts'
 import { cn } from '../../cn'
 import { identityClass, identityColorLabel } from '../../identity'
 import { onImeSafeEnter } from '../../ime'

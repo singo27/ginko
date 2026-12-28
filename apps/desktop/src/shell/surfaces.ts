@@ -1,7 +1,7 @@
 /**
  * 浮层栈只读查询（不是真源）。组件按 `surfaces` / `content.key` 判别渲染，禁止再维护 `*Open` 布尔。
  */
-import type { SurfaceContentKey, SurfaceSpec } from '@ginko/contracts'
+import type { SurfaceContentKey, SurfaceSpec } from '@ginko/desktop-contracts'
 
 export function surfaceByKey<K extends SurfaceContentKey>(
   surfaces: readonly SurfaceSpec[],

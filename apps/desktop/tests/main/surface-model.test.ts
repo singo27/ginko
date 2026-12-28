@@ -9,7 +9,7 @@ import {
   NOTICE_ITEM_HEIGHT_PX,
   NOTICE_REGION_INSET_PX,
   NOTICE_REGION_WIDTH_PX,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import {
   SurfaceManager,
   noticeRegionBounds,

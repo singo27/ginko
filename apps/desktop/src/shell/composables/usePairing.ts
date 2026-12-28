@@ -4,7 +4,7 @@
  * 安全红线：明文令牌仅驻留向导瞬态内存 `createdPairing`，关闭/完成/离开分栏即清零，绝不二次回显。
  */
 import { computed, reactive, ref } from 'vue'
-import type { CliPathStatus, McpHttpRuntimeStatus } from '@ginko/contracts'
+import type { CliPathStatus, McpHttpRuntimeStatus } from '@ginko/desktop-contracts'
 import { useShellStore } from '../store'
 import { registerShellComposableReset } from './reset'
 

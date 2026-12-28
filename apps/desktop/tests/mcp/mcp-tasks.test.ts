@@ -20,7 +20,7 @@ import {
   type GrantService,
   type PairingService,
 } from '@ginko/control-plane'
-import type { InvokeResult } from '@ginko/contracts'
+import type { InvokeResult } from '@ginko/desktop-contracts'
 import { McpServer, LEGACY_MCP_PROTOCOL_VERSIONS, MCP_PROTOCOL_VERSION } from '../../src/adapters/mcp/mcp-server'
 import {
   DEFAULT_TASK_ACTIVE_TTL_MS,

@@ -1,5 +1,5 @@
 /**
- * `@ginko/contracts` 隐含不变量回归测试（CT-01 / CT-03 / CT-04 / CT-05 / CT-07）。
+ * `@ginko/desktop-contracts` 隐含不变量回归测试（CT-01 / CT-03 / CT-04 / CT-05 / CT-07）。
  */
 import { describe, expect, it } from 'vitest'
 import {

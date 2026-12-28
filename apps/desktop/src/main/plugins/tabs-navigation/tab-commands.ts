@@ -4,7 +4,7 @@
 import { Menu, type BrowserWindow } from 'electron'
 import type { Context } from '@ginko/cordis'
 import { GinkoError, isAllowedNavigationUrl } from '@ginko/browser-core'
-import type { CommandInput, TabSummary } from '@ginko/contracts'
+import type { CommandInput, TabSummary } from '@ginko/desktop-contracts'
 import { enrichHumanTabSummary, type WindowState } from '../../bedrock/api'
 import { assertCanActivateTab } from '../../session-runtime'
 

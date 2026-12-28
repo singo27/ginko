@@ -12,7 +12,7 @@
  * - 主键冲突 / 行不存在等存储事实用 `GinkoError('INVALID_INPUT' | 'NOT_FOUND')` 表达，
  *   不得吞错或静默 upsert。
  */
-import type { DecisionRecord, DecisionState } from '@ginko/contracts'
+import type { DecisionRecord, DecisionState } from '@ginko/desktop-contracts'
 import type { ProxyProtocol, Session } from '../session/types'
 import type { SessionTabState, SessionTabStateRecord } from '../tab/types'
 

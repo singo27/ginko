@@ -406,7 +406,7 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import type { SessionSummary } from '@ginko/contracts'
+import type { SessionSummary } from '@ginko/desktop-contracts'
 import { cn } from '../../cn'
 import { computeSessionDropPlan, healthLabel, identityClass, sessionShortGlyph } from '../../identity'
 import { useIdentities } from '../../composables/useIdentities'

@@ -1,7 +1,7 @@
 /**
  * 托盘菜单模型（纯函数）：显示 / 新建 / 身份 / 设置 / 关闭行为 A/B / 退出。
  */
-import { normalizeCloseBehavior, type CloseBehavior } from '@ginko/contracts'
+import { normalizeCloseBehavior, type CloseBehavior } from '@ginko/desktop-contracts'
 
 export type TrayIdentityItem = {
   sessionId: string

@@ -2,7 +2,7 @@
  * `WindowHost` 视图几何 diff、缩放、圆角与沙箱探测纯辅助。
  */
 import type { WebContentsView } from 'electron'
-import type { ViewportRect } from '@ginko/contracts'
+import type { ViewportRect } from '@ginko/desktop-contracts'
 
 /** 主卡片 `rounded-[12px]` 减去 `1px` 描边的同心圆角（`decisions/0056`）。 */
 export const VIEWPORT_CONCENTRIC_RADIUS_PX = 11

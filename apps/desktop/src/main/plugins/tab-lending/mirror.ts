@@ -3,7 +3,7 @@
  */
 import type { Context } from '@ginko/cordis'
 import { GinkoError } from '@ginko/browser-core'
-import type { MirrorFrame } from '@ginko/contracts'
+import type { MirrorFrame } from '@ginko/desktop-contracts'
 import type { NativeImage } from 'electron'
 
 function runtimeOfWindow(ctx: Context, windowId: string) {

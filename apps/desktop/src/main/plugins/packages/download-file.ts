@@ -18,7 +18,7 @@ import {
   PLATFORM_DOWNLOAD_MAX_BYTES,
   type PlatformDownloadFileInput,
   type PlatformDownloadFileOutput,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import type { LoadedPackage } from './loader'
 import type { SignedFetchCaller } from './signed-fetch'
 

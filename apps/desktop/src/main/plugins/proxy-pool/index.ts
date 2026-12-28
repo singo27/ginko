@@ -2,7 +2,7 @@
  * Tier A `proxy-pool`：命名代理配置池 + inherit 解析 + 凭据金库 + SOCKS5 loopback（0014 D）。
  */
 import type { Context, Plugin } from '@ginko/cordis'
-import type { CommandName } from '@ginko/contracts'
+import type { CommandName } from '@ginko/desktop-contracts'
 import { bindProxyProfileCommands } from './commands'
 import { closeAllSocks5Loopbacks, getLoopbackProxyRules, warmupSocks5Loopbacks } from './loopback'
 import { resolveEffectiveProxy } from './resolver'

@@ -2,7 +2,7 @@
  * `WindowHost` 公共选项类型、键盘/焦点输入接线与会话拼写检查同步辅助。
  */
 import type { WebContentsView } from 'electron'
-import type { EffectiveTheme, ViewKind, ViewportRect } from '@ginko/contracts'
+import type { EffectiveTheme, ViewKind, ViewportRect } from '@ginko/desktop-contracts'
 
 export type ShellEntry = { type: 'file'; path: string } | { type: 'url'; url: string }
 

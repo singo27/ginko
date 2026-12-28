@@ -369,7 +369,7 @@ import {
   type PackageInstallProps,
   type StorePackageRiskSummary,
   type SurfaceSpec,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import { cn } from '../../cn'
 import {
   isCustomKeyTrust,

@@ -35,8 +35,8 @@ import type {
   ViewportRect,
   WindowProjection,
   WindowViewModeView,
-} from '@ginko/contracts'
-import { DEFAULT_DATA_PANEL_ID, isKnownDomainEventType, resolveEffectiveTheme } from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
+import { DEFAULT_DATA_PANEL_ID, isKnownDomainEventType, resolveEffectiveTheme } from '@ginko/desktop-contracts'
 import { getBridge } from './bridge'
 import { dispatchUiCommand } from './store-commands'
 import {

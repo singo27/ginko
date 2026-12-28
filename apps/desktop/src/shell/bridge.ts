@@ -3,7 +3,7 @@
  *
  * 纪律：壳层不允许 import electron / node:*（I9）；任何业务动作必须对应能力注册表中的一项。
  */
-import type { CommandInput, CommandName, CommandOutput, InvokeResult, ShellBridge } from '@ginko/contracts'
+import type { CommandInput, CommandName, CommandOutput, InvokeResult, ShellBridge } from '@ginko/desktop-contracts'
 
 let bridgeRef: ShellBridge | null = null
 

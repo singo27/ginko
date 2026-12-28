@@ -5,7 +5,7 @@
  */
 import { Context } from '@ginko/cordis'
 import type { BrowserStore, Clock } from '@ginko/browser-core'
-import type { InvokeResult, LogSink, ViewKind } from '@ginko/contracts'
+import type { InvokeResult, LogSink, ViewKind } from '@ginko/desktop-contracts'
 import {
   AuditLog,
   CapabilityRegistry,

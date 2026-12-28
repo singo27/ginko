@@ -9,7 +9,8 @@
     "allowImportingTsExtensions": true,
     "baseUrl": ".",
     "paths": {
-      "@ginko/contracts": ["./packages/contracts/src/index.ts"],
+      "@ginko/plugin-sdk": ["./packages/plugin-sdk/src/index.ts"],
+      "@ginko/desktop-contracts": ["./packages/desktop-contracts/src/index.ts"],
       "@ginko/browser-core": ["./packages/browser-core/src/index.ts"],
       "@ginko/control-plane": ["./packages/control-plane/src/index.ts"],
       "@ginko/cordis": ["./packages/cordis/src/index.ts"]

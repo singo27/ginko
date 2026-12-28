@@ -15,7 +15,7 @@ import { SCHEMA_VERSION, MIGRATIONS } from './schema'
 import { newId } from '../ids'
 import { BOOKMARK_MAX_NESTING, FAVICON_MAX_ORIGINS_PER_SESSION, MAX_BOOKMARK_TITLE_CHARS } from '../limits'
 import { flattenBookmarkNodes } from './bookmark-tree'
-import type { DecisionKind, DecisionState } from '@ginko/contracts'
+import type { DecisionKind, DecisionState } from '@ginko/desktop-contracts'
 import type {
   AppSettingRecord,
   BookmarkMoveTarget,

@@ -11,7 +11,7 @@ import {
   TabLeaseManager,
   TabRegistry,
 } from '@ginko/browser-core'
-import type { ShellPreferences } from '@ginko/contracts'
+import type { ShellPreferences } from '@ginko/desktop-contracts'
 
 const { createdWebPreferences, createdFakeWebContents, MiniEmitter, makeFakeWebContents } = vi.hoisted(() => {
   class Emitter {

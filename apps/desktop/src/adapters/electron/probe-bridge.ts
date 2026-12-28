@@ -39,7 +39,7 @@ import {
   type ProbeSnapshotNode,
   type ProbeSnapshotOptions,
   type ProbeWaitCheckResult,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import {
   buildAncestorChain,
   buildFrameTreeOrder,

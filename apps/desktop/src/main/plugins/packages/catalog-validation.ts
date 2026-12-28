@@ -18,7 +18,7 @@ import {
   type StorePackageRiskSummary,
   type StoreRevokedEntry,
   type StoreVersionEntry,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import { MAX_ARCHIVE_BYTES } from './archive'
 import { parseOptionalAuthor, parseRiskSummary, parseStoreDisplay, requireNonEmptyString } from './catalog-fields'
 import { isRecord } from './utils'

@@ -13,7 +13,7 @@ import {
   PASSWORD_EVENT_CHANNEL,
   type PasswordPageCommand,
   type PasswordPageEvent,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 
 const MAX_IPC_USERNAME_CHARS = 2_048
 const MAX_IPC_PASSWORD_CHARS = 8_192

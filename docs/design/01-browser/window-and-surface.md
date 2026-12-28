@@ -17,7 +17,7 @@
 
 ## 3. 窗口记录、生命周期与寻址
 
-真源 `packages/contracts/src/window.ts`（`WindowRecord` 含 `windowId`/`kind`/`sessionId`/`lifecycle`/`generation`/`bounds`/`content`/`focus`/`surfaces`/`lastActiveTabId`；重载 `generation+1` 丢旧）。
+真源 `packages/desktop-contracts/src/window.ts`（`WindowRecord` 含 `windowId`/`kind`/`sessionId`/`lifecycle`/`generation`/`bounds`/`content`/`focus`/`surfaces`/`lastActiveTabId`；重载 `generation+1` 丢旧）。
 
 ### 3.2 生命周期与内容模式
 
@@ -37,7 +37,7 @@
 
 ## 5. 浮层模型
 
-真源 `packages/contracts/src/surface.ts`（`Surface`、`SurfaceContentMap`）。
+真源 `packages/desktop-contracts/src/surface.ts`（`Surface`、`SurfaceContentMap`）。
 
 ### 5.2 五轴推导、仲裁与两段式几何
 

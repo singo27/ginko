@@ -4,7 +4,7 @@
 import { effectScope, nextTick } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ShellBridge, ShellSnapshot } from '@ginko/contracts'
+import type { ShellBridge, ShellSnapshot } from '@ginko/desktop-contracts'
 import { useShellStore } from '../../src/shell/store'
 import { resetAllShellComposables } from '../../src/shell/composables/reset'
 import { READ_TAB_HINT_MS, useTabs } from '../../src/shell/composables/useTabs'

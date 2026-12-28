@@ -21,7 +21,7 @@ import {
 } from '@ginko/browser-core'
 
 import type { BrowserStore, Clock, ConfirmationRecord, ConfirmationStatus } from '@ginko/browser-core'
-import type { Cause, ConfirmationSixElements, ConfirmationSummary } from '@ginko/contracts'
+import type { Cause, ConfirmationSixElements, ConfirmationSummary } from '@ginko/desktop-contracts'
 import { endOfLocalDay, type GrantService } from './grants'
 import { isWriteTierCapability, type PolicyTier } from './policy'
 import { canonicalJson, type AuditLog, type AuditTier } from './audit-log'

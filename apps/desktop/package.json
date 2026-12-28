@@ -28,7 +28,7 @@
   },
   "dependencies": {
     "@ginko/browser-core": "workspace:*",
-    "@ginko/contracts": "workspace:*",
+    "@ginko/desktop-contracts": "workspace:*",
     "@ginko/control-plane": "workspace:*",
     "@ginko/cordis": "workspace:*",
     "clsx": "^2.1.1",

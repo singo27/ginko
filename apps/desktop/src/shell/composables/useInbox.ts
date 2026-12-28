@@ -4,7 +4,7 @@
  * 设置页分栏与收件箱弹层读同一份数据，避免「各拉一份、互相不同步」；处理动作后统一刷新。
  */
 import { computed, ref } from 'vue'
-import type { ConfirmationSummary, DecisionView } from '@ginko/contracts'
+import type { ConfirmationSummary, DecisionView } from '@ginko/desktop-contracts'
 import { useShellStore } from '../store'
 import { registerShellComposableReset } from './reset'
 

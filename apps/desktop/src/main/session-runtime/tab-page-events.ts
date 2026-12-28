@@ -10,7 +10,7 @@ import {
   DEFAULT_SEARCH_ENGINE_TEMPLATE,
   parsePackageDeepLink,
   type FindStateView,
-} from '@ginko/contracts'
+} from '@ginko/desktop-contracts'
 import {
   isProxyErrorCode,
   renderCrashPage,
