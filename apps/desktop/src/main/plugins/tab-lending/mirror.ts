@@ -1,10 +1,13 @@
 /**
  * 后台标签只读镜像与「在此处理」。
+ * 真实 Electron 图像通过 `image-codec` 工作线程离主线程完成降采样与 PNG 编码（同窗口单槽最新帧合并）；
+ * 精简单测桩（无 `toBitmap`）自动走轻量 `resize + toJPEG` 回退。
  */
-import type { Context } from '@ginko/cordis'
+import type { Context } from '../../bedrock/api'
 import { GinkoError } from '@ginko/browser-core'
 import type { MirrorFrame } from '@ginko/desktop-contracts'
 import type { NativeImage } from 'electron'
+import { encodeMirrorFrameOffThread } from '../../../adapters/image-codec'
 
 function runtimeOfWindow(ctx: Context, windowId: string) {
   const state = ctx.windowManager.requireWindow(windowId)
@@ -58,80 +61,148 @@ export async function stopMirror(ctx: Context, mirrors: Map<string, string>, win
   return { ok: true }
 }
 
-const pendingMirrorFrames = new Map<
-  string,
-  {
-    ctx: Context
-    mirrors: Map<string, string>
-    sessionId: string
-    tabId: string
-    image: NativeImage
-  }
->()
-const scheduledMirrorWindows = new Set<string>()
+export type MirrorFrameQueue = {
+  push(ctx: Context, mirrors: Map<string, string>, sessionId: string, tabId: string, image: NativeImage): void
+  dispose(): void
+}
 
-function flushMirrorWindow(windowId: string): void {
-  scheduledMirrorWindows.delete(windowId)
-  const item = pendingMirrorFrames.get(windowId)
-  pendingMirrorFrames.delete(windowId)
-  if (item === undefined) return
-  const { ctx, mirrors, sessionId, tabId, image } = item
-  if (ctx.windowManager.windowIdShowingSession(sessionId) !== windowId || mirrors.get(windowId) !== tabId) return
-  const state = ctx.windowManager.windows.get(windowId)
-  if (state === undefined || state.host.isClosed) return
-  let chromeReady = false
+type PendingMirrorItem = {
+  ctx: Context
+  mirrors: Map<string, string>
+  sessionId: string
+  tabId: string
+  image: NativeImage
+}
+
+function isChromeReady(ctx: Context, windowId: string): boolean {
   for (const binding of ctx.windowManager.viewBindings.values()) {
-    if (binding.windowId === state.host.windowId && binding.viewKind === 'chrome' && binding.hello) {
-      chromeReady = true
-      break
+    if (binding.windowId === windowId && binding.viewKind === 'chrome' && binding.hello) {
+      return true
     }
   }
-  if (!chromeReady) return
-  try {
-    const original = image.getSize()
-    if (original.width <= 0 || original.height <= 0) return
-    const maxWidth = 960
-    const scale = original.width > maxWidth ? maxWidth / original.width : 1
-    let encoded = image
-    if (scale < 1) {
-      // 使用双线性快速降采样 `better` 替代多抽头卷积 `good`，避免 HiDPI 4MP 离屏帧阻塞主线程。
-      encoded = image.resize({
-        width: Math.max(1, Math.round(original.width * scale)),
-        height: Math.max(1, Math.round(original.height * scale)),
-        quality: 'better',
-      })
-    }
-    const size = encoded.getSize()
-    const jpeg = encoded.toJPEG(55)
-    // 见 `docs/design/01-browser/tab-model.md` §5：取消 base64 字符串封装，经 Electron 结构化克隆二进制传递 Uint8Array。
-    const bytes = new Uint8Array(jpeg.buffer, jpeg.byteOffset, jpeg.byteLength)
+  return false
+}
+
+export function createMirrorFrameQueue(): MirrorFrameQueue {
+  const pendingMirrorFrames = new Map<string, PendingMirrorItem>()
+  const scheduledMirrorWindows = new Set<string>()
+  const encodingWindows = new Set<string>()
+  let disposed = false
+
+  const emitMirrorFrame = (
+    item: PendingMirrorItem,
+    windowId: string,
+    payload: { bytes: Uint8Array; width: number; height: number; mimeType: 'image/jpeg' | 'image/png' },
+  ): void => {
+    if (disposed) return
+    const { ctx, mirrors, sessionId, tabId } = item
+    if (ctx.windowManager.windowIdShowingSession(sessionId) !== windowId || mirrors.get(windowId) !== tabId) return
+    const state = ctx.windowManager.windows.get(windowId)
+    if (state === undefined || state.host.isClosed) return
+    if (!isChromeReady(ctx, state.host.windowId)) return
     const frame: MirrorFrame = {
       tabId,
-      bytes,
-      mimeType: 'image/jpeg',
-      width: size.width,
-      height: size.height,
+      bytes: payload.bytes,
+      mimeType: payload.mimeType,
+      width: payload.width,
+      height: payload.height,
       at: ctx.core.clock.now(),
     }
     state.host.sendOutbound('chrome', { t: 'latest', channel: 'mirror', frame }, state.host.generationOf('chrome'))
-  } catch {
-    // 窗口或图像在编码期释放时静默丢帧
   }
-}
 
-export function pushMirrorFrame(
-  ctx: Context,
-  mirrors: Map<string, string>,
-  sessionId: string,
-  tabId: string,
-  image: NativeImage,
-): void {
-  const windowId = ctx.windowManager.windowIdShowingSession(sessionId)
-  if (windowId === null || mirrors.get(windowId) !== tabId) return
-  pendingMirrorFrames.set(windowId, { ctx, mirrors, sessionId, tabId, image })
-  if (scheduledMirrorWindows.has(windowId)) return
-  scheduledMirrorWindows.add(windowId)
-  setImmediate(() => flushMirrorWindow(windowId))
+  const scheduleNext = (windowId: string): void => {
+    if (disposed || scheduledMirrorWindows.has(windowId) || encodingWindows.has(windowId)) return
+    if (!pendingMirrorFrames.has(windowId)) return
+    scheduledMirrorWindows.add(windowId)
+    setImmediate(() => flushMirrorWindow(windowId))
+  }
+
+  const flushMirrorWindow = (windowId: string): void => {
+    scheduledMirrorWindows.delete(windowId)
+    if (disposed || encodingWindows.has(windowId)) return
+    const item = pendingMirrorFrames.get(windowId)
+    pendingMirrorFrames.delete(windowId)
+    if (item === undefined) return
+    const { ctx, mirrors, sessionId, tabId, image } = item
+    if (ctx.windowManager.windowIdShowingSession(sessionId) !== windowId || mirrors.get(windowId) !== tabId) return
+    const state = ctx.windowManager.windows.get(windowId)
+    if (state === undefined || state.host.isClosed) return
+    if (!isChromeReady(ctx, state.host.windowId)) return
+
+    try {
+      const original = image.getSize()
+      if (original.width <= 0 || original.height <= 0) return
+      const maxWidth = 960
+
+      if (typeof (image as { toBitmap?: unknown }).toBitmap === 'function') {
+        const scaleFactor =
+          typeof (image as { getScaleFactors?: unknown }).getScaleFactors === 'function'
+            ? (image.getScaleFactors()[0] ?? 1)
+            : 1
+        const pixelWidth = Math.round(original.width * scaleFactor)
+        const pixelHeight = Math.round(original.height * scaleFactor)
+        const bitmap = image.toBitmap({ scaleFactor })
+        if (pixelWidth > 0 && pixelHeight > 0 && bitmap.byteLength === pixelWidth * pixelHeight * 4) {
+          encodingWindows.add(windowId)
+          void encodeMirrorFrameOffThread({
+            bitmap,
+            width: pixelWidth,
+            height: pixelHeight,
+            maxWidth,
+          })
+            .then((encoded) => {
+              emitMirrorFrame(item, windowId, encoded)
+            })
+            .catch(() => {
+              // 离线程失败静默丢帧，不阻塞主线程
+            })
+            .finally(() => {
+              encodingWindows.delete(windowId)
+              scheduleNext(windowId)
+            })
+          return
+        }
+      }
+
+      const scale = original.width > maxWidth ? maxWidth / original.width : 1
+      let encoded = image
+      if (scale < 1) {
+        encoded = image.resize({
+          width: Math.max(1, Math.round(original.width * scale)),
+          height: Math.max(1, Math.round(original.height * scale)),
+          quality: 'better',
+        })
+      }
+      const size = encoded.getSize()
+      const jpeg = encoded.toJPEG(55)
+      const bytes = new Uint8Array(jpeg.buffer, jpeg.byteOffset, jpeg.byteLength)
+      emitMirrorFrame(item, windowId, {
+        bytes,
+        width: size.width,
+        height: size.height,
+        mimeType: 'image/jpeg',
+      })
+    } catch {
+      // 窗口或图像在编码期释放时静默丢帧
+    }
+  }
+
+  return {
+    push(ctx, mirrors, sessionId, tabId, image) {
+      if (disposed) return
+      const windowId = ctx.windowManager.windowIdShowingSession(sessionId)
+      if (windowId === null || mirrors.get(windowId) !== tabId) return
+      pendingMirrorFrames.set(windowId, { ctx, mirrors, sessionId, tabId, image })
+      scheduleNext(windowId)
+    },
+    dispose() {
+      disposed = true
+      pendingMirrorFrames.clear()
+      scheduledMirrorWindows.clear()
+      encodingWindows.clear()
+    },
+  }
 }
 
 export function onWindowClosed(ctx: Context, mirrors: Map<string, string>, windowId: string): void {

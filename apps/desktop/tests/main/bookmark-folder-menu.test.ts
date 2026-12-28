@@ -4,7 +4,7 @@
 import type { NativeImage } from 'electron'
 import { describe, expect, it, vi } from 'vitest'
 import { GinkoError, type BookmarkNode } from '@ginko/browser-core'
-import type { Context } from '@ginko/cordis'
+import type { Context } from '../../src/main/bedrock/api'
 import {
   createBookmarkMenuIconResolver,
   encodeRgbaPng,

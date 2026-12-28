@@ -11,7 +11,7 @@ import { EventEmitter } from 'node:events'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { Context, type Plugin } from '@ginko/cordis'
+import { Context, type Plugin } from '../../src/main/bedrock/api'
 import { GinkoError, ManualClock, MemoryBrowserStore } from '@ginko/browser-core'
 import {
   AuditLog,

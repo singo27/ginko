@@ -3,6 +3,7 @@
   "compilerOptions": {
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "types": ["node"],
+    "allowImportingTsExtensions": true,
     "tsBuildInfoFile": "../../node_modules/.cache/tsbuildinfo/desktop.tsbuildinfo"
   },
   "include": [

@@ -1,6 +1,6 @@
 /** 退出闭环：同步收尾、宿主 fiber 卸载与应用生命周期接线（`docs/design/architecture.md` §1）。 */
 import { app, globalShortcut } from 'electron'
-import type { Context, Fiber } from '@ginko/cordis'
+import type { Context, Fiber } from './container'
 import type { KeepaliveHost } from '../../adapters/electron/keepalive-host'
 import { disposeImageCodecWorker } from '../../adapters/image-codec'
 import { handleOpenUrl, type MenuHost } from '../app-menu'

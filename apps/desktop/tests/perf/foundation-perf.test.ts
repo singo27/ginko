@@ -14,7 +14,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { inflateSync } from 'node:zlib'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { Context } from '@ginko/cordis'
+import type { Context } from '../../src/main/bedrock/api'
 import {
   createDefaultSessionPolicy,
   partitionKeyForSession,
@@ -44,7 +44,7 @@ import { createSocks5LoopbackRegistry } from '../../src/adapters/socks5-loopback
 import { ProjectionDomainCache } from '../../src/main/bedrock/projection-cache'
 import { broadcast } from '../../src/main/bedrock/window-manager-broadcast'
 import type { ProjectionSnapshot, WindowManagerService, WindowState } from '../../src/main/bedrock/types-host'
-import { pushMirrorFrame } from '../../src/main/plugins/tab-lending/mirror'
+import { createMirrorFrameQueue } from '../../src/main/plugins/tab-lending/mirror'
 import { NetworkActivityTracker } from '../../src/main/session-runtime/network-activity-tracker'
 import { createProbeEngine } from '../../src/probe/probe-engine'
 import { createFakeDom } from '../probe/dom-harness'
@@ -497,9 +497,10 @@ describe('Cut 3 · OSR 镜像同 tick 单槽合并与快速双线性降采样', 
       }
     }
 
+    const queue = createMirrorFrameQueue()
     const frames = [makeFakeImage('f1'), makeFakeImage('f2'), makeFakeImage('f3'), makeFakeImage('f4')]
     for (const item of frames) {
-      pushMirrorFrame(ctx, mirrors, 'ses_1', 'tab_osr', item.image)
+      queue.push(ctx, mirrors, 'ses_1', 'tab_osr', item.image)
     }
 
     await new Promise<void>((resolve) => setImmediate(resolve))

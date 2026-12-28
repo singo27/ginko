@@ -1,7 +1,7 @@
 /**
  * 协议化 Skill 目录、动态握手路由与 `ginko_overview` / `pkg_skill` 实现（0032 / 决策 0067）。
  */
-import type { Context } from '@ginko/cordis'
+import type { Context } from '../../bedrock/api'
 import { GinkoError } from '@ginko/browser-core'
 import {
   BUILTIN_GINKO_SKILLS,

@@ -4,7 +4,7 @@
 import { app, clipboard } from 'electron'
 import { BOOT_REVEAL_DEADLINE_DEV_MS, BOOT_REVEAL_DEADLINE_MS } from '@ginko/browser-core'
 import { APP_DISPLAY_NAME } from '@ginko/desktop-contracts'
-import type { Context } from '@ginko/cordis'
+import type { Context } from './container'
 import { WindowHost } from '../../adapters/electron/window-host'
 import { logRecord } from '../diagnostics'
 import { closeTopEscapableSurface, handleViewFocus, markWindowReady } from '../window-focus'

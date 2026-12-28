@@ -27,6 +27,11 @@ const ENTRIES: Record<string, string> = {
   shield: 'src/preload/shield.ts',
   // `ginko-pkg://` 插件视图沙箱窄桥 preload
   'plugin-preload': 'src/preload/plugin.ts',
+  // 编译期 `worker_threads` 独立工作线程入口（零内联 JS 字符串）
+  'socks5-loopback-worker': 'src/adapters/workers/socks5-loopback.worker.ts',
+  'chrome-passwords-worker': 'src/adapters/workers/chrome-passwords.worker.ts',
+  'chrome-history-worker': 'src/adapters/workers/chrome-history.worker.ts',
+  'image-codec-worker': 'src/adapters/workers/image-codec.worker.ts',
 }
 
 export default defineConfig((): UserConfig => {

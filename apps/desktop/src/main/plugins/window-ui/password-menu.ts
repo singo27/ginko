@@ -3,7 +3,7 @@
  * 复制账号、解密复制密码（零明文出主进程）、显隐明文、打开网站、编辑、切换作用域与安全确认删除。
  */
 import { clipboard, Menu, type BrowserWindow } from 'electron'
-import type { Context } from '@ginko/cordis'
+import type { Context } from '../../bedrock/api'
 import { GinkoError, isAllowedNavigationUrl } from '@ginko/browser-core'
 import type { DecisionResolution, PasswordScope, SavedPasswordSummary } from '@ginko/desktop-contracts'
 

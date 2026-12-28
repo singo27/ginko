@@ -295,7 +295,7 @@ describe('PasswordRuntime 自动填充、首次保存与受控标签硬隔离', 
       },
     })
 
-    // 1) HTTPS 顶层唯一匹配 → 自动填充
+    // 1) HTTPS 顶层 page-ready 不得零手势静默自动填充（防止同源第三方脚本静默套取密码）
     await runtime.handlePageEvent(101, 1, {
       kind: 'page-ready',
       origin: 'https://app.example.com',
@@ -303,16 +303,9 @@ describe('PasswordRuntime 自动填充、首次保存与受控标签硬隔离', 
       hasPasswordField: true,
       hasEmptyCredentials: true,
     })
-    expect(sentCommands).toHaveLength(1)
-    expect(sentCommands[0]!.command).toMatchObject({
-      kind: 'fill',
-      username: 'one@example.com',
-      password: 'unique-password',
-      preferEmptyOnly: true,
-      mode: 'auto',
-    })
+    expect(sentCommands).toHaveLength(0)
 
-    // 2) 聚焦输入框 → 弹出原生候选浮层（不含明文密码）→ 点选即填
+    // 2) 聚焦输入框 → 弹出原生候选浮层（不含明文密码）→ 用户显式点选才解密填充
     await runtime.handlePageEvent(101, 1, {
       kind: 'field-focus',
       origin: 'https://app.example.com',
@@ -330,7 +323,8 @@ describe('PasswordRuntime 自动填充、首次保存与受控标签硬隔离', 
         autofillReq.content.props.items[0]!.credentialId,
       )
     }
-    expect(sentCommands[1]!.command).toMatchObject({ kind: 'fill', mode: 'manual', password: 'unique-password' })
+    expect(sentCommands).toHaveLength(1)
+    expect(sentCommands[0]!.command).toMatchObject({ kind: 'fill', mode: 'manual', password: 'unique-password' })
 
     // 3) 首次在全新站点输入密码并提交 → 弹保存气泡（浮层 props 零明文）→ 确认保存落库
     await runtime.handlePageEvent(101, 1, {

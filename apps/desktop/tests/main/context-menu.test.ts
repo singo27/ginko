@@ -6,7 +6,7 @@
  */
 import { EventEmitter } from 'node:events'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Context } from '@ginko/cordis'
+import type { Context } from '../../src/main/bedrock/api'
 import { createDefaultSessionPolicy, MemoryBrowserStore } from '@ginko/browser-core'
 import { wireTabPageEvents, type TabPageHost } from '../../src/main/session-runtime/tab-page-events'
 import type { TabViewEntry } from '../../src/main/session-runtime/types'

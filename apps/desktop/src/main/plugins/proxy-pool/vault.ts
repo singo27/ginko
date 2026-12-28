@@ -1,5 +1,6 @@
 /**
- * 代理账密金库：Electron safeStorage 密文 + 内存缓存。Linux 无 keyring 禁止明文回退。
+ * 代理账密金库：Electron safeStorage 密文 + 作用域实例级内存缓存（零模块级全局单例）。
+ * Linux 无 keyring 禁止明文回退。
  */
 import { safeStorage } from 'electron'
 import { GinkoError, type BrowserStore, type Clock } from '@ginko/browser-core'
@@ -9,22 +10,8 @@ export type { ProxyCredential }
 
 export const PROXY_CREDENTIAL_KEY_PREFIX = 'ginko.proxy.credential.'
 
-const cache = new Map<string, ProxyCredential>()
-
 export function proxyCredentialSettingKey(profileId: string): string {
   return `${PROXY_CREDENTIAL_KEY_PREFIX}${profileId}`
-}
-
-export function getCachedCredential(profileId: string): ProxyCredential | undefined {
-  return cache.get(profileId)
-}
-
-export function clearCachedCredential(profileId: string): void {
-  cache.delete(profileId)
-}
-
-export function clearProxyVaultCache(): void {
-  cache.clear()
 }
 
 export function normalizeProxyCredential(input: unknown): ProxyCredential {
@@ -75,48 +62,62 @@ async function decryptSetting(raw: unknown): Promise<ProxyCredential | null> {
   }
 }
 
-export async function writeProxyCredential(
-  store: Pick<BrowserStore, 'setSetting'>,
-  clock: Clock,
-  profileId: string,
-  credential: ProxyCredential,
-): Promise<void> {
-  const cipher = await encryptCredential(credential)
-  store.setSetting(proxyCredentialSettingKey(profileId), cipher, clock.now())
-  cache.set(profileId, credential)
-}
+export class ProxyCredentialVault {
+  private readonly cache = new Map<string, ProxyCredential>()
 
-export async function deleteProxyCredential(
-  store: Pick<BrowserStore, 'deleteSetting'>,
-  profileId: string,
-): Promise<void> {
-  store.deleteSetting(proxyCredentialSettingKey(profileId))
-  cache.delete(profileId)
-}
+  getCached(profileId: string): ProxyCredential | undefined {
+    return this.cache.get(profileId)
+  }
 
-export async function loadProxyCredential(
-  store: Pick<BrowserStore, 'getSetting'>,
-  profileId: string,
-): Promise<ProxyCredential | null> {
-  const cached = cache.get(profileId)
-  if (cached !== undefined) return cached
-  const decrypted = await decryptSetting(store.getSetting(proxyCredentialSettingKey(profileId)))
-  if (decrypted === null) return null
-  cache.set(profileId, decrypted)
-  return decrypted
-}
+  clearCached(profileId: string): void {
+    this.cache.delete(profileId)
+  }
 
-/** 启动热身：只把 hasCredential 的配置解密进缓存；零凭据配置时短路跳过系统钥匙串 IPC。 */
-export async function warmupProxyVault(store: Pick<BrowserStore, 'listProxyProfiles' | 'getSetting'>): Promise<void> {
-  const credentialed = store.listProxyProfiles().filter((profile) => profile.hasCredential)
-  if (credentialed.length === 0) return
-  const available = await safeStorage.isAsyncEncryptionAvailable()
-  if (!available) return
-  for (const profile of credentialed) {
-    try {
-      await loadProxyCredential(store, profile.id)
-    } catch {
-      cache.delete(profile.id)
+  clearAll(): void {
+    this.cache.clear()
+  }
+
+  async write(
+    store: Pick<BrowserStore, 'setSetting'>,
+    clock: Clock,
+    profileId: string,
+    credential: ProxyCredential,
+  ): Promise<void> {
+    const cipher = await encryptCredential(credential)
+    store.setSetting(proxyCredentialSettingKey(profileId), cipher, clock.now())
+    this.cache.set(profileId, credential)
+  }
+
+  async remove(store: Pick<BrowserStore, 'deleteSetting'>, profileId: string): Promise<void> {
+    store.deleteSetting(proxyCredentialSettingKey(profileId))
+    this.cache.delete(profileId)
+  }
+
+  async load(store: Pick<BrowserStore, 'getSetting'>, profileId: string): Promise<ProxyCredential | null> {
+    const cached = this.cache.get(profileId)
+    if (cached !== undefined) return cached
+    const decrypted = await decryptSetting(store.getSetting(proxyCredentialSettingKey(profileId)))
+    if (decrypted === null) return null
+    this.cache.set(profileId, decrypted)
+    return decrypted
+  }
+
+  /** 启动热身：只把 hasCredential 的配置解密进缓存；零凭据配置时短路跳过系统钥匙串 IPC。 */
+  async warmup(store: Pick<BrowserStore, 'listProxyProfiles' | 'getSetting'>): Promise<void> {
+    const credentialed = store.listProxyProfiles().filter((profile) => profile.hasCredential)
+    if (credentialed.length === 0) return
+    const available = await safeStorage.isAsyncEncryptionAvailable()
+    if (!available) return
+    for (const profile of credentialed) {
+      try {
+        await this.load(store, profile.id)
+      } catch {
+        this.cache.delete(profile.id)
+      }
     }
   }
+}
+
+export function createProxyCredentialVault(): ProxyCredentialVault {
+  return new ProxyCredentialVault()
 }

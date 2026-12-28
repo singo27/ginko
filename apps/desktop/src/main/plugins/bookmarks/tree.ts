@@ -4,7 +4,7 @@
 import { app, dialog, Menu, type BrowserWindow } from 'electron'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { Context } from '@ginko/cordis'
+import type { Context } from '../../bedrock/api'
 import {
   BOOKMARK_MAX_NESTING,
   GinkoError,

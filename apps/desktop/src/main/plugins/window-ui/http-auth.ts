@@ -11,7 +11,7 @@ import {
   type Event as ElectronEvent,
   type WebContents,
 } from 'electron'
-import type { Context } from '@ginko/cordis'
+import type { Context } from '../../bedrock/api'
 import { runSystemEventFrame } from '../../event/cause'
 import { HttpAuthManager, type HttpAuthTarget } from '../../http-auth'
 
@@ -48,6 +48,14 @@ export function bindHttpAuth(ctx: Context): void {
   const manager = new HttpAuthManager({
     clock: ctx.core.clock,
     resolveTarget: (webContentsId) => resolveLoginTarget(ctx, webContentsId),
+    resolveProxyCredential: (sessionId, host, port) => {
+      try {
+        const session = ctx.sessionHost.sessions.get(sessionId)
+        return ctx.proxyResolver.lookupProxyCredential(session, host, port)
+      } catch {
+        return null
+      }
+    },
     openSurface: (windowId, props) =>
       windows.surfaces.open(windowId, {
         band: 'modal',

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { Context } from '@ginko/cordis'
+import { Context } from '../../src/main/bedrock/api'
 import { GinkoError } from '@ginko/browser-core'
 import type { CommandName, TabSummary } from '@ginko/desktop-contracts'
 import { assertCanActivateTab } from '../../src/main/session-runtime/tab-window-binding'

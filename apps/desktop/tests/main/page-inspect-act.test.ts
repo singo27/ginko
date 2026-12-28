@@ -10,7 +10,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { Context } from '@ginko/cordis'
+import type { Context } from '../../src/main/bedrock/api'
 import { GinkoError, ManualClock, MemoryBrowserStore } from '@ginko/browser-core'
 import type {
   CommandInput,

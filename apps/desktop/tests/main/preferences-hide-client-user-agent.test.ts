@@ -2,7 +2,7 @@
  * 隐藏 Ginko 浏览器标识偏好（hideClientUserAgent）主进程持久化、校验与运行期会话 UA 重算单测。
  */
 import { describe, expect, it, vi } from 'vitest'
-import { Context } from '@ginko/cordis'
+import { Context } from '../../src/main/bedrock/api'
 import { GinkoError } from '@ginko/browser-core'
 import type { ShellPreferences } from '@ginko/desktop-contracts'
 

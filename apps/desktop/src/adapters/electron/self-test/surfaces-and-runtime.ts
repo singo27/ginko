@@ -89,7 +89,7 @@ export async function runSurfacesAndRuntimeSuite(ctx: Phase1SelfTestContext): Pr
     await invokeOk('session_switch', { sessionId: originalSessionId })
     const created = await invokeOk<{ windowId: string }>('app_newWindow', { sessionId: extra.sessionId })
     assert(created.windowId !== deps.harness.windowManager.focusedWindowId(), '应新开独立窗口而不是复用当前窗')
-    const flags = deps.harness.windowManager.sandboxFlagsFor(created.windowId)
+    const flags = deps.harness.sandboxFlagsFor(created.windowId)
     assert(flags !== null, '缺少沙箱标志')
     assert(flags.chrome === true && flags.overlay === true, `特权视图未开 sandbox：${JSON.stringify(flags)}`)
     const chromeContents = deps.harness.windowManager.shellWebContentsFor(created.windowId)
@@ -114,7 +114,7 @@ export async function runSurfacesAndRuntimeSuite(ctx: Phase1SelfTestContext): Pr
       () => deps.harness.windowManager.noticeWebContentsFor(created.windowId) !== null,
     )
     assert(createdNotice, '首次 notice_raise 后未实例化 noticeView')
-    const after = deps.harness.windowManager.sandboxFlagsFor(created.windowId)
+    const after = deps.harness.sandboxFlagsFor(created.windowId)
     assert(after?.notice === true, 'noticeView 未开 sandbox')
     const projection = deps.harness.windowManager.noticeProjectionFor(created.windowId)
     assert(
@@ -309,7 +309,7 @@ export async function runSurfacesAndRuntimeSuite(ctx: Phase1SelfTestContext): Pr
       !(await exec(`Boolean(document.querySelector('[data-testid="lend-banner"]'))`)) as boolean,
       'LendBanner 应已删除',
     )
-    const sandbox = deps.harness.windowManager.sandboxFlagsFor(windowId)
+    const sandbox = deps.harness.sandboxFlagsFor(windowId)
     assert(sandbox?.shield === true, 'shield 未开 sandbox')
     await exec(`document.querySelector('[data-testid="address-bookmarks-button"]')?.click()`)
     const popoverShown = await waitFor(async () =>
@@ -393,7 +393,7 @@ export async function runSurfacesAndRuntimeSuite(ctx: Phase1SelfTestContext): Pr
       const shield = deps.harness.windowManager.shieldWebContentsFor(windowId)
       assert(shield !== null, '借出后缺少拦截层')
       const intentsBefore = reclaimCount()
-      deps.harness.windowManager.setWindowFocusStateForTest(windowId, false)
+      deps.harness.setWindowFocusState(windowId, false)
       await shield.executeJavaScript(`document.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))`, true)
       const hintShown = await waitFor(async () =>
         Boolean(
@@ -416,7 +416,7 @@ export async function runSurfacesAndRuntimeSuite(ctx: Phase1SelfTestContext): Pr
       await requestLend()
       const shield2 = deps.harness.windowManager.shieldWebContentsFor(windowId)
       assert(shield2 !== null, '二次借出后缺少拦截层')
-      deps.harness.windowManager.setWindowFocusStateForTest(windowId, false)
+      deps.harness.setWindowFocusState(windowId, false)
       await shield2.executeJavaScript(
         `document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`,
         true,

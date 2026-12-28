@@ -46,15 +46,6 @@ const GROUPS = [
     },
   },
   {
-    label: 'Cordis',
-    cwd: 'packages/cordis',
-    oxlintConfig: 'packages/cordis/.oxlintrc.jsonc',
-    format: true,
-    match(relPath) {
-      return /^packages\/cordis\/(src|tests)\/.+\.ts$/.test(relPath)
-    },
-  },
-  {
     label: '浏览器核心',
     cwd: 'packages/browser-core',
     oxlintConfig: 'packages/browser-core/.oxlintrc.jsonc',

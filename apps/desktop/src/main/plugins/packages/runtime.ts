@@ -18,7 +18,7 @@
  *   存在时派生，且不注册任何能力；没有声明时三字段显式写 `[]`，便于壳层统一读取；
  * - 包内不执行任意 JS：registrar 由宿主提供，P1 可以是占位实现，但 effect 的真实清理由测试断言。
  */
-import { FiberState, type Context, type Fiber, type Plugin } from '@ginko/cordis'
+import { FiberState, type Context, type Fiber, type Plugin } from '../../bedrock/api'
 import {
   resolveComponentGraph,
   type GraphIssue,

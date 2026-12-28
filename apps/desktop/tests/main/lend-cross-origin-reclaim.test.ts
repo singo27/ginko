@@ -2,7 +2,7 @@
  * 0025 单页借出（①）冻结 lentOrigin 与顶层跨域自动两段收回单测。
  */
 import { describe, expect, it, vi } from 'vitest'
-import type { Context } from '@ginko/cordis'
+import type { Context } from '../../src/main/bedrock/api'
 import { GinkoError } from '@ginko/browser-core'
 import { approveLend, reclaimOnCrossOriginNavigation, resumeClientLends } from '../../src/main/plugins/tab-lending/lend'
 import { requireClientMayNavigate } from '../../src/main/plugins/tabs-navigation/page-nav-wait'

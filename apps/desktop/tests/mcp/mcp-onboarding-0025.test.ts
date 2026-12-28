@@ -26,7 +26,7 @@ import {
 } from '../../src/main/plugins/control-mcp/grants'
 import { setMcpHttpPort } from '../../src/main/plugins/control-mcp/http-port'
 import { readMcpRuntimeInfo } from '../../src/mcp/runtime-info'
-import type { Context } from '@ginko/cordis'
+import type { Context } from '../../src/main/bedrock/api'
 
 const activeServers: McpServer[] = []
 const blockers: HttpServer[] = []

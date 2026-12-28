@@ -23,7 +23,7 @@
 | `docs/research/README.md` | 外部研究提炼索引 |
 | `docs/archive/README.md` | 已退役底座规格台账 |
 
-> 模块卡片：[desktop](../apps/desktop/README.md) · [store-web](../apps/store-web/README.md) · [contracts](../packages/desktop-contracts/README.md) · [cordis](../packages/cordis/README.md) · [browser-core](../packages/browser-core/README.md) · [control-plane](../packages/control-plane/README.md)
+> 模块卡片：[desktop](../apps/desktop/README.md) · [store-web](../apps/store-web/README.md) · [plugin-sdk](../packages/plugin-sdk/README.md) · [desktop-contracts](../packages/desktop-contracts/README.md) · [browser-core](../packages/browser-core/README.md) · [control-plane](../packages/control-plane/README.md)
 
 ### 1.1 `design/`（共 13 篇：顶层 4 + 三层 9）
 

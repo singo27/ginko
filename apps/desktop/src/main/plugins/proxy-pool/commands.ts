@@ -1,7 +1,7 @@
 /**
  * `proxy.profile.*`：元数据 CRUD + 一次性 credential（响应只回 hasCredential）。
  */
-import type { Context } from '@ginko/cordis'
+import type { Context } from '../../bedrock/api'
 import {
   GinkoError,
   SOFTWARE_PROXY_SETTING_KEY,
@@ -10,14 +10,8 @@ import {
   type ProxyProfile,
 } from '@ginko/browser-core'
 import { emitProxyProfilesChanged, markSessionsUsingProfileBlocked, toProfileSummary } from './profiles'
-import { closeSocks5Loopback, syncSocks5Loopback } from './loopback'
-import {
-  deleteProxyCredential,
-  getCachedCredential,
-  loadProxyCredential,
-  normalizeProxyCredential,
-  writeProxyCredential,
-} from './vault'
+import type { ProxyLoopbackManager } from './loopback'
+import { normalizeProxyCredential, type ProxyCredentialVault } from './vault'
 import type { ProxyCredential } from './resolver'
 
 async function persistCredentialFlag(ctx: Context, profileId: string, hasCredential: boolean): Promise<ProxyProfile> {
@@ -26,26 +20,31 @@ async function persistCredentialFlag(ctx: Context, profileId: string, hasCredent
 
 async function attachCredential(
   ctx: Context,
+  vault: ProxyCredentialVault,
   profile: ProxyProfile,
   credential: ProxyCredential,
 ): Promise<ProxyProfile> {
-  await writeProxyCredential(ctx.core.store, ctx.core.clock, profile.id, credential)
+  await vault.write(ctx.core.store, ctx.core.clock, profile.id, credential)
   try {
     return await persistCredentialFlag(ctx, profile.id, true)
   } catch (error) {
-    await deleteProxyCredential(ctx.core.store, profile.id)
+    await vault.remove(ctx.core.store, profile.id)
     throw error
   }
 }
 
-async function clearCredential(ctx: Context, profile: ProxyProfile): Promise<ProxyProfile> {
-  const previous = getCachedCredential(profile.id)
-  await deleteProxyCredential(ctx.core.store, profile.id)
+async function clearCredential(
+  ctx: Context,
+  vault: ProxyCredentialVault,
+  profile: ProxyProfile,
+): Promise<ProxyProfile> {
+  const previous = vault.getCached(profile.id)
+  await vault.remove(ctx.core.store, profile.id)
   try {
     return await persistCredentialFlag(ctx, profile.id, false)
   } catch (error) {
     if (previous !== undefined) {
-      await writeProxyCredential(ctx.core.store, ctx.core.clock, profile.id, previous)
+      await vault.write(ctx.core.store, ctx.core.clock, profile.id, previous)
     }
     markSessionsUsingProfileBlocked(ctx, profile.id)
     throw error
@@ -56,7 +55,11 @@ function auditProfile(ctx: Context, type: string, profile: ProxyProfile): void {
   ctx.core.onAudit({ type, profileId: profile.id, hasCredential: profile.hasCredential })
 }
 
-export function bindProxyProfileCommands(ctx: Context): void {
+export function bindProxyProfileCommands(
+  ctx: Context,
+  vault: ProxyCredentialVault,
+  loopbacks: ProxyLoopbackManager,
+): void {
   const store = ctx.core.store
   ctx.capabilities.bind('proxy_profile_list', () => ({
     profiles: store.listProxyProfiles().map(toProfileSummary),
@@ -76,15 +79,15 @@ export function bindProxyProfileCommands(ctx: Context): void {
       const next =
         input.credential === undefined
           ? profile
-          : await attachCredential(ctx, profile, normalizeProxyCredential(input.credential))
-      await syncSocks5Loopback(next)
+          : await attachCredential(ctx, vault, profile, normalizeProxyCredential(input.credential))
+      await loopbacks.sync(next)
       auditProfile(ctx, 'proxy_profile_created', next)
       emitProxyProfilesChanged(ctx)
       return { profile: toProfileSummary(next) }
     } catch (error) {
-      await closeSocks5Loopback(profile.id)
+      await loopbacks.close(profile.id)
       try {
-        await deleteProxyCredential(store, profile.id)
+        await vault.remove(store, profile.id)
       } catch {
         // 金库回滚失败仍要删行，避免半创建
       }
@@ -103,10 +106,10 @@ export function bindProxyProfileCommands(ctx: Context): void {
     }
     let previousCredential: ProxyCredential | undefined
     if (input.credential !== undefined && previous.hasCredential) {
-      previousCredential = getCachedCredential(input.profileId)
+      previousCredential = vault.getCached(input.profileId)
       if (previousCredential === undefined) {
         try {
-          previousCredential = (await loadProxyCredential(store, input.profileId)) ?? undefined
+          previousCredential = (await vault.load(store, input.profileId)) ?? undefined
         } catch {
           previousCredential = undefined
         }
@@ -115,18 +118,18 @@ export function bindProxyProfileCommands(ctx: Context): void {
     let profile = store.updateProxyProfile(input.profileId, input.patch, ctx.core.clock.now())
     try {
       if (input.credential === null) {
-        profile = await clearCredential(ctx, profile)
+        profile = await clearCredential(ctx, vault, profile)
       } else if (input.credential !== undefined) {
-        profile = await attachCredential(ctx, profile, normalizeProxyCredential(input.credential))
+        profile = await attachCredential(ctx, vault, profile, normalizeProxyCredential(input.credential))
       }
-      await syncSocks5Loopback(profile)
+      await loopbacks.sync(profile)
     } catch (error) {
       if (input.credential !== undefined) {
         try {
           if (previous.hasCredential && previousCredential !== undefined) {
-            await writeProxyCredential(store, ctx.core.clock, input.profileId, previousCredential)
+            await vault.write(store, ctx.core.clock, input.profileId, previousCredential)
           } else if (!previous.hasCredential) {
-            await deleteProxyCredential(store, input.profileId)
+            await vault.remove(store, input.profileId)
           }
         } catch {
           // 金库恢复失败仍回滚元数据并标红
@@ -165,23 +168,23 @@ export function bindProxyProfileCommands(ctx: Context): void {
         normalizeSoftwareProxy(store.getSetting(SOFTWARE_PROXY_SETTING_KEY)),
       )
     assertNotInUse()
-    let snapshot = getCachedCredential(input.profileId)
+    let snapshot = vault.getCached(input.profileId)
     if (snapshot === undefined && current.hasCredential) {
       try {
-        snapshot = (await loadProxyCredential(store, input.profileId)) ?? undefined
+        snapshot = (await vault.load(store, input.profileId)) ?? undefined
       } catch {
         snapshot = undefined
       }
     }
     assertNotInUse()
     try {
-      await deleteProxyCredential(store, input.profileId)
+      await vault.remove(store, input.profileId)
       assertNotInUse()
       store.deleteProxyProfile(input.profileId)
     } catch (error) {
       if (snapshot !== null && snapshot !== undefined) {
         try {
-          await writeProxyCredential(store, ctx.core.clock, input.profileId, snapshot)
+          await vault.write(store, ctx.core.clock, input.profileId, snapshot)
           if (current.hasCredential) await persistCredentialFlag(ctx, input.profileId, true)
         } catch {
           // 恢复失败则标红引用会话
@@ -190,7 +193,7 @@ export function bindProxyProfileCommands(ctx: Context): void {
       markSessionsUsingProfileBlocked(ctx, input.profileId)
       throw error
     }
-    await closeSocks5Loopback(input.profileId)
+    await loopbacks.close(input.profileId)
     ctx.core.onAudit({ type: 'proxy_profile_deleted', profileId: input.profileId, hasCredential: false })
     emitProxyProfilesChanged(ctx)
     return { ok: true as const }

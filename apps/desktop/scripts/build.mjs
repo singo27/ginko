@@ -49,8 +49,18 @@ if (!isWorkerProcess) {
 /** main / preload / shield / 探针的产物都是自包含单文件：顶层 require 只允许 electron 与 node 内建。 */
 const NODE_BUILTINS = new Set([...builtinModules, ...builtinModules.map((name) => `node:${name}`)])
 
-/** `dist/electron` 下必须齐全的 5 个单文件 CJS 产物。 */
-const REQUIRED_ELECTRON_BUNDLES = ['main.cjs', 'preload.cjs', 'shield.cjs', 'plugin-preload.cjs', 'probe.cjs']
+/** `dist/electron` 下必须齐全的单文件 CJS 产物（含 4 个独立编译工作线程）。 */
+const REQUIRED_ELECTRON_BUNDLES = [
+  'main.cjs',
+  'preload.cjs',
+  'shield.cjs',
+  'plugin-preload.cjs',
+  'probe.cjs',
+  'socks5-loopback-worker.cjs',
+  'chrome-passwords-worker.cjs',
+  'chrome-history-worker.cjs',
+  'image-codec-worker.cjs',
+]
 /** `dist/mcp` 下必须齐全的 2 个零外部依赖 CJS 产物。 */
 const REQUIRED_MCP_BUNDLES = ['ginko-mcp.cjs', 'ginko-cli.cjs']
 
@@ -136,7 +146,6 @@ const BUILD_JOBS = [
       'src/pages',
       '../../packages/plugin-sdk',
       '../../packages/desktop-contracts',
-      '../../packages/cordis',
       '../../packages/browser-core',
       '../../packages/control-plane',
     ],
@@ -203,6 +212,58 @@ const BUILD_JOBS = [
       '../../packages/desktop-contracts',
     ],
     outputBase: 'dist/electron/plugin-preload.cjs',
+  },
+  {
+    id: 'socks5-loopback-worker',
+    label: 'socks5-loopback worker',
+    configFile: 'vite.main.config.ts',
+    mainEntry: 'socks5-loopback-worker',
+    inputs: [
+      'vite.main.config.ts',
+      'tsconfig.main.json',
+      'src/adapters/workers/socks5-protocol.ts',
+      'src/adapters/workers/socks5-loopback.worker.ts',
+    ],
+    outputBase: 'dist/electron/socks5-loopback-worker.cjs',
+  },
+  {
+    id: 'chrome-passwords-worker',
+    label: 'chrome-passwords worker',
+    configFile: 'vite.main.config.ts',
+    mainEntry: 'chrome-passwords-worker',
+    inputs: [
+      'vite.main.config.ts',
+      'tsconfig.main.json',
+      'src/adapters/workers/chrome-passwords-core.ts',
+      'src/adapters/workers/chrome-passwords.worker.ts',
+    ],
+    outputBase: 'dist/electron/chrome-passwords-worker.cjs',
+  },
+  {
+    id: 'chrome-history-worker',
+    label: 'chrome-history worker',
+    configFile: 'vite.main.config.ts',
+    mainEntry: 'chrome-history-worker',
+    inputs: [
+      'vite.main.config.ts',
+      'tsconfig.main.json',
+      'src/adapters/workers/chrome-history-core.ts',
+      'src/adapters/workers/chrome-history.worker.ts',
+    ],
+    outputBase: 'dist/electron/chrome-history-worker.cjs',
+  },
+  {
+    id: 'image-codec-worker',
+    label: 'image-codec worker',
+    configFile: 'vite.main.config.ts',
+    mainEntry: 'image-codec-worker',
+    inputs: [
+      'vite.main.config.ts',
+      'tsconfig.main.json',
+      'src/adapters/workers/image-codec-core.ts',
+      'src/adapters/workers/image-codec.worker.ts',
+    ],
+    outputBase: 'dist/electron/image-codec-worker.cjs',
   },
   {
     id: 'mcp',
@@ -629,9 +690,17 @@ async function main() {
       throw new Error('[build] 缺少内置页样式产物 dist/pages/assets/*.css')
     }
   }
-  const touchesElectronBundle = ['main', 'preload', 'shield', 'plugin-preload', 'probe'].some((id) =>
-    selectedIds.has(id),
-  )
+  const touchesElectronBundle = [
+    'main',
+    'preload',
+    'shield',
+    'plugin-preload',
+    'probe',
+    'socks5-loopback-worker',
+    'chrome-passwords-worker',
+    'chrome-history-worker',
+    'image-codec-worker',
+  ].some((id) => selectedIds.has(id))
   if (!isPartial || touchesElectronBundle) {
     assertSelfContainedBundles()
   }

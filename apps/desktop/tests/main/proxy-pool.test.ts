@@ -13,6 +13,7 @@ import {
 } from '@ginko/browser-core'
 import {
   encodeProxyUserinfo,
+  lookupSessionProxyCredential,
   profileToFixedServers,
   resolveEffectiveProxy,
 } from '../../src/main/plugins/proxy-pool/resolver'
@@ -125,24 +126,24 @@ describe('proxy-pool resolver', () => {
     expect('mode' in fixed.config && fixed.config.mode !== 'inherit').toBe(true)
   })
 
-  it('HTTP 带密：setProxy 入参含 encode 后的 userinfo；EffectiveProxy 仍是 fixed_servers', () => {
+  it('HTTP 带密：setProxy 规则不含 userinfo（避免 Chromium 忽略或泄漏），改由 407 login 查金库凭据', () => {
     const store = new MemoryBrowserStore()
     const canary = 'GINKO_0014C_CANARY_PROXY_PASSWORD'
     const profile = store.createProxyProfile({ name: '带密 HTTP', protocol: 'http', host: '10.0.0.1', port: 7890 }, 1)
     store.updateProxyProfile(profile.id, { hasCredential: true }, 2)
     const credential = { username: 'user+name', password: canary }
     const cache = new Map([[profile.id, credential]])
-    const effective = resolveEffectiveProxy(
-      store,
-      makeSession({ proxy: { mode: 'profile', profileId: profile.id } }),
-      (id) => cache.get(id),
-    )
+    const session = makeSession({ proxy: { mode: 'profile', profileId: profile.id } })
+    const effective = resolveEffectiveProxy(store, session, (id) => cache.get(id))
     const userinfo = encodeProxyUserinfo(credential)
     expect(userinfo).toBe(`${encodeURIComponent('user+name')}:${encodeURIComponent(canary)}`)
     expect(effective.config).toEqual({
       mode: 'fixed_servers',
-      rules: `http://${userinfo}@10.0.0.1:7890`,
+      rules: 'http://10.0.0.1:7890',
     })
+    expect(JSON.stringify(effective)).not.toContain(canary)
+    expect(lookupSessionProxyCredential(store, session, '10.0.0.1', 7890, (id) => cache.get(id))).toEqual(credential)
+    expect(lookupSessionProxyCredential(store, session, '10.0.0.2', 7890, (id) => cache.get(id))).toBeNull()
   })
 
   it('SOCKS5+credential 走 loopback rules，不含上游账密；缺 listen 则抛错且 stored 不变', () => {

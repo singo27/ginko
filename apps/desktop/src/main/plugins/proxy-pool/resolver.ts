@@ -76,11 +76,32 @@ export function profileToFixedServers(
     return withBypass(profile, assertLoopbackRules(profile.id, rules))
   }
   const scheme = profile.protocol === 'socks5' ? 'socks5' : profile.protocol
-  const userinfo =
-    credential !== undefined && (profile.protocol === 'http' || profile.protocol === 'https')
-      ? `${encodeProxyUserinfo(credential)}@`
-      : ''
-  return withBypass(profile, `${scheme}://${userinfo}${proxyEndpoint(profile.host, profile.port)}`)
+  // Chromium `proxyRules` 不支持也不接受 HTTP/HTTPS `user:pass@`：统一走干净 `scheme://host:port`，
+  // 407 代理认证由 `app.on('login')` 按会话查金库回填（含重试上限防死循环）。
+  return withBypass(profile, `${scheme}://${proxyEndpoint(profile.host, profile.port)}`)
+}
+
+/** 按会话与 407 质询目标 host:port 反查生效 HTTP/HTTPS 代理的带密凭据（不匹配返回 null）。 */
+export function lookupSessionProxyCredential(
+  store: Pick<BrowserStore, 'getSetting' | 'getProxyProfile'>,
+  session: Session,
+  host: string,
+  port: number,
+  getCredential: CredentialLookup = noCredential,
+): ProxyCredential | null {
+  let profileId: string | null = null
+  if (session.proxy.mode === 'profile') {
+    profileId = session.proxy.profileId
+  } else if (session.proxy.mode === 'inherit') {
+    const software = readSoftwareProxy(store)
+    if (software.mode === 'profile') profileId = software.profileId
+  }
+  if (profileId === null) return null
+  const profile = store.getProxyProfile(profileId)
+  if (profile === null || !profile.hasCredential) return null
+  if (profile.protocol !== 'http' && profile.protocol !== 'https') return null
+  if (profile.host.toLowerCase() !== host.toLowerCase() || profile.port !== port) return null
+  return getCredential(profile.id) ?? null
 }
 
 function resolveProfile(

@@ -5,7 +5,7 @@
  * - `broadcastNotice()` 只投递单份 `NoticeProjection`（零 `notice.show`/`notice.hide` 双 IPC）。
  */
 import { describe, expect, it, vi } from 'vitest'
-import type { Context } from '@ginko/cordis'
+import type { Context } from '../../src/main/bedrock/api'
 import type { Outbound } from '@ginko/desktop-contracts'
 import {
   broadcast,

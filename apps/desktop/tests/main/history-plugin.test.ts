@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { Context } from '@ginko/cordis'
+import { Context } from '../../src/main/bedrock/api'
 import { ManualClock, MemoryBrowserStore, newId } from '@ginko/browser-core'
 import { CapabilityRegistry, M1_CAPABILITY_SPECS } from '@ginko/control-plane'
 import { historyPlugin } from '../../src/main/plugins/history/index'
-import { CapabilitiesFacetService } from '../../src/main/bedrock/seams'
+import { installSeams } from '../../src/main/bedrock/seams'
 
 describe('historyPlugin：history_search 游标分页回归（0062 / 0021）', () => {
   it('连续翻 3 页零重复，同毫秒时间戳按 beforeId 精准切页', async () => {
@@ -42,8 +42,7 @@ describe('historyPlugin：history_search 游标分页回归（0062 / 0021）', (
     const root = new Context()
     const registry = new CapabilityRegistry().loadCatalog(M1_CAPABILITY_SPECS)
     root.provide('core', { store, clock, onAudit: () => {} } as never)
-    const capFiber = root.plugin(CapabilitiesFacetService, registry)
-    await capFiber.inertia
+    installSeams(root, registry)
     root.provide('sessionHost', {
       sessions: { get: (id: string) => store.getSession(id) },
     } as never)
@@ -135,8 +134,7 @@ describe('historyPlugin：history_search 游标分页回归（0062 / 0021）', (
     const root = new Context()
     const registry = new CapabilityRegistry().loadCatalog(M1_CAPABILITY_SPECS)
     root.provide('core', { store, clock, onAudit: () => {} } as never)
-    const capFiber = root.plugin(CapabilitiesFacetService, registry)
-    await capFiber.inertia
+    installSeams(root, registry)
     root.provide('sessionHost', {
       sessions: { get: (id: string) => store.getSession(id) },
     } as never)

@@ -2,8 +2,7 @@
  * Bedrock `ctx.windowManager`：窗口表、五槽位计划器、浮层 / 决定 / 通知与广播。
  */
 import { nativeTheme } from 'electron'
-import { Service } from '@ginko/cordis'
-import type { Context } from '@ginko/cordis'
+import type { Context } from './container'
 import type { Clock } from '@ginko/browser-core'
 import {
   normalizeStartedPackageIds,
@@ -18,12 +17,10 @@ import {
   type UiCommand,
   type ViewportRect,
   type WindowContentMode,
-  type WindowLifecycle,
   type WindowRecord,
 } from '@ginko/desktop-contracts'
 import { ResolutionCenter, type AuditLog, type AuditTier, type ConfirmationService } from '@ginko/control-plane'
 import type { BaseWindow, WebContents } from 'electron'
-import type { PlanTraceEntry } from '../../adapters/electron/window-host'
 import type { EventHub } from '../event/hub'
 import { DecisionService } from '../decision/service'
 import { NoticeCenter } from '../notice-center'
@@ -52,7 +49,8 @@ export type WindowManagerDeps = {
   onAudit: (event: { type: string; [key: string]: unknown }) => void
 }
 
-export class WindowManager extends Service implements WindowManagerService {
+export class WindowManager implements WindowManagerService {
+  private readonly ctx: Context
   readonly windows = new Map<string, WindowState>()
   readonly viewBindings = new Map<number, ViewBinding>()
   readonly pluginViewBindings = new Map<number, PluginViewBinding>()
@@ -70,7 +68,8 @@ export class WindowManager extends Service implements WindowManagerService {
   private readonly mirrorResolvers: Array<{ token: symbol; fn: MirrorStateResolver }> = []
 
   constructor(ctx: Context, deps: WindowManagerDeps) {
-    super(ctx, 'windowManager')
+    this.ctx = ctx
+    ctx.provideScoped('windowManager', this, (scopeCtx) => this.bindFor(scopeCtx))
     this.surfaces = new SurfaceManager({
       clock: deps.clock,
       onChanged: (windowId) => {
@@ -114,8 +113,24 @@ export class WindowManager extends Service implements WindowManagerService {
     broadcastOps.wireWindowManagerEvents(this, ctx, deps.events)
   }
 
-  useMirrorStateResolver(fn: MirrorStateResolver): () => void {
-    return this.ctx.effect(() => {
+  private bindFor(scopeCtx: Context): WindowManagerService {
+    if (scopeCtx === this.ctx) return this
+    return new Proxy(this, {
+      get(obj, prop) {
+        if (prop === 'useMirrorStateResolver') {
+          return (fn: MirrorStateResolver) => obj.registerMirrorStateResolver(scopeCtx, fn)
+        }
+        const value = Reflect.get(obj, prop, obj)
+        return typeof value === 'function' ? value.bind(obj) : value
+      },
+      set(obj, prop, value) {
+        return Reflect.set(obj, prop, value, obj)
+      },
+    })
+  }
+
+  private registerMirrorStateResolver(scopeCtx: Context, fn: MirrorStateResolver): () => void {
+    return scopeCtx.effect(() => {
       const token = Symbol('mirror-state-resolver')
       this.mirrorResolvers.push({ token, fn })
       return () => {
@@ -123,6 +138,10 @@ export class WindowManager extends Service implements WindowManagerService {
         if (index >= 0) this.mirrorResolvers.splice(index, 1)
       }
     }, 'ctx.windowManager.useMirrorStateResolver')
+  }
+
+  useMirrorStateResolver(fn: MirrorStateResolver): () => void {
+    return this.registerMirrorStateResolver(this.ctx, fn)
   }
 
   isPackageStarted(packageId: string): boolean {
@@ -291,24 +310,12 @@ export class WindowManager extends Service implements WindowManagerService {
   noticePlaneBoundsFor(windowId: string): ViewportRect | null {
     return this.windows.get(windowId)?.host.getNoticePlaneBounds() ?? null
   }
-  sandboxFlagsFor(windowId: string): ReturnType<WindowState['host']['sandboxFlagsForTest']> | null {
-    return this.windows.get(windowId)?.host.sandboxFlagsForTest() ?? null
-  }
   noticeProjectionFor(windowId: string): NoticeProjection | null {
     const state = this.windows.get(windowId)
     return state === undefined ? null : this.ctx.projection.buildNoticeProjection(state)
   }
   focusStackFor(windowId: string): WindowRecord['focus'] | null {
     return this.windows.get(windowId)?.record.focus ?? null
-  }
-  planTraceFor(windowId: string): readonly PlanTraceEntry[] {
-    return this.windows.get(windowId)?.host.planTraceForTest() ?? []
-  }
-  lifecycleTraceFor(windowId: string): readonly WindowLifecycle[] {
-    return this.windows.get(windowId)?.host.lifecycleTraceForTest() ?? []
-  }
-  setWindowFocusStateForTest(windowId: string, focused: boolean): void {
-    this.windows.get(windowId)?.host.noteFocusStateForTest(focused)
   }
   contentModeOf(state: WindowState): WindowContentMode {
     return lifecycle.contentModeOf(state)

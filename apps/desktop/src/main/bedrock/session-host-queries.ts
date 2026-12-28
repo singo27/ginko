@@ -1,7 +1,7 @@
 /**
  * `SessionHost` 查询面：会话摘要、借出收件箱、标签反查。
  */
-import type { Context } from '@ginko/cordis'
+import type { Context } from './container'
 import { sortSessionsForDisplay, type BrowserStore, type PermissionKind, type Session } from '@ginko/browser-core'
 import type { SessionSummary } from '@ginko/desktop-contracts'
 import type { TabLookup } from '@ginko/control-plane'

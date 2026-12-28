@@ -2,7 +2,7 @@
  * Tier B `chrome-import`：从 Chrome 导入书签 / 历史（2 条能力）。
  */
 import type { BrowserWindow } from 'electron'
-import type { Context, Plugin } from '@ginko/cordis'
+import type { Context, Plugin } from '../../bedrock/api'
 import { GinkoError } from '@ginko/browser-core'
 import type { CommandName } from '@ginko/desktop-contracts'
 

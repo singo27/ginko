@@ -1,7 +1,7 @@
 /**
  * 书签插件共用：sessionId 解析、节点视图、会话广播。
  */
-import type { Context } from '@ginko/cordis'
+import type { Context } from '../../bedrock/api'
 import {
   GinkoError,
   tryNormalizeOrigin,

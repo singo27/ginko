@@ -27,9 +27,12 @@ export type TombstoneStoreLike = Pick<BrowserStore, 'listPendingTombstones' | 'm
  */
 export type TombstonePurgeFsLike = {
   existsSync(path: string): boolean
-  rmSync(path: string, options?: { recursive?: boolean; force?: boolean }): void
-  lstatSync?: (path: string) => { isSymbolicLink(): boolean }
-  realpathSync?: (path: string) => string
+  rmSync(
+    path: string,
+    options?: { recursive?: boolean; force?: boolean; maxRetries?: number; retryDelay?: number },
+  ): void
+  lstatSync: (path: string) => { isSymbolicLink(): boolean }
+  realpathSync: (path: string) => string
 }
 
 /** 墓碑清理审计事件（事件名是验收契约的一部分；由 main 侧审计层持久化）。 */
@@ -78,19 +81,15 @@ function errorCodeOf(error: unknown): string | null {
   return typeof code === 'string' && code !== '' ? code : null
 }
 
-/** 优先用 `lstatSync` 探测条目（可发现悬空符号链接），降级才回退 `existsSync`。 */
 function entryExists(fs: TombstonePurgeFsLike, targetPath: string): boolean {
-  if (typeof fs.lstatSync === 'function') {
-    try {
-      fs.lstatSync(targetPath)
-      return true
-    } catch (error) {
-      const code = errorCodeOf(error)
-      if (code === 'ENOENT' || code === 'ENOTDIR') return false
-      return true
-    }
+  try {
+    fs.lstatSync(targetPath)
+    return true
+  } catch (error) {
+    const code = errorCodeOf(error)
+    if (code === 'ENOENT' || code === 'ENOTDIR') return false
+    return true
   }
-  return fs.existsSync(targetPath)
 }
 
 /** 校验 `storagePath` 的父目录 `Partitions/session` 经 `realpathSync` 后仍严格落在 `sessionDataDir` 内（BR-TP1）。 */
@@ -99,7 +98,6 @@ function checkParentRealpathContainment(
   storagePath: string,
   sessionDataDir: string,
 ): string | null {
-  if (typeof fs.realpathSync !== 'function') return null
   const parentDir = dirname(storagePath)
   try {
     const realBase = resolve(fs.realpathSync(sessionDataDir))
@@ -196,9 +194,9 @@ export async function purgePendingTombstones(options: PurgePendingTombstonesOpti
       continue
     }
 
-    // 3) 物理删除；EBUSY / EPERM / 任意 rm 异常都保留 NULL（下次启动重试），绝不假绿。
+    // 3) 物理删除（附带 Windows 文件句柄短暂占用重试）；EBUSY / EPERM 均保留 NULL（下次启动重试），绝不假绿。
     try {
-      options.fs.rmSync(storagePath, { recursive: true, force: true })
+      options.fs.rmSync(storagePath, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
     } catch (error) {
       const code = errorCodeOf(error)
       const message = errorMessageOf(error)

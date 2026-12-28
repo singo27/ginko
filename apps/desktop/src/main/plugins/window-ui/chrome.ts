@@ -1,7 +1,7 @@
 /**
  * 窗口几何 / 视图模式 / 通知 / 新建关闭窗口。
  */
-import type { Context } from '@ginko/cordis'
+import type { Context } from '../../bedrock/api'
 import { GinkoError } from '@ginko/browser-core'
 import {
   DEFAULT_DATA_PANEL_ID,
@@ -17,17 +17,21 @@ import { markWindowReady, setBaseFocus } from '../../window-focus'
 
 const VIEWPORT_BRIDGE_CAPTURE_TIMEOUT_MS = 80
 const VIEWPORT_BRIDGE_MAX_HOLD_MS = 450
-const viewportBridgeTimers = new Map<string, NodeJS.Timeout>()
 
-function clearViewportBridgeTimer(windowId: string): void {
-  const timer = viewportBridgeTimers.get(windowId)
+function clearViewportBridgeTimer(timers: Map<string, NodeJS.Timeout>, windowId: string): void {
+  const timer = timers.get(windowId)
   if (timer !== undefined) {
     clearTimeout(timer)
-    viewportBridgeTimers.delete(windowId)
+    timers.delete(windowId)
   }
 }
 
-export async function setViewMode(ctx: Context, windowId: string, mode: WindowViewModeView): Promise<{ ok: true }> {
+export async function setViewMode(
+  ctx: Context,
+  windowId: string,
+  mode: WindowViewModeView,
+  viewportBridgeTimers?: Map<string, NodeJS.Timeout>,
+): Promise<{ ok: true }> {
   const windows = ctx.windowManager
   const state = windows.requireWindow(windowId)
   if (mode.kind === 'theatre') {
@@ -56,7 +60,7 @@ export async function setViewMode(ctx: Context, windowId: string, mode: WindowVi
       throw new GinkoError('INVALID_INPUT', '没有已启动的平台包，无法打开看板')
     }
   }
-  clearViewportBridgeTimer(windowId)
+  if (viewportBridgeTimers !== undefined) clearViewportBridgeTimer(viewportBridgeTimers, windowId)
   state.viewportBridging = false
   state.viewMode = mode
   if (mode.kind === 'workspace') {
@@ -81,6 +85,7 @@ export async function setViewMode(ctx: Context, windowId: string, mode: WindowVi
 
 export function bindChrome(ctx: Context): void {
   const windows = ctx.windowManager
+  const viewportBridgeTimers = new Map<string, NodeJS.Timeout>()
   ctx.effect(() => () => {
     for (const timer of viewportBridgeTimers.values()) clearTimeout(timer)
     viewportBridgeTimers.clear()
@@ -101,7 +106,7 @@ export function bindChrome(ctx: Context): void {
       return { ok: true, snapshotDataUrl }
     }
     if (input.transition === 'hold') {
-      clearViewportBridgeTimer(windowId)
+      clearViewportBridgeTimer(viewportBridgeTimers, windowId)
       state.viewportBridging = true
       const timer = setTimeout(() => {
         viewportBridgeTimers.delete(windowId)
@@ -116,7 +121,7 @@ export function bindChrome(ctx: Context): void {
       return { ok: true }
     }
     if (input.transition === 'commit') {
-      clearViewportBridgeTimer(windowId)
+      clearViewportBridgeTimer(viewportBridgeTimers, windowId)
       state.viewportBridging = false
       if (input.rect.width <= 0 || input.rect.height <= 0) {
         windows.applyPlan(windowId)
@@ -164,22 +169,37 @@ export function bindChrome(ctx: Context): void {
     windows.windows.get(invocation.windowId)?.host.updateWindowControls(input)
     return { ok: true }
   })
-  ctx.capabilities.bind('ui_setViewMode', (input, invocation) => setViewMode(ctx, invocation.windowId, input.mode))
+  ctx.capabilities.bind('ui_setViewMode', (input, invocation) =>
+    setViewMode(ctx, invocation.windowId, input.mode, viewportBridgeTimers),
+  )
   ctx.capabilities.bind('ui_setContent', (input, invocation) => {
     const content = input.content
-    if (content.kind === 'browse') return setViewMode(ctx, invocation.windowId, { kind: 'browse' })
+    if (content.kind === 'browse')
+      return setViewMode(ctx, invocation.windowId, { kind: 'browse' }, viewportBridgeTimers)
     const route = content.route
     if (route === 'settings' || route?.startsWith('settings:')) {
       const section = route === 'settings' ? 'pairing' : route.slice('settings:'.length)
-      return setViewMode(ctx, invocation.windowId, {
-        kind: 'settings',
-        section: isSettingsSection(section) ? section : 'pairing',
-      })
+      return setViewMode(
+        ctx,
+        invocation.windowId,
+        {
+          kind: 'settings',
+          section: isSettingsSection(section) ? section : 'pairing',
+        },
+        viewportBridgeTimers,
+      )
     }
     if (route === 'theatre') throw new GinkoError('INVALID_INPUT', '沉浸模式（theatre）尚未实现')
-    if (route === 'data') return setViewMode(ctx, invocation.windowId, { kind: 'data', panel: DEFAULT_DATA_PANEL_ID })
+    if (route === 'data') {
+      return setViewMode(ctx, invocation.windowId, { kind: 'data', panel: DEFAULT_DATA_PANEL_ID }, viewportBridgeTimers)
+    }
     if (typeof route === 'string' && route.startsWith('pkg:')) {
-      return setViewMode(ctx, invocation.windowId, { kind: 'workspace', packageId: route.slice('pkg:'.length) })
+      return setViewMode(
+        ctx,
+        invocation.windowId,
+        { kind: 'workspace', packageId: route.slice('pkg:'.length) },
+        viewportBridgeTimers,
+      )
     }
     throw new GinkoError('INVALID_INPUT', `未知应用路由：${String(route)}`)
   })

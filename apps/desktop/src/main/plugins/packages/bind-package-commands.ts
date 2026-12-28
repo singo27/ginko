@@ -1,7 +1,7 @@
 /**
  * `packages` 插件能力绑定（从 `packages/index.ts` 拆出，守 `check:host` 单文件 ≤350 行）。
  */
-import type { Context } from '@ginko/cordis'
+import type { Context } from '../../bedrock/api'
 import { GinkoError } from '@ginko/browser-core'
 import { isValidPackageId, normalizeStartedPackageIds, type InstalledPackageView } from '@ginko/desktop-contracts'
 import { STARTED_PACKAGES_SETTING_KEY } from '../../bedrock/api'

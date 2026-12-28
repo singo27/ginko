@@ -22,9 +22,8 @@ module.exports = {
     {
       name: 'no-circular',
       severity: 'error',
-      comment:
-        '模块之间不循环依赖。packages/cordis 是上游 Context 枢纽的固有互引（context/fiber/events/reflect），单独豁免。',
-      from: { pathNot: '^packages/cordis/' },
+      comment: '模块之间禁止循环依赖。',
+      from: {},
       to: { circular: true },
     },
 
@@ -93,42 +92,6 @@ module.exports = {
       to: {
         path: [
           '(^|/)packages/(browser-core|control-plane|cordis)/',
-          '(^|/)apps/',
-        ],
-      },
-    },
-
-    // ── @ginko/cordis：内聚组合运行时，零运行时依赖 ────────────────────────────
-    {
-      name: 'cordis-no-node-builtins',
-      severity: 'error',
-      comment: '@ginko/cordis 必须能被控制面与主进程安全引用：不得 import node 内建',
-      from: { path: '^packages/cordis/', pathNot: NOT_TEST },
-      to: { dependencyTypes: ['core'] },
-    },
-    {
-      name: 'cordis-no-electron',
-      severity: 'error',
-      comment: '@ginko/cordis 不得 import electron',
-      from: { path: '^packages/cordis/' },
-      to: { path: '(^|/)node_modules/electron(/|$)|^electron(/|$)' },
-    },
-    {
-      name: 'cordis-no-ui-framework',
-      severity: 'error',
-      comment: '@ginko/cordis 不得依赖 vue / pinia（壳层框架只能出现在 apps/desktop）',
-      from: { path: '^packages/cordis/' },
-      to: { path: '(^|/)node_modules/(vue|pinia)(/|$)|^(vue|pinia)(/|$)' },
-    },
-    {
-      name: 'cordis-no-downstream',
-      severity: 'error',
-      comment:
-        '@ginko/cordis 零内部或外部依赖：不得依赖 contracts / browser-core / control-plane 或宿主应用',
-      from: { path: '^packages/cordis/' },
-      to: {
-        path: [
-          '(^|/)packages/(plugin-sdk|desktop-contracts|browser-core|control-plane)/',
           '(^|/)apps/',
         ],
       },

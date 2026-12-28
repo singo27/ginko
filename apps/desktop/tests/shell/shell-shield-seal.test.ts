@@ -4,7 +4,7 @@
 import { EventEmitter } from 'node:events'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { Context } from '@ginko/cordis'
+import { Context } from '../../src/main/bedrock/api'
 import {
   createDefaultSessionPolicy,
   ManualClock,

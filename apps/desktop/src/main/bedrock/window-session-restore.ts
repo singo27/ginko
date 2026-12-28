@@ -2,7 +2,7 @@
  * 窗口激活会话时的已保存标签恢复（按单身份可见上限裁剪并保持活跃标签高亮）。
  */
 import { isAllowedNavigationUrl } from '@ginko/browser-core'
-import type { Context } from '@ginko/cordis'
+import type { Context } from './container'
 import { sanitizeRestoredTabUrl, type SessionTabRuntime, type TabViewEntry } from '../session-runtime'
 import type { WindowManagerService, WindowState } from './types-host'
 

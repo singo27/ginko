@@ -30,7 +30,6 @@
     "@ginko/browser-core": "workspace:*",
     "@ginko/desktop-contracts": "workspace:*",
     "@ginko/control-plane": "workspace:*",
-    "@ginko/cordis": "workspace:*",
     "clsx": "^2.1.1",
     "js-yaml": "4.3.2",
     "pinia": "4.1.0",

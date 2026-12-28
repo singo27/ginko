@@ -5,7 +5,7 @@
  */
 import { describe, expect, it, vi } from 'vitest'
 import { EventEmitter } from 'node:events'
-import { Context } from '@ginko/cordis'
+import { Context } from '../../src/main/bedrock/api'
 import {
   createDefaultSessionPolicy,
   ManualClock,

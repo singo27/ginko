@@ -1,7 +1,7 @@
 /**
  * 受控 `page.*` 导航 / 查找 / 等待：客户端只能操作自有或已借出标签。
  */
-import type { Context } from '@ginko/cordis'
+import type { Context } from '../../bedrock/api'
 import { GinkoError, isAllowedNavigationUrl, tryNormalizeOrigin } from '@ginko/browser-core'
 import { matchOriginPattern } from '@ginko/control-plane'
 import { withTabLease } from './lease-helper'

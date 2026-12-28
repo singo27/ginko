@@ -1,7 +1,7 @@
 /**
  * 投影切片组装辅助（从 `projection-composer.ts` 拆出，零循环依赖）。
  */
-import type { Context } from '@ginko/cordis'
+import type { Context } from './container'
 import type { Session } from '@ginko/browser-core'
 import type { AgentTabSummary, SessionSummary, TabSummary } from '@ginko/desktop-contracts'
 import type { SessionTabRuntime } from '../session-runtime'

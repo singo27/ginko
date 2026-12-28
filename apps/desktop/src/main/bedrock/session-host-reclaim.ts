@@ -1,7 +1,7 @@
 /**
  * Bedrock 紧急收回 / 物理接管 / 拦截层（I4：同 tick 同步吊销，不绕行插件能力）。
  */
-import type { Context } from '@ginko/cordis'
+import type { Context } from './container'
 import { GinkoError } from '@ginko/browser-core'
 import { setBaseFocus } from '../window-focus'
 import { releaseParkedHumanTab, stuckSetFor, takeOverTab } from './session-host-takeover'
@@ -50,15 +50,8 @@ export async function reclaimTab(
     throw new GinkoError('INVALID_INPUT', `当前借出状态不可收回：${lend?.status ?? 'none'}`)
   }
   const task = (async (): Promise<{ ok: true }> => {
-    const reclaimAuditId = ctx.core.auditLog.appendIntent({
-      clientId: 'human',
-      capability: 'tab_reclaim',
-      tier: 'system',
-      tabId,
-      sessionId: record.sessionId,
-      paramsRedacted: { reason },
-      authBasis: 'human',
-    }).auditId
+    // I4 绝对最高优先级：先无条件同步收回人类控制权（吊销租约、停受控策略、排空在途 Agent 写、摘盾牌、归还焦点），
+    // 再尝试记审计；磁盘满/审计故障绝不可阻断人类收回，仅触发告警并熔断后续 Agent 自动调用。
     host.tabs.beginReclaim(tabId)
     void host.setControlledPolicy(tabId, false)
     const cdp = host.tabGuard.cdp(tabId)
@@ -77,6 +70,28 @@ export async function reclaimTab(
     } catch {
       // 标签可能已不在窗口内
     }
+
+    let reclaimAuditId: string | null = null
+    try {
+      reclaimAuditId = ctx.core.auditLog.appendIntent({
+        clientId: 'human',
+        capability: 'tab_reclaim',
+        tier: 'system',
+        tabId,
+        sessionId: record.sessionId,
+        paramsRedacted: { reason },
+        authBasis: 'human',
+      }).auditId
+    } catch (error) {
+      const errMsg = error instanceof Error ? error.message : String(error)
+      ctx.core.onWarning('紧急收回审计 intent 落盘失败（已放行人类收回并熔断后续 Agent 调用）', {
+        tabId,
+        reason,
+        error: errMsg,
+      })
+      ctx.core.auditLog.markResultUnknown(`reclaim_intent_${tabId}`, errMsg)
+    }
+
     ctx.core.onAudit({ type: 'reclaim_intent', tabId, reason })
     let settled = true
     let resultCode = 'OK'
@@ -91,7 +106,9 @@ export async function reclaimTab(
           resultCode = 'STAGE_UNAVAILABLE'
           resultState = 'failed'
           stuck.add(tabId)
-          ctx.core.onWarning('收回第二段超时：保持 CDP 附加并进入 reclaim_stuck', {
+          // 盾牌已摘除、控制权已归还人类：立刻解除 Fetch 拦截放行人类后续正常流量，仅保留旧挂起写追踪。
+          cdp.releaseHumanTrafficOnStuck?.()
+          ctx.core.onWarning('收回第二段超时：已解除 Fetch 拦截放行人类流量并进入 reclaim_stuck', {
             tabId,
             pendingWrites: cdp.pendingWriteCount,
           })
@@ -111,19 +128,21 @@ export async function reclaimTab(
       resultState = 'failed'
       throw error
     } finally {
-      try {
-        ctx.core.auditLog.appendResult({
-          originAuditId: reclaimAuditId,
-          clientId: 'human',
-          capability: 'tab_reclaim',
-          tier: 'system',
-          tabId,
-          sessionId: record.sessionId,
-          resultCode,
-          resultState,
-        })
-      } catch (error) {
-        ctx.core.auditLog.markResultUnknown(reclaimAuditId, error instanceof Error ? error.message : String(error))
+      if (reclaimAuditId !== null) {
+        try {
+          ctx.core.auditLog.appendResult({
+            originAuditId: reclaimAuditId,
+            clientId: 'human',
+            capability: 'tab_reclaim',
+            tier: 'system',
+            tabId,
+            sessionId: record.sessionId,
+            resultCode,
+            resultState,
+          })
+        } catch (error) {
+          ctx.core.auditLog.markResultUnknown(reclaimAuditId, error instanceof Error ? error.message : String(error))
+        }
       }
       ctx.windowManager.broadcastAll()
     }
@@ -211,7 +230,8 @@ export function cleanupExpiredLend(
       host.tabGuard.disposeTab(tabId)
     } else {
       stuckSetFor(host).add(tabId)
-      ctx.core.onWarning('借出宽限到期结清挂起写请求超时：保持 CDP 附加并进入 reclaim_stuck', {
+      cdp.releaseHumanTrafficOnStuck?.()
+      ctx.core.onWarning('借出宽限到期结清挂起写请求超时：已解除 Fetch 拦截放行人类流量并进入 reclaim_stuck', {
         tabId,
         pendingWrites: cdp.pendingWriteCount,
       })

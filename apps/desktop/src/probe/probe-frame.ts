@@ -140,6 +140,33 @@ export function isNonAxisAlignedTransform(raw: string | undefined): boolean {
   return true
 }
 
+/** 检测 CSS 独立属性 `rotate` / `scale`（CSS Transforms Level 2）是否引入旋转或负/非法缩放（I20 / BR-PRB4）。 */
+export function isNonAxisAlignedStandaloneTransform(
+  rotateRaw: string | undefined,
+  scaleRaw: string | undefined,
+): boolean {
+  if (rotateRaw !== undefined) {
+    const rot = rotateRaw.trim().toLowerCase()
+    if (rot !== '' && rot !== 'none') {
+      const zeroAngle = /^(?:0+(?:\.0+)?(?:deg|rad|grad|turn)?|[xyz]\s+0+(?:\.0+)?(?:deg|rad|grad|turn)?)$/i
+      if (!zeroAngle.test(rot)) return true
+    }
+  }
+  if (scaleRaw !== undefined) {
+    const sc = scaleRaw.trim().toLowerCase()
+    if (sc !== '' && sc !== 'none') {
+      const parts = sc.split(/\s+/).filter((p) => p !== '')
+      if (parts.length === 0 || parts.length > 3) return true
+      for (const part of parts) {
+        const isPercent = part.endsWith('%')
+        const num = Number.parseFloat(isPercent ? part.slice(0, -1) : part)
+        if (!Number.isFinite(num) || num <= 0) return true
+      }
+    }
+  }
+  return false
+}
+
 function hasNonAxisAlignedAncestorTransform(element: Element, win: Window): boolean {
   const visited = new Set<Node>()
   let cur: Node | null = element
@@ -147,8 +174,9 @@ function hasNonAxisAlignedAncestorTransform(element: Element, win: Window): bool
   while (cur !== null && !visited.has(cur) && depth < MAX_FRAME_WALK_DEPTH) {
     visited.add(cur)
     if (isElementNode(cur)) {
-      const style = getComputedStyleCached(win, cur)
+      const style = getComputedStyleCached(win, cur) as CSSStyleDeclaration & { rotate?: string; scale?: string }
       if (isNonAxisAlignedTransform(style.transform)) return true
+      if (isNonAxisAlignedStandaloneTransform(style.rotate, style.scale)) return true
     }
     cur = getComposedParent(cur)
     depth += 1

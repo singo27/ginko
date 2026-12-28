@@ -243,12 +243,13 @@ async function bootstrap(): Promise<void> {
   ipcMain.on(IPC_HELLO_CHANNEL, (event, payload: HelloPayload | undefined) => {
     windowManager.handleHello(event.sender.id, payload)
   })
-  ipcMain.handle('ginko:shield-input', (event, payload: { kind?: unknown; at?: unknown }) => {
+  ipcMain.handle('ginko:shield-input', (event, payload: { kind?: unknown; at?: unknown; immediate?: unknown }) => {
     const windowId = windowManager.windowIdForShieldWebContents(event.sender.id)
     if (windowId === null) return { action: 'proceed' as const }
     const kind = payload?.kind === 'keydown' ? 'keydown' : 'pointerdown'
     const at = typeof payload?.at === 'number' && Number.isFinite(payload.at) ? payload.at : Date.now()
-    return sessionHost.handleShieldInput(windowId, kind, at)
+    const immediate = payload?.immediate === true
+    return sessionHost.handleShieldInput(windowId, kind, at, { immediate })
   })
   registerPluginIpcHandlers(ipcMain, () => ({
     resolveSender: (id) => windowManager.pluginBindingFor(id),

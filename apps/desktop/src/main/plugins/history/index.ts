@@ -2,7 +2,7 @@
  * Tier B `history`：会话隔离浏览历史落库与 search / clear / remove / 原生右键菜单（4 条能力）。
  */
 import { clipboard, Menu, type BrowserWindow } from 'electron'
-import type { Context, Plugin } from '@ginko/cordis'
+import type { Context, Plugin } from '../../bedrock/api'
 import { GinkoError, isAllowedNavigationUrl } from '@ginko/browser-core'
 import type { CommandName } from '@ginko/desktop-contracts'
 import { applyHistoryNavigation, applyHistoryTitle, type LastVisit } from '../../session-runtime/history-visit'

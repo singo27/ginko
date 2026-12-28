@@ -1,7 +1,7 @@
 /**
  * 受控输入与求值：`page_act`（7 原语可信输入 + 可动作性校验 + 失效自愈边界）与 `page_evaluate`。
  */
-import type { Context } from '@ginko/cordis'
+import type { Context } from '../../bedrock/api'
 import { GinkoError } from '@ginko/browser-core'
 import type { ProbeResolveResult } from '@ginko/desktop-contracts'
 import type { CdpSession } from '../../../adapters/electron/cdp-session'
@@ -104,6 +104,7 @@ export function bindPageInspectAct(ctx: Context): void {
       })
 
       if (input.kind === 'press') {
+        let pressSessionId: string | undefined
         if (input.value !== undefined && input.ref !== '') {
           const resolved = await host.tabGuard.probe.resolve(webContents, input.ref, {
             focusMode: 'focus',
@@ -117,8 +118,17 @@ export function bindPageInspectAct(ctx: Context): void {
             })
           }
           assertElementActionable(input.ref, resolved)
+          if (resolved.frameTarget !== undefined) {
+            pressSessionId = await cdp.resolveSubframeSessionId?.({
+              url: resolved.frameTarget.url,
+              origin: resolved.frameTarget.origin,
+              topFrameRect: resolved.frameTarget.frameRect,
+            })
+            assertActionStillAllowed(ctx, input.tabId, invocation.clientId, expectedLendGen, lease)
+          }
         }
-        await cdp.press(input.value ?? input.ref)
+        if (pressSessionId !== undefined) await cdp.press(input.value ?? input.ref, pressSessionId)
+        else await cdp.press(input.value ?? input.ref)
         ctx.core.onAudit({ type: 'page_act', tabId: input.tabId, kind: input.kind, clientId: invocation.clientId })
         return actOutput()
       }
@@ -156,10 +166,7 @@ export function bindPageInspectAct(ctx: Context): void {
       let targetX = resolved.rect.x + resolved.rect.width / 2
       let targetY = resolved.rect.y + resolved.rect.height / 2
       let targetSessionId: string | undefined
-      if (
-        resolved.frameTarget !== undefined &&
-        (input.kind === 'click' || input.kind === 'hover' || input.kind === 'scroll')
-      ) {
+      if (resolved.frameTarget !== undefined) {
         targetSessionId = await cdp.resolveSubframeSessionId?.({
           url: resolved.frameTarget.url,
           origin: resolved.frameTarget.origin,
@@ -181,9 +188,11 @@ export function bindPageInspectAct(ctx: Context): void {
         const text = input.value ?? ''
         if (input.kind === 'fill' && text === '') {
           // Chromium CDP `Input.insertText({ text: '' })` 不会清空选区，改发 Backspace 清除已全选内容
-          await cdp.press('Backspace')
+          if (targetSessionId !== undefined) await cdp.press('Backspace', targetSessionId)
+          else await cdp.press('Backspace')
         } else {
-          await cdp.insertText(text)
+          if (targetSessionId !== undefined) await cdp.insertText(text, targetSessionId)
+          else await cdp.insertText(text)
         }
         if (input.kind === 'fill') {
           const verified = await host.tabGuard.probe.verifyValue(webContents, input.ref, text)

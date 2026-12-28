@@ -3,7 +3,7 @@
  *
  * 权威出处：`docs/design/01-browser/tab-model.md` §7。
  */
-import type { Context } from '@ginko/cordis'
+import type { Context } from '../../bedrock/api'
 import { tryNormalizeOrigin } from '@ginko/browser-core'
 
 export type ClientLendTracker = {

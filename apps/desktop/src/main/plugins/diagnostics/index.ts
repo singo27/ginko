@@ -4,7 +4,7 @@
 import { app, dialog, type BrowserWindow } from 'electron'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { Context, Plugin } from '@ginko/cordis'
+import type { Context, PluginObject } from '../../bedrock/api'
 import { GinkoError } from '@ginko/browser-core'
 import type { CommandName } from '@ginko/desktop-contracts'
 import { logRecord } from '../../diagnostics'
@@ -24,7 +24,7 @@ function downloadsDirectory(ctx: Context): string {
   return typeof app?.getPath === 'function' ? app.getPath('downloads') : join(ctx.core.paths.userDataDir, 'downloads')
 }
 
-export const diagnosticsPlugin: Plugin.Object<DiagnosticsUpdateConfig | undefined> = {
+export const diagnosticsPlugin: PluginObject<DiagnosticsUpdateConfig | undefined> = {
   name: 'diagnostics',
   inject: ['core', 'capabilities', 'windowManager'],
   apply(ctx: Context, config) {

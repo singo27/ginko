@@ -6,7 +6,7 @@
  * - 以单一宿主容器子 fiber（`mountHostPlugins`）统一挂载，停机与启动中止调用 `await hostFiber.dispose()`；
  * - 挂载后执行 `drainFibersQuiescence` 循环排空跨微任务链式 `inject` 的全部 `inertia`，再做两档结算审计。
  */
-import { FiberState, type Context, type Fiber, type Plugin } from '@ginko/cordis'
+import { FiberState, type Context, type Fiber, type Plugin } from '../bedrock/api'
 import type { CommandName } from '@ginko/desktop-contracts'
 import { bookmarksPlugin, BOOKMARKS_CAPABILITIES } from './bookmarks'
 import { chromeImportPlugin, CHROME_IMPORT_CAPABILITIES } from './chrome-import'

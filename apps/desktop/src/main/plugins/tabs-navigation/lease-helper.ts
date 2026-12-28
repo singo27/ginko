@@ -1,7 +1,7 @@
 /**
  * 受控标签租约辅助：非 human 调用方获取单调用租约、运行心跳续租并在 finally 清理释放。
  */
-import type { Context } from '@ginko/cordis'
+import type { Context } from '../../bedrock/api'
 import { LEASE_HEARTBEAT_MS, type TabLease } from '@ginko/browser-core'
 
 /**

@@ -12,7 +12,7 @@
     "url": "https://github.com/singo27/ginko/issues"
   },
   "type": "module",
-  "description": "Ginko 开源多身份浏览器与 Agent 控制面底座：apps/{desktop,store-web} + packages/{plugin-sdk,desktop-contracts,cordis,browser-core,control-plane}。",
+  "description": "Ginko 开源多身份浏览器与 Agent 控制面底座：apps/{desktop,store-web} + packages/{plugin-sdk,desktop-contracts,browser-core,control-plane}。",
   "packageManager": "pnpm@11.28.5",
   "engines": {
     "node": ">=24.0.0",

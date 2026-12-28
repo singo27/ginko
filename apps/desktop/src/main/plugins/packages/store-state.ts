@@ -1,7 +1,7 @@
 /**
  * 商店多源合并快照构建与缓存水合辅助（从 `store.ts` 拆出，守单文件 ≤350 行）。
  */
-import type { Context } from '@ginko/cordis'
+import type { Context } from '../../bedrock/api'
 import {
   OFFICIAL_PUBLIC_FEED_ID,
   type InstalledPackageView,

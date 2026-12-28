@@ -8,7 +8,7 @@
  *   必须先调用 `sessionHost.sessions.update(sid, { policy: { ...policy, evaluate: false } })` 并记录审计
  *   `evaluate_locked_by_binding`（落盘后 `isBound(sid)` 即为真，`SessionRegistry` 禁止再改 `evaluate`）。
  */
-import type { Context } from '@ginko/cordis'
+import type { Context } from '../../bedrock/api'
 import { GinkoError } from '@ginko/browser-core'
 import { isValidPackageId, type CompanionEntityBindingSyncItem } from '@ginko/desktop-contracts'
 

@@ -3,7 +3,7 @@
  * 关端口 → 通知子进程退出」。这里只守「等异步 disposer」与「超时可兜底」两条语义。
  */
 import { describe, expect, it } from 'vitest'
-import type { Fiber } from '@ginko/cordis'
+import type { Fiber } from '../../src/main/bedrock/api'
 import { HOST_DISPOSE_TIMEOUT_MS, disposeHostFiber } from '../../src/main/bedrock/shutdown'
 
 function fakeFiber(dispose: () => Promise<void>): Fiber {

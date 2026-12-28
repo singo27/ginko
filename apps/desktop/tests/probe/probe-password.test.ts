@@ -93,14 +93,17 @@ describe('probe-password 隔离世界捕捉与填充', () => {
         anchorRect: { x: 40, y: 80, width: 240, height: 32 },
       })
 
-      // 3) 接收 main 填充指令：写入值、派发 input/change，但屏蔽反向 credentials-typed
+      // 3) 接收 main 填充指令：写入值、派发 input/change（InputEvent.data 为 null 不泄漏明文），屏蔽反向 credentials-typed
       const inputEvents: string[] = []
+      const inputEventData: Array<string | null | undefined> = []
       ;(userInput as unknown as { dispatchEvent: (e: Event) => boolean }).dispatchEvent = (e) => {
         inputEvents.push(`user:${e.type}`)
+        if (e.type === 'input') inputEventData.push((e as InputEvent).data)
         return true
       }
       ;(pwdInput as unknown as { dispatchEvent: (e: Event) => boolean }).dispatchEvent = (e) => {
         inputEvents.push(`pwd:${e.type}`)
+        if (e.type === 'input') inputEventData.push((e as InputEvent).data)
         return true
       }
 
@@ -128,6 +131,7 @@ describe('probe-password 隔离世界捕捉与填充', () => {
       expect(userInput.value).toBe('alice@example.com')
       expect(pwdInput.value).toBe('filled-secret')
       expect(inputEvents).toEqual(['user:input', 'user:change', 'pwd:input', 'pwd:change'])
+      expect(inputEventData.every((d) => d === null || d === undefined)).toBe(true)
 
       // 填充后短暂静默窗口内即使收到 trusted input 也不反向捕捉
       dispatchDoc('input', { isTrusted: true, target: pwdInput, composedPath: () => [pwdInput] })

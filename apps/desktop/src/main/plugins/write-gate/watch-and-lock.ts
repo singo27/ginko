@@ -4,7 +4,7 @@
  * 零横向插件 import：直接经 `ctx.windowManager` 与 `ctx.core.store.getSetting('pkg.entityBindings')`
  * 读取可见窗口激活态/镜像态及实体会话关联表。
  */
-import type { Context } from '@ginko/cordis'
+import type { Context } from '../../bedrock/api'
 import type { ConfirmationRecord } from '@ginko/browser-core'
 import {
   appendConfirmationResolution,

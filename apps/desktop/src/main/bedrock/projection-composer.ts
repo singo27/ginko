@@ -1,8 +1,7 @@
 /**
  * 可逆投影合成器：chrome / overlay / notice 三视图。
  */
-import { Service } from '@ginko/cordis'
-import type { Context } from '@ginko/cordis'
+import type { HostContainer } from './container'
 import {
   APP_DISPLAY_NAME,
   THEME_PREFERENCE_SETTING_KEY,
@@ -39,7 +38,8 @@ function platformOf(): ShellSnapshot['app']['platform'] {
   return 'linux'
 }
 
-export class ProjectionComposer extends Service implements ProjectionComposerService {
+export class ProjectionComposer implements ProjectionComposerService {
+  private readonly ctx: HostContainer
   private readonly appSlices: AppSliceFn[] = []
   private readonly windowSlices: WindowSliceFn[] = []
   private readonly sessionSlices: SessionSummarySliceFn[] = []
@@ -47,40 +47,58 @@ export class ProjectionComposer extends Service implements ProjectionComposerSer
   private sessionSliceEpoch = 0
   revision = 0
 
-  constructor(ctx: Context) {
-    super(ctx, 'projection')
+  constructor(ctx: HostContainer) {
+    this.ctx = ctx
+    ctx.provideScoped('projection', this, (scopeCtx) => this.bindFor(scopeCtx))
+  }
+
+  private bindFor(scopeCtx: HostContainer): ProjectionComposerService {
+    return {
+      contributeApp: (fn) =>
+        scopeCtx.effect(() => {
+          this.appSlices.push(fn)
+          return () => {
+            const index = this.appSlices.indexOf(fn)
+            if (index >= 0) this.appSlices.splice(index, 1)
+          }
+        }, 'ctx.projection.contributeApp'),
+      contributeWindow: (fn) =>
+        scopeCtx.effect(() => {
+          this.windowSlices.push(fn)
+          return () => {
+            const index = this.windowSlices.indexOf(fn)
+            if (index >= 0) this.windowSlices.splice(index, 1)
+          }
+        }, 'ctx.projection.contributeWindow'),
+      contributeSessionSummary: (fn) =>
+        scopeCtx.effect(() => {
+          this.sessionSlices.push(fn)
+          this.sessionSliceEpoch += 1
+          return () => {
+            const index = this.sessionSlices.indexOf(fn)
+            if (index >= 0) this.sessionSlices.splice(index, 1)
+            this.sessionSliceEpoch += 1
+          }
+        }, 'ctx.projection.contributeSessionSummary'),
+      getPreferences: () => this.getPreferences(),
+      storedThemePreference: () => this.storedThemePreference(),
+      buildSnapshot: (state) => this.buildSnapshot(state),
+      buildChromeProjection: (state, snapshot) => this.buildChromeProjection(state, snapshot),
+      buildOverlayProjection: (state, precomputed) => this.buildOverlayProjection(state, precomputed),
+      buildNoticeProjection: (state) => this.buildNoticeProjection(state),
+    }
   }
 
   contributeApp(fn: AppSliceFn): () => void {
-    return this.ctx.effect(() => {
-      this.appSlices.push(fn)
-      return () => {
-        const index = this.appSlices.indexOf(fn)
-        if (index >= 0) this.appSlices.splice(index, 1)
-      }
-    }, 'ctx.projection.contributeApp')
+    return this.bindFor(this.ctx).contributeApp(fn)
   }
 
   contributeWindow(fn: WindowSliceFn): () => void {
-    return this.ctx.effect(() => {
-      this.windowSlices.push(fn)
-      return () => {
-        const index = this.windowSlices.indexOf(fn)
-        if (index >= 0) this.windowSlices.splice(index, 1)
-      }
-    }, 'ctx.projection.contributeWindow')
+    return this.bindFor(this.ctx).contributeWindow(fn)
   }
 
   contributeSessionSummary(fn: SessionSummarySliceFn): () => void {
-    return this.ctx.effect(() => {
-      this.sessionSlices.push(fn)
-      this.sessionSliceEpoch += 1
-      return () => {
-        const index = this.sessionSlices.indexOf(fn)
-        if (index >= 0) this.sessionSlices.splice(index, 1)
-        this.sessionSliceEpoch += 1
-      }
-    }, 'ctx.projection.contributeSessionSummary')
+    return this.bindFor(this.ctx).contributeSessionSummary(fn)
   }
 
   storedThemePreference(): ThemePreference {

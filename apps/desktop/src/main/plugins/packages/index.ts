@@ -3,7 +3,7 @@
  *
  * 权威出处：`docs/decisions/0032`、`0048`、`0064`、`docs/design/03-packages/packages.md` §4 / §10.4。
  */
-import type { Plugin } from '@ginko/cordis'
+import type { PluginObject } from '../../bedrock/api'
 import {
   normalizeStartedPackageIds,
   parsePackageDeepLink,
@@ -63,7 +63,7 @@ export type PackagesPluginConfig = {
   companion?: Partial<CompanionHostOptions>
 }
 
-export const packagesPlugin: Plugin.Object<PackagesPluginConfig | undefined> = {
+export const packagesPlugin: PluginObject<PackagesPluginConfig | undefined> = {
   name: 'packages',
   inject: ['core', 'capabilities', 'entityResolvers', 'sessionHost', 'windowManager', 'projection'],
   apply(ctx, config) {

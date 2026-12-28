@@ -13,7 +13,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { gzipSync } from 'node:zlib'
-import { Context, type Plugin } from '@ginko/cordis'
+import { Context, type Plugin } from '../../src/main/bedrock/api'
 import { GinkoError } from '@ginko/browser-core'
 import type {
   InstalledPackageView,

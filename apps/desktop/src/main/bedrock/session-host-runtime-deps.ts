@@ -1,7 +1,7 @@
 /**
  * Bedrock `SessionHost` 运行态依赖接线与周期清理定时器（从 `session-host.ts` 拆出，零循环依赖）。
  */
-import type { Context } from '@ginko/cordis'
+import type { Context } from './container'
 import { tryNormalizeOrigin, type BrowserStore, type Clock } from '@ginko/browser-core'
 import type { KeepaliveHost } from '../../adapters/electron/keepalive-host'
 import type { SessionRuntimeHost } from '../session-runtime'

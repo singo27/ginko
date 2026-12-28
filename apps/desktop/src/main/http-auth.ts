@@ -48,6 +48,11 @@ export type HttpAuthSubmitInput = {
 export type HttpAuthManagerOptions = {
   clock: Clock
   resolveTarget: (webContentsId: number) => HttpAuthTarget | null
+  resolveProxyCredential?: (
+    sessionId: string,
+    host: string,
+    port: number,
+  ) => { username: string; password: string } | null
   openSurface: (windowId: string, props: HttpAuthPromptProps) => SurfaceSpec
   closeSurface: (windowId: string, surfaceId: string) => void
   markNeedsHuman?: (tabId: string, reason: 'login') => void
@@ -138,6 +143,7 @@ export class HttpAuthManager {
   private readonly queuesByWindow = new Map<string, PendingChallenge[]>()
   private readonly closingSurfaces = new Set<string>()
   private readonly recentSubmissions = new Map<string, { count: number; at: number }>()
+  private readonly recentAutoProxyAuth = new Map<string, { count: number; at: number }>()
   private disposed = false
 
   constructor(options: HttpAuthManagerOptions) {
@@ -153,6 +159,28 @@ export class HttpAuthManager {
     if (target === null) {
       safeInvokeCallback(input.callback)
       return
+    }
+    // 407 代理认证：若该会话配置了匹配 host:port 的金库代理凭据且重试次数未超上限，优先自动回填（人标签与受控标签均生效）。
+    if (input.authInfo.isProxy && this.options.resolveProxyCredential !== undefined) {
+      const cred = this.options.resolveProxyCredential(target.sessionId, input.authInfo.host, input.authInfo.port)
+      if (cred !== null) {
+        const autoKey = challengeScopeKey(input.webContentsId, input.authInfo)
+        const now = this.options.clock.now()
+        const prev = this.recentAutoProxyAuth.get(autoKey)
+        const count = prev !== undefined && now - prev.at <= RETRY_WINDOW_MS ? prev.count : 0
+        if (count < 2) {
+          this.recentAutoProxyAuth.set(autoKey, { count: count + 1, at: now })
+          safeInvokeCallback(input.callback, cred.username, cred.password)
+          this.options.onAudit?.({
+            type: 'http_proxy_auth_auto',
+            tabId: target.tabId,
+            host: input.authInfo.host,
+            port: input.authInfo.port,
+            attempt: count + 1,
+          })
+          return
+        }
+      }
     }
     if (target.controlled) {
       safeInvokeCallback(input.callback)
@@ -323,6 +351,7 @@ export class HttpAuthManager {
     this.queuesByWindow.clear()
     this.bySurfaceId.clear()
     this.recentSubmissions.clear()
+    this.recentAutoProxyAuth.clear()
     for (const challenge of all) {
       challenge.surfaceId = null
       this.settle(challenge, 'cancel', 'app_dispose', undefined, false)

@@ -25,7 +25,6 @@ import type {
   ViewKind,
   ViewportRect,
   WindowContentMode,
-  WindowLifecycle,
   WindowRecord,
   WindowViewModeView,
 } from '@ginko/desktop-contracts'
@@ -33,13 +32,7 @@ import type { AuditTier, ResolutionCenter, TabLookup, WindowActiveTarget } from 
 import type { BaseWindow, Session as ElectronSession, WebContents } from 'electron'
 import type { ChromeImporter } from '../../adapters/electron/chrome-import'
 import type { KeepaliveHost } from '../../adapters/electron/keepalive-host'
-import type {
-  PlanTraceEntry,
-  ShellEntry,
-  ShieldStatePayload,
-  WindowGeometry,
-  WindowHost,
-} from '../../adapters/electron/window-host'
+import type { ShellEntry, ShieldStatePayload, WindowGeometry, WindowHost } from '../../adapters/electron/window-host'
 import type { SessionPartitionHost } from '../../adapters/partition'
 import type { DecisionService } from '../decision/service'
 import type { NoticeCenter } from '../notice-center'
@@ -158,7 +151,12 @@ export interface SessionHostService {
     reason: 'human_input' | 'shortcut' | 'menu' | 'client_release' | 'window_close',
   ): Promise<{ ok: true }>
   takeOverTab(windowId: string, tabId: string): Promise<{ ok: true; newTabId: string | null }>
-  handleShieldInput(windowId: string, kind: 'pointerdown' | 'keydown', at?: number): ShieldInputResult
+  handleShieldInput(
+    windowId: string,
+    kind: 'pointerdown' | 'keydown',
+    at?: number,
+    options?: { immediate?: boolean },
+  ): ShieldInputResult
   reclaimFocusedWindowTab(reason?: 'shortcut' | 'menu'): void
   attachShieldFor(windowId: string, tabId: string): void
   pushShieldState(windowId: string): void
@@ -248,12 +246,8 @@ export interface WindowManagerService {
   shieldWebContentsFor(windowId: string): WebContents | null
   surfacePlaneBoundsFor(windowId: string): ViewportRect | null
   noticePlaneBoundsFor(windowId: string): ViewportRect | null
-  sandboxFlagsFor(windowId: string): ReturnType<WindowHost['sandboxFlagsForTest']> | null
   noticeProjectionFor(windowId: string): NoticeProjection | null
   focusStackFor(windowId: string): WindowRecord['focus'] | null
-  planTraceFor(windowId: string): readonly PlanTraceEntry[]
-  lifecycleTraceFor(windowId: string): readonly WindowLifecycle[]
-  setWindowFocusStateForTest(windowId: string, focused: boolean): void
   contentModeOf(state: WindowState): WindowContentMode
   defaultContentRect(state: WindowState): ViewportRect
   requireWindow(windowId: string): WindowState

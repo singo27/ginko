@@ -241,12 +241,13 @@ function setNativeInputValue(win: Window, input: HTMLInputElement, value: string
     input.value = value
   }
   try {
+    // 禁止把明文密码写入 InputEvent.data 暴露给主世界全局监听器（data 固定 null，框架经 target.value 读取）
     input.dispatchEvent(
       new InputEvent('input', {
         bubbles: true,
         composed: true,
         inputType: 'insertReplacementText',
-        data: value,
+        data: null,
       }),
     )
   } catch {

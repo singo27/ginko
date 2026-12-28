@@ -2,7 +2,7 @@
  * Tier B `preferences`：主题 / 缩放 / 设置 / 默认浏览器 / 站点数据（6 条能力）。
  */
 import { app, nativeTheme } from 'electron'
-import type { Context, Plugin } from '@ginko/cordis'
+import type { Context, Plugin } from '../../bedrock/api'
 import {
   GinkoError,
   SOFTWARE_PROXY_SETTING_KEY,

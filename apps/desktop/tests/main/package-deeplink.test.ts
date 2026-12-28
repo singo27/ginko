@@ -4,7 +4,7 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Context, type Plugin } from '@ginko/cordis'
+import { Context, type Plugin } from '../../src/main/bedrock/api'
 import type { UiCommand } from '@ginko/desktop-contracts'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { handleOpenUrl, type MenuHost } from '../../src/main/app-menu'

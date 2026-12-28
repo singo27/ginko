@@ -6,7 +6,7 @@
  * - 持久化与对外快照绝不含明文 Token，仅附 `hasAuthToken: boolean`。
  */
 import { createPublicKey, randomBytes } from 'node:crypto'
-import type { Context } from '@ginko/cordis'
+import type { Context } from '../../bedrock/api'
 import { GinkoError } from '@ginko/browser-core'
 import {
   OFFICIAL_PUBLIC_FEED_ID,

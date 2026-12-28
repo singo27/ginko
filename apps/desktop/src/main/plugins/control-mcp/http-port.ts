@@ -1,7 +1,7 @@
 /**
  * 本机回环 MCP Streamable HTTP 端口状态投影与热重绑（0025）。
  */
-import type { Context } from '@ginko/cordis'
+import type { Context } from '../../bedrock/api'
 import { GinkoError } from '@ginko/browser-core'
 import type { McpHttpRuntimeStatus } from '@ginko/desktop-contracts'
 import { DEFAULT_MCP_HTTP_PORT } from '../../../adapters/mcp/http-transport'

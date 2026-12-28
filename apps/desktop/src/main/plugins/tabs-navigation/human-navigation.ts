@@ -1,7 +1,7 @@
 /**
  * 人的地址栏导航、缩放、跨身份粘贴决定与页内查找条。
  */
-import type { Context } from '@ginko/cordis'
+import type { Context } from '../../bedrock/api'
 import { GinkoError } from '@ginko/browser-core'
 import { SURFACE_DEFAULT_FIND_SIZE, type DecisionResolution } from '@ginko/desktop-contracts'
 import { originOf } from '../../bedrock/api'

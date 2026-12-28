@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import type { Context } from '@ginko/cordis'
+import type { Context } from '../../src/main/bedrock/api'
 import type { UiCommand } from '@ginko/desktop-contracts'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 

@@ -6,6 +6,8 @@
  * 一律经 `ctx` 服务词汇访问，不得直接 import `main/bedrock/` 其它模块
  * （由 `.dependency-cruiser.cjs` 的 `plugins-use-bedrock-api-only` 强制）。
  */
+export { Context, FiberState, HostContainer, HostScope } from './container'
+export type { Disposer, Fiber, Plugin, PluginFunction, PluginObject, ServiceName } from './container'
 export type { EffectiveProxy, McpServerService, TestHarnessService, WindowState, WriteGateCardResolver } from './types'
 export {
   DEFAULT_PREFERENCES,

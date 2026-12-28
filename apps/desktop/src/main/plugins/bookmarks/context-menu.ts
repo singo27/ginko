@@ -2,7 +2,7 @@
  * 书签栏 / 书签管理器 / 书签气泡统一原生右键菜单能力绑定（`bookmark_showMenu`）。
  */
 import { clipboard, Menu, type BrowserWindow } from 'electron'
-import type { Context } from '@ginko/cordis'
+import type { Context } from '../../bedrock/api'
 import { GinkoError, isAllowedNavigationUrl, type BookmarkNode } from '@ginko/browser-core'
 import type {
   BookmarkEditorProps,

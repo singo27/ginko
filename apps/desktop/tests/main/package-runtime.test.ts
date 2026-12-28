@@ -3,7 +3,7 @@
  *
  * 用真实 `new Context()` + 真实 `ctx.effect` / `fiber.dispose()`，不 mock Cordis。
  */
-import { Context } from '@ginko/cordis'
+import { Context } from '../../src/main/bedrock/api'
 import {
   gateSatisfactionKey,
   type EndpointDecl,

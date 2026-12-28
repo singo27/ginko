@@ -1,7 +1,7 @@
 /**
  * Tier A `window-ui`：窗口几何、视图模式、浮层、决定、HTTP 认证、密码管理、通知与窗口开闭（25 条能力）。
  */
-import type { Plugin } from '@ginko/cordis'
+import type { Plugin } from '../../bedrock/api'
 import type { CommandName } from '@ginko/desktop-contracts'
 import { bindChrome } from './chrome'
 import { bindHttpAuth } from './http-auth'

@@ -4,7 +4,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { Context, type Plugin } from '@ginko/cordis'
+import { Context, type Plugin } from '../../src/main/bedrock/api'
 import { GinkoError } from '@ginko/browser-core'
 import type { PackageSkillEntry, ShellSnapshot } from '@ginko/desktop-contracts'
 import { afterEach, describe, expect, it } from 'vitest'

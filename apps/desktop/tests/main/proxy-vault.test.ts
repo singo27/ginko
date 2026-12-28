@@ -8,15 +8,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { GinkoError, ManualClock, MemoryBrowserStore } from '@ginko/browser-core'
 import { SqliteBrowserStore } from '../../src/adapters/sqlite-store'
 import { bindProxyProfileCommands } from '../../src/main/plugins/proxy-pool/commands'
-import { closeAllSocks5Loopbacks, getLoopbackProxyRules } from '../../src/main/plugins/proxy-pool/loopback'
+import { createProxyLoopbackManager } from '../../src/main/plugins/proxy-pool/loopback'
 import {
   PROXY_CREDENTIAL_KEY_PREFIX,
-  clearProxyVaultCache,
-  deleteProxyCredential,
-  getCachedCredential,
+  createProxyCredentialVault,
   proxyCredentialSettingKey,
-  warmupProxyVault,
-  writeProxyCredential,
 } from '../../src/main/plugins/proxy-pool/vault'
 
 const CANARY = 'GINKO_0014C_CANARY_PROXY_PASSWORD'
@@ -35,9 +31,12 @@ const { safeStorage } = vi.hoisted(() => ({
 
 vi.mock('electron', () => ({ safeStorage }))
 
+const activeLoopbacks: Array<ReturnType<typeof createProxyLoopbackManager>> = []
+
 afterEach(async () => {
-  await closeAllSocks5Loopbacks()
-  clearProxyVaultCache()
+  while (activeLoopbacks.length > 0) {
+    await activeLoopbacks.pop()?.closeAll()
+  }
   vi.clearAllMocks()
   safeStorage.isAsyncEncryptionAvailable.mockResolvedValue(true)
   safeStorage.encryptStringAsync.mockImplementation(async () => Buffer.from(CIPHER))
@@ -80,24 +79,26 @@ describe('proxy vault', () => {
   it('写入后 proxy_profiles / app_settings 序列化不含金丝雀密码', async () => {
     const store = new MemoryBrowserStore()
     const clock = new ManualClock(1)
+    const vault = createProxyCredentialVault()
     const profile = store.createProxyProfile({ name: '机场', protocol: 'http', host: '127.0.0.1', port: 7890 }, 1)
-    await writeProxyCredential(store, clock, profile.id, { username: 'alice', password: CANARY })
+    await vault.write(store, clock, profile.id, { username: 'alice', password: CANARY })
     store.updateProxyProfile(profile.id, { hasCredential: true }, 2)
     const dump = serializeStore(store)
     expect(dump).not.toContain(CANARY)
     expect(dump).toContain(PROXY_CREDENTIAL_KEY_PREFIX)
     expect(store.getSetting(proxyCredentialSettingKey(profile.id))).toBe(Buffer.from(CIPHER).toString('base64'))
     expect(store.getProxyProfile(profile.id)?.hasCredential).toBe(true)
-    expect(getCachedCredential(profile.id)?.password).toBe(CANARY)
+    expect(vault.getCached(profile.id)?.password).toBe(CANARY)
   })
 
   it('SqliteBrowserStore 落盘字节不含金丝雀密码', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'ginko-proxy-vault-'))
     const dbPath = join(dir, 'browser.db')
     const store = new SqliteBrowserStore({ dbPath, now: 1 })
+    const vault = createProxyCredentialVault()
     try {
       const profile = store.createProxyProfile({ name: '机场', protocol: 'http', host: '127.0.0.1', port: 7890 }, 1)
-      await writeProxyCredential(store, new ManualClock(1), profile.id, { username: 'alice', password: CANARY })
+      await vault.write(store, new ManualClock(1), profile.id, { username: 'alice', password: CANARY })
       store.updateProxyProfile(profile.id, { hasCredential: true }, 2)
       const snapshot = JSON.stringify({ profiles: store.listProxyProfiles(), settings: store.listSettings() })
       expect(snapshot).not.toContain(CANARY)
@@ -117,7 +118,10 @@ describe('proxy vault', () => {
     const store = new MemoryBrowserStore()
     const audits: unknown[] = []
     const { ctx, handlers } = fakeCtx(store, audits)
-    bindProxyProfileCommands(ctx as never)
+    const vault = createProxyCredentialVault()
+    const loopbacks = createProxyLoopbackManager(vault)
+    activeLoopbacks.push(loopbacks)
+    bindProxyProfileCommands(ctx as never, vault, loopbacks)
     const result = (await handlers.get('proxy_profile_create')?.({
       name: '机场',
       protocol: 'http',
@@ -140,22 +144,26 @@ describe('proxy vault', () => {
     safeStorage.isAsyncEncryptionAvailable.mockResolvedValue(false)
     const store = new MemoryBrowserStore()
     const clock = new ManualClock(1)
+    const vault = createProxyCredentialVault()
     const profile = store.createProxyProfile({ name: '机场', protocol: 'http', host: '10.0.0.1', port: 7890 }, 1)
-    await expect(
-      writeProxyCredential(store, clock, profile.id, { username: 'alice', password: CANARY }),
-    ).rejects.toBeInstanceOf(GinkoError)
+    await expect(vault.write(store, clock, profile.id, { username: 'alice', password: CANARY })).rejects.toBeInstanceOf(
+      GinkoError,
+    )
     expect(store.getSetting(proxyCredentialSettingKey(profile.id))).toBeNull()
     expect(serializeStore(store)).not.toContain(CANARY)
     expect(safeStorage.encryptStringAsync).not.toHaveBeenCalled()
-    await warmupProxyVault(store)
-    expect(getCachedCredential(profile.id)).toBeUndefined()
+    await vault.warmup(store)
+    expect(vault.getCached(profile.id)).toBeUndefined()
   })
 
   it('SQLite 置 has_credential 失败则回滚金库', async () => {
     const store = new MemoryBrowserStore()
     const audits: unknown[] = []
     const { ctx, handlers } = fakeCtx(store, audits)
-    bindProxyProfileCommands(ctx as never)
+    const vault = createProxyCredentialVault()
+    const loopbacks = createProxyLoopbackManager(vault)
+    activeLoopbacks.push(loopbacks)
+    bindProxyProfileCommands(ctx as never, vault, loopbacks)
     const original = store.updateProxyProfile.bind(store)
     store.updateProxyProfile = (id, patch, now) => {
       if (patch.hasCredential === true) throw new GinkoError('STAGE_UNAVAILABLE', 'sqlite boom')
@@ -178,12 +186,13 @@ describe('proxy vault', () => {
 
   it('解密失败不把 stored mode 改成 direct，缓存保持空', async () => {
     const store = new MemoryBrowserStore()
+    const vault = createProxyCredentialVault()
     const profile = store.createProxyProfile({ name: '机场', protocol: 'http', host: '127.0.0.1', port: 7890 }, 1)
     store.updateProxyProfile(profile.id, { hasCredential: true }, 2)
     store.setSetting(proxyCredentialSettingKey(profile.id), Buffer.from('junk').toString('base64'), 3)
     safeStorage.decryptStringAsync.mockRejectedValueOnce(new Error('decrypt failed'))
-    await warmupProxyVault(store)
-    expect(getCachedCredential(profile.id)).toBeUndefined()
+    await vault.warmup(store)
+    expect(vault.getCached(profile.id)).toBeUndefined()
     expect(store.getProxyProfile(profile.id)?.hasCredential).toBe(true)
   })
 
@@ -191,7 +200,10 @@ describe('proxy vault', () => {
     const store = new MemoryBrowserStore()
     const audits: unknown[] = []
     const { ctx, handlers } = fakeCtx(store, audits)
-    bindProxyProfileCommands(ctx as never)
+    const vault = createProxyCredentialVault()
+    const loopbacks = createProxyLoopbackManager(vault)
+    activeLoopbacks.push(loopbacks)
+    bindProxyProfileCommands(ctx as never, vault, loopbacks)
     const created = (await handlers.get('proxy_profile_create')?.({
       name: 'SOCKS 带密',
       protocol: 'socks5',
@@ -200,21 +212,22 @@ describe('proxy vault', () => {
       credential: { username: 'alice', password: CANARY },
     } as never)) as { profile: { id: string; hasCredential: boolean } }
     expect(created.profile.hasCredential).toBe(true)
-    const rules = getLoopbackProxyRules(created.profile.id)
+    const rules = loopbacks.getProxyRules(created.profile.id)
     expect(rules).toMatch(/^socks5:\/\/127\.0\.0\.1:\d+$/)
     expect(rules).not.toContain(CANARY)
     expect(JSON.stringify(audits)).not.toContain(CANARY)
     await handlers.get('proxy_profile_delete')?.({ profileId: created.profile.id } as never)
-    expect(getLoopbackProxyRules(created.profile.id)).toBeUndefined()
+    expect(loopbacks.getProxyRules(created.profile.id)).toBeUndefined()
   })
 
   it('删除金库项后缓存清空', async () => {
     const store = new MemoryBrowserStore()
     const clock = new ManualClock(1)
-    await writeProxyCredential(store, clock, 'pxp_1', { username: 'alice', password: CANARY })
-    expect(getCachedCredential('pxp_1')?.password).toBe(CANARY)
-    await deleteProxyCredential(store, 'pxp_1')
-    expect(getCachedCredential('pxp_1')).toBeUndefined()
+    const vault = createProxyCredentialVault()
+    await vault.write(store, clock, 'pxp_1', { username: 'alice', password: CANARY })
+    expect(vault.getCached('pxp_1')?.password).toBe(CANARY)
+    await vault.remove(store, 'pxp_1')
+    expect(vault.getCached('pxp_1')).toBeUndefined()
     expect(store.getSetting(proxyCredentialSettingKey('pxp_1'))).toBeNull()
   })
 })

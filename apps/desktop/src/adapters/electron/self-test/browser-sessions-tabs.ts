@@ -341,7 +341,7 @@ export async function runBrowserSessionsTabsSuite(ctx: Phase1SelfTestContext): P
           true,
         )) as { x: number; y: number; width: number; height: number } | null
         if (dom === null) return false
-        const trace = deps.harness.windowManager.planTraceFor(windowId).filter((entry) => entry.pageVisible)
+        const trace = deps.harness.planTraceFor(windowId).filter((entry) => entry.pageVisible)
         const last = trace[trace.length - 1]
         if (last === undefined) return false
         const expected = {

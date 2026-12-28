@@ -8,7 +8,7 @@
  *   3) 未绑定任何平台包的通用（`generic`）会话仅拦非 `http(s)`，保留既有危险文件确认。
  */
 import type { DownloadItem, WebContents } from 'electron'
-import type { Context } from '@ginko/cordis'
+import type { Context } from '../../bedrock/api'
 import { isAllowedNavigationUrl, tryNormalizeOrigin } from '@ginko/browser-core'
 
 export const PKG_DOWNLOAD_POLICIES_SETTING_KEY = 'pkg.downloadPolicies'

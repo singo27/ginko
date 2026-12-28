@@ -1,10 +1,6 @@
 /**
- * Bedrock 服务 / Seam / 事件词汇（Step 4 插件只依赖本文件与 `@ginko/cordis`）。
- *
- * 权威出处：`docs/design/architecture.md` §1。
- * 历史依据：`docs/design/host-composition.md`。
+ * Bedrock 服务 / Seam / 事件词汇（纯类型定义，供 `HostContainer` 与插件共享）。
  */
-import '@ginko/cordis'
 import type { AppliedProxyConfig, BrowserStore, Clock, PermissionKind, Session } from '@ginko/browser-core'
 import type {
   ChromeProjection,
@@ -24,6 +20,7 @@ import type {
   SkillSummary,
   ThemePreference,
   ViewKind,
+  WindowLifecycle,
 } from '@ginko/desktop-contracts'
 import type {
   AuditLog,
@@ -40,7 +37,7 @@ import type {
 } from '@ginko/control-plane'
 import type { DownloadItem, NativeImage, Session as ElectronSession } from 'electron'
 import type { ChromeImporter } from '../../adapters/electron/chrome-import'
-import type { ShellEntry } from '../../adapters/electron/window-host'
+import type { PlanTraceEntry, ShellEntry, WindowHost } from '../../adapters/electron/window-host'
 import type { DiagnosticService } from '../diagnostics/service'
 import type { EventHub } from '../event/hub'
 import type { PasswordVault } from '../password-vault'
@@ -58,8 +55,15 @@ export type EffectiveProxy = {
   label?: string
 }
 
+export type ResolvedProxyCredential = {
+  username: string
+  password: string
+}
+
 export interface ProxyResolverProvider {
   resolve(session: Session): EffectiveProxy
+  /** 为 HTTP/HTTPS 带账密代理提供 `app.on('login')` 407 凭据（绝不拼进 Chromium `proxyRules`）。 */
+  lookupProxyCredential?(session: Session, host: string, port: number): ResolvedProxyCredential | null
   onDidChange?(listener: () => void): () => void
 }
 
@@ -187,6 +191,7 @@ export interface EntityResolverRegistry {
 
 export interface ProxyResolverService {
   resolve(session: Session): EffectiveProxy
+  lookupProxyCredential(session: Session, host: string, port: number): ResolvedProxyCredential | null
   useProvider(provider: ProxyResolverProvider): () => void
   onDidChange(listener: () => void): () => void
 }
@@ -310,49 +315,51 @@ export type TestHarnessService = {
     tabId: string,
     reason?: 'human_input' | 'shortcut' | 'menu' | 'client_release' | 'window_close',
   ): Promise<{ ok: true }>
+  sandboxFlagsFor(windowId: string): ReturnType<WindowHost['sandboxFlagsForTest']> | null
+  planTraceFor(windowId: string): readonly PlanTraceEntry[]
+  lifecycleTraceFor(windowId: string): readonly WindowLifecycle[]
+  setWindowFocusState(windowId: string, focused: boolean): void
 }
 
-declare module '@ginko/cordis' {
-  interface Context {
-    core: CoreService
-    capabilities: CapabilitiesFacet
-    entityResolvers: EntityResolverRegistry
-    proxyResolver: ProxyResolverService
-    permissionBroker: PermissionBrokerService
-    downloadBroker: DownloadBrokerService
-    writeGateSource: WriteGateSourceService
-    projection: ProjectionComposerService
-    sessionHost: SessionHostService
-    windowManager: WindowManagerService
-    startPage?: StartPageService
-    mcpServer?: McpServerService
-    testHarness?: TestHarnessService
-  }
+export interface HostServices {
+  core: CoreService
+  capabilities: CapabilitiesFacet
+  entityResolvers: EntityResolverRegistry
+  proxyResolver: ProxyResolverService
+  permissionBroker: PermissionBrokerService
+  downloadBroker: DownloadBrokerService
+  writeGateSource: WriteGateSourceService
+  projection: ProjectionComposerService
+  sessionHost: SessionHostService
+  windowManager: WindowManagerService
+  startPage?: StartPageService
+  mcpServer?: McpServerService
+  testHarness?: TestHarnessService
+}
 
-  interface Events {
-    'ginko:session/created'(session: Session): void
-    'ginko:session/updated'(session: Session, prev: Session): void
-    'ginko:session/mounted'(sessionId: string, electronSession: ElectronSession): void
-    'ginko:session/will-delete'(sessionId: string): void
-    'ginko:session/deleted'(sessionId: string): void
-    'ginko:tab/activated'(windowId: string, tabId: string): void
-    'ginko:tab/changed'(sessionId: string, tabId?: string): void
-    'ginko:tab/did-navigate'(sessionId: string, tabId: string, url: string, title: string, isTopLevel: boolean): void
-    'ginko:tab/title-updated'(sessionId: string, tabId: string, url: string, title: string): void
-    'ginko:tab/internal-link'(sessionId: string, action: string): void
-    'ginko:tab/mirror-frame'(sessionId: string, tabId: string, image: NativeImage): void
-    'ginko:tab/open-in-other-identity'(url: string, fromSessionId: string): void
-    'ginko:window/created'(windowId: string): void
-    'ginko:window/closed'(windowId: string): void
-    'ginko:window/session-switched'(windowId: string, sessionId: string): void
-    'ginko:client/connected'(clientId: string): void
-    'ginko:client/disconnected'(clientId: string): void
-    'ginko:pairing/revoked'(clientId: string): void
-    'ginko:packages/changed'(startedPackageIds: readonly string[]): void
-    'ginko:packages/bindings-changed'(): void
-    'ginko:bookmarks/changed'(sessionId: string | null): void
-    'ginko:proxy/profiles-changed'(): void
-    'ginko:app/close-behavior-changed'(behavior: CloseBehavior): void
-    'ginko:app/before-quit'(): void
-  }
+export interface HostEvents {
+  'ginko:session/created': (session: Session) => void
+  'ginko:session/updated': (session: Session, prev: Session) => void
+  'ginko:session/mounted': (sessionId: string, electronSession: ElectronSession) => void
+  'ginko:session/will-delete': (sessionId: string) => void | Promise<void>
+  'ginko:session/deleted': (sessionId: string) => void
+  'ginko:tab/activated': (windowId: string, tabId: string) => void
+  'ginko:tab/changed': (sessionId: string, tabId?: string) => void
+  'ginko:tab/did-navigate': (sessionId: string, tabId: string, url: string, title: string, isTopLevel: boolean) => void
+  'ginko:tab/title-updated': (sessionId: string, tabId: string, url: string, title: string) => void
+  'ginko:tab/internal-link': (sessionId: string, action: string) => void
+  'ginko:tab/mirror-frame': (sessionId: string, tabId: string, image: NativeImage) => void
+  'ginko:tab/open-in-other-identity': (url: string, fromSessionId: string) => void
+  'ginko:window/created': (windowId: string) => void
+  'ginko:window/closed': (windowId: string) => void
+  'ginko:window/session-switched': (windowId: string, sessionId: string) => void
+  'ginko:client/connected': (clientId: string) => void
+  'ginko:client/disconnected': (clientId: string) => void
+  'ginko:pairing/revoked': (clientId: string) => void
+  'ginko:packages/changed': (startedPackageIds: readonly string[]) => void
+  'ginko:packages/bindings-changed': () => void
+  'ginko:bookmarks/changed': (sessionId: string | null) => void
+  'ginko:proxy/profiles-changed': () => void
+  'ginko:app/close-behavior-changed': (behavior: CloseBehavior) => void
+  'ginko:app/before-quit': () => void
 }

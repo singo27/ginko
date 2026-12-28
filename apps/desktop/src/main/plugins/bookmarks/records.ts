@@ -1,7 +1,7 @@
 /**
  * 扁平书签列表 / 收藏 / 删除。
  */
-import type { Context } from '@ginko/cordis'
+import type { Context } from '../../bedrock/api'
 import { GinkoError, isAllowedNavigationUrl, MAX_PAGE_URL_CHARS, newId, nextSiblingPosition } from '@ginko/browser-core'
 import type { BookmarkNotify } from './helpers'
 import { faviconsForUrls, resolveBookmarkTarget } from './helpers'

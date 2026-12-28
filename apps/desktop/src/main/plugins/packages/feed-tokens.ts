@@ -5,7 +5,7 @@
  * - 无可用系统钥匙串时一律 fail-closed（拒绝明文落盘或无加密回退）；
  * - 任何错误消息、日志、快照或配置对象均绝不回显明文 Token 或密文。
  */
-import type { Context } from '@ginko/cordis'
+import type { Context } from '../../bedrock/api'
 import { GinkoError } from '@ginko/browser-core'
 
 export const PKG_FEED_TOKEN_SETTING_PREFIX = 'pkg.feedToken.'

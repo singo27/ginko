@@ -1,7 +1,7 @@
 /**
  * 借出申请 / 人主动交出 / 审批 / 跨域自动收回（断连与重连见 `./disconnect`）。
  */
-import type { Context } from '@ginko/cordis'
+import type { Context } from '../../bedrock/api'
 import { GinkoError, tryNormalizeOrigin } from '@ginko/browser-core'
 import { matchOriginPattern } from '@ginko/control-plane'
 import {

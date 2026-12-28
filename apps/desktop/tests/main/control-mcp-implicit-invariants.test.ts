@@ -15,7 +15,7 @@ import {
   PairingService,
   type WriteGateRule,
 } from '@ginko/control-plane'
-import type { Context } from '@ginko/cordis'
+import type { Context } from '../../src/main/bedrock/api'
 import { approveConfirmation } from '../../src/main/plugins/control-mcp/confirmations'
 import { requestGrant, revokeGrant } from '../../src/main/plugins/control-mcp/grants'
 import { createWriteGateResolver, type GatePending } from '../../src/main/plugins/write-gate/resolver'

@@ -1,7 +1,7 @@
 /**
  * 按需自测插件：向 `runSelfTest` 暴露受控探针（仅 `GINKO_SELF_TEST=1` 挂载）。
  */
-import type { Context, Plugin } from '@ginko/cordis'
+import type { Context, Plugin } from '../../bedrock/api'
 import { GinkoError, type ErrorCode } from '@ginko/browser-core'
 import type { CommandInput, CommandName, CommandOutput, DiagnosticQueryInput } from '@ginko/desktop-contracts'
 import type { TestHarnessService } from '../../bedrock/api'
@@ -80,6 +80,12 @@ function createHarness(ctx: Context): TestHarnessService {
     approveLend: (windowId, tabId) => invokeAs(ctx, 'tab_approveLend', { tabId }, 'human', windowId),
     pageAct: (clientId, windowId, input) => invokeAs(ctx, 'page_act', input, clientId, windowId),
     reclaimTab: (windowId, tabId, reason = 'human_input') => ctx.sessionHost.reclaimTab(windowId, tabId, reason),
+    sandboxFlagsFor: (windowId) => ctx.windowManager.windows.get(windowId)?.host.sandboxFlagsForTest() ?? null,
+    planTraceFor: (windowId) => ctx.windowManager.windows.get(windowId)?.host.planTraceForTest() ?? [],
+    lifecycleTraceFor: (windowId) => ctx.windowManager.windows.get(windowId)?.host.lifecycleTraceForTest() ?? [],
+    setWindowFocusState: (windowId, focused) => {
+      ctx.windowManager.windows.get(windowId)?.host.noteFocusStateForTest(focused)
+    },
   }
 }
 

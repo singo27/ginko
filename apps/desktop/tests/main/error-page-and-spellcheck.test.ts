@@ -2,7 +2,7 @@
  * 主帧加载失败内置错误页 / 身份代理诊断页（零临时 URL 落库、保留重试目标）与可配置拼写检查偏好单测。
  */
 import { describe, expect, it, vi } from 'vitest'
-import { Context } from '@ginko/cordis'
+import { Context } from '../../src/main/bedrock/api'
 import {
   ClipboardOriginRegistry,
   GinkoError,

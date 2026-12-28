@@ -1,8 +1,7 @@
 /**
  * Bedrock `ctx.sessionHost`：分区挂载、运行态、下载单一入口与紧急收回原语。
  */
-import { Service } from '@ginko/cordis'
-import type { Context } from '@ginko/cordis'
+import type { Context } from './container'
 import {
   ClipboardOriginRegistry,
   GinkoError,
@@ -71,7 +70,8 @@ export type SessionHostDeps = {
   onWarning: (message: string, details?: Record<string, unknown>) => void
 }
 
-export class SessionHost extends Service implements SessionHostService {
+export class SessionHost implements SessionHostService {
+  private readonly ctx: Context
   readonly sessions: SessionRegistry
   readonly tabs: TabRegistry
   readonly sessionLocks: SessionLockManager
@@ -92,7 +92,8 @@ export class SessionHost extends Service implements SessionHostService {
   private readonly onWarningFn: SessionHostDeps['onWarning']
 
   constructor(ctx: Context, deps: SessionHostDeps) {
-    super(ctx, 'sessionHost')
+    this.ctx = ctx
+    ctx.provide('sessionHost', this)
     this.partitions = deps.partitions
     this.sessionDataDir = deps.sessionDataDir
     this.clock = deps.clock
@@ -179,8 +180,13 @@ export class SessionHost extends Service implements SessionHostService {
     return takeOverTabOp(this, this.ctx, windowId, tabId)
   }
 
-  handleShieldInput(windowId: string, kind: 'pointerdown' | 'keydown', at?: number): ShieldInputResult {
-    return handleShieldInputOp(this, this.ctx, windowId, kind, at)
+  handleShieldInput(
+    windowId: string,
+    kind: 'pointerdown' | 'keydown',
+    at?: number,
+    options?: { immediate?: boolean },
+  ): ShieldInputResult {
+    return handleShieldInputOp(this, this.ctx, windowId, kind, at, options)
   }
 
   reclaimFocusedWindowTab(reason?: 'shortcut' | 'menu'): void {

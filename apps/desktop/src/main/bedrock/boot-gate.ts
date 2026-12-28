@@ -3,7 +3,7 @@
  *
  * 权威出处：`docs/design/architecture.md` §1、`docs/design/host-composition.md` §2 / §7。
  */
-import { existsSync, mkdirSync, rmSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, realpathSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { GinkoError, systemClock, type Clock } from '@ginko/browser-core'
 import type { LogSink } from '@ginko/desktop-contracts'
@@ -200,6 +200,8 @@ export async function bootBedrock(options: BootBedrockOptions): Promise<BootBedr
     fs: {
       existsSync: (path) => existsSync(path),
       rmSync: (path, options) => rmSync(path, options),
+      lstatSync: (path) => lstatSync(path),
+      realpathSync: (path) => realpathSync(path),
     },
     hasAnyPartitionMounted: () => partitions.mountedSessionIds().length > 0,
     onWarning,

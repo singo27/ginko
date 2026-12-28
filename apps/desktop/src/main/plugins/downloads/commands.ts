@@ -2,7 +2,7 @@
  * 下载记录列表 / 打开 / 显示 / 清空 / 重试 / 取消。
  */
 import { clipboard, Menu, shell, type BrowserWindow, type DownloadItem } from 'electron'
-import type { Context } from '@ginko/cordis'
+import type { Context } from '../../bedrock/api'
 import { GinkoError, isAllowedNavigationUrl, type DownloadRecord } from '@ginko/browser-core'
 
 function requireSessionId(input: { sessionId?: string }): string {

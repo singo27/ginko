@@ -3,7 +3,7 @@
  */
 import { resolve } from 'node:path'
 import { app, Menu, nativeImage, Tray } from 'electron'
-import type { Context } from '@ginko/cordis'
+import type { Context } from '../bedrock/api'
 import {
   normalizeCloseBehavior,
   parsePackageDeepLink,

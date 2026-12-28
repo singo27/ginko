@@ -2,7 +2,7 @@
  * 窗口视图模式（`0055`）：`kind: 'data'` 零启动拒绝，已启动则保留 data kind 供壳层映射看板。
  */
 import { describe, expect, it } from 'vitest'
-import type { Context } from '@ginko/cordis'
+import type { Context } from '../../src/main/bedrock/api'
 import { STARTED_PACKAGES_SETTING_KEY } from '../../src/main/bedrock/api'
 import { setViewMode } from '../../src/main/plugins/window-ui/chrome'
 

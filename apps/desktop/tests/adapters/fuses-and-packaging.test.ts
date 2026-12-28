@@ -486,7 +486,6 @@ describe('多架构打包参数、macOS Developer ID / 公证回退与 Windows A
       'package.json',
       'apps/desktop/package.json',
       'packages/desktop-contracts/package.json',
-      'packages/cordis/package.json',
       'packages/browser-core/package.json',
       'packages/control-plane/package.json',
     ]

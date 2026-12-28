@@ -4,7 +4,7 @@
  * 纪律（security.md S1 / S5 / I16 / I20）：
  * - 仅未借出的人类可见标签 ① 启用捕捉与填充；受控标签（借出 ① / Agent 标签 ② / OSR ③）一律禁用并下发 `set-enabled: false`；
  * - 明文密码永不进入浮层 props、快照、事件流或审计日志；
- * - 仅 HTTPS 顶层帧且当前身份恰好 1 条有效凭据时自动静默填入；多账号 / 同源子帧 / HTTP 仅在聚焦后由人点选填充（跨源子帧禁弹浮层防 UI 诱导）；
+ * - 严格禁止零手势静默自动填充（防止同源第三方脚本 / XSS 插入隐藏密码框 220ms 内无感收割金库明文）：所有填充均需用户聚焦后显式点击原生候选浮层触发；
  * - 切标签、切身份、借出、关窗或停机时立即清理内存待存态与自动填充浮层。
  */
 import { GinkoError, newId, normalizeCredentialOrigin, type Clock } from '@ginko/browser-core'
@@ -122,7 +122,7 @@ export class PasswordRuntime {
 
     switch (event.kind) {
       case 'page-ready':
-        await this.handlePageReady(webContentsId, frameTreeNodeId, target, event)
+        // 安全收口：禁止页面加载或 MutationObserver 零手势静默解密/填充密码，仅响应显式焦点与人工点选。
         return
       case 'field-focus':
         this.handleFieldFocus(webContentsId, frameTreeNodeId, target, event)
@@ -144,42 +144,6 @@ export class PasswordRuntime {
         }
         return
       }
-    }
-  }
-
-  private async handlePageReady(
-    webContentsId: number,
-    frameTreeNodeId: number | null,
-    target: PasswordTabTarget,
-    event: Extract<PasswordPageEvent, { kind: 'page-ready' }>,
-  ): Promise<void> {
-    if (!event.topLevel || !event.hasPasswordField || !event.hasEmptyCredentials) return
-    const origin = normalizeCredentialOrigin(event.origin)
-    if (origin === null || !origin.startsWith('https://')) return
-    // 同标签同站点仅在每次导航后自动静默填充一次，避免用户手动清空输入框时反复重填
-    if (this.autoFilledByTab.get(target.tabId)?.origin === origin) return
-
-    const candidates = this.options.vault.listForOrigin(target.sessionId, origin)
-    if (candidates.length !== 1) return
-
-    try {
-      const revealed = await this.options.vault.reveal(candidates[0]!.id)
-      // 异步解密后二次确认标签仍未借出且属于同一身份
-      const latest = this.options.resolveTarget(webContentsId)
-      if (latest === null || latest.owner !== 'human' || latest.controlled || latest.sessionId !== target.sessionId) {
-        return
-      }
-      this.autoFilledByTab.set(target.tabId, { sessionId: target.sessionId, origin })
-      this.options.sendCommand(webContentsId, frameTreeNodeId, {
-        kind: 'fill',
-        origin,
-        username: revealed.record.username,
-        password: revealed.password,
-        preferEmptyOnly: true,
-        mode: 'auto',
-      })
-    } catch {
-      // 解密失败时静默跳过自动填充，不影响页面浏览
     }
   }
 

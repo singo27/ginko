@@ -1,7 +1,7 @@
 /**
  * 确认卡：列表（先扫闸门卡）、批准 / 拒绝 / 状态查询。
  */
-import type { Context } from '@ginko/cordis'
+import type { Context } from '../../bedrock/api'
 import { GinkoError, type ConfirmationRecord } from '@ginko/browser-core'
 import { appendConfirmationResolution, getCurrentCause } from '@ginko/control-plane'
 

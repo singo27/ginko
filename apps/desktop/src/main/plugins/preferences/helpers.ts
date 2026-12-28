@@ -1,7 +1,7 @@
 /**
  * Tier B `preferences` 运行期副作用辅助（界面缩放、默认 UA 同步、拼写检查同步）。
  */
-import type { Context } from '@ginko/cordis'
+import type { Context } from '../../bedrock/api'
 import { resolveSessionUserAgent } from '@ginko/browser-core'
 import type { normalizeUiScale } from '@ginko/desktop-contracts'
 import { logRecord } from '../../diagnostics'

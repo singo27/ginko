@@ -6,7 +6,7 @@
  * - 仅未借出的人类可见标签 ① 响应页面表单事件与自动填充；借出/受控/切标签/切身份立即失效清理。
  */
 import type { WebContents } from 'electron'
-import type { Context } from '@ginko/cordis'
+import type { Context } from '../../bedrock/api'
 import { GinkoError } from '@ginko/browser-core'
 import { PasswordBridge } from '../../../adapters/electron/password-bridge'
 import { runSystemEventFrame } from '../../event/cause'

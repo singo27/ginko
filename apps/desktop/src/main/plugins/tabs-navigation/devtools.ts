@@ -6,7 +6,7 @@
  * - 停靠模式每次新建未导航承载视图，`right ↔ bottom` 原地重排零重开；切离停靠先销毁旧视图解绑；
  * - 独立窗口使用原生 `setDevToolsTitle` 附加 `[身份名]` 标题锚点，防多账号串窗。
  */
-import type { Context } from '@ginko/cordis'
+import type { Context } from '../../bedrock/api'
 import { GinkoError } from '@ginko/browser-core'
 import type { DevToolsDockMode } from '@ginko/desktop-contracts'
 

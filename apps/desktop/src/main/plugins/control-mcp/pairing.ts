@@ -1,7 +1,7 @@
 /**
  * 配对：列出 / 创建 / 吊销（吊销时断开 MCP 连接）。
  */
-import type { Context } from '@ginko/cordis'
+import type { Context } from '../../bedrock/api'
 import type { PairingRecord } from '@ginko/browser-core'
 import type { ExternalHarnessKind } from '@ginko/desktop-contracts'
 import { isCompanionPairing } from '@ginko/control-plane'

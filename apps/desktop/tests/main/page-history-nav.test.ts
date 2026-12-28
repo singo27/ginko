@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { Context } from '@ginko/cordis'
+import type { Context } from '../../src/main/bedrock/api'
 import { GinkoError, ManualClock, TabLeaseManager } from '@ginko/browser-core'
 import type { CommandInput, CommandName } from '@ginko/desktop-contracts'
 import { bindPageNavWait, HISTORY_NAV_WAIT_MS } from '../../src/main/plugins/tabs-navigation/page-nav-wait'

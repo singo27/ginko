@@ -1,7 +1,7 @@
 /**
  * 窗口计划 / 握手 / 节流广播（从 `window-manager.ts` 拆出以守 400 行上限）。
  */
-import type { Context } from '@ginko/cordis'
+import type { Context } from './container'
 import {
   PACKAGE_ID_PATTERN,
   isValidPackageId,

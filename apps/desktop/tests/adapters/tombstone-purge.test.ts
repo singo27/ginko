@@ -33,7 +33,10 @@ const storagePathFor = (sessionId: string): string => join(SESSION_DATA_DIR, 'Pa
 
 type WarningRecord = { message: string; details?: Record<string, unknown> }
 
-type RmCall = { path: string; options?: { recursive?: boolean; force?: boolean } }
+type RmCall = {
+  path: string
+  options?: { recursive?: boolean; force?: boolean; maxRetries?: number; retryDelay?: number }
+}
 
 /** fake 文件系统：可预置目录是否存在、记录 rm 调用、并注入任意 rm 行为（EBUSY / 静默不删）。 */
 class FakeFs implements TombstonePurgeFsLike {
@@ -53,7 +56,21 @@ class FakeFs implements TombstonePurgeFsLike {
     return this.existing.has(path)
   }
 
-  rmSync(path: string, options?: { recursive?: boolean; force?: boolean }): void {
+  lstatSync(path: string): { isSymbolicLink(): boolean } {
+    if (!this.existing.has(path)) {
+      throw fsError('ENOENT', `no such file or directory: ${path}`)
+    }
+    return { isSymbolicLink: () => false }
+  }
+
+  realpathSync(path: string): string {
+    return path
+  }
+
+  rmSync(
+    path: string,
+    options?: { recursive?: boolean; force?: boolean; maxRetries?: number; retryDelay?: number },
+  ): void {
     this.rmCalls.push({ path, options })
     this.behavior(path, this)
   }
@@ -138,7 +155,9 @@ describe('tombstone-purge：正常删除', () => {
       failed: [],
     }
     expect(summary).toEqual(expected)
-    expect(fs.rmCalls).toEqual([{ path: storagePathFor(SESSION_A), options: { recursive: true, force: true } }])
+    expect(fs.rmCalls).toEqual([
+      { path: storagePathFor(SESSION_A), options: { recursive: true, force: true, maxRetries: 5, retryDelay: 100 } },
+    ])
     expect(store.getTombstone(SESSION_A)?.purgedAt).toBe(100_000)
     expect(collectors.audits).toEqual([
       { type: 'tombstone_purged', sessionId: SESSION_A, storagePath: storagePathFor(SESSION_A) },

@@ -6,7 +6,7 @@
  */
 import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { Context } from '@ginko/cordis'
+import type { Context } from '../../bedrock/api'
 import {
   parseSkillMarkdown,
   type InstalledPackageView,

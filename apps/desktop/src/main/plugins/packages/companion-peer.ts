@@ -1,7 +1,7 @@
 /**
  * 双向跨包伴生协议（`peerExports` / `peerAccess`）同意求值、Grant 对账与拓扑排序（`0033` §3，守 `check:host` ≤350 行）。
  */
-import type { Context } from '@ginko/cordis'
+import type { Context } from '../../bedrock/api'
 import { COMPANION_COLLECT_CAPABILITIES, isStaticCapabilityId, type Grant } from '@ginko/control-plane'
 import { resolvePeerTrustPolicy, type PackageFeedTrustMode } from '@ginko/desktop-contracts'
 import type { ManagedCompanion } from './companion-discovery'

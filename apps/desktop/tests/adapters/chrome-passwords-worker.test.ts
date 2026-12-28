@@ -4,7 +4,7 @@
  * - 验证 `main` 线程仅按需执行一次钥匙串读取回调（空库不触发钥匙串弹窗；拒绝授权精确返回可解释提示）；
  * - 验证 Linux `v10`（peanuts）/ `v11`（secret-tool）、Windows `v20` 提示以及 Worker 创建异常时的干净进程内回退。
  */
-import { createCipheriv } from 'node:crypto'
+import { createCipheriv, createHash } from 'node:crypto'
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -155,5 +155,41 @@ describe('Chrome 密码导入 worker_threads 卸载与回退', () => {
     })
     expect(res.entries).toEqual([{ origin: 'https://fallback.example.org', username: 'dev', password: 'fallback-ok' }])
     expect(res.undecryptable).toBe(0)
+  })
+
+  it('Chrome 130+（meta.version >= 24）正确剥离 32 字节域名 SHA-256 前缀；Windows v10 给出诚实 CSV 导出指引', async () => {
+    const dir = makeTempDir()
+    const c130DbPath = join(dir, 'Chrome130 Login Data')
+    const c130Db = new DatabaseSync(c130DbPath)
+    c130Db.exec('CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT)')
+    c130Db.prepare('INSERT INTO meta VALUES (?, ?)').run('version', '24')
+    c130Db.exec(
+      'CREATE TABLE logins (origin_url TEXT, action_url TEXT, signon_realm TEXT, username_value TEXT, password_value BLOB, blacklisted_by_user INTEGER)',
+    )
+    const domainHash = createHash('sha256').update('https://shop.example.com/', 'utf8').digest()
+    const key = deriveChromeAes128Key('peanuts', 1)
+    const cipher = createCipheriv('aes-128-cbc', key, Buffer.alloc(16, 0x20))
+    const payload = Buffer.concat([domainHash, Buffer.from('chrome130-real-pass', 'utf8')])
+    const blob = Buffer.concat([Buffer.from('v10', 'ascii'), cipher.update(payload), cipher.final()])
+    c130Db
+      .prepare('INSERT INTO logins VALUES (?, ?, ?, ?, ?, ?)')
+      .run('https://shop.example.com/login', '', 'https://shop.example.com/', 'boss', blob, 0)
+    c130Db.close()
+
+    const linux130 = await readChromeLoginDatabases([c130DbPath], {
+      platform: 'linux',
+      readLinuxSecret: async () => null,
+    })
+    expect(linux130.entries).toEqual([
+      { origin: 'https://shop.example.com', username: 'boss', password: 'chrome130-real-pass' },
+    ])
+    expect(linux130.undecryptable).toBe(0)
+
+    const winRes = await readChromeLoginDatabases([c130DbPath], {
+      platform: 'win32',
+    })
+    expect(winRes.entries).toEqual([])
+    expect(winRes.undecryptable).toBe(1)
+    expect(winRes.messages.some((m) => m.includes('v10') && m.includes('CSV'))).toBe(true)
   })
 })

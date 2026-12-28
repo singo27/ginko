@@ -6,11 +6,28 @@
  * - 未借出的人的标签读取必须记只读审计并触发 3 秒「已被读取」轻提示。
  */
 import { nativeImage, type NativeImage } from 'electron'
-import type { Context } from '@ginko/cordis'
+import type { Context } from '../../bedrock/api'
 import { GinkoError } from '@ginko/browser-core'
 import { maskAndEncodePngBase64OffThread, maskBgraBitmapInPlace, type MaskRect } from '../../../adapters/image-codec'
 import { safeOrigin } from '../../bedrock/api'
 import { markReadIfPeeking, requireClientMayReadTab } from './page-nav-wait'
+
+function sensitiveRectsMatch(before: readonly MaskRect[], after: readonly MaskRect[], tolerancePx = 1): boolean {
+  if (before.length !== after.length) return false
+  for (let i = 0; i < before.length; i += 1) {
+    const a = before[i]!
+    const b = after[i]!
+    if (
+      Math.abs(a.x - b.x) > tolerancePx ||
+      Math.abs(a.y - b.y) > tolerancePx ||
+      Math.abs(a.width - b.width) > tolerancePx ||
+      Math.abs(a.height - b.height) > tolerancePx
+    ) {
+      return false
+    }
+  }
+  return true
+}
 
 function maskSensitiveRectsFallback(
   image: NativeImage,
@@ -178,25 +195,53 @@ export function bindPageRead(ctx: Context): void {
       })
     }
     let sensitiveRects: Array<{ x: number; y: number; width: number; height: number }> = []
-    const urlBefore = webContents.getURL()
-    const zoomFactor = typeof webContents.getZoomFactor === 'function' ? webContents.getZoomFactor() : 1
-    if (maskSensitive) {
-      try {
-        const sensitive = await host.tabGuard.probe.sensitiveRects(webContents)
-        sensitiveRects = sensitive.rects
-      } catch (error) {
-        if (error instanceof GinkoError && error.code === 'SCREENSHOT_UNAVAILABLE') throw error
-        throw new GinkoError('SCREENSHOT_UNAVAILABLE', '截图遮罩管线失败，拒绝返回未遮罩图像', {
-          reason: 'mask_failed',
+    let image: NativeImage | null = null
+    let zoomFactor = 1
+    const maxCaptureAttempts = maskSensitive ? 2 : 1
+    for (let attempt = 1; attempt <= maxCaptureAttempts; attempt += 1) {
+      const urlBefore = webContents.getURL()
+      zoomFactor = typeof webContents.getZoomFactor === 'function' ? webContents.getZoomFactor() : 1
+      if (maskSensitive) {
+        try {
+          const sensitive = await host.tabGuard.probe.sensitiveRects(webContents)
+          sensitiveRects = sensitive.rects
+        } catch (error) {
+          if (error instanceof GinkoError && error.code === 'SCREENSHOT_UNAVAILABLE') throw error
+          throw new GinkoError('SCREENSHOT_UNAVAILABLE', '截图遮罩管线失败，拒绝返回未遮罩图像', {
+            reason: 'mask_failed',
+          })
+        }
+      }
+      const captured = await capturePageWithSurfaceRetry(webContents)
+      if (captured.isEmpty()) throw new GinkoError('SCREENSHOT_UNAVAILABLE', '截图为空白（标签未渲染 / 不可见）')
+      if (maskSensitive && webContents.getURL() !== urlBefore) {
+        throw new GinkoError('SCREENSHOT_UNAVAILABLE', '截图期间页面已跳转，拒绝返回可能未对齐遮罩的图像', {
+          reason: 'navigation_during_capture',
         })
       }
+      if (maskSensitive) {
+        let postRects: Array<{ x: number; y: number; width: number; height: number }>
+        try {
+          const post = await host.tabGuard.probe.sensitiveRects(webContents)
+          postRects = post.rects
+        } catch (error) {
+          if (error instanceof GinkoError && error.code === 'SCREENSHOT_UNAVAILABLE') throw error
+          throw new GinkoError('SCREENSHOT_UNAVAILABLE', '截图后二次敏感矩形校验失败，拒绝返回未对齐图像', {
+            reason: 'mask_post_check_failed',
+          })
+        }
+        if (!sensitiveRectsMatch(sensitiveRects, postRects)) {
+          if (attempt < maxCaptureAttempts) continue
+          throw new GinkoError('SCREENSHOT_UNAVAILABLE', '截图期间敏感元素位置发生移动，拒绝返回可能漏遮的图像', {
+            reason: 'sensitive_rects_shifted',
+          })
+        }
+      }
+      image = captured
+      break
     }
-    const image = await capturePageWithSurfaceRetry(webContents)
-    if (image.isEmpty()) throw new GinkoError('SCREENSHOT_UNAVAILABLE', '截图为空白（标签未渲染 / 不可见）')
-    if (maskSensitive && webContents.getURL() !== urlBefore) {
-      throw new GinkoError('SCREENSHOT_UNAVAILABLE', '截图期间页面已跳转，拒绝返回可能未对齐遮罩的图像', {
-        reason: 'navigation_during_capture',
-      })
+    if (image === null) {
+      throw new GinkoError('SCREENSHOT_UNAVAILABLE', '截图失败')
     }
     const maskedCount = maskSensitive ? sensitiveRects.length : 0
     const base64 = await encodeScreenshotBase64(image, sensitiveRects, maskSensitive, zoomFactor)

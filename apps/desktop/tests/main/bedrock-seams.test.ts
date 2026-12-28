@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { Context } from '@ginko/cordis'
+import { Context } from '../../src/main/bedrock/api'
 import { createDefaultSessionPolicy, type Session } from '@ginko/browser-core'
 import type { CommandName } from '@ginko/desktop-contracts'
 import { CapabilityRegistry, type CapabilityHandler, type WriteGateRule } from '@ginko/control-plane'

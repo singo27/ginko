@@ -4,7 +4,7 @@
  * - 标签栏空白处：新建标签、恢复刚关闭的标签、收藏全部标签页、切换书签栏。
  */
 import { clipboard, Menu, type BrowserWindow } from 'electron'
-import type { Context } from '@ginko/cordis'
+import type { Context } from '../../bedrock/api'
 import { isAllowedNavigationUrl } from '@ginko/browser-core'
 
 const DOMAIN_LIKE_RE =

@@ -4,7 +4,7 @@
 import { screen } from 'electron'
 import { pickIdentityColor, type Session } from '@ginko/browser-core'
 import { clampRectToWorkAreas, normalizeUiScale, parseWindowGeometryJson } from '@ginko/desktop-contracts'
-import type { Context } from '@ginko/cordis'
+import type { Context } from './container'
 import { logRecord } from '../diagnostics'
 import { createWindowRecord, isWindowReadyForReveal } from '../window-focus'
 import { MAX_RESTORED_WINDOWS, readStoredDevToolsPrefs } from './tab-summary'

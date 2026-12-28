@@ -146,7 +146,7 @@ function isPkgPublicTsInput(rel, pkgShortName) {
 }
 
 function matchPackageTsInputs(shortName, wsRelDir) {
-  if (shortName === 'plugin-sdk' || shortName === 'cordis') {
+  if (shortName === 'plugin-sdk') {
     return (rel) => rel === 'tsconfig.base.json' || rel.startsWith(`${wsRelDir}/`)
   }
   if (shortName === 'desktop-contracts') {
@@ -158,7 +158,6 @@ function matchPackageTsInputs(shortName, wsRelDir) {
       rel === 'tsconfig.base.json' ||
       isPkgPublicTsInput(rel, 'plugin-sdk') ||
       isPkgPublicTsInput(rel, 'desktop-contracts') ||
-      isPkgPublicTsInput(rel, 'cordis') ||
       rel.startsWith(`${wsRelDir}/`)
   }
   return (rel) =>
@@ -235,7 +234,7 @@ function buildTypecheckTasks(workspaces, tsBuildInfoDir, noCache) {
     const shortName = ws.relDir.split('/').pop() ?? ws.relDir
     const hasSeparateTests = existsSync(join(root, ws.relDir, 'tsconfig.tests.json'))
     const pkgTsMatcher = matchPackageTsInputs(shortName, ws.relDir)
-    const needsSdk = shortName !== 'plugin-sdk' && shortName !== 'cordis'
+    const needsSdk = shortName !== 'plugin-sdk'
     tasks.push({
       id: hasSeparateTests ? `typecheck:${shortName}:src` : `typecheck:${shortName}`,
       group: 'typecheck',
@@ -358,7 +357,7 @@ function buildTestTasks(workspaces) {
       kind: 'subprocess',
       weight,
       priority,
-      dependsOn: shortName !== 'plugin-sdk' && shortName !== 'cordis' ? ['build:sdk'] : [],
+      dependsOn: shortName !== 'plugin-sdk' ? ['build:sdk'] : [],
       cwd: ws.relDir,
       cmd: toolBin(ws.relDir, 'vitest'),
       args: ['run', `--maxWorkers=${maxWorkers}`],
@@ -374,7 +373,6 @@ function buildTestTasks(workspaces) {
             rel.startsWith(`${ws.relDir}/`) ||
             rel.startsWith('packages/plugin-sdk/') ||
             rel.startsWith('packages/desktop-contracts/') ||
-            rel.startsWith('packages/cordis/') ||
             (shortName === 'control-plane' && rel.startsWith('packages/browser-core/')) ||
             rel.startsWith('tsconfig'),
     })

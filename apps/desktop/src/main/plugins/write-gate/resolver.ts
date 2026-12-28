@@ -1,7 +1,7 @@
 /**
  * 写端点闸门卡：挂起建卡、精确 requestId 核销、标签作废与超时扫表。
  */
-import type { Context } from '@ginko/cordis'
+import type { Context } from '../../bedrock/api'
 import { GinkoError } from '@ginko/browser-core'
 import {
   createGateTicket,

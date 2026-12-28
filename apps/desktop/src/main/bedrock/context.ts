@@ -1,9 +1,9 @@
 /**
- * 根 Cordis `Context` 装配：注入 `core`、六大 Seam、`projection` / `sessionHost` / `windowManager`。
+ * 根 `HostContainer` 装配：注入 `core`、六大 Seam、`projection` / `sessionHost` / `windowManager`。
  *
  * 可在单测中用 `MemoryBrowserStore` + fake `SessionPartitionHost` 实例化（不走 `bootBedrock`）。
  */
-import { Context } from '@ginko/cordis'
+import { HostContainer, type Context } from './container'
 import type { BrowserStore, Clock } from '@ginko/browser-core'
 import type { InvokeResult, LogSink, ViewKind } from '@ginko/desktop-contracts'
 import {
@@ -101,7 +101,7 @@ const PERSISTED_SECURITY_AUDITS = new Set([
 ])
 
 export function createBedrockContext(deps: CreateBedrockContextDeps): BedrockHandle {
-  const ctx = new Context()
+  const ctx = new HostContainer()
   const recentAudit: string[] = []
   let auditLogRef: AuditLog | null = null
   const onAudit = (event: { type: string; [key: string]: unknown }): void => {
@@ -141,32 +141,13 @@ export function createBedrockContext(deps: CreateBedrockContextDeps): BedrockHan
       // 日志失败绝不反向影响业务
     }
   }
-  // A3：隔离 ginko:* 内部事件监听者异常，避免 optional 插件抛错打断后续监听者或击穿 Bedrock/停机。
-  const rawEventsOn = ctx.events.on
-  ctx.events.on = function safeGinkoOn(this: typeof ctx.events, name: unknown, listener: unknown, options: unknown) {
-    if (typeof name === 'string' && name.startsWith('ginko:') && typeof listener === 'function') {
-      const wrapped = (...args: unknown[]) => {
-        const isolateError = (error: unknown) => {
-          onWarning(`内部事件监听者异常（已隔离）：${name}`, {
-            event: name,
-            error: error instanceof Error ? error.message : String(error),
-          })
-          return undefined
-        }
-        try {
-          const out = (listener as (...a: unknown[]) => unknown)(...args)
-          if (out !== null && typeof out === 'object' && typeof (out as PromiseLike<unknown>).then === 'function') {
-            return Promise.resolve(out).catch(isolateError)
-          }
-          return out
-        } catch (error) {
-          return isolateError(error)
-        }
-      }
-      return rawEventsOn.call(this, name as never, wrapped as never, options as never)
-    }
-    return rawEventsOn.call(this, name as never, listener as never, options as never)
-  } as typeof ctx.events.on
+  // 内置 ginko:* 内部事件监听者异常隔离，避免 optional 插件抛错打断后续监听者或击穿停机。
+  ctx.setEventErrorHandler((name, error) => {
+    onWarning(`内部事件监听者异常（已隔离）：${name}`, {
+      event: name,
+      error: error instanceof Error ? error.message : String(error),
+    })
+  })
 
   if (deps.logger !== undefined) {
     const sink = deps.logger

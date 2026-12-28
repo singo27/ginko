@@ -155,10 +155,22 @@ ipcRenderer.on('ginko:shield-hint', (_event, payload: { clientName?: unknown } |
   showGraceHint(name === '' ? undefined : name)
 })
 
-function reportInput(kind: 'pointerdown' | 'keydown'): void {
+const IGNORED_MODIFIER_KEYS = new Set([
+  'Meta',
+  'Control',
+  'Alt',
+  'Shift',
+  'CapsLock',
+  'AltGraph',
+  'OS',
+  'Dead',
+  'Process',
+])
+
+function reportInput(kind: 'pointerdown' | 'keydown', immediate = false): void {
   // 每次输入都上报：main 对同一按下幂等，并在审计失败后仍允许再次收回。
   try {
-    void ipcRenderer.invoke('ginko:shield-input', { kind, at: Date.now() }).catch(() => {
+    void ipcRenderer.invoke('ginko:shield-input', { kind, at: Date.now(), immediate }).catch(() => {
       // main 已退出：忽略
     })
   } catch {
@@ -171,7 +183,9 @@ window.addEventListener(
   (event) => {
     event.preventDefault()
     event.stopPropagation()
-    reportInput('pointerdown')
+    const target = event.target instanceof Element ? event.target : null
+    const immediate = target?.closest('[data-testid="shield-capsule-reclaim"]') !== null
+    reportInput('pointerdown', immediate)
   },
   true,
 )
@@ -179,10 +193,10 @@ window.addEventListener(
 window.addEventListener(
   'keydown',
   (event) => {
-    if (event.isComposing) return
+    if (event.isComposing || IGNORED_MODIFIER_KEYS.has(event.key)) return
     event.preventDefault()
     event.stopPropagation()
-    reportInput('keydown')
+    reportInput('keydown', false)
   },
   true,
 )

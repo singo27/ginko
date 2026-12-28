@@ -1,7 +1,7 @@
 /**
  * 控制面配对 / 确认卡 / Grant 与本机 MCP Server（Tier A，23 条能力，`provide: mcpServer`）。
  */
-import { FiberState, type Context, type Plugin } from '@ginko/cordis'
+import { FiberState, type Context, type Plugin } from '../../bedrock/api'
 import { isCompanionPairing } from '@ginko/control-plane'
 import type { CommandName } from '@ginko/desktop-contracts'
 import { McpServer } from '../../../adapters/mcp/mcp-server'

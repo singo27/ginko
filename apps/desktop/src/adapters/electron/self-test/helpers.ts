@@ -178,7 +178,7 @@ export function createSelfTestContext(deps: SelfTestDeps): SelfTestContext {
 
   /** 模拟「窗口已聚焦且过了激活宽限」：单击应立即收回而不是只提示。 */
   const focusWindowForReclaim = async (windowId: string): Promise<void> => {
-    deps.harness.windowManager.setWindowFocusStateForTest(windowId, true)
+    deps.harness.setWindowFocusState(windowId, true)
     await sleep(ACTIVATION_GRACE_MS + 50)
   }
 

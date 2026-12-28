@@ -1,7 +1,7 @@
 /**
  * 标签借出 / 镜像 / 在此处理（Tier A，12 条能力）。
  */
-import type { Context, Plugin } from '@ginko/cordis'
+import type { Context, Plugin } from '../../bedrock/api'
 import type { CommandName } from '@ginko/desktop-contracts'
 import {
   approveLend,
@@ -17,10 +17,10 @@ import {
   suspendClientLends,
 } from './lend'
 import {
+  createMirrorFrameQueue,
   handleNeedsHuman,
   onMirroredTabChanged,
   onWindowClosed,
-  pushMirrorFrame,
   startMirror,
   stopMirror,
 } from './mirror'
@@ -45,10 +45,12 @@ export const tabLendingPlugin: Plugin = {
   inject: ['core', 'capabilities', 'sessionHost', 'windowManager', 'writeGateSource'],
   apply(ctx: Context) {
     const mirrors = new Map<string, string>()
+    const mirrorQueue = createMirrorFrameQueue()
     const tracker = createClientLendTracker()
     ctx.windowManager.useMirrorStateResolver((windowId) => mirrors.get(windowId) ?? null)
     ctx.effect(
       () => () => {
+        mirrorQueue.dispose()
         for (const windowId of [...mirrors.keys()]) onWindowClosed(ctx, mirrors, windowId)
         disposeClientLendTracker(tracker)
       },
@@ -56,7 +58,7 @@ export const tabLendingPlugin: Plugin = {
     )
 
     ctx.on('ginko:tab/mirror-frame', (sessionId, tabId, image) => {
-      pushMirrorFrame(ctx, mirrors, sessionId, tabId, image)
+      mirrorQueue.push(ctx, mirrors, sessionId, tabId, image)
     })
     ctx.on('ginko:window/closed', (windowId) => {
       onWindowClosed(ctx, mirrors, windowId)

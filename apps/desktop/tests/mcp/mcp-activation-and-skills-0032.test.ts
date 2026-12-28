@@ -7,7 +7,7 @@ import { request as httpRequest } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { Context, type Plugin } from '@ginko/cordis'
+import { Context, type Plugin } from '../../src/main/bedrock/api'
 import { createSessionRecord, MemoryBrowserStore, systemClock } from '@ginko/browser-core'
 import type { InstalledPackageView, PackageSkillEntry, ShellSnapshot } from '@ginko/desktop-contracts'
 import {

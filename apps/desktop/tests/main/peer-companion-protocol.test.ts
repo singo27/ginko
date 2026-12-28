@@ -15,7 +15,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { FiberState } from '@ginko/cordis'
+import { FiberState } from '../../src/main/bedrock/api'
 import { ManualClock, MemoryBrowserStore } from '@ginko/browser-core'
 import type {
   CompanionDynamicToolSpec,

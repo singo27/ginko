@@ -22,23 +22,15 @@ const THIRD_PARTY_NOTICES = `Ginko Browser Core — Third-Party Open-Source Noti
 Ginko is licensed under the Mozilla Public License 2.0 (see LICENSE).
 Bundled runtime artifacts incorporate the following MIT-licensed works:
 
-1. Cordis & Cosmokit (packages/cordis)
-   Copyright (c) 2021-present Shigma
-   License: MIT (https://github.com/cordisjs/cordis)
-
-2. Standard Schema (@standard-schema/spec)
-   Copyright (c) 2024 Colin McDonnell, Fabian Hiller, David Blass
-   License: MIT (https://github.com/standard-schema/standard-schema)
-
-3. Vue.js & Pinia
+1. Vue.js & Pinia
    Copyright (c) 2013-present Yuxi (Evan You) and Vue/Pinia contributors
    License: MIT (https://github.com/vuejs/core, https://github.com/vuejs/pinia)
 
-4. js-yaml
+2. js-yaml
    Copyright (c) 2011-2015 Vitaly Puzrin
    License: MIT (https://github.com/nodeca/js-yaml)
 
-5. Electron & Chromium
+3. Electron & Chromium
    Copyright (c) Electron contributors & The Chromium Authors
    License: MIT / BSD-3-Clause
 `
@@ -456,6 +448,10 @@ export function verifyPackagedDesktopRuntime({ resourcesDir, desktopRoot, log = 
   const unpackedRequired = [
     join(unpackedRoot, 'dist', 'mcp', 'ginko-mcp.cjs'),
     join(unpackedRoot, 'dist', 'mcp', 'ginko-cli.cjs'),
+    join(unpackedRoot, 'dist', 'electron', 'socks5-loopback-worker.cjs'),
+    join(unpackedRoot, 'dist', 'electron', 'chrome-passwords-worker.cjs'),
+    join(unpackedRoot, 'dist', 'electron', 'chrome-history-worker.cjs'),
+    join(unpackedRoot, 'dist', 'electron', 'image-codec-worker.cjs'),
   ]
   for (const file of unpackedRequired) {
     if (!existsSync(file)) {

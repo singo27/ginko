@@ -61,13 +61,13 @@ export function assertCanActivateTab(render: TabRender): void {
   }
 }
 
-const mirrorNudgeTimers = new WeakMap<TabBindingHost, ReturnType<typeof setInterval>>()
+const mirrorCleanupHooks = new WeakMap<TabBindingHost, () => void>()
 
-function clearMirrorNudgeTimer(host: TabBindingHost): void {
-  const timer = mirrorNudgeTimers.get(host)
-  if (timer !== undefined) {
-    clearInterval(timer)
-    mirrorNudgeTimers.delete(host)
+function runMirrorCleanupHook(host: TabBindingHost): void {
+  const cleanup = mirrorCleanupHooks.get(host)
+  if (cleanup !== undefined) {
+    mirrorCleanupHooks.delete(host)
+    cleanup()
   }
 }
 
@@ -82,6 +82,21 @@ export function startMirror(host: TabBindingHost, tabId: string): void {
   host.cancelOsrIdleSuspend?.(tabId)
   const webContents = entry.osrWindow.webContents
   let captureInFlight = false
+  let receivedNonEmptyPaint = false
+  let initialFallbackTimer: ReturnType<typeof setTimeout> | null = null
+  let softwareWatchdogTimer: ReturnType<typeof setInterval> | null = null
+
+  const clearTimers = (): void => {
+    if (initialFallbackTimer !== null) {
+      clearTimeout(initialFallbackTimer)
+      initialFallbackTimer = null
+    }
+    if (softwareWatchdogTimer !== null) {
+      clearInterval(softwareWatchdogTimer)
+      softwareWatchdogTimer = null
+    }
+  }
+
   const deliverFrame = (image: Electron.NativeImage): void => {
     const now = Date.now()
     // 28ms 节流以消除 24fps（41.7ms 理论周期）下的合成器抖动拍频丢帧。
@@ -90,6 +105,7 @@ export function startMirror(host: TabBindingHost, tabId: string): void {
     host.mirrorLastFrameAt.set(tabId, now)
     host.deps.onMirrorFrame?.(tabId, image)
   }
+
   const fallbackCapture = (): void => {
     if (captureInFlight || host.mirrorTabId !== tabId || webContents.isDestroyed()) return
     if (typeof webContents.capturePage !== 'function') return
@@ -104,33 +120,69 @@ export function startMirror(host: TabBindingHost, tabId: string): void {
         captureInFlight = false
       })
   }
+
   const listener = (_event: Electron.Event, _dirty: Electron.Rectangle, image: Electron.NativeImage): void => {
     if (host.mirrorTabId !== tabId) return
     if (image.isEmpty()) {
-      // 无硬件 GPU 的 Linux X11 / 云容器软渲染下 OSR paint 可能回传空共享纹理，自动降级单飞 capturePage 取帧。
+      // 无硬件 GPU 的 Linux X11 / 云容器软渲染下 OSR paint 可能回传空共享纹理，仅在真实 paint 事件到来时单飞降级取帧。
       fallbackCapture()
       return
     }
+    receivedNonEmptyPaint = true
+    clearTimers()
     deliverFrame(image)
   }
+
+  const onNav = (): void => {
+    if (host.mirrorTabId !== tabId || webContents.isDestroyed()) return
+    ensureWebContentsPainting(webContents)
+    webContents.invalidate()
+    if (!receivedNonEmptyPaint) fallbackCapture()
+  }
+
   webContents.on('paint', listener)
+  webContents.on('did-navigate', onNav)
+  webContents.on('did-navigate-in-page', onNav)
   host.mirrorListeners.set(tabId, listener)
   ensureWebContentsPainting(webContents)
   webContents.setFrameRate(AUTOMATION_WATCH_FPS)
   webContents.invalidate()
-  const nudgeTimer = setInterval(() => {
-    if (host.mirrorTabId !== tabId || webContents.isDestroyed()) {
-      clearMirrorNudgeTimer(host)
-      return
-    }
-    if (Date.now() - (host.mirrorLastFrameAt.get(tabId) ?? 0) >= 80) {
+
+  // 首帧保护：若开启镜像后 120ms 内尚未收到非空 paint（静态页或软渲染无增量脏区），补抓 1 次初始帧，
+  // 绝不对静态页面执行 80ms 盲轮询 capturePage()。
+  initialFallbackTimer = setTimeout(() => {
+    initialFallbackTimer = null
+    if (host.mirrorTabId !== tabId || webContents.isDestroyed()) return
+    if (!receivedNonEmptyPaint && !host.mirrorLastFrameAt.has(tabId)) {
       ensureWebContentsPainting(webContents)
       webContents.invalidate()
       fallbackCapture()
     }
-  }, 80)
-  nudgeTimer.unref?.()
-  mirrorNudgeTimers.set(host, nudgeTimer)
+  }, 120)
+  initialFallbackTimer.unref?.()
+
+  // 仅当从未收到任何非空 paint 帧（极端软渲染不发 paint 事件）时保留低频 1s 保底；一旦正常 paint 到达即刻自动撤除。
+  softwareWatchdogTimer = setInterval(() => {
+    if (host.mirrorTabId !== tabId || webContents.isDestroyed() || receivedNonEmptyPaint) {
+      clearTimers()
+      return
+    }
+    ensureWebContentsPainting(webContents)
+    webContents.invalidate()
+  }, 1_000)
+  softwareWatchdogTimer.unref?.()
+
+  mirrorCleanupHooks.set(host, () => {
+    clearTimers()
+    try {
+      if (!webContents.isDestroyed()) {
+        webContents.removeListener('did-navigate', onNav)
+        webContents.removeListener('did-navigate-in-page', onNav)
+      }
+    } catch {
+      // webContents 已销毁
+    }
+  })
   host.deps.onChanged()
 }
 
@@ -138,7 +190,7 @@ export function stopMirror(
   host: TabBindingHost,
   options: { silent?: boolean; closingEntry?: TabViewEntry } = {},
 ): void {
-  clearMirrorNudgeTimer(host)
+  runMirrorCleanupHook(host)
   if (host.mirrorTabId === null) return
   const tabId = host.mirrorTabId
   host.mirrorTabId = null

@@ -88,7 +88,7 @@ export async function runPackagesCompanionAndTailSuite(ctx: Phase1SelfTestContex
         notices.some((notice) => notice.severity === 'warning'),
         'fail-open 未 raise 警告 notice',
       )
-      const trace = deps.harness.windowManager.lifecycleTraceFor(probeId)
+      const trace = deps.harness.lifecycleTraceFor(probeId)
       assert(trace.includes('visible'), `fail-open 后生命周期缺少 visible：${trace.join('→')}`)
       assert(!trace.includes('ready'), `未握手的探针窗口不应进入 ready：${trace.join('→')}`)
     } finally {

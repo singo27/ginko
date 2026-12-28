@@ -396,7 +396,7 @@ export async function runBootAndPackagesUiSuite(ctx: Phase1SelfTestContext): Pro
         return { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) };
       })()`)) as { x: number; y: number; width: number; height: number } | false
       if (dom === false) return false
-      const visible = deps.harness.windowManager.planTraceFor(wid).filter((entry) => entry.pageVisible)
+      const visible = deps.harness.planTraceFor(wid).filter((entry) => entry.pageVisible)
       const last = visible[visible.length - 1]?.rect
       return (
         last !== undefined &&
@@ -452,7 +452,7 @@ export async function runBootAndPackagesUiSuite(ctx: Phase1SelfTestContext): Pro
   await record('boot.first-frame-stable', async () => {
     const windowId = deps.harness.windowManager.focusedWindowId()
     assert(windowId !== null, '没有活动窗口')
-    const trace = deps.harness.windowManager.planTraceFor(windowId)
+    const trace = deps.harness.planTraceFor(windowId)
     const visible = trace.filter((entry) => entry.pageVisible)
     assert(visible.length > 0, 'planTrace 未记录到任何 page 可见帧')
     const first = visible[0]?.rect
@@ -491,7 +491,7 @@ export async function runBootAndPackagesUiSuite(ctx: Phase1SelfTestContext): Pro
   await record('boot.lifecycle-gated', async () => {
     const windowId = deps.harness.windowManager.focusedWindowId()
     assert(windowId !== null, '没有活动窗口')
-    const trace = deps.harness.windowManager.lifecycleTraceFor(windowId)
+    const trace = deps.harness.lifecycleTraceFor(windowId)
     assert(trace[0] === 'creating', `生命周期应从 creating 开始：${trace.join('→')}`)
     const readyIndex = trace.indexOf('ready')
     const visibleIndex = trace.indexOf('visible')

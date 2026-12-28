@@ -2,7 +2,7 @@
  * 借出批准失败回滚（写端点闸门 fail-closed，`docs/design/02-control/control-plane.md` §5.2）。
  */
 import { describe, expect, it } from 'vitest'
-import type { Context } from '@ginko/cordis'
+import type { Context } from '../../src/main/bedrock/api'
 import { GinkoError } from '@ginko/browser-core'
 import { approveLend } from '../../src/main/plugins/tab-lending/lend'
 

@@ -2,7 +2,7 @@
  * 人的标签条动作 + 跨身份打开链接菜单。
  */
 import { Menu, type BrowserWindow } from 'electron'
-import type { Context } from '@ginko/cordis'
+import type { Context } from '../../bedrock/api'
 import { GinkoError, isAllowedNavigationUrl } from '@ginko/browser-core'
 import type { CommandInput, TabSummary } from '@ginko/desktop-contracts'
 import { enrichHumanTabSummary, type WindowState } from '../../bedrock/api'

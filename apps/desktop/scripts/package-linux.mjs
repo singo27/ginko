@@ -235,8 +235,8 @@ try {
     directories: { output: 'release', buildResources: join(stage, 'build') },
     files: ['dist/**/*', 'package.json', 'LICENSE', 'THIRD_PARTY_NOTICES.txt'],
     asar: true,
-    // MCP 薄桥要给外部 harness 的 node 直接执行，必须解包成真实文件。
-    asarUnpack: ['dist/mcp/**'],
+    // MCP 薄桥与独立编译 worker 线程需要真实文件系统路径，解包至 app.asar.unpacked。
+    asarUnpack: ['dist/mcp/**', 'dist/electron/*-worker.cjs'],
     ...(extraResources.length > 0 ? { extraResources } : {}),
     npmRebuild: false,
     buildDependenciesFromSource: false,

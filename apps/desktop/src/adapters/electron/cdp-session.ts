@@ -494,13 +494,13 @@ export class CdpSession {
     }
   }
 
-  /** 在焦点元素上插入文本（先由探针 focus + select，替换已有内容）。 */
-  async insertText(text: string): Promise<void> {
-    await this.send('Input.insertText', { text })
+  /** 在焦点元素上插入文本（先由探针 focus + select，替换已有内容；支持跨源 OOPIF flattened session）。 */
+  async insertText(text: string, sessionId?: string): Promise<void> {
+    await this.send('Input.insertText', { text }, sessionId)
   }
 
-  /** 按键（单键或修饰键组合，如 `Enter`、`a`、`Control+a`、`Control+Shift+z`）。 */
-  async press(keySpec: string): Promise<void> {
+  /** 按键（单键或修饰键组合，如 `Enter`、`a`、`Control+a`、`Control+Shift+z`；支持跨源 OOPIF flattened session）。 */
+  async press(keySpec: string, sessionId?: string): Promise<void> {
     const { modifiers, mainKey, mask } = parseKeySpec(keySpec)
     const hasShift = (mask & MODIFIER_SHIFT) !== 0
     const hasCommandModifier = (mask & (MODIFIER_ALT | MODIFIER_CONTROL | MODIFIER_META)) !== 0
@@ -527,35 +527,47 @@ export class CdpSession {
     try {
       for (const mod of modifiers) {
         const nextModifiers = activeModifiers | mod.bit
-        await this.send('Input.dispatchKeyEvent', {
-          type: 'keyDown',
-          key: mod.key,
-          code: mod.code,
-          windowsVirtualKeyCode: mod.windowsVirtualKeyCode,
-          nativeVirtualKeyCode: mod.windowsVirtualKeyCode,
-          modifiers: nextModifiers,
-        })
+        await this.send(
+          'Input.dispatchKeyEvent',
+          {
+            type: 'keyDown',
+            key: mod.key,
+            code: mod.code,
+            windowsVirtualKeyCode: mod.windowsVirtualKeyCode,
+            nativeVirtualKeyCode: mod.windowsVirtualKeyCode,
+            modifiers: nextModifiers,
+          },
+          sessionId,
+        )
         activeModifiers = nextModifiers
         pressedModifiers.push(mod)
       }
-      await this.send('Input.dispatchKeyEvent', {
-        type: 'keyDown',
-        key: resolvedKey,
-        code: mainKey.code,
-        windowsVirtualKeyCode: mainKey.windowsVirtualKeyCode,
-        nativeVirtualKeyCode: mainKey.windowsVirtualKeyCode,
-        modifiers: activeModifiers,
-        ...(text !== undefined ? { text } : {}),
-        ...(macCommands !== undefined ? { commands: [...macCommands] } : {}),
-      })
-      await this.send('Input.dispatchKeyEvent', {
-        type: 'keyUp',
-        key: resolvedKey,
-        code: mainKey.code,
-        windowsVirtualKeyCode: mainKey.windowsVirtualKeyCode,
-        nativeVirtualKeyCode: mainKey.windowsVirtualKeyCode,
-        modifiers: activeModifiers,
-      })
+      await this.send(
+        'Input.dispatchKeyEvent',
+        {
+          type: 'keyDown',
+          key: resolvedKey,
+          code: mainKey.code,
+          windowsVirtualKeyCode: mainKey.windowsVirtualKeyCode,
+          nativeVirtualKeyCode: mainKey.windowsVirtualKeyCode,
+          modifiers: activeModifiers,
+          ...(text !== undefined ? { text } : {}),
+          ...(macCommands !== undefined ? { commands: [...macCommands] } : {}),
+        },
+        sessionId,
+      )
+      await this.send(
+        'Input.dispatchKeyEvent',
+        {
+          type: 'keyUp',
+          key: resolvedKey,
+          code: mainKey.code,
+          windowsVirtualKeyCode: mainKey.windowsVirtualKeyCode,
+          nativeVirtualKeyCode: mainKey.windowsVirtualKeyCode,
+          modifiers: activeModifiers,
+        },
+        sessionId,
+      )
     } catch (error) {
       caughtError = error
       hasError = true
@@ -568,14 +580,18 @@ export class CdpSession {
       activeModifiers &= ~mod.bit
       if (hasError && !this.attached) continue
       try {
-        await this.send('Input.dispatchKeyEvent', {
-          type: 'keyUp',
-          key: mod.key,
-          code: mod.code,
-          windowsVirtualKeyCode: mod.windowsVirtualKeyCode,
-          nativeVirtualKeyCode: mod.windowsVirtualKeyCode,
-          modifiers: activeModifiers,
-        })
+        await this.send(
+          'Input.dispatchKeyEvent',
+          {
+            type: 'keyUp',
+            key: mod.key,
+            code: mod.code,
+            windowsVirtualKeyCode: mod.windowsVirtualKeyCode,
+            nativeVirtualKeyCode: mod.windowsVirtualKeyCode,
+            modifiers: activeModifiers,
+          },
+          sessionId,
+        )
       } catch (error) {
         if (!hasReleaseError) {
           releaseError = error
@@ -706,6 +722,28 @@ export class CdpSession {
   beginDrain(): void {
     this.draining = true
     void this.failAllPausedRequests('BlockedByClient')
+  }
+
+  /**
+   * 收回结清超时进入 `reclaim_stuck` 时调用：盾牌已摘、控制权已归还人类，
+   * 必须立即停用 Fetch 拦截并放行后续人类流量，严禁 `draining=true` 静默掐断人类上网。
+   */
+  releaseHumanTrafficOnStuck(): void {
+    this.draining = false
+    this.interceptionHandler = null
+    if (this.fetchListener !== null) {
+      try {
+        this.webContents.debugger.removeListener('message', this.fetchListener)
+      } catch {
+        // 忽略清理异常
+      }
+      this.fetchListener = null
+    }
+    if (!this.attached) return
+    void this.send('Fetch.disable').catch(() => undefined)
+    for (const sid of this.subframeSessions.keys()) {
+      void this.send('Fetch.disable', {}, sid).catch(() => undefined)
+    }
   }
 
   private async handlePausedRequest(details: GateRequestDetails, sessionId?: string): Promise<void> {

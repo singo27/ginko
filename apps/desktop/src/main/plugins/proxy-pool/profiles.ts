@@ -9,7 +9,7 @@ import {
   type SoftwareProxy,
 } from '@ginko/browser-core'
 import type { ProxyProfileSummary } from '@ginko/desktop-contracts'
-import type { Context } from '@ginko/cordis'
+import type { Context } from '../../bedrock/api'
 import { applyProxySinkhole } from '../../bedrock/api'
 
 export function toProfileSummary(profile: ProxyProfile): ProxyProfileSummary {

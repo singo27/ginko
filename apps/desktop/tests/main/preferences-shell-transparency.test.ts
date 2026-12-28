@@ -2,7 +2,7 @@
  * 壳层毛玻璃透明度偏好（shellTransparency）主进程持久化与入参校验单测。
  */
 import { describe, expect, it, vi } from 'vitest'
-import { Context } from '@ginko/cordis'
+import { Context } from '../../src/main/bedrock/api'
 import { GinkoError } from '@ginko/browser-core'
 import { DEFAULT_SHELL_TRANSPARENCY, type ShellPreferences } from '@ginko/desktop-contracts'
 

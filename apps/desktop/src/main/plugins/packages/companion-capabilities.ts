@@ -4,7 +4,7 @@
  * 权威出处：`docs/design/03-packages/companion-rpa.md` §2–§5、`docs/specs/0033-multi-feed-store-and-peer-companion.md` §3。
  */
 import { join } from 'node:path'
-import type { Context } from '@ginko/cordis'
+import type { Context } from '../../bedrock/api'
 import { GinkoError } from '@ginko/browser-core'
 import type { CommandName, CsrfDecl } from '@ginko/desktop-contracts'
 import {

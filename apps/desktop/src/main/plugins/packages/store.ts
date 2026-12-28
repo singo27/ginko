@@ -4,7 +4,7 @@
  * 维护多订阅源配置、分源 ETag/缓存、同信任域橱窗解锁、分域 CRL 与按 `packageId` 串行队列；
  * 单源拉取与订阅源管理见 `store-refresh.ts`，合并水合见 `store-state.ts`，安装/预览见 `store-install.ts`。
  */
-import type { Context } from '@ginko/cordis'
+import type { Context } from '../../bedrock/api'
 import { GinkoError } from '@ginko/browser-core'
 import {
   DEFAULT_PACKAGE_REGISTRY_URL,

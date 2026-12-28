@@ -1,7 +1,7 @@
 /**
  * 设备权限裁决（Tier A，2 条能力）：本次运行 / 仅这次 / 5 分钟拒绝 TTL。
  */
-import type { Context, Plugin } from '@ginko/cordis'
+import type { Context, Plugin } from '../../bedrock/api'
 import { GinkoError, type PermissionKind } from '@ginko/browser-core'
 import type { CommandName, DecisionResolution, DevicePermissionKind } from '@ginko/desktop-contracts'
 import { PERMISSION_PROMPT_TIMEOUT_MS } from '../../../adapters/partition'

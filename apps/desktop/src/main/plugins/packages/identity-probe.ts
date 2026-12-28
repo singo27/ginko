@@ -5,7 +5,7 @@
  * - 仅返回健康态闭集（`valid | expired | challenge | unknown`）、CSRF Cookie 存在性（布尔，**绝不返明文**）与脱敏身份键；
  * - 任何无法确证的链路一律 fail-closed 返回 `health: 'unknown'`，绝不静默放行。
  */
-import type { Context } from '@ginko/cordis'
+import type { Context } from '../../bedrock/api'
 import { GinkoError } from '@ginko/browser-core'
 import type {
   PlatformIdentityHealth,

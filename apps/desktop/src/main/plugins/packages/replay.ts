@@ -5,7 +5,7 @@
  * - **异步非阻塞**：由装配点 `void` 触发，绝不 reject 宿主装配；单包失败记 `app.warning` 后继续；
  * - **不刷时间线**：重放不写 `started` 设置、不写 audit `package_started`。
  */
-import type { Context } from '@ginko/cordis'
+import type { Context } from '../../bedrock/api'
 import { GinkoError } from '@ginko/browser-core'
 import { normalizeStartedPackageIds } from '@ginko/desktop-contracts'
 import type { PackageRuntime } from './runtime'

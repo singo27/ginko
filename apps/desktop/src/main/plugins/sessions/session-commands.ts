@@ -2,7 +2,7 @@
  * 会话生命周期：列表 / 状态 / 创建更新删除 / 切换；删除时经删除事务吊销 Grant。
  */
 import { Menu, type BrowserWindow } from 'electron'
-import type { Context } from '@ginko/cordis'
+import type { Context } from '../../bedrock/api'
 import {
   asGinkoError,
   GinkoError,

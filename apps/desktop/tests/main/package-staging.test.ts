@@ -38,8 +38,8 @@ describe('stageLegalFiles & officialPackagesExtraResources', () => {
     stageLegalFiles({ desktopRoot, stageDir })
     expect(readFileSync(join(stageDir, 'LICENSE'), 'utf8')).toContain('Mozilla Public License')
     const notices = readFileSync(join(stageDir, 'THIRD_PARTY_NOTICES.txt'), 'utf8')
-    expect(notices).toContain('Shigma')
-    expect(notices).toContain('Standard Schema')
+    expect(notices).toContain('Vue.js')
+    expect(notices).toContain('Electron & Chromium')
   })
 
   it('零内置平台包检查通过，若误存在 apps/desktop/packages 则立即报错阻断', () => {

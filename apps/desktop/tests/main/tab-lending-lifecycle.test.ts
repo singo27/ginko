@@ -5,7 +5,7 @@
  * 3. 非输入态 600ms 内连按两次 `Esc` 紧急收回借出页。
  */
 import { describe, expect, it, vi } from 'vitest'
-import type { Context } from '@ginko/cordis'
+import type { Context } from '../../src/main/bedrock/api'
 import {
   createDefaultSessionPolicy,
   GinkoError,

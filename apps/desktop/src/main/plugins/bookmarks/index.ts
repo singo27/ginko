@@ -1,7 +1,7 @@
 /**
  * Tier B `bookmarks`：书签树 / 收藏 / 导出 / 原生右键菜单与 `bookmarksRevision` 投影（10 条能力）。
  */
-import type { Context, Plugin } from '@ginko/cordis'
+import type { Context, Plugin } from '../../bedrock/api'
 import type { CommandName } from '@ginko/desktop-contracts'
 import { broadcastSession } from './helpers'
 import { bindBookmarkContextMenu } from './context-menu'

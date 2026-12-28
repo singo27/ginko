@@ -2,7 +2,7 @@
  * 分区挂载：有效代理、单一 `will-download` 入口、代理变更全量重算。
  */
 import { join } from 'node:path'
-import type { Context } from '@ginko/cordis'
+import type { Context } from './container'
 import {
   createDefaultSessionPolicy,
   GinkoError,

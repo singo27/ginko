@@ -3,7 +3,7 @@
  * 在窗口切换身份或标签借出/受控时立即取消活跃 HTTP 认证浮层并释放回调（BR-AUTH1）。
  */
 import { describe, expect, it, vi } from 'vitest'
-import { Context } from '@ginko/cordis'
+import { Context } from '../../src/main/bedrock/api'
 import { ManualClock } from '@ginko/browser-core'
 
 const { loginListeners } = vi.hoisted(() => ({

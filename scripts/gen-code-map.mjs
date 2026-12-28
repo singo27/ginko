@@ -237,8 +237,8 @@ function parseMountPlugins() {
 
 function parseEventsMatrix() {
   const source = readUtf8(EVENTS_FILE)
-  const body = extractDelimitedBody(source, /interface\s+Events\s*\{/, '{', '}')
-  if (body === null) throw new Error(`无法解析 ${EVENTS_FILE} 中的 interface Events`)
+  const body = extractDelimitedBody(source, /interface\s+HostEvents\s*\{/, '{', '}')
+  if (body === null) throw new Error(`无法解析 ${EVENTS_FILE} 中的 interface HostEvents`)
   const declared = [...body.matchAll(/'(ginko:[^']+)'/g)].map((m) => m[1])
   const emitters = new Map(declared.map((ev) => [ev, new Set()]))
   const listeners = new Map(declared.map((ev) => [ev, new Set()]))
@@ -274,12 +274,6 @@ function renderSubsystemOverview() {
       readme: 'packages/desktop-contracts/README.md',
       entry: 'packages/desktop-contracts/src/index.ts',
       role: '桌面端内部私有共享协议（壳层/探针/IPC，零运行时依赖）',
-    },
-    {
-      dir: 'packages/cordis',
-      readme: 'packages/cordis/README.md',
-      entry: 'packages/cordis/src/index.ts',
-      role: '内聚组合运行时（Context/Fiber/effect/事件总线）',
     },
     {
       dir: 'packages/browser-core',
@@ -494,7 +488,6 @@ function renderPackagesIndex() {
   const pkgDirs = [
     'packages/plugin-sdk/src',
     'packages/desktop-contracts/src',
-    'packages/cordis/src',
     'packages/browser-core/src',
     'packages/control-plane/src',
   ]

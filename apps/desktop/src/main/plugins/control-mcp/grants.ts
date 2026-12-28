@@ -4,7 +4,7 @@
  * 会话删除时的 Grant 吊销由删除事务统一调用 `GrantService.revokeForSession`，
  * 本插件不再注册 `session/will-delete` 监听（避免同一规则两处实现）。
  */
-import type { Context } from '@ginko/cordis'
+import type { Context } from '../../bedrock/api'
 import { GinkoError } from '@ginko/browser-core'
 import {
   PLUGIN_READ_CAPABILITY,

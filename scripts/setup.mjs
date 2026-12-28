@@ -32,11 +32,6 @@ const WORKSPACES = [
     consumers: ['apps/desktop', 'packages/browser-core', 'packages/control-plane'],
   },
   {
-    name: '@ginko/cordis',
-    rel: 'packages/cordis',
-    consumers: ['apps/desktop'],
-  },
-  {
     name: '@ginko/browser-core',
     rel: 'packages/browser-core',
     consumers: ['apps/desktop', 'packages/control-plane'],

@@ -9,7 +9,7 @@ vi.mock('electron', () => ({
     createFromBitmap: vi.fn(),
   },
 }))
-import type { Context } from '@ginko/cordis'
+import type { Context } from '../../src/main/bedrock/api'
 import { bindDevToolsCommands } from '../../src/main/plugins/tabs-navigation/devtools'
 import { bindPageRead } from '../../src/main/plugins/tabs-navigation/page-read'
 import { ControlledTabGuard, redactConsoleText } from '../../src/main/session-runtime/controlled-tab-guard'

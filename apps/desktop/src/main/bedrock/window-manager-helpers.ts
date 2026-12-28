@@ -2,7 +2,7 @@
  * `WindowManager` 决定绑定、错误路由与窗口查询辅助（从 `window-manager.ts` 拆出，零循环依赖）。
  */
 import type { BrowserWindow } from 'electron'
-import type { Context } from '@ginko/cordis'
+import type { Context } from './container'
 import type { DecisionInput, DecisionResolution, SurfaceRequest } from '@ginko/desktop-contracts'
 import type { AuditTier, WindowActiveTarget } from '@ginko/control-plane'
 import type { BoundWindowHost } from '../session-runtime'

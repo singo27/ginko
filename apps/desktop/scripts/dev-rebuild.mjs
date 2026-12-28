@@ -19,6 +19,10 @@ export const REQUIRED_DEV_DIST_FILES = [
   'dist/electron/shield.cjs',
   'dist/electron/plugin-preload.cjs',
   'dist/electron/probe.cjs',
+  'dist/electron/socks5-loopback-worker.cjs',
+  'dist/electron/chrome-passwords-worker.cjs',
+  'dist/electron/chrome-history-worker.cjs',
+  'dist/electron/image-codec-worker.cjs',
   'dist/pages/start/index.html',
   'dist/pages/assets/start.js',
   'dist/mcp/ginko-mcp.cjs',
@@ -51,6 +55,10 @@ export function classifyChangedBuildJobs(rawRelPath) {
 
   if (rel.startsWith('apps/desktop/src/shell/')) return []
   if (rel.startsWith('apps/desktop/src/main/')) return ['main']
+  if (rel.startsWith('apps/desktop/src/adapters/workers/socks5-')) return ['main', 'socks5-loopback-worker']
+  if (rel.startsWith('apps/desktop/src/adapters/workers/chrome-passwords')) return ['main', 'chrome-passwords-worker']
+  if (rel.startsWith('apps/desktop/src/adapters/workers/chrome-history')) return ['main', 'chrome-history-worker']
+  if (rel.startsWith('apps/desktop/src/adapters/workers/image-codec')) return ['main', 'image-codec-worker']
   if (rel.startsWith('apps/desktop/src/adapters/')) return ['main']
   if (rel.startsWith('apps/desktop/src/preload/shell.')) return ['preload']
   if (rel.startsWith('apps/desktop/src/preload/shield.')) return ['shield']
@@ -63,11 +71,7 @@ export function classifyChangedBuildJobs(rawRelPath) {
   if (rel.startsWith('packages/plugin-sdk/src/') || rel.startsWith('packages/desktop-contracts/src/')) {
     return ['main', 'preload', 'shield', 'plugin-preload', 'probe', 'mcp', 'cli']
   }
-  if (
-    rel.startsWith('packages/cordis/src/') ||
-    rel.startsWith('packages/browser-core/src/') ||
-    rel.startsWith('packages/control-plane/src/')
-  ) {
+  if (rel.startsWith('packages/browser-core/src/') || rel.startsWith('packages/control-plane/src/')) {
     return ['main']
   }
 
@@ -125,7 +129,6 @@ export function startNonShellWatcher(options) {
     join(desktopRoot, 'src'),
     join(monorepoRoot, 'packages', 'plugin-sdk', 'src'),
     join(monorepoRoot, 'packages', 'desktop-contracts', 'src'),
-    join(monorepoRoot, 'packages', 'cordis', 'src'),
     join(monorepoRoot, 'packages', 'browser-core', 'src'),
     join(monorepoRoot, 'packages', 'control-plane', 'src'),
   ].filter((dir) => existsSync(dir))

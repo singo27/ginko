@@ -1,7 +1,7 @@
 /**
  * 浮层 / 指针 / 决定：几何按 uiScale 换算，点外关闭与 catcher 收回同 tick。
  */
-import type { Context } from '@ginko/cordis'
+import type { Context } from '../../bedrock/api'
 import { GinkoError } from '@ginko/browser-core'
 import type { PointDelta, Size, SurfaceRequest } from '@ginko/desktop-contracts'
 

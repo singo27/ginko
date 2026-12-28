@@ -9,10 +9,9 @@
 | --- | ---: | --- | --- | --- |
 | `packages/plugin-sdk/` | 9 | [packages/plugin-sdk/README.md](../packages/plugin-sdk/README.md) | `packages/plugin-sdk/src/index.ts` | 跨仓公共插件契约（独立 semver，零运行时依赖） |
 | `packages/desktop-contracts/` | 45 | [packages/desktop-contracts/README.md](../packages/desktop-contracts/README.md) | `packages/desktop-contracts/src/index.ts` | 桌面端内部私有共享协议（壳层/探针/IPC，零运行时依赖） |
-| `packages/cordis/` | 15 | [packages/cordis/README.md](../packages/cordis/README.md) | `packages/cordis/src/index.ts` | 内聚组合运行时（Context/Fiber/effect/事件总线） |
 | `packages/browser-core/` | 43 | [packages/browser-core/README.md](../packages/browser-core/README.md) | `packages/browser-core/src/index.ts` | 浏览器纯领域层（会话/标签/租约/双锁/Schema/迁移） |
 | `packages/control-plane/` | 40 | [packages/control-plane/README.md](../packages/control-plane/README.md) | `packages/control-plane/src/index.ts` | 控制面内核（ControlGate/目录/Grant/确认卡/审计/写闸） |
-| `apps/desktop/` | 553 | [apps/desktop/README.md](../apps/desktop/README.md) | `apps/desktop/src/main/index.ts` | Electron 桌面宿主、壳层三渲染器、适配层、探针与 CLI |
+| `apps/desktop/` | 568 | [apps/desktop/README.md](../apps/desktop/README.md) | `apps/desktop/src/main/index.ts` | Electron 桌面宿主、壳层三渲染器、适配层、探针与 CLI |
 | `apps/store-web/` | 3 | [apps/store-web/README.md](../apps/store-web/README.md) | `apps/store-web/store.js` | 网页版签名插件商店前端静态页 |
 | `examples/hello-plugin/` | 3 | [examples/README.md](../examples/README.md) | `examples/hello-plugin/hello@1.0.0/package.yaml` | 零依赖全栈参考插件样板 |
 | `scripts/` | 15 | — | `scripts/check.mjs` | 质量门禁编排、文档/能力/宿主/UI 静态校验与打包工具 |
@@ -21,8 +20,8 @@
 
 | 子目录 | 文件数 | 职责 |
 | --- | ---: | --- |
-| `apps/desktop/src/main/` | 174 | Electron 主进程：Bedrock 不可逆核、16+1 插件、会话/窗口运行态、事件与诊断 |
-| `apps/desktop/src/adapters/` | 57 | 基础设施适配：Electron 窗口/CDP/协议/自测、SQLite Store、MCP Server/HTTP/Tasks |
+| `apps/desktop/src/main/` | 175 | Electron 主进程：Bedrock 不可逆核、16+1 插件、会话/窗口运行态、事件与诊断 |
+| `apps/desktop/src/adapters/` | 70 | 基础设施适配：Electron 窗口/CDP/协议/自测、SQLite Store、MCP Server/HTTP/Tasks |
 | `apps/desktop/src/shell/` | 117 | Vue 3 壳层三渲染器（chrome / overlay / notice），纯快照驱动，禁引 electron/node |
 | `apps/desktop/src/mcp/` | 5 | 零外部依赖 `ginko` CLI 与 stdio→UDS/Pipe 薄桥、Router Skill 同步 |
 | `apps/desktop/src/probe/` | 8 | 页面隔离沙箱探针（DOM 快照、正文提取、元素 ref 分配、密码辅助） |
@@ -137,7 +136,7 @@
 | `ginko:packages/changed` | `plugins/packages/bind-package-commands.ts`、`plugins/packages/crl.ts` | `bedrock/window-manager-broadcast.ts`、`plugins/packages/companion-capabilities.ts`、`plugins/packages/index.ts` |
 | `ginko:packages/bindings-changed` | `plugins/packages/entity-bindings.ts` | `plugins/packages/companion-capabilities.ts` |
 | `ginko:bookmarks/changed` | `bedrock/session-host-runtime-deps.ts`、`plugins/chrome-import/index.ts` | `plugins/bookmarks/index.ts` |
-| `ginko:proxy/profiles-changed` | `plugins/preferences/index.ts`、`plugins/proxy-pool/profiles.ts` | `plugins/proxy-pool/index.ts` |
+| `ginko:proxy/profiles-changed` | `plugins/preferences/index.ts`、`plugins/proxy-pool/index.ts`、`plugins/proxy-pool/profiles.ts` | `plugins/proxy-pool/index.ts` |
 | `ginko:app/close-behavior-changed` | `plugins/preferences/index.ts` | `system-integration/index.ts` |
 | `ginko:app/before-quit` | `bedrock/shutdown.ts` | `plugins/proxy-pool/index.ts`、`plugins/window-ui/http-auth.ts` |
 
@@ -147,7 +146,7 @@
 
 | 目录 | 文件数 | 关键文件（非全量，按字典序） |
 | --- | ---: | --- |
-| `apps/desktop/src/main/bedrock/` | 27 | api.ts, boot-gate.ts, context.ts, index.ts, projection-cache.ts, projection-composer.ts, seams.ts, session-host-mount.ts, session-host-queries.ts, session-host-reclaim.ts, session-host-runtime-deps.ts, session-host-shield.ts …(+15) |
+| `apps/desktop/src/main/bedrock/` | 28 | api.ts, boot-gate.ts, container.ts, context.ts, index.ts, projection-cache.ts, projection-composer.ts, seams.ts, session-host-mount.ts, session-host-queries.ts, session-host-reclaim.ts, session-host-runtime-deps.ts …(+16) |
 | `apps/desktop/src/main/session-runtime/` | 14 | controlled-tab-guard.ts, history-visit.ts, index.ts, internal-url.ts, network-activity-tracker.ts, session-runtime-manager.ts, session-tab-runtime.ts, tab-favicon.ts, tab-features.ts, tab-hydration.ts, tab-page-events.ts, tab-view-factory.ts …(+2) |
 | `apps/desktop/src/main/window-runtime/` | 1 | plan.ts |
 | `apps/desktop/src/main/decision/` | 2 | kernel.ts, service.ts |
@@ -159,7 +158,7 @@
 
 | 目录 | 文件数 | 关键文件（非全量，按字典序） |
 | --- | ---: | --- |
-| `apps/desktop/src/adapters/electron/` | 23 | cdp-session.ts, chrome-import.ts, chrome-passwords.ts, download-path.ts, favicon-raster.ts, keepalive-host.ts, page-assets.ts, password-bridge.ts, plugin-ipc.ts, plugin-protocol.ts, probe-bridge.ts, probe-frame-coord.ts …(+11) |
+| `apps/desktop/src/adapters/electron/` | 27 | cdp-session.ts, chrome-import.ts, chrome-passwords.ts, download-path.ts, favicon-raster.ts, keepalive-host.ts, page-assets.ts, password-bridge.ts, plugin-ipc.ts, plugin-protocol.ts, probe-bridge.ts, probe-frame-coord.ts …(+15) |
 | `apps/desktop/src/adapters/mcp/` | 3 | http-transport.ts, mcp-server.ts, tasks.ts |
 | `apps/desktop/src/adapters/sqlite-store/` | 10 | bookmarks.ts, control-decisions.ts, core.ts, history-downloads.ts, migrations.ts, passwords.ts, row-readers.ts, sessions.ts, settings.ts, tabs.ts |
 
@@ -184,7 +183,7 @@
 | 测试目录 | 用例文件数 | 定向执行命令 |
 | --- | ---: | --- |
 | `apps/desktop/tests/adapters/` | 20 | `pnpm --filter @ginko/desktop exec vitest run tests/adapters` |
-| `apps/desktop/tests/main/` | 78 | `pnpm --filter @ginko/desktop exec vitest run tests/main` |
+| `apps/desktop/tests/main/` | 79 | `pnpm --filter @ginko/desktop exec vitest run tests/main` |
 | `apps/desktop/tests/mcp/` | 9 | `pnpm --filter @ginko/desktop exec vitest run tests/mcp` |
 | `apps/desktop/tests/parity/` | 1 | `pnpm --filter @ginko/desktop exec vitest run tests/parity` |
 | `apps/desktop/tests/perf/` | 2 | `pnpm --filter @ginko/desktop exec vitest run tests/perf` |
@@ -236,22 +235,7 @@
 | `packages/desktop-contracts/src/window-chrome.ts` | 窗口外壳（标题栏 / 系统窗口按钮 Overlay）的布局纯函数与常量 |
 | `packages/desktop-contracts/src/window.ts` | 窗口记录、视图计划与焦点归属（纯类型 + 常量） |
 
-### 6.3 `packages/cordis/src/`（10 文件）
-
-| 文件 | 摘要 |
-| --- | --- |
-| `packages/cordis/src/context.ts` | Copyright (c) 2021-present Shigma |
-| `packages/cordis/src/events.ts` | Copyright (c) 2021-present Shigma |
-| `packages/cordis/src/fiber.ts` | Copyright (c) 2021-present Shigma |
-| `packages/cordis/src/index.ts` | Copyright (c) 2021-present Shigma |
-| `packages/cordis/src/logger.ts` | Copyright (c) 2021-present Shigma |
-| `packages/cordis/src/reflect.ts` | Copyright (c) 2021-present Shigma |
-| `packages/cordis/src/registry.ts` | Copyright (c) 2021-present Shigma |
-| `packages/cordis/src/service.ts` | Copyright (c) 2021-present Shigma |
-| `packages/cordis/src/shim.ts` | Inlined helpers from cosmokit (MIT, Copyright (c) 2020-present Shigma) |
-| `packages/cordis/src/utils.ts` | Copyright (c) 2021-present Shigma |
-
-### 6.4 `packages/browser-core/src/`（24 文件）
+### 6.3 `packages/browser-core/src/`（24 文件）
 
 | 文件 | 摘要 |
 | --- | --- |
@@ -280,7 +264,7 @@
 | `packages/browser-core/src/time.ts` | 时间来源抽象：所有领域逻辑通过注入 Clock 取时间，保证单测可确定性复现 |
 | `packages/browser-core/src/url.ts` | URL / Origin 规范化与小工具 |
 
-### 6.5 `packages/control-plane/src/`（16 文件）
+### 6.4 `packages/control-plane/src/`（16 文件）
 
 | 文件 | 摘要 |
 | --- | --- |

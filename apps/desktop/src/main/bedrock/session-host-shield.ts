@@ -1,7 +1,7 @@
 /**
  * Bedrock 拦截层（Shield）生命周期、输入处理与状态同步（从 `session-host-reclaim` 拆出以守 400 行上限）。
  */
-import type { Context } from '@ginko/cordis'
+import type { Context } from './container'
 import { ownerClientId } from '@ginko/browser-core'
 import { logRecord } from '../diagnostics'
 import { setBaseFocus } from '../window-focus'
@@ -13,11 +13,12 @@ export function handleShieldInput(
   windowId: string,
   kind: 'pointerdown' | 'keydown',
   at: number = Date.now(),
+  options?: { immediate?: boolean },
 ): ShieldInputResult {
   const state = ctx.windowManager.windows.get(windowId)
   const tabId = state?.host.shieldTab ?? null
   if (state === undefined || tabId === null) return { action: 'proceed' }
-  if (kind === 'pointerdown' && state.host.consumeActivationGrace(at)) {
+  if (kind === 'pointerdown' && options?.immediate !== true && state.host.consumeActivationGrace(at)) {
     let clientName: string | undefined
     try {
       const record = host.tabs.get(tabId)

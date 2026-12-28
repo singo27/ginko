@@ -12,7 +12,7 @@ import {
   type ViewportRect,
   type WindowContentMode,
 } from '@ginko/desktop-contracts'
-import type { Context } from '@ginko/cordis'
+import type { Context } from './container'
 import { ensurePluginPartitionSession, resolvePluginUiRoot } from '../../adapters/electron/plugin-protocol'
 import { buildPluginHostState } from '../../adapters/electron/plugin-ipc'
 import type { WindowHostOptions } from '../../adapters/electron/window-host'

@@ -2,7 +2,7 @@
  * Tier B `downloads`：分区下载接管、归属反查与 7 条下载能力（含原生右键菜单）。
  */
 import type { DownloadItem, Session as ElectronSession, WebContents } from 'electron'
-import type { Context, Plugin } from '@ginko/cordis'
+import type { Context, Plugin } from '../../bedrock/api'
 import type { CommandName } from '@ginko/desktop-contracts'
 import { bindDownloadCommands } from './commands'
 import { handleWillDownload } from './provider'

@@ -6,7 +6,7 @@ import { EventEmitter } from 'node:events'
 import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Context, type Plugin } from '@ginko/cordis'
+import { Context, type Plugin } from '../../src/main/bedrock/api'
 import {
   createDefaultSessionPolicy,
   GinkoError,
@@ -50,8 +50,8 @@ import { rollbackInstalledPackage } from '../../src/main/plugins/packages/store-
 import { canonicalReleaseMetaPayload } from '../../src/main/plugins/packages/trust-roots'
 import { permissionsPlugin } from '../../src/main/plugins/permissions'
 import { bindProxyProfileCommands } from '../../src/main/plugins/proxy-pool/commands'
-import * as proxyLoopback from '../../src/main/plugins/proxy-pool/loopback'
-import * as proxyVault from '../../src/main/plugins/proxy-pool/vault'
+import { createProxyLoopbackManager } from '../../src/main/plugins/proxy-pool/loopback'
+import { createProxyCredentialVault } from '../../src/main/plugins/proxy-pool/vault'
 import {
   approveLend,
   createClientLendTracker,
@@ -915,10 +915,12 @@ describe('PL-B2: proxy_profile_update 回滚金库凭据 & delete 重检在用 T
       },
       windowManager: { broadcastAll: () => undefined },
     } as unknown as Partial<Context>)
-    bindProxyProfileCommands(ctx)
+    const vault = createProxyCredentialVault()
+    const loopbacks = createProxyLoopbackManager(vault)
+    bindProxyProfileCommands(ctx, vault, loopbacks)
 
     // 1. 创建带凭据的代理配置
-    vi.spyOn(proxyLoopback, 'syncSocks5Loopback').mockResolvedValueOnce(undefined)
+    vi.spyOn(loopbacks, 'sync').mockResolvedValueOnce(undefined)
     const created = (await handlers.get('proxy_profile_create')!({
       name: 'p1',
       protocol: 'http',
@@ -927,20 +929,20 @@ describe('PL-B2: proxy_profile_update 回滚金库凭据 & delete 重检在用 T
       credential: { username: 'u_old', password: 'p_old' },
     })) as { profile: { id: string } }
     const profileId = created.profile.id
-    expect(proxyVault.getCachedCredential(profileId)).toEqual({ username: 'u_old', password: 'p_old' })
+    expect(vault.getCached(profileId)).toEqual({ username: 'u_old', password: 'p_old' })
 
-    // 2. update 清空凭据但 syncSocks5Loopback 失败 → 必须把原凭据写回金库且恢复 hasCredential=true
-    vi.spyOn(proxyLoopback, 'syncSocks5Loopback').mockRejectedValueOnce(new Error('loopback bind fail'))
+    // 2. update 清空凭据但 sync 失败 → 必须把原凭据写回金库且恢复 hasCredential=true
+    vi.spyOn(loopbacks, 'sync').mockRejectedValueOnce(new Error('loopback bind fail'))
     await expect(
       handlers.get('proxy_profile_update')!({ profileId, patch: { name: 'p1-new' }, credential: null }),
     ).rejects.toThrow('loopback bind fail')
     expect(store.getProxyProfile(profileId)?.hasCredential).toBe(true)
     expect(store.getProxyProfile(profileId)?.name).toBe('p1')
-    expect(proxyVault.getCachedCredential(profileId)).toEqual({ username: 'u_old', password: 'p_old' })
+    expect(vault.getCached(profileId)).toEqual({ username: 'u_old', password: 'p_old' })
 
-    // 3. delete 在异步 deleteProxyCredential 期间有会话新绑定了该 profile → 必须抛错阻止删除并恢复金库凭据
-    const origDelete = proxyVault.deleteProxyCredential
-    vi.spyOn(proxyVault, 'deleteProxyCredential').mockImplementationOnce(async (s, id) => {
+    // 3. delete 在异步 remove 期间有会话新绑定了该 profile → 必须抛错阻止删除并恢复金库凭据
+    const origDelete = vault.remove.bind(vault)
+    vi.spyOn(vault, 'remove').mockImplementationOnce(async (s, id) => {
       await origDelete(s, id)
       store.insertSession({
         id: 'ses_bind_race',
@@ -960,7 +962,7 @@ describe('PL-B2: proxy_profile_update 回滚金库凭据 & delete 重检在用 T
     })
     await expect(handlers.get('proxy_profile_delete')!({ profileId })).rejects.toThrow(GinkoError)
     expect(store.getProxyProfile(profileId)).not.toBeNull()
-    expect(proxyVault.getCachedCredential(profileId)).toEqual({ username: 'u_old', password: 'p_old' })
+    expect(vault.getCached(profileId)).toEqual({ username: 'u_old', password: 'p_old' })
   })
 })
 

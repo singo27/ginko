@@ -1,7 +1,7 @@
 /**
  * Bedrock 物理接管与收回挂起表（I4：同 tick 同步吊销租约，不绕行插件能力）。
  */
-import type { Context } from '@ginko/cordis'
+import type { Context } from './container'
 import { GinkoError } from '@ginko/browser-core'
 import { getCurrentCause } from '@ginko/control-plane'
 import { setBaseFocus } from '../window-focus'
