@@ -83,6 +83,7 @@ export type CapabilityInfo = {
   humanOnly: boolean
   viewAction: boolean
   companionOnly: boolean
+  mcpHidden?: boolean
   requiresWatch: boolean
   targetKind: CapabilityTargetKind
   tabAccess?: TabAccess
@@ -107,6 +108,7 @@ function resolveSpec(spec: CapabilitySpec, id: string): CapabilityInfo {
     humanOnly: spec.humanOnly === true,
     viewAction: spec.viewAction === true,
     companionOnly: spec.companionOnly === true,
+    mcpHidden: spec.mcpHidden === true,
     requiresWatch: spec.requiresWatch === true,
     targetKind: spec.targetKind,
     ...(spec.tabAccess !== undefined ? { tabAccess: spec.tabAccess } : {}),

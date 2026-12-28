@@ -297,7 +297,7 @@ export function bindTabCommands(ctx: Context): void {
     await activateTabAs(ctx, 'human', invocation.windowId, target.tabId)
     return { tabId: target.tabId }
   })
-  ctx.capabilities.bind('tab_showMenu', async (input, invocation) => {
+  ctx.shellUi.handle('tab_showMenu', async (input, invocation) => {
     const state = windows.requireWindow(invocation.windowId)
     const entry = windowRuntime(ctx, state).getEntry(input.tabId)
     const { tabId } = input

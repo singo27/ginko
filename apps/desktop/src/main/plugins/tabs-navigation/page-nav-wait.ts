@@ -241,11 +241,40 @@ async function runHistoryNavigation(
 export function bindPageNavWait(ctx: Context): void {
   const host = ctx.sessionHost
   ctx.capabilities.bind('page_navigate', async (input, invocation) => {
+    const action = input.action ?? 'goto'
     const found = host.findTab(input.tabId)
     if (found === null) throw new GinkoError('NOT_FOUND', `标签不存在：${input.tabId}`)
-    requireClientMayNavigate(ctx, invocation.clientId, input.tabId, input.url)
-    if (!isAllowedNavigationUrl(input.url)) {
-      throw new GinkoError('INVALID_INPUT', `仅允许 http/https 导航：${input.url}`)
+
+    if (action === 'back' || action === 'forward') {
+      requireClientMayNavigate(ctx, invocation.clientId, input.tabId)
+      if (invocation.clientId !== 'human' && host.tabs.get(input.tabId).owner === 'human') {
+        const targetUrl = resolveHistoryTargetUrl(found.runtime.webContentsFor(input.tabId), action === 'back' ? -1 : 1)
+        if (targetUrl !== undefined) requireClientMayNavigate(ctx, invocation.clientId, input.tabId, targetUrl)
+      }
+      const signal = (invocation as { signal?: AbortSignal }).signal
+      return runHistoryNavigation(ctx, found, input.tabId, invocation.clientId, action, signal)
+    }
+
+    if (action === 'reload') {
+      requireClientMayNavigate(ctx, invocation.clientId, input.tabId)
+      return withTabLease(ctx, input.tabId, invocation.clientId, (lease) => {
+        if (lease !== null) {
+          host.leases.verify?.(input.tabId, invocation.clientId, lease.callId, lease.generation)
+        }
+        found.runtime.reloadTab(input.tabId, input.ignoreCache === true)
+        notifyTabChanged(ctx, found.windowId)
+        const wc = found.runtime.webContentsFor(input.tabId)
+        return { url: wc.getURL(), title: wc.getTitle() }
+      })
+    }
+
+    const url = input.url
+    if (typeof url !== 'string' || url.trim() === '') {
+      throw new GinkoError('INVALID_INPUT', 'page_navigate(action=goto) 必须提供 url')
+    }
+    requireClientMayNavigate(ctx, invocation.clientId, input.tabId, url)
+    if (!isAllowedNavigationUrl(url)) {
+      throw new GinkoError('INVALID_INPUT', `仅允许 http/https 导航：${url}`)
     }
     return withTabLease(ctx, input.tabId, invocation.clientId, async (lease) => {
       host.noteAgentAction(input.tabId, '等待页面加载')
@@ -255,7 +284,7 @@ export function bindPageNavWait(ctx: Context): void {
         host.leases.verify?.(input.tabId, invocation.clientId, lease.callId, lease.generation)
       }
       try {
-        await webContents.loadURL(input.url)
+        await webContents.loadURL(url)
       } catch (error) {
         const wc = webContents as { isDestroyed?: () => boolean; isLoading?: () => boolean }
         const signal = (invocation as { signal?: AbortSignal }).signal

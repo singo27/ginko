@@ -1,11 +1,13 @@
 /**
- * 窗口计划 / 握手 / 节流广播（从 `window-manager.ts` 拆出以守 400 行上限）。
+ * 窗口计划 / 握手 / 节流广播（双渲染器 `chrome` + `overlay`，直推单出站流，零 EventHub）。
  */
 import type { Context } from './container'
 import {
   PACKAGE_ID_PATTERN,
+  SHELL_OUTBOUND_PROTOCOL_VERSION,
   isValidPackageId,
   normalizeStartedPackageIds,
+  normalizeUiScale,
   parseWindowContentJson,
   type HelloPayload,
   type Outbound,
@@ -13,8 +15,6 @@ import {
   type ViewPlan,
 } from '@ginko/desktop-contracts'
 import { buildPluginHostState } from '../../adapters/electron/plugin-ipc'
-import type { EventHub } from '../event/hub'
-import { buildHandshakeOutbounds } from '../event/handshake'
 import { logRecord } from '../diagnostics'
 import { markWindowReady, setBaseFocus, syncWindowRecord } from '../window-focus'
 import { planWindowViews } from '../window-runtime/plan'
@@ -26,26 +26,20 @@ import {
 } from './tab-summary'
 import type { WindowManagerService, WindowState } from './types-host'
 
-/** 记录已向隐藏空态 overlay / 空态 notice 投递过的干净签名；签名未变且仍为空态时跳过冗余 IPC。 */
+/** 记录已向隐藏空态 overlay 投递过的干净签名；签名未变且仍为空态时跳过冗余 IPC。 */
 const lastIdleOverlaySignature = new WeakMap<WindowState, string>()
-const lastIdleNoticeSignature = new WeakMap<WindowState, string>()
 const lastPersistedWindowSignature = new WeakMap<WindowState, string>()
 
-function readyViewsOf(
-  wm: WindowManagerService,
-  windowId: string,
-): { chrome: boolean; overlay: boolean; notice: boolean } {
+function readyViewsOf(wm: WindowManagerService, windowId: string): { chrome: boolean; overlay: boolean } {
   let chrome = false
   let overlay = false
-  let notice = false
   for (const binding of wm.viewBindings.values()) {
     if (binding.windowId !== windowId || !binding.hello) continue
     if (binding.viewKind === 'chrome') chrome = true
     else if (binding.viewKind === 'overlay') overlay = true
-    else if (binding.viewKind === 'notice') notice = true
-    if (chrome && overlay && notice) break
+    if (chrome && overlay) break
   }
-  return { chrome, overlay, notice }
+  return { chrome, overlay }
 }
 
 function hasHelloView(wm: WindowManagerService, windowId: string, viewKind: ViewKind): boolean {
@@ -57,7 +51,6 @@ function hasHelloView(wm: WindowManagerService, windowId: string, viewKind: View
 
 export function buildProjection(ctx: Context, state: WindowState, viewKind: ViewKind) {
   if (viewKind === 'overlay') return ctx.projection.buildOverlayProjection(state)
-  if (viewKind === 'notice') return ctx.projection.buildNoticeProjection(state)
   return ctx.projection.buildChromeProjection(state)
 }
 
@@ -67,41 +60,14 @@ export function sendToView(wm: WindowManagerService, state: WindowState, viewKin
   state.host.sendOutbound(viewKind, outbound, generation)
 }
 
-/** 窗口获焦时投递 `window.focused` 域事件（经 EventHub 合并批处理后派发至该窗 chrome）。 */
-export function emitWindowFocused(wm: WindowManagerService, ctx: Context, windowId: string): void {
-  const state = wm.windows.get(windowId)
-  if (state === undefined || state.host.isClosed) return
-  ctx.core.events.enqueue({
-    type: 'window.focused',
-    stream: `window:${windowId}`,
-    scope: { windowId, ...(state.sessionId !== null ? { sessionId: state.sessionId } : {}) },
-    class: 'signal',
-    coalesceKey: `window.focused:${windowId}`,
-    payload: { windowId, sessionId: state.sessionId },
-  })
-}
-
-/** 绑定 WindowManager 跨插件生命周期订阅（删会话/导航取代决定、事件平面向窗口派发与停机清理）。 */
-export function wireWindowManagerEvents(wm: WindowManagerService, ctx: Context, events: EventHub): void {
+/** 绑定 WindowManager 跨插件生命周期订阅（删会话/导航取代决定与停用插件视图回收）。 */
+export function wireWindowManagerEvents(wm: WindowManagerService, ctx: Context): void {
   ctx.on('ginko:packages/changed', (startedIds) => pruneStoppedPluginViews(wm, startedIds))
   ctx.on('ginko:session/will-delete', (sessionId) => {
     wm.decisions.supersedeByScope({ sessionId }, 'session_deleted')
   })
   ctx.on('ginko:tab/did-navigate', (_sessionId, tabId, _url, _title, isTopLevel) => {
     if (isTopLevel) wm.decisions.supersedeByScope({ tabId }, 'tab_navigated')
-  })
-  const unsubscribe = events.subscribe('*', (envelope) => {
-    if (envelope.type !== 'window.focused') return
-    const windowId = envelope.scope.windowId
-    if (windowId === undefined) return
-    const state = wm.windows.get(windowId)
-    if (state !== undefined && !state.host.isClosed) {
-      sendToView(wm, state, 'chrome', { t: 'event', event: envelope })
-    }
-  })
-  ctx.effect(() => () => {
-    unsubscribe()
-    events.dispose()
   })
 }
 
@@ -117,7 +83,7 @@ export function handleHello(
   const state = wm.windows.get(binding.windowId)
   if (state === undefined) return
   if (state.host.generationOf(binding.viewKind) !== binding.generation) return
-  // shell-renderers R4 / §2：preload 注入的 viewKind 为权威，hello 里的值只作一致性断言。
+  // preload 注入的 viewKind 为权威，hello 里的值只作一致性断言。
   if (payload !== undefined && payload.viewKind !== binding.viewKind) {
     ctx.core.logger?.write(
       logRecord({
@@ -133,13 +99,12 @@ export function handleHello(
   binding.hello = true
   wm.viewBindings.set(webContentsId, binding)
   if (binding.viewKind === 'overlay') lastIdleOverlaySignature.delete(state)
-  if (binding.viewKind === 'notice') lastIdleNoticeSignature.delete(state)
   const projection = buildProjection(ctx, state, binding.viewKind)
-  const stream = `window:${binding.windowId}` as const
-  const afterSeq = typeof payload?.afterSeq === 'number' ? payload.afterSeq : undefined
-  for (const outbound of buildHandshakeOutbounds(ctx.core.events, projection, stream, afterSeq)) {
-    sendToView(wm, state, binding.viewKind, outbound)
-  }
+  sendToView(wm, state, binding.viewKind, {
+    t: 'welcome',
+    protocolVersion: SHELL_OUTBOUND_PROTOCOL_VERSION,
+    projection,
+  })
   ctx.core.logger?.write(
     logRecord(
       {
@@ -191,6 +156,7 @@ export function applyPlan(wm: WindowManagerService, windowId: string): ViewPlan 
     focus: state.record.focus,
     generation: state.planGeneration,
   })
+  state.lastNoticeRect = plan.notice.rect
   wm.surfaces.applySolvedRects(windowId, plan.overlay.surfaceRects)
   state.host.applyViewPlan(plan)
   return plan
@@ -207,7 +173,7 @@ export function broadcast(wm: WindowManagerService, ctx: Context, windowId: stri
   const state = wm.windows.get(windowId)
   if (!state || state.host.isClosed) return
   const plan = wm.applyPlan(windowId)
-  const { chrome: chromeReady, overlay: overlayReady, notice: noticeReady } = readyViewsOf(wm, windowId)
+  const { chrome: chromeReady, overlay: overlayReady } = readyViewsOf(wm, windowId)
   const cachedPlugins = state.host.cachedPluginPackageIds?.() ?? []
   if (chromeReady || overlayReady || cachedPlugins.length > 0) {
     const snapshot = ctx.projection.buildSnapshot(state)
@@ -220,8 +186,12 @@ export function broadcast(wm: WindowManagerService, ctx: Context, windowId: stri
     }
     if (overlayReady) {
       const overlayVisible = plan?.layers.find((layer) => layer.slot === 'overlay')?.visible ?? true
+      const noticeCount = wm.notices?.count(windowId) ?? 0
       const overlayEmpty =
-        !overlayVisible && snapshot.window.surfaces.length === 0 && snapshot.window.decisions.length === 0
+        !overlayVisible &&
+        snapshot.window.surfaces.length === 0 &&
+        snapshot.window.decisions.length === 0 &&
+        noticeCount === 0
       const activeColor = snapshot.sessions.find((item) => item.id === state.sessionId)?.color ?? ''
       const idleSig = `${state.host.generationOf('overlay')}|${wm.effectiveTheme}|${state.sessionId ?? ''}|${activeColor}|${state.uiScale}`
       if (!overlayEmpty || lastIdleOverlaySignature.get(state) !== idleSig) {
@@ -238,31 +208,44 @@ export function broadcast(wm: WindowManagerService, ctx: Context, windowId: stri
       state.host.sendPluginState?.(packageId, buildPluginHostState(snapshot, packageId))
     }
   }
-  if (noticeReady) {
-    const noticeCount = wm.notices.count(windowId)
-    const idleNoticeSig = `${state.host.generationOf('notice')}|${wm.effectiveTheme}`
-    if (noticeCount > 0 || lastIdleNoticeSignature.get(state) !== idleNoticeSig) {
-      if (noticeCount === 0) lastIdleNoticeSignature.set(state, idleNoticeSig)
-      else lastIdleNoticeSignature.delete(state)
-      state.host.sendOutbound(
-        'notice',
-        { t: 'projection', projection: ctx.projection.buildNoticeProjection(state) },
-        state.host.generationOf('notice'),
-      )
-    }
-  }
 }
 
+/** 轻量通知增量推送：仅重排计划并向 `overlay` 下发固定体积 `notices` 帧（零 `buildSnapshot`）。 */
 export function broadcastNotice(wm: WindowManagerService, ctx: Context, windowId: string): void {
   if (ctx.core?.quitting === true) return
   const state = wm.windows.get(windowId)
   if (!state || state.host.isClosed) return
-  wm.applyPlan(windowId)
-  const noticeCount = wm.notices.count(windowId)
-  const idleNoticeSig = `${state.host.generationOf('notice')}|${wm.effectiveTheme}`
-  if (noticeCount === 0) lastIdleNoticeSignature.set(state, idleNoticeSig)
-  else lastIdleNoticeSignature.delete(state)
-  sendToView(wm, state, 'notice', { t: 'projection', projection: buildProjection(ctx, state, 'notice') })
+  const plan = wm.applyPlan(windowId)
+  const notices = wm.notices.list(windowId)
+  if (notices.length > 0) lastIdleOverlaySignature.delete(state)
+  sendToView(wm, state, 'overlay', {
+    t: 'notices',
+    effectiveTheme: wm.effectiveTheme,
+    uiScale: normalizeUiScale(state.uiScale),
+    overlayRect: state.host.getSurfacePlaneBounds(),
+    noticeRect: plan?.notice.rect ?? null,
+    notices,
+  })
+}
+
+/**
+ * 轻量浮层增量推送（供 omnibox 按键、浮层拖拽、内在尺寸度量使用）：
+ * 仅重算几何并向 `overlay` 发送 `overlay-surfaces` 帧，零 `buildSnapshot`、零 chrome IPC。
+ */
+export function broadcastOverlaySurfaces(wm: WindowManagerService, ctx: Context, windowId: string): void {
+  if (ctx.core?.quitting === true) return
+  const state = wm.windows.get(windowId)
+  if (!state || state.host.isClosed) return
+  const plan = wm.applyPlan(windowId)
+  const surfaces = wm.surfaces.list(windowId)
+  if (surfaces.length > 0) lastIdleOverlaySignature.delete(state)
+  sendToView(wm, state, 'overlay', {
+    t: 'overlay-surfaces',
+    overlayRect: state.host.getSurfacePlaneBounds(),
+    catcher: plan?.overlay.catcher ?? null,
+    surfaces,
+    noticeRect: plan?.notice.rect ?? null,
+  })
 }
 
 export function scheduleBroadcast(wm: WindowManagerService, windowId: string): void {

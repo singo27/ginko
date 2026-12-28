@@ -62,18 +62,20 @@ describe('能力对等静态断言', () => {
     expect(missing, `壳层调用了未注册能力：${missing.join(', ')}`).toEqual([])
   })
 
-  it('全部非 human-only 能力出现在 MCP tools/list；human-only 与纯视图动作不出现', () => {
-    const tools = buildToolList(capabilities)
-    const toolNames = new Set(tools.map((tool) => tool.name))
+  it('全部非 human-only 能力出现在全量 MCP 目录；外部默认收敛为 20 条；human-only 与纯视图动作不出现', () => {
+    const allTools = buildToolList(capabilities, { includeHidden: true })
+    const allToolNames = new Set(allTools.map((tool) => tool.name))
     for (const capability of capabilities) {
       if (capability.humanOnly || capability.viewAction) {
-        expect(toolNames.has(capability.id), `不应暴露：${capability.id}`).toBe(false)
+        expect(allToolNames.has(capability.id), `不应暴露：${capability.id}`).toBe(false)
       } else {
-        expect(toolNames.has(capability.id), `应暴露但缺失：${capability.id}`).toBe(true)
+        expect(allToolNames.has(capability.id), `应暴露但缺失：${capability.id}`).toBe(true)
       }
     }
+    const externalTools = buildToolList(capabilities, { includeCompanionOnly: false })
+    expect(externalTools).toHaveLength(20)
     // 每个工具必须有非空 description 与对象 schema
-    for (const tool of tools) {
+    for (const tool of allTools) {
       expect(tool.description.length).toBeGreaterThan(0)
       expect(tool.inputSchema.type).toBe('object')
       expect(tool.inputSchema.additionalProperties).toBe(false)

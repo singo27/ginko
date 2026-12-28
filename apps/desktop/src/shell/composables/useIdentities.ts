@@ -222,7 +222,7 @@ export function useIdentities() {
   }
 
   function openSessionMenu(sessionId: string): void {
-    void store.invoke('session_showMenu', { sessionId })
+    void store.shellUi('session_showMenu', { sessionId })
   }
 
   return {

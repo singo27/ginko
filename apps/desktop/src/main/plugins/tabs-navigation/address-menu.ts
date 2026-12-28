@@ -116,7 +116,7 @@ export function buildTabstripBlankMenuTemplate(options: {
 }
 
 export function bindAddressMenu(ctx: Context): void {
-  ctx.capabilities.bind('nav_showAddressMenu', async (input, invocation) => {
+  ctx.shellUi.handle('nav_showAddressMenu', async (input, invocation) => {
     const windowId = invocation.windowId
     const state = ctx.windowManager.requireWindow(windowId)
     const prefs = ctx.projection.getPreferences()

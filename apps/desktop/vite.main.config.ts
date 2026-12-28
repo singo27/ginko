@@ -40,9 +40,11 @@ export default defineConfig((): UserConfig => {
   if (entryPath === undefined) {
     throw new Error(`未知的 GINKO_MAIN_ENTRY：${entryName}（可选：${Object.keys(ENTRIES).join(' / ')}）`)
   }
+  const stripSelfTest = process.env.GINKO_PACKAGED_BUILD === '1' || process.env.GINKO_STRIP_SELF_TEST === '1'
   const define =
     entryName === 'main'
       ? {
+          __GINKO_SELF_TEST_BUILD__: JSON.stringify(!stripSelfTest),
           'process.env.GINKO_BUNDLED_APP_VERSION': JSON.stringify(
             resolveAppVersion({ cwd: desktopRoot, fallback: APP_VERSION_FALLBACK }),
           ),

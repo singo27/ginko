@@ -13,7 +13,7 @@
     {
       "file": "OverlayApp.vue",
       "reason": "浮层卡片窗口坐标由 main 求解，渲染器只做相对 overlayRect 的换算，无法写进编译期 CSS",
-      "allowed": ["surfaceStyle(surface)"]
+      "allowed": ["surfaceStyle(surface)", "noticeBoxStyle"]
     },
     {
       "file": "components/history/HistoryList.vue",

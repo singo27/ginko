@@ -20,7 +20,6 @@ import { join } from 'node:path'
 import type { ChromeImporter } from '../../adapters/electron/chrome-import'
 import type { KeepaliveHost } from '../../adapters/electron/keepalive-host'
 import type { SessionPartitionHost } from '../../adapters/partition'
-import { EventHub } from '../event/hub'
 import { logRecord } from '../diagnostics'
 import type { DiagnosticService } from '../diagnostics/service'
 import { PasswordVault } from '../password-vault'
@@ -187,7 +186,6 @@ export function createBedrockContext(deps: CreateBedrockContextDeps): BedrockHan
     ...(deps.hmacKey !== undefined ? { hmacKey: deps.hmacKey } : {}),
   })
   confirmations.expireAllOnStartup()
-  const events = new EventHub({ clock: deps.clock })
   const passwords = deps.passwords ?? new PasswordVault({ store: deps.store, clock: deps.clock })
 
   const sessionHost = new SessionHost(ctx, {
@@ -205,7 +203,6 @@ export function createBedrockContext(deps: CreateBedrockContextDeps): BedrockHan
     clock: deps.clock,
     auditLog,
     confirmations,
-    events,
     onAudit,
   })
   windowManager.decisions.attachStore(deps.store)
@@ -301,7 +298,6 @@ export function createBedrockContext(deps: CreateBedrockContextDeps): BedrockHan
     grants,
     confirmations,
     controlGate,
-    events,
     chromeImporter: deps.chromeImporter,
     passwords,
     paths: deps.paths,

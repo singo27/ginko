@@ -70,23 +70,25 @@ export function bindSurfaces(ctx: Context): void {
     if (removed?.decisionId !== undefined) windows.releaseDecisionOnSurfaceClose(removed.decisionId)
     return { ok: true }
   })
-  ctx.capabilities.bind('ui_reportSurfaceMetrics', async (input, invocation) => {
+  ctx.shellUi.handle('ui_reportSurfaceMetrics', async (input, invocation) => {
     const state = windows.requireWindow(invocation.windowId)
     const scale = state.uiScale
     const size: Size = input.intrinsicSize
-    windows.surfaces.reportMetrics(invocation.windowId, input.surfaceId, {
+    windows.surfaces.reportMetricsQuiet(invocation.windowId, input.surfaceId, {
       width: Math.round(size.width * scale),
       height: Math.round(size.height * scale),
     })
+    windows.broadcastOverlaySurfaces(invocation.windowId)
     return { ok: true }
   })
-  ctx.capabilities.bind('ui_moveSurface', async (input, invocation) => {
+  ctx.shellUi.handle('ui_moveSurface', async (input, invocation) => {
     windows.requireWindow(invocation.windowId)
     const delta: PointDelta = input.delta
-    windows.surfaces.move(invocation.windowId, input.surfaceId, delta)
+    windows.surfaces.moveQuiet(invocation.windowId, input.surfaceId, delta)
+    windows.broadcastOverlaySurfaces(invocation.windowId)
     return { ok: true }
   })
-  ctx.capabilities.bind('ui_pointerDown', async (input, invocation) => {
+  ctx.shellUi.handle('ui_pointerDown', async (input, invocation) => {
     windows.requireWindow(invocation.windowId)
     windows.closeOutsideSurfaces(invocation.windowId)
     if (input.region === 'catcher') {
@@ -97,6 +99,29 @@ export function bindSurfaces(ctx: Context): void {
     }
     windows.applyPlan(invocation.windowId)
     windows.broadcast(invocation.windowId)
+    return { ok: true }
+  })
+  ctx.shellUi.handle('omnibox_sync', async (input, invocation) => {
+    const state = windows.requireWindow(invocation.windowId)
+    const scale = state.uiScale
+    const { surface, closedDisjoint } = windows.surfaces.upsertOmniboxQuiet(invocation.windowId, {
+      origin: { x: Math.round(input.origin.x * scale), y: Math.round(input.origin.y * scale) },
+      size: { width: Math.round(input.size.width * scale), height: Math.round(input.size.height * scale) },
+      props: input.props,
+    })
+    if (closedDisjoint) {
+      windows.broadcast(invocation.windowId)
+    } else {
+      windows.broadcastOverlaySurfaces(invocation.windowId)
+    }
+    return { ok: true, surfaceId: surface.surfaceId }
+  })
+  ctx.shellUi.handle('omnibox_close', async (input, invocation) => {
+    windows.requireWindow(invocation.windowId)
+    const removed = windows.surfaces.closeOmniboxQuiet(invocation.windowId, input.surfaceId)
+    if (removed !== null) {
+      windows.broadcastOverlaySurfaces(invocation.windowId)
+    }
     return { ok: true }
   })
   ctx.capabilities.bind('ui_resolveDecision', async (input, invocation) => {

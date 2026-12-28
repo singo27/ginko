@@ -567,8 +567,9 @@ describe('2. 按需零遥测宿主版本更新检查（app_checkUpdate）', () =
       notes: '新增签名 CRL 与 M3 本地草稿试跑',
     })
 
-    // 当前版本已不低于远程版本时 updateAvailable = false
+    // 当前版本已不低于远程版本时 updateAvailable = false（显式自定义 GitHub Releases 端点）
     const upToDate = mountDiagnostics('0.4.0', {
+      updateEndpointUrl: 'https://updates.example.com/releases/latest',
       fetchImpl: async () => ({
         ok: true,
         status: 200,
@@ -579,6 +580,22 @@ describe('2. 按需零遥测宿主版本更新检查（app_checkUpdate）', () =
       }),
     })
     expect((await upToDate.checkUpdate()).updateAvailable).toBe(false)
+
+    // 官方默认源 ginko.tapi.fun 强制 fail-closed 验签：无签名清单必须拒绝
+    const officialUnsigned = mountDiagnostics('0.4.0', {
+      fetchImpl: async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          latestVersion: '0.5.0',
+          releaseUrl: 'https://ginko.tapi.fun/releases/v0.5.0',
+        }),
+      }),
+    })
+    await expect(officialUnsigned.checkUpdate()).rejects.toMatchObject({
+      code: 'PACKAGE_INVALID',
+      details: { reason: 'update_signature_invalid' },
+    })
 
     // 非 https 非回环地址拒绝访问
     await expect(checkUpdate({ endpointUrl: 'http://insecure.example.com/latest.json' })).rejects.toMatchObject({

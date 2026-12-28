@@ -33,6 +33,7 @@ export type {
   SessionHostService,
   SessionSummarySliceFn,
   ShellEntry,
+  ShellUiService,
   ShieldInputResult,
   StartPageService,
   TestHarnessService,
@@ -44,6 +45,7 @@ export type {
   WriteGateSourceService,
 } from './types'
 
+export { ShellUiRouterService, type ShellUiHandler, type ShellUiInvocation } from './shell-ipc'
 export { installSeams } from './seams'
 export {
   CapabilitiesFacetService,

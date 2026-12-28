@@ -29,7 +29,7 @@ export function activeBookmarkableTabOf(ctx: Context, sessionId: string | null):
 }
 
 export function bindBookmarkContextMenu(ctx: Context): void {
-  ctx.capabilities.bind('bookmark_showMenu', async (input, inv) => {
+  ctx.shellUi.handle('bookmark_showMenu', async (input, inv) => {
     const windowId = inv.windowId
     const state = ctx.windowManager.requireWindow(windowId)
     const activeSessionId = state.sessionId

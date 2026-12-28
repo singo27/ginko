@@ -1,7 +1,9 @@
 /**
- * 壳层 renderer 构建配置（Vue 3 + Pinia + Tailwind CSS v4）。
+ * 壳层双入口 renderer 构建配置（Vue 3 + Pinia + Tailwind CSS v4）。
  *
- * 产物：dist/shell/**（壳层以 file:// 加载，base 用相对路径）
+ * 产物：
+ * - `dist/shell/index.html`（`chrome` 主壳渲染器）
+ * - `dist/shell/overlay.html`（`overlay` 浮层与通知合并渲染器）
  * 开发期可用 `GINKO_SHELL_URL=http://127.0.0.1:5173` 指向 Vite dev server；
  * 生产产物 CSP 严格收紧为 `connect-src 'self'`，仅 `vite serve` 注入本地 HMR 通道。
  */
@@ -30,8 +32,10 @@ function shellCspPlugin(): Plugin {
   }
 }
 
+const shellRoot = fileURLToPath(new URL('./src/shell', import.meta.url))
+
 export default defineConfig({
-  root: fileURLToPath(new URL('./src/shell', import.meta.url)),
+  root: shellRoot,
   base: './',
   plugins: [vue(), tailwindcss(), shellCspPlugin()],
   build: {
@@ -40,6 +44,12 @@ export default defineConfig({
     target: 'chrome130',
     sourcemap: process.env.GINKO_SOURCEMAP === '1',
     reportCompressedSize: false,
+    rollupOptions: {
+      input: {
+        chrome: fileURLToPath(new URL('./src/shell/index.html', import.meta.url)),
+        overlay: fileURLToPath(new URL('./src/shell/overlay.html', import.meta.url)),
+      },
+    },
   },
   server: { port: DEV_SERVER_PORT, strictPort: true },
 })

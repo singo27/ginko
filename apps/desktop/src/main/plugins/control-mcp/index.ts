@@ -8,7 +8,13 @@ import { McpServer } from '../../../adapters/mcp/mcp-server'
 import { logRecord } from '../../diagnostics'
 import type { McpServerService } from '../../bedrock/api'
 import { inspectCliPathStatus, installCliPath, resolveCliPathEnv, uninstallCliPath } from './cli-path'
-import { approveConfirmation, confirmationStatus, listConfirmations, rejectConfirmation } from './confirmations'
+import {
+  approveConfirmation,
+  confirmationStatus,
+  executeConfirmation,
+  listConfirmations,
+  rejectConfirmation,
+} from './confirmations'
 import {
   createAdminGrant,
   listAdminGrants,
@@ -31,6 +37,7 @@ export const CONTROL_MCP_CAPABILITIES = [
   'confirmation_approve',
   'confirmation_reject',
   'confirmation_status',
+  'confirmation_execute',
   'grant_list',
   'grant_capabilities',
   'ginko_overview',
@@ -231,6 +238,9 @@ export const controlMcpPlugin: Plugin = {
     ctx.capabilities.bind('confirmation_reject', (input) => rejectConfirmation(ctx, input.confirmationId))
     ctx.capabilities.bind('confirmation_status', (input, inv) =>
       confirmationStatus(ctx, inv.clientId, input.confirmationId),
+    )
+    ctx.capabilities.bind('confirmation_execute', (input, inv) =>
+      executeConfirmation(ctx, inv.clientId, input.confirmationId, inv.signal),
     )
     ctx.capabilities.bind('grant_list', (_input, inv) => listClientGrants(ctx, inv.clientId))
     ctx.capabilities.bind('grant_capabilities', (_input, inv) => listExposedGrantCapabilities(ctx, inv.clientId))

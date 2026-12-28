@@ -228,7 +228,7 @@ describe('MCP 本机回环 Streamable HTTP 传输层', () => {
     expect(notif.statusCode).toBe(202)
     expect(notif.body).toBe('')
 
-    // 4. tools/list 与 tools/call
+    // 4. tools/list 与 tools/call（legacy initialize 会话严格隔离 modern 扩展字段，外部工具收敛为 20 条）
     const list = await sendRawHttp({
       port: h.port,
       method: 'POST',
@@ -237,9 +237,9 @@ describe('MCP 本机回环 Streamable HTTP 传输层', () => {
       body: JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'tools/list', params: {} }),
     })
     expect(list.statusCode).toBe(200)
-    const listBody = JSON.parse(list.body) as { result: { tools: unknown[]; resultType: string } }
-    expect(listBody.result.resultType).toBe('complete')
-    expect(listBody.result.tools.length).toBeGreaterThanOrEqual(37)
+    const listBody = JSON.parse(list.body) as { result: { tools: unknown[]; resultType?: string } }
+    expect(listBody.result.resultType).toBeUndefined()
+    expect(listBody.result.tools).toHaveLength(20)
 
     const call = await sendRawHttp({
       port: h.port,
@@ -258,14 +258,14 @@ describe('MCP 本机回环 Streamable HTTP 传输层', () => {
     expect(callBody.result.isError).toBe(false)
     expect(JSON.parse(callBody.result.content[0]?.text ?? '{}')).toEqual({ ok: true, data: { sessions: [] } })
 
-    // 5. GET /mcp 返 405
+    // 5. GET /mcp 缺少 Accept: text/event-stream 时返回 406（携带 SSE Accept + Session 时开启真正 SSE 流）
     const getRes = await sendRawHttp({
       port: h.port,
       method: 'GET',
       path: '/mcp',
-      headers: { Authorization: `Bearer ${h.token}` },
+      headers: { Authorization: `Bearer ${h.token}`, 'Mcp-Session-Id': String(sessionId) },
     })
-    expect(getRes.statusCode).toBe(405)
+    expect(getRes.statusCode).toBe(406)
 
     // 6. DELETE /mcp 返 204，再复用该 sessionId 返 404
     const delRes = await sendRawHttp({

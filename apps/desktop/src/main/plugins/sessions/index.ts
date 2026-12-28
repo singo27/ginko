@@ -15,13 +15,12 @@ export const SESSIONS_CAPABILITIES: readonly CommandName[] = [
   'session_switch',
   'session_togglePin',
   'session_reorder',
-  'session_showMenu',
   'session_inspectExposure',
 ]
 
 export const sessionsPlugin: Plugin = {
   name: 'sessions',
-  inject: ['core', 'capabilities', 'sessionHost', 'windowManager', 'proxyResolver'],
+  inject: ['core', 'capabilities', 'shellUi', 'sessionHost', 'windowManager', 'proxyResolver'],
   apply(ctx) {
     bindSessionCommands(ctx)
   },

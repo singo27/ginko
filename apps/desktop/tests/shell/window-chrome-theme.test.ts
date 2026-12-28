@@ -19,11 +19,15 @@ type FakeWebContents = EventEmitter & {
   destroyed: boolean
   zoomFactors: number[]
   executedScripts: string[]
+  loadedUrls: string[]
+  loadedFiles: string[]
+  reloadCount: number
   isDestroyed: () => boolean
   close: () => void
   send: () => void
-  loadURL: () => Promise<void>
-  loadFile: () => Promise<void>
+  loadURL: (url: string) => Promise<void>
+  loadFile: (path: string) => Promise<void>
+  reload: () => void
   setWindowOpenHandler: () => void
   setZoomFactor: (factor: number) => void
   executeJavaScript: (code: string) => Promise<unknown>
@@ -80,13 +84,23 @@ vi.mock('electron', async () => {
         destroyed: false,
         zoomFactors: [] as number[],
         executedScripts: [] as string[],
+        loadedUrls: [] as string[],
+        loadedFiles: [] as string[],
+        reloadCount: 0,
         isDestroyed: () => wc.destroyed,
         close: () => {
           wc.destroyed = true
         },
         send: () => {},
-        loadURL: async () => {},
-        loadFile: async () => {},
+        loadURL: async (url: string) => {
+          wc.loadedUrls.push(url)
+        },
+        loadFile: async (path: string) => {
+          wc.loadedFiles.push(path)
+        },
+        reload: () => {
+          wc.reloadCount += 1
+        },
         setWindowOpenHandler: () => {},
         setZoomFactor: (factor: number) => {
           wc.zoomFactors.push(factor)
@@ -262,7 +276,7 @@ describe('WindowHost 系统窗口按钮（titleBarOverlay）主题同步', () =>
     delete (globalThis as { ginko?: ShellBridge }).ginko
   })
 
-  it('浅色初始主题建窗后，applyUiScale / overlay did-finish-load / ensureNoticeView 均不会把按钮刷回深色', () => {
+  it('浅色初始主题建窗后，applyUiScale 与双渲染器 did-finish-load 均不会把按钮刷回深色', () => {
     // 即使 nativeTheme 暂时为 dark，显式传入的权威 initialTheme ('light') 也必须优先
     electronHarness.state.shouldUseDarkColors = true
     const host = new WindowHost({
@@ -298,17 +312,15 @@ describe('WindowHost 系统窗口按钮（titleBarOverlay）主题同步', () =>
     host.updateWindowControls(measuredLight)
     expect(win.overlayCalls.at(-1)).toEqual({ height: 47, ...measuredLight })
 
-    // 随后 overlay / chrome 触发 did-finish-load，以及运行期惰性创建 noticeView，均不得重刷或覆盖按钮配色
+    // 随后双壳层渲染器（chrome / overlay）触发 did-finish-load，均不得重刷或覆盖按钮配色，且无第三壳层视图
     const callsBeforeViewLoads = win.overlayCalls.length
+    expect(electronHarness.createdViews).toHaveLength(2)
     const [chromeView, overlayView] = electronHarness.createdViews
     overlayView!.webContents.emit('did-finish-load')
     chromeView!.webContents.emit('did-finish-load')
-    host.ensureNoticeView()
-    const noticeView = electronHarness.createdViews[2]!
-    noticeView.webContents.emit('did-finish-load')
 
     expect(win.overlayCalls).toHaveLength(callsBeforeViewLoads)
-    expect(noticeView.webContents.zoomFactors).toEqual([1, 1])
+    expect(overlayView!.webContents.zoomFactors).toEqual([1, 1])
   })
 
   it('缩放变更保留壳层上报的实测配色仅重算高度，显式 applyTheme 才切换整套主题调色板', () => {
@@ -424,5 +436,83 @@ describe('WindowHost 系统窗口按钮（titleBarOverlay）主题同步', () =>
     host.applyTheme('dark')
     expect(win.backgroundColors).toEqual([])
     expect(win.overlayCalls).toEqual([])
+  })
+
+  it('双壳层入口拆分：chrome 加载 index.html，overlay 加载独立 overlay.html（file 与 url 双模式）', () => {
+    new WindowHost({
+      windowId: 'win_split_file',
+      shellEntry: { type: 'file', path: '/app/dist/shell/index.html' },
+      preloadPath: '/tmp/preload.cjs',
+      title: 'Ginko',
+      onClosed: () => {},
+      onRendererGone: () => {},
+    })
+    expect(electronHarness.createdViews[0]?.webContents.loadedFiles).toEqual(['/app/dist/shell/index.html'])
+    expect(electronHarness.createdViews[1]?.webContents.loadedFiles).toEqual(['/app/dist/shell/overlay.html'])
+
+    new WindowHost({
+      windowId: 'win_split_url',
+      shellEntry: { type: 'url', url: 'http://127.0.0.1:5173' },
+      preloadPath: '/tmp/preload.cjs',
+      title: 'Ginko',
+      onClosed: () => {},
+      onRendererGone: () => {},
+    })
+    expect(electronHarness.createdViews[2]?.webContents.loadedUrls).toEqual(['http://127.0.0.1:5173'])
+    expect(electronHarness.createdViews[3]?.webContents.loadedUrls).toEqual(['http://127.0.0.1:5173/overlay.html'])
+  })
+
+  it('渲染进程崩溃采用指数退避持续恢复（超过 2 次仍可恢复），稳定运行后复位计数，关窗清理定时器', async () => {
+    vi.useFakeTimers()
+    try {
+      const host = new WindowHost({
+        windowId: 'win_backoff',
+        shellEntry: { type: 'file', path: '/app/dist/shell/index.html' },
+        preloadPath: '/tmp/preload.cjs',
+        title: 'Ginko',
+        crashBackoffMs: [100, 300, 800],
+        crashStableResetMs: 5_000,
+        onClosed: () => {},
+        onRendererGone: () => {},
+      })
+      const overlayWc = electronHarness.createdViews[1]!.webContents
+      const win = electronHarness.createdWindows[0]!
+
+      // 连续崩溃 4 次（超旧版 generation<=3 死限）：第 1/2/3/4 次分别按 100 / 300 / 800 / 800ms 退避重载
+      overlayWc.emit('render-process-gone')
+      expect(overlayWc.reloadCount).toBe(0)
+      await vi.advanceTimersByTimeAsync(100)
+      expect(overlayWc.reloadCount).toBe(1)
+
+      overlayWc.emit('render-process-gone')
+      await vi.advanceTimersByTimeAsync(250)
+      expect(overlayWc.reloadCount).toBe(1)
+      await vi.advanceTimersByTimeAsync(50)
+      expect(overlayWc.reloadCount).toBe(2)
+
+      overlayWc.emit('render-process-gone')
+      await vi.advanceTimersByTimeAsync(800)
+      expect(overlayWc.reloadCount).toBe(3)
+
+      overlayWc.emit('render-process-gone')
+      await vi.advanceTimersByTimeAsync(800)
+      expect(overlayWc.reloadCount).toBe(4)
+
+      // 重载成功并稳定运行满 crashStableResetMs 后，连续崩溃计数复位为 0（下次崩溃重新从 100ms 起跳）
+      overlayWc.emit('did-finish-load')
+      await vi.advanceTimersByTimeAsync(5_000)
+      overlayWc.emit('render-process-gone')
+      await vi.advanceTimersByTimeAsync(100)
+      expect(overlayWc.reloadCount).toBe(5)
+
+      // 崩溃后尚在退避期内窗口关闭 → 定时器被清除，绝不向已关闭视图触发 reload
+      overlayWc.emit('render-process-gone')
+      win.emit('closed')
+      expect(host.isClosed).toBe(true)
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(overlayWc.reloadCount).toBe(5)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

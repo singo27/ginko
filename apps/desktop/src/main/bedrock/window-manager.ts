@@ -10,7 +10,7 @@ import {
   type DecisionResolution,
   type EffectiveTheme,
   type HelloPayload,
-  type NoticeProjection,
+  type OverlayProjection,
   type ShellSnapshot,
   type SurfaceRequest,
   type ThemePreference,
@@ -21,7 +21,6 @@ import {
 } from '@ginko/desktop-contracts'
 import { DecisionService, type AuditLog, type AuditTier, type ConfirmationService } from '@ginko/control-plane'
 import type { BaseWindow, WebContents } from 'electron'
-import type { EventHub } from '../event/hub'
 import { NoticeCenter } from '../notice-center'
 import { SurfaceManager } from '../surface-model'
 import { setBaseFocus } from '../window-focus'
@@ -44,7 +43,6 @@ export type WindowManagerDeps = {
   clock: Clock
   auditLog: AuditLog
   confirmations: ConfirmationService
-  events: EventHub
   onAudit: (event: { type: string; [key: string]: unknown }) => void
 }
 
@@ -99,15 +97,19 @@ export class WindowManager implements WindowManagerService {
         this.closeDecisionSurface(resolution.decisionId)
       },
     })
-    // BR-WM4：任意浮层关闭 / 替换 / 互不相交清退时，自动释放或取消所绑定的 DecisionRecord。
+    // BR-WM4：任意浮层关闭 / 替换 / 互不相交清退时，自动释放或取消所绑定的 DecisionRecord；
+    // 若主进程侧（Esc / 点外 / 互斥浮层 / 崩溃）关闭了 omnibox，通知 chrome 同步收起本地状态。
     const disposeSurfaceClose = this.surfaces.onDidClose((surface, reason) => {
+      if (surface.content.key === 'omnibox' && reason !== 'window_close' && reason !== 'dispose') {
+        this.sendUiCommand(surface.windowId, { type: 'omnibox-closed' })
+      }
       if (surface.decisionId === undefined) return
       if (reason === 'window_close' || reason === 'overlay_crash' || reason === 'dispose') return
       this.releaseDecisionOnSurfaceClose(surface.decisionId)
     })
     this.ctx.effect(() => () => disposeSurfaceClose(), 'windowManager.surfaceClose')
     this.effectiveTheme = nativeTheme.shouldUseDarkColors ? 'dark' : 'light'
-    broadcastOps.wireWindowManagerEvents(this, ctx, deps.events)
+    broadcastOps.wireWindowManagerEvents(this, ctx)
   }
 
   private bindFor(scopeCtx: Context): WindowManagerService {
@@ -181,6 +183,9 @@ export class WindowManager implements WindowManagerService {
   }
   broadcast(windowId: string): void {
     broadcastOps.broadcast(this, this.ctx, windowId)
+  }
+  broadcastOverlaySurfaces(windowId: string): void {
+    broadcastOps.broadcastOverlaySurfaces(this, this.ctx, windowId)
   }
   scheduleBroadcast(windowId: string): void {
     if (this.ctx.core?.quitting === true) return
@@ -292,9 +297,6 @@ export class WindowManager implements WindowManagerService {
   overlayWebContentsFor(windowId: string): WebContents | null {
     return this.windows.get(windowId)?.host.overlayWebContents ?? null
   }
-  noticeWebContentsFor(windowId: string): WebContents | null {
-    return this.windows.get(windowId)?.host.noticeWebContents ?? null
-  }
   pageWebContentsFor(windowId: string): WebContents | null {
     return this.windows.get(windowId)?.host.pageWebContents ?? null
   }
@@ -305,11 +307,11 @@ export class WindowManager implements WindowManagerService {
     return this.windows.get(windowId)?.host.getSurfacePlaneBounds() ?? null
   }
   noticePlaneBoundsFor(windowId: string): ViewportRect | null {
-    return this.windows.get(windowId)?.host.getNoticePlaneBounds() ?? null
+    return this.windows.get(windowId)?.lastNoticeRect ?? { x: 0, y: 0, width: 0, height: 0 }
   }
-  noticeProjectionFor(windowId: string): NoticeProjection | null {
+  overlayProjectionFor(windowId: string): OverlayProjection | null {
     const state = this.windows.get(windowId)
-    return state === undefined ? null : this.ctx.projection.buildNoticeProjection(state)
+    return state === undefined ? null : this.ctx.projection.buildOverlayProjection(state)
   }
   focusStackFor(windowId: string): WindowRecord['focus'] | null {
     return this.windows.get(windowId)?.record.focus ?? null

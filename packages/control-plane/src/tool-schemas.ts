@@ -37,6 +37,7 @@ export type ToolListCapability = {
   humanOnly: boolean
   viewAction: boolean
   companionOnly?: boolean
+  mcpHidden?: boolean
   targetKind: CapabilityTargetKind
   inputSchema?: JsonSchema
   taskSupport?: 'optional'
@@ -45,6 +46,8 @@ export type ToolListCapability = {
 export type BuildToolListOptions = {
   /** 是否包含伴生内部工具（缺省 true 用于全量目录校验；外部对话 Agent 传 false 隐藏）。 */
   includeCompanionOnly?: boolean
+  /** 是否包含已收敛隐藏的兼容能力（缺省 false，仅返回高内聚外部 MCP 工具集）。 */
+  includeHidden?: boolean
 }
 
 export type {
@@ -211,10 +214,16 @@ export const TOOL_INPUT_SCHEMAS: Record<string, JsonSchema> = {
     type: 'object',
     properties: {
       tabId: TAB_ID,
-      url: { type: 'string', description: 'http/https URL' },
+      url: { type: 'string', description: '目标 http/https URL（action 为 goto 或省略时必填）' },
+      action: {
+        type: 'string',
+        enum: ['goto', 'back', 'forward', 'reload'],
+        description: '导航动作：goto（默认，需 url）/ back / forward / reload',
+      },
+      ignoreCache: { type: 'boolean', description: 'action=reload 时是否忽略缓存强制刷新' },
       sessionId: OPTIONAL_SESSION_ID,
     },
-    required: ['tabId', 'url'],
+    required: ['tabId'],
     additionalProperties: false,
   },
   page_back: {
@@ -436,6 +445,11 @@ export const TOOL_INPUT_SCHEMAS: Record<string, JsonSchema> = {
     properties: {
       scope: { type: 'string', enum: ['session', 'global'], description: '作用域：session（默认）或 global' },
       sessionId: OPTIONAL_SESSION_ID,
+      format: {
+        type: 'string',
+        enum: ['flat', 'tree'],
+        description: '返回结构：flat（默认扁平列表）或 tree（附加完整书签树结构）',
+      },
     },
     required: [],
     additionalProperties: false,
@@ -555,76 +569,6 @@ export const TOOL_INPUT_SCHEMAS: Record<string, JsonSchema> = {
     required: ['skillId'],
     additionalProperties: false,
   },
-  pkg_draft: {
-    type: 'object',
-    properties: {
-      packageId: { type: 'string', description: '草稿平台包 id（小写字母开头，允许小写字母、数字与连字符）' },
-      version: { type: 'string', description: '草稿版本号（合法 semver，缺省 0.1.0）' },
-      name: { type: 'string', description: '插件展示名称' },
-      shortBadge: { type: 'string', description: '1–4 字短徽标' },
-      accent: { type: 'string', enum: [...PACKAGE_ACCENTS], description: '安全色板标识' },
-      category: { type: 'string', enum: [...PACKAGE_CATEGORIES], description: '插件分类' },
-      description: { type: 'string', description: '插件功能简介' },
-      origins: {
-        type: 'array',
-        items: { type: 'string' },
-        description: '目标站点 https origin 白名单列表',
-      },
-      permissions: {
-        type: 'array',
-        items: { type: 'string', enum: [...SCRIPT_PERMISSIONS] },
-        description: '可选：脚本权限闭集列表',
-      },
-      downloadHosts: {
-        type: 'array',
-        items: { type: 'string' },
-        description: '可选：精确下载域名白名单',
-      },
-      manifest: {
-        type: 'object',
-        description: '可选：完整 package.yaml 声明对象（未知字段 fail-closed 拒收）',
-      },
-      endpoints: {
-        type: 'array',
-        items: { type: 'object' },
-        description: '可选：endpoints.yaml 端点声明数组（逐条 fail-closed 校验）',
-      },
-      schemas: {
-        type: 'object',
-        description: '可选：schemas/<name>.json 响应 JSON Schema 映射',
-      },
-      skill: {
-        type: 'object',
-        description: '可选：0032 P2 随包技能 Frontmatter 与 SOP 正文模板参数',
-        properties: {
-          slug: { type: 'string', description: '技能短标识（生成 skills/<slug>.md，id 为 <packageId>/<slug>）' },
-          name: { type: 'string', description: '技能名称（1–80 字符）' },
-          whenToUse: { type: 'string', description: '何时优先使用本技能（1–300 字符）' },
-          avoidWhen: { type: 'string', description: '何时不应使用本技能（可选，1–300 字符）' },
-          tools: { type: 'array', items: { type: 'string' }, description: '典型组合使用的 MCP 工具名列表' },
-          samplePrompts: { type: 'array', items: { type: 'string' }, description: '1–5 条示例自然语言指令' },
-          body: { type: 'string', description: '自定义 L2 Markdown SOP 正文；省略则生成标准隔离与交接剧本' },
-        },
-        required: [],
-        additionalProperties: false,
-      },
-      overwrite: { type: 'boolean', description: '草稿已存在时是否允许覆盖更新（默认 true）' },
-    },
-    required: ['packageId'],
-    additionalProperties: false,
-  },
-  pkg_trial: {
-    type: 'object',
-    properties: {
-      packageId: { type: 'string', description: '要执行只读试跑校验的本地草稿包 id' },
-      dryRunSamples: {
-        type: 'object',
-        description: '可选：按只读 endpointId 提供离线响应样本，校验其是否满足声明的 response.schema',
-      },
-    },
-    required: ['packageId'],
-    additionalProperties: false,
-  },
   grant_request: {
     type: 'object',
     properties: {
@@ -667,6 +611,18 @@ export const TOOL_INPUT_SCHEMAS: Record<string, JsonSchema> = {
   confirmation_status: {
     type: 'object',
     properties: { confirmationId: { type: 'string', description: '要查询的确认卡 id' } },
+    required: ['confirmationId'],
+    additionalProperties: false,
+  },
+  confirmation_execute: {
+    type: 'object',
+    properties: {
+      confirmationId: {
+        type: 'string',
+        minLength: 1,
+        description: '已获批准的确认卡 id（服务端直接按冻结参数续跑，无需复述原参数）',
+      },
+    },
     required: ['confirmationId'],
     additionalProperties: false,
   },
@@ -836,62 +792,9 @@ export const TOOL_INPUT_SCHEMAS: Record<string, JsonSchema> = {
   },
 }
 
-const RECT: JsonSchemaObjectProperty = {
-  type: 'object',
-  description: '窗口内容坐标系矩形',
-  properties: {
-    x: { type: 'number' },
-    y: { type: 'number' },
-    width: { type: 'number' },
-    height: { type: 'number' },
-  },
-  required: ['x', 'y', 'width', 'height'],
-  additionalProperties: false,
-}
-
-const SIZE: JsonSchemaObjectProperty = {
-  type: 'object',
-  description: '宽高',
-  properties: {
-    width: { type: 'number' },
-    height: { type: 'number' },
-  },
-  required: ['width', 'height'],
-  additionalProperties: false,
-}
-
-const POINT_DELTA: JsonSchemaObjectProperty = {
-  type: 'object',
-  description: '拖拽增量',
-  properties: {
-    x: { type: 'number' },
-    y: { type: 'number' },
-  },
-  required: ['x', 'y'],
-  additionalProperties: false,
-}
-
 /** human-only / viewAction 能力的运行期 Schema（不导出 MCP，但 ControlGate 同样强校验）。 */
 export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
-  // ── 壳层几何 / 浮层（viewAction）───────────────────────────────────────
-  layout_reportViewport: {
-    type: 'object',
-    properties: {
-      rect: RECT,
-      transition: { type: 'string', enum: ['capture', 'hold', 'commit'], description: '视口过渡桥接相位' },
-    },
-    required: ['rect'],
-    additionalProperties: false,
-  },
-  layout_updateWindowControls: {
-    type: 'object',
-    properties: {
-      color: { type: 'string', description: '标题栏底色' },
-      symbolColor: { type: 'string', description: '系统按钮前景色' },
-    },
-    required: ['color', 'symbolColor'],
-    additionalProperties: false,
-  },
+  // ── 壳层视图模式 / 浮层（高频几何与右键菜单已迁出至 shell-ipc）──────────
   ui_setScale: {
     type: 'object',
     properties: {
@@ -918,60 +821,6 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
       sessionId: OPTIONAL_SESSION_ID,
     },
     required: [],
-    additionalProperties: false,
-  },
-  bookmark_openFolderMenu: {
-    type: 'object',
-    properties: {
-      bookmarkId: { type: 'string', description: '文件夹 id' },
-      x: { type: 'number', description: '锚点 x（CSS px）' },
-      y: { type: 'number', description: '锚点 y（CSS px）' },
-    },
-    required: ['bookmarkId', 'x', 'y'],
-    additionalProperties: false,
-  },
-  bookmark_showMenu: {
-    type: 'object',
-    properties: {
-      surface: { type: 'string', enum: ['bar', 'manager', 'popover'], description: '触发右键的书签界面' },
-      target: { type: 'string', enum: ['node', 'root', 'blank'], description: '右键目标类型' },
-      bookmarkId: { type: 'string', description: '节点 id（target=node 时必填）' },
-      scope: { type: 'string', enum: ['global', 'session'], description: '作用域（target=root/blank 时使用）' },
-      root: { type: 'string', enum: ['toolbar', 'other'], description: '根分区（默认 toolbar）' },
-      inSearch: { type: 'boolean', description: '是否来自书签管理器搜索结果' },
-      anchor: {
-        type: 'object',
-        description: '触发元素锚点矩形（CSS px，供弹出就地编辑气泡）',
-        properties: {
-          x: { type: 'number' },
-          y: { type: 'number' },
-          width: { type: 'number' },
-          height: { type: 'number' },
-        },
-        required: ['x', 'y', 'width', 'height'],
-        additionalProperties: false,
-      },
-    },
-    required: ['surface', 'target'],
-    additionalProperties: false,
-  },
-  history_showMenu: {
-    type: 'object',
-    properties: {
-      entryId: { type: 'integer', minimum: 1, description: '历史记录 id' },
-      url: { type: 'string', description: '历史条目 URL' },
-      title: { type: 'string', description: '历史条目标题' },
-      surface: { type: 'string', enum: ['manager', 'popover'], description: '触发来源' },
-    },
-    required: ['entryId', 'url'],
-    additionalProperties: false,
-  },
-  download_showMenu: {
-    type: 'object',
-    properties: {
-      downloadId: { type: 'string', description: '下载记录 id' },
-    },
-    required: ['downloadId'],
     additionalProperties: false,
   },
   diagnostic_query: {
@@ -1024,32 +873,6 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
     type: 'object',
     properties: { surfaceId: { type: 'string', description: '要关闭的浮层 id；省略关栈顶' } },
     required: [],
-    additionalProperties: false,
-  },
-  ui_reportSurfaceMetrics: {
-    type: 'object',
-    properties: {
-      surfaceId: { type: 'string', description: '浮层 id' },
-      intrinsicSize: SIZE,
-    },
-    required: ['surfaceId', 'intrinsicSize'],
-    additionalProperties: false,
-  },
-  ui_moveSurface: {
-    type: 'object',
-    properties: {
-      surfaceId: { type: 'string', description: '浮层 id' },
-      delta: POINT_DELTA,
-    },
-    required: ['surfaceId', 'delta'],
-    additionalProperties: false,
-  },
-  ui_pointerDown: {
-    type: 'object',
-    properties: {
-      region: { type: 'string', enum: ['chrome', 'catcher'], description: '指针按下区域' },
-    },
-    required: ['region'],
     additionalProperties: false,
   },
   ui_setThemePreference: {
@@ -1181,15 +1004,6 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
     required: ['requestId', 'credentialId'],
     additionalProperties: false,
   },
-  password_showMenu: {
-    type: 'object',
-    properties: {
-      credentialId: { type: 'string', description: '已保存凭据 id' },
-      revealed: { type: 'boolean', description: '当前行是否正显示明文' },
-    },
-    required: ['credentialId'],
-    additionalProperties: false,
-  },
   decision_listPending: emptyInputSchema(),
   session_switch: {
     type: 'object',
@@ -1245,12 +1059,6 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
       toIndex: { type: 'integer', minimum: 0, description: '目标序号（同组内调整）' },
     },
     required: ['sessionId', 'toIndex'],
-    additionalProperties: false,
-  },
-  session_showMenu: {
-    type: 'object',
-    properties: { sessionId: SESSION_ID },
-    required: ['sessionId'],
     additionalProperties: false,
   },
   proxy_profile_create: {
@@ -1431,23 +1239,6 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
     additionalProperties: false,
   },
   lend_listRequests: emptyInputSchema(),
-  tab_showMenu: {
-    type: 'object',
-    properties: { tabId: TAB_ID },
-    required: ['tabId'],
-    additionalProperties: false,
-  },
-  nav_showAddressMenu: {
-    type: 'object',
-    properties: {
-      target: { type: 'string', enum: ['address', 'tabstrip'], description: '右键目标区域' },
-      currentText: { type: 'string', description: '地址栏当前文本' },
-      selectedText: { type: 'string', description: '地址栏当前选中文本' },
-      activeUrl: { type: 'string', description: '当前活跃标签 URL' },
-    },
-    required: ['target'],
-    additionalProperties: false,
-  },
   tab_restoreRecentlyClosed: emptyInputSchema(),
   nav_go: {
     type: 'object',
@@ -1736,6 +1527,50 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
     required: ['packageId'],
     additionalProperties: false,
   },
+  pkg_draft: {
+    type: 'object',
+    properties: {
+      packageId: { type: 'string', description: '草稿平台包 id' },
+      version: { type: 'string' },
+      name: { type: 'string' },
+      shortBadge: { type: 'string' },
+      accent: { type: 'string', enum: [...PACKAGE_ACCENTS] },
+      category: { type: 'string', enum: [...PACKAGE_CATEGORIES] },
+      description: { type: 'string' },
+      origins: { type: 'array', items: { type: 'string' } },
+      permissions: { type: 'array', items: { type: 'string', enum: [...SCRIPT_PERMISSIONS] } },
+      downloadHosts: { type: 'array', items: { type: 'string' } },
+      manifest: { type: 'object' },
+      endpoints: { type: 'array', items: { type: 'object' } },
+      schemas: { type: 'object' },
+      skill: {
+        type: 'object',
+        properties: {
+          slug: { type: 'string' },
+          name: { type: 'string' },
+          whenToUse: { type: 'string' },
+          avoidWhen: { type: 'string' },
+          tools: { type: 'array', items: { type: 'string' } },
+          samplePrompts: { type: 'array', items: { type: 'string' } },
+          body: { type: 'string' },
+        },
+        required: [],
+        additionalProperties: false,
+      },
+      overwrite: { type: 'boolean' },
+    },
+    required: ['packageId'],
+    additionalProperties: false,
+  },
+  pkg_trial: {
+    type: 'object',
+    properties: {
+      packageId: { type: 'string', description: '草稿包 id' },
+      dryRunSamples: { type: 'object' },
+    },
+    required: ['packageId'],
+    additionalProperties: false,
+  },
   pkg_feed_list: emptyInputSchema(),
   pkg_feed_add: {
     type: 'object',
@@ -1978,10 +1813,14 @@ export function buildToolList(
   options: BuildToolListOptions = {},
 ): McpToolDefinition[] {
   const includeCompanionOnly = options.includeCompanionOnly ?? true
+  const includeHidden = options.includeHidden ?? false
   return capabilities
     .filter(
       (capability) =>
-        !capability.humanOnly && !capability.viewAction && (includeCompanionOnly || capability.companionOnly !== true),
+        !capability.humanOnly &&
+        !capability.viewAction &&
+        (includeCompanionOnly || capability.companionOnly !== true) &&
+        (includeHidden || capability.mcpHidden !== true),
     )
     .map((capability) => {
       const inputSchema =

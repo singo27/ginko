@@ -228,15 +228,7 @@ export function createSelfTestContext(deps: SelfTestDeps): SelfTestContext {
     return webContents.executeJavaScript(script, true)
   }
 
-  const execNotice = async (script: string): Promise<unknown> => {
-    const windowId = deps.harness.windowManager.focusedWindowId()
-    assert(windowId !== null, '没有活动窗口')
-    const ready = await waitFor(() => deps.harness.windowManager.noticeWebContentsFor(windowId) !== null)
-    assert(ready, '通知平面 webContents 未实例化')
-    const webContents = deps.harness.windowManager.noticeWebContentsFor(windowId)
-    assert(webContents !== null, '找不到通知平面 webContents')
-    return webContents.executeJavaScript(script, true)
-  }
+  const execNotice = async (script: string): Promise<unknown> => execOverlay(script)
 
   const pluginWebContentsFor = (packageId: string): WebContents | null => {
     const windowId = deps.harness.windowManager.focusedWindowId()

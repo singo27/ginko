@@ -131,7 +131,7 @@ async function openManager(): Promise<void> {
 
 function openItemContextMenu(bookmarkId: string, event: MouseEvent): void {
   const anchor = anchorRectFromEvent(event)
-  void store.invoke('bookmark_showMenu', {
+  void store.shellUi('bookmark_showMenu', {
     surface: 'popover',
     target: 'node',
     bookmarkId,

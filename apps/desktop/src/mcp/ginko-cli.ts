@@ -11,11 +11,44 @@
  * - `ginko --version` / `--help`  版本与用法说明。
  */
 import { spawn } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { dirname, join } from 'node:path'
 import type { RouterSkillAgentId, RouterSkillTargetStatus } from '@ginko/desktop-contracts'
 import { runStdioBridge } from './ginko-mcp'
 import { inspectRouterSkillTargets, isRouterSkillAgentId, syncRouterSkillTargets } from './router-skill'
 import { isProcessAlive, readMcpRuntimeInfo, resolveDefaultUserDataDir } from './runtime-info'
+
+export type SetupAgentId = 'claude-code' | 'codex' | 'cursor' | 'antigravity'
+
+const SETUP_AGENT_CONFIGS: Readonly<
+  Record<SetupAgentId, { label: string; configSegments: readonly string[]; skillTarget: RouterSkillAgentId }>
+> = {
+  'claude-code': {
+    label: 'Claude Code',
+    configSegments: ['.claude.json'],
+    skillTarget: 'claude-code',
+  },
+  codex: {
+    label: 'Codex',
+    configSegments: ['.codex', 'mcp.json'],
+    skillTarget: 'codex',
+  },
+  cursor: {
+    label: 'Cursor',
+    configSegments: ['.cursor', 'mcp.json'],
+    skillTarget: 'cursor',
+  },
+  antigravity: {
+    label: 'Antigravity',
+    configSegments: ['.gemini', 'antigravity', 'mcp_config.json'],
+    skillTarget: 'antigravity',
+  },
+}
+
+export function isSetupAgentId(value: string): value is SetupAgentId {
+  return Object.hasOwn(SETUP_AGENT_CONFIGS, value)
+}
 
 export type CliCommand =
   | { kind: 'help' }
@@ -23,6 +56,16 @@ export type CliCommand =
   | { kind: 'launch' }
   | { kind: 'mcp-status'; json: boolean }
   | { kind: 'mcp-stdio'; autoLaunch: boolean }
+  | {
+      kind: 'mcp-setup'
+      agent: SetupAgentId
+      token?: string
+      tokenEnv?: string
+      url?: string
+      yes: boolean
+      skipSkill: boolean
+      json: boolean
+    }
   | { kind: 'skill-status'; json: boolean }
   | {
       kind: 'skill-sync'
@@ -78,6 +121,64 @@ function parseSkillArgs(rest: readonly string[], fullArgs: string[]): CliCommand
   return { kind: 'unknown', args: fullArgs }
 }
 
+function parseMcpSetupArgs(rest: readonly string[], fullArgs: string[]): CliCommand {
+  if (rest.length === 0 || rest.includes('-h') || rest.includes('--help')) return { kind: 'help' }
+  const agent = rest[0]
+  if (agent === undefined || !isSetupAgentId(agent)) return { kind: 'unknown', args: fullArgs }
+  let token: string | undefined
+  let tokenEnv: string | undefined
+  let url: string | undefined
+  let yes = false
+  let skipSkill = false
+  let json = false
+  for (let i = 1; i < rest.length; i += 1) {
+    const item = rest[i] as string
+    if (item === '--yes' || item === '-y') {
+      yes = true
+    } else if (item === '--skip-skill') {
+      skipSkill = true
+    } else if (item === '--json') {
+      json = true
+    } else if (item === '--token') {
+      const next = rest[i + 1]
+      if (next === undefined || next === '') return { kind: 'unknown', args: fullArgs }
+      token = next
+      i += 1
+    } else if (item.startsWith('--token=')) {
+      token = item.slice('--token='.length)
+      if (token === '') return { kind: 'unknown', args: fullArgs }
+    } else if (item === '--token-env') {
+      const next = rest[i + 1]
+      if (next === undefined || next === '') return { kind: 'unknown', args: fullArgs }
+      tokenEnv = next
+      i += 1
+    } else if (item.startsWith('--token-env=')) {
+      tokenEnv = item.slice('--token-env='.length)
+      if (tokenEnv === '') return { kind: 'unknown', args: fullArgs }
+    } else if (item === '--url') {
+      const next = rest[i + 1]
+      if (next === undefined || next === '') return { kind: 'unknown', args: fullArgs }
+      url = next
+      i += 1
+    } else if (item.startsWith('--url=')) {
+      url = item.slice('--url='.length)
+      if (url === '') return { kind: 'unknown', args: fullArgs }
+    } else {
+      return { kind: 'unknown', args: fullArgs }
+    }
+  }
+  return {
+    kind: 'mcp-setup',
+    agent,
+    ...(token !== undefined ? { token } : {}),
+    ...(tokenEnv !== undefined ? { tokenEnv } : {}),
+    ...(url !== undefined ? { url } : {}),
+    yes,
+    skipSkill,
+    json,
+  }
+}
+
 export function parseCliArgs(argv: readonly string[]): CliCommand {
   const args = argv.map((arg) => arg.trim()).filter((arg) => arg !== '')
   if (args.length === 0) return { kind: 'launch' }
@@ -90,6 +191,9 @@ export function parseCliArgs(argv: readonly string[]): CliCommand {
     if (rest.includes('-h') || rest.includes('--help')) return { kind: 'help' }
     if (rest[0] === 'status') {
       return { kind: 'mcp-status', json: rest.includes('--json') }
+    }
+    if (rest[0] === 'setup') {
+      return parseMcpSetupArgs(rest.slice(1), args)
     }
     if (rest.length === 0 || (rest.length === 1 && rest[0] === '--no-launch')) {
       return { kind: 'mcp-stdio', autoLaunch: !rest.includes('--no-launch') }
@@ -107,6 +211,8 @@ export const CLI_HELP_TEXT = [
   '用法：',
   '  ginko                                        启动或唤醒 Ginko 浏览器',
   '  ginko mcp status [--json]                    查看本机 MCP 服务地址、端口与运行状态',
+  '  ginko mcp setup <agent> [--yes] [--token <tok> | --token-env <VAR>] [--url <url>] [--skip-skill] [--json]',
+  '                                               为本地 Agent（claude-code/codex/cursor/antigravity）安全写入 MCP 配置与托管技能（默认仅预览）',
   '  ginko mcp [--no-launch]                      以 stdio MCP 兼容桥连接本机 Ginko（需 GINKO_PAIRING_TOKEN）',
   '  ginko skill status [--json]                  探测本机 Agent 目录的 Ginko Router Skill 状态',
   '  ginko skill sync [--yes] [--all] [--target <id>] [--force] [--json]',
@@ -237,6 +343,126 @@ export async function runGinkoCli(argv: readonly string[], deps: CliDeps = {}): 
       stdout('Ginko 未运行（可执行 `ginko` 启动应用）')
     }
     return running ? 0 : 1
+  }
+  if (cmd.kind === 'mcp-setup') {
+    const spec = SETUP_AGENT_CONFIGS[cmd.agent]
+    const baseHome = deps.homeDir ?? homedir()
+    const configPath = join(baseHome, ...spec.configSegments)
+    const userDataDir = resolveDefaultUserDataDir(platform, env)
+    const runtime = readMcpRuntimeInfo(userDataDir)
+    const url = (cmd.url ?? runtime?.httpUrl ?? 'http://127.0.0.1:47821/mcp').trim()
+    const tokenEnvName = cmd.tokenEnv ?? 'GINKO_PAIRING_TOKEN'
+    const resolvedToken = (cmd.token ?? env[tokenEnvName] ?? '').trim()
+
+    if (!/^http:\/\/(?:127\.0\.0\.1|localhost):\d+\/mcp$/i.test(url)) {
+      stderr(`[ginko] 非法的本机回环 MCP URL：${url}`)
+      return 1
+    }
+
+    // 安全检查：拒绝跟随符号链接写入配置文件
+    const checkSymlink = (p: string): boolean => {
+      try {
+        return lstatSync(p).isSymbolicLink()
+      } catch {
+        return false
+      }
+    }
+    if (checkSymlink(configPath) || checkSymlink(dirname(configPath))) {
+      stderr(`[ginko] 检测到符号链接路径，拒绝写入：${configPath}`)
+      return 1
+    }
+
+    if (!cmd.yes) {
+      const preview = {
+        dryRun: true,
+        agent: cmd.agent,
+        label: spec.label,
+        configPath,
+        url,
+        tokenSource: cmd.token !== undefined ? 'cli-arg' : resolvedToken !== '' ? `env:${tokenEnvName}` : 'missing',
+        syncSkill: !cmd.skipSkill,
+      }
+      if (cmd.json) {
+        stdout(JSON.stringify(preview, null, 2))
+      } else {
+        stdout(
+          [
+            `预览 ${spec.label} 本地 MCP 接入计划（未写入磁盘）：`,
+            `- 配置文件：${configPath}`,
+            `- MCP 地址：${url}`,
+            `- 凭据来源：${preview.tokenSource === 'missing' ? `缺少令牌（请设置 ${tokenEnvName} 或传 --token）` : `${preview.tokenSource}（已脱敏，不会回显）`}`,
+            `- 同步托管 Router Skill：${cmd.skipSkill ? '跳过' : '是'}`,
+            '请追加 `--yes` 确认写入本地配置。',
+          ].join('\n'),
+        )
+      }
+      return 0
+    }
+
+    if (resolvedToken === '' || !resolvedToken.startsWith('ginko_pat_')) {
+      stderr(`[ginko] 缺少合法 Ginko 配对令牌（ginko_pat_*），请先设置环境变量 ${tokenEnvName} 或通过 --token 传入。`)
+      return 1
+    }
+
+    let rootObj: Record<string, unknown> = {}
+    if (existsSync(configPath)) {
+      try {
+        const parsed = JSON.parse(readFileSync(configPath, 'utf8'))
+        if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          stderr(`[ginko] 现有配置不是 JSON 对象，已保护跳过：${configPath}`)
+          return 1
+        }
+        rootObj = parsed as Record<string, unknown>
+      } catch (error) {
+        stderr(`[ginko] 无法解析现有配置 JSON：${error instanceof Error ? error.message : String(error)}`)
+        return 1
+      }
+    }
+    const existingServers =
+      rootObj['mcpServers'] !== null &&
+      typeof rootObj['mcpServers'] === 'object' &&
+      !Array.isArray(rootObj['mcpServers'])
+        ? { ...(rootObj['mcpServers'] as Record<string, unknown>) }
+        : {}
+    existingServers['ginko'] = {
+      url,
+      headers: {
+        Authorization: `Bearer ${resolvedToken}`,
+      },
+    }
+    const nextConfig = { ...rootObj, mcpServers: existingServers }
+    mkdirSync(dirname(configPath), { recursive: true })
+    writeFileSync(configPath, `${JSON.stringify(nextConfig, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 })
+    try {
+      chmodSync(configPath, 0o600)
+    } catch {
+      // Windows 忽略 chmod
+    }
+
+    const skillResult = cmd.skipSkill
+      ? null
+      : syncRouterSkillTargets([spec.skillTarget], deps.homeDir !== undefined ? { homeDir: deps.homeDir } : undefined)
+
+    const summary = {
+      dryRun: false,
+      agent: cmd.agent,
+      configPath,
+      url,
+      skillSynced: skillResult !== null ? (skillResult.results[0]?.outcome ?? 'skipped') : 'skipped',
+    }
+    if (cmd.json) {
+      stdout(JSON.stringify(summary, null, 2))
+    } else {
+      stdout(
+        [
+          `已完成 ${spec.label} 本地 MCP 接入（零令牌回显）：`,
+          `- 已写入配置（0600）：${configPath}`,
+          `- MCP 地址：${url}`,
+          `- Router Skill：${summary.skillSynced}`,
+        ].join('\n'),
+      )
+    }
+    return 0
   }
   if (cmd.kind === 'mcp-stdio') {
     const bridge = deps.runBridge ?? ((opts) => runStdioBridge({ logPrefix: 'ginko', ...opts }))

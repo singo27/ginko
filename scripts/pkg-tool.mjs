@@ -392,8 +392,46 @@ function canonicalReleaseMetaPayload(meta) {
   return Buffer.from(JSON.stringify(ordered), 'utf8')
 }
 
+function canonicalizeReleaseAssets(rawAssets) {
+  if (rawAssets === undefined || rawAssets === null) return undefined
+  if (!Array.isArray(rawAssets)) throw new Error('release assets 必须是数组')
+  const normalized = rawAssets.map((item) => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      throw new Error('release assets 条目必须是对象')
+    }
+    const file = typeof item.file === 'string' ? item.file.trim() : ''
+    const rawUrl = typeof item.url === 'string' ? item.url.trim() : ''
+    if (file === '' || rawUrl === '') throw new Error('release assets 条目缺少 file 或 url')
+    const url = new URL(rawUrl).toString()
+    const platform = typeof item.platform === 'string' && item.platform.trim() !== '' ? item.platform.trim() : undefined
+    const arch = typeof item.arch === 'string' && item.arch.trim() !== '' ? item.arch.trim() : undefined
+    const sha256 =
+      typeof item.sha256 === 'string' && item.sha256.trim() !== '' ? item.sha256.trim().toLowerCase() : undefined
+    const size = typeof item.size === 'number' && Number.isFinite(item.size) && item.size >= 0 ? item.size : undefined
+    return {
+      ...(arch !== undefined ? { arch } : {}),
+      file,
+      ...(platform !== undefined ? { platform } : {}),
+      ...(sha256 !== undefined ? { sha256 } : {}),
+      ...(size !== undefined ? { size } : {}),
+      url,
+    }
+  })
+  normalized.sort((a, b) => {
+    const ka = `${a.platform ?? ''}\0${a.arch ?? ''}\0${a.file}\0${a.url}`
+    const kb = `${b.platform ?? ''}\0${b.arch ?? ''}\0${b.file}\0${b.url}`
+    return ka < kb ? -1 : ka > kb ? 1 : 0
+  })
+  return normalized
+}
+
 function canonicalAppReleaseUpdatePayload(manifest) {
+  const canonicalAssets =
+    Array.isArray(manifest.assets) && manifest.assets.length > 0
+      ? canonicalizeReleaseAssets(manifest.assets)
+      : undefined
   const ordered = {
+    ...(canonicalAssets !== undefined ? { assets: canonicalAssets } : {}),
     latestVersion: manifest.latestVersion,
     ...(manifest.notes !== undefined ? { notes: manifest.notes } : {}),
     ...(manifest.publishedAt !== undefined ? { publishedAt: manifest.publishedAt } : {}),
@@ -768,17 +806,18 @@ function runSignRelease(flags) {
     throw new Error('--assets-json 内容必须是 JSON 数组')
   }
 
+  const canonicalAssets = assets !== undefined ? canonicalizeReleaseAssets(assets) : undefined
   const payload = {
     latestVersion: rawVersion,
     releaseUrl,
     ...(publishedAt !== '' ? { publishedAt } : {}),
     ...(notes !== undefined ? { notes } : {}),
+    ...(canonicalAssets !== undefined && canonicalAssets.length > 0 ? { assets: canonicalAssets } : {}),
   }
   const privateKey = createPrivateKey(keyPem)
   const signature = sign(null, canonicalAppReleaseUpdatePayload(payload), privateKey).toString('base64')
   const manifest = {
     ...payload,
-    ...(assets !== undefined ? { assets } : {}),
     signature: {
       algorithm: 'ed25519',
       keyId,
@@ -809,6 +848,7 @@ function runVerifyRelease(flags) {
   if (!sig || sig.algorithm !== 'ed25519' || typeof sig.signature !== 'string') {
     throw new Error('latest.json 缺少合法 ed25519 signature 字段')
   }
+  const canonicalAssets = body.assets !== undefined ? canonicalizeReleaseAssets(body.assets) : undefined
   const ok = verify(
     null,
     canonicalAppReleaseUpdatePayload({
@@ -816,6 +856,7 @@ function runVerifyRelease(flags) {
       releaseUrl,
       ...(publishedAt !== undefined ? { publishedAt } : {}),
       ...(notes !== undefined ? { notes } : {}),
+      ...(canonicalAssets !== undefined && canonicalAssets.length > 0 ? { assets: canonicalAssets } : {}),
     }),
     pubKey,
     Buffer.from(sig.signature, 'base64'),

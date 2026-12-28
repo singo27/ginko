@@ -38,7 +38,7 @@ watch(
   () => [props.surfaceId, props.width, props.preferredMaxHeight, store.overlayUiScale] as const,
   ([surfaceId, width, height]) => {
     if (surfaceId === '') return
-    void store.invoke('ui_reportSurfaceMetrics', {
+    void store.shellUi('ui_reportSurfaceMetrics', {
       surfaceId,
       intrinsicSize: { width, height },
     })

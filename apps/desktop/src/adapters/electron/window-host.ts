@@ -4,6 +4,7 @@
  * 权威出处：`docs/design/01-browser/window-and-surface.md` §4。
  * 停靠 DevTools、插件视图、透明拦截层、层 diff 与快照捕获分别拆至 `window-host-*.ts`。
  */
+import { dirname, join } from 'node:path'
 import { BaseWindow, nativeTheme, WebContentsView } from 'electron'
 import { newId } from '@ginko/browser-core'
 import {
@@ -53,12 +54,40 @@ import { captureViewSnapshot } from './window-host-snapshot'
 export { readSandboxFlag }
 export type { PlanTraceEntry, ShellEntry, ShieldStatePayload, WindowGeometry, WindowHostOptions }
 
+const DEFAULT_CRASH_BACKOFF_MS: readonly number[] = [500, 1_500, 4_000, 10_000, 30_000]
+const DEFAULT_CRASH_STABLE_RESET_MS = 60_000
+
+type CrashRecoveryState = {
+  consecutiveCrashes: number
+  reloadTimer: NodeJS.Timeout | null
+  stableTimer: NodeJS.Timeout | null
+}
+
+function resolveOverlayFilePath(entryPath: string): string {
+  return join(dirname(entryPath), 'overlay.html')
+}
+
+function resolveOverlayUrl(entryUrl: string): string {
+  try {
+    const parsed = new URL(entryUrl)
+    if (parsed.pathname.endsWith('/index.html')) {
+      parsed.pathname = `${parsed.pathname.slice(0, -'/index.html'.length)}/overlay.html`
+    } else if (parsed.pathname.endsWith('/')) {
+      parsed.pathname = `${parsed.pathname}overlay.html`
+    } else {
+      parsed.pathname = `${parsed.pathname}/overlay.html`
+    }
+    return parsed.toString()
+  } catch {
+    return entryUrl
+  }
+}
+
 export class WindowHost {
   readonly windowId: string
   readonly window: BaseWindow
   private readonly shellView: WebContentsView
   private readonly overlayView: WebContentsView
-  private noticeView: WebContentsView | null = null
   private readonly preloadPath: string
   private readonly shieldPreloadPath?: string
   private readonly shellEntry: ShellEntry
@@ -73,6 +102,8 @@ export class WindowHost {
   private readonly onDevToolsShortcut?: WindowHostOptions['onDevToolsShortcut']
   private readonly onViewFocus?: WindowHostOptions['onViewFocus']
   private readonly onRevealed?: WindowHostOptions['onRevealed']
+  private readonly crashBackoffMs: readonly number[]
+  private readonly crashStableResetMs: number
   private readonly devtools: WindowHostDevToolsController
   private readonly plugins: WindowHostPluginController
   private readonly shield: WindowHostShieldController
@@ -94,9 +125,14 @@ export class WindowHost {
   private readonly appliedViewState = new WeakMap<WebContentsView, AppliedViewState>()
   private zOrderDirty = true
   private closed = false
-  private readonly generation: Record<ViewKind, number> = { chrome: 1, overlay: 1, notice: 0 }
-  /** 已应用的界面缩放（WCO 高度与三视图 zoomFactor 的唯一来源）。 */
+  private readonly generation: Record<ViewKind, number> = { chrome: 1, overlay: 1 }
+  private readonly crashRecovery: Record<ViewKind, CrashRecoveryState> = {
+    chrome: { consecutiveCrashes: 0, reloadTimer: null, stableTimer: null },
+    overlay: { consecutiveCrashes: 0, reloadTimer: null, stableTimer: null },
+  }
+  /** 已应用的界面缩放（WCO 高度与双壳层视图 zoomFactor 的唯一来源）。 */
   private appliedUiScale = 1
+  private appliedScaleEpoch = 0
   /** 当前拼写检查开关（新建视图 webPreferences 与动态 session 同步共用）。 */
   private spellcheckEnabled: boolean
   private currentChromePalette: Omit<WindowControlsPayload, 'height'>
@@ -118,6 +154,11 @@ export class WindowHost {
     this.onDevToolsShortcut = options.onDevToolsShortcut
     this.onViewFocus = options.onViewFocus
     this.onRevealed = options.onRevealed
+    this.crashBackoffMs =
+      options.crashBackoffMs !== undefined && options.crashBackoffMs.length > 0
+        ? options.crashBackoffMs
+        : DEFAULT_CRASH_BACKOFF_MS
+    this.crashStableResetMs = options.crashStableResetMs ?? DEFAULT_CRASH_STABLE_RESET_MS
     const initial = options.initialBounds
     const initialTheme: EffectiveTheme = options.initialTheme ?? (nativeTheme.shouldUseDarkColors ? 'dark' : 'light')
     this.currentChromePalette = THEME_CHROME_PALETTE[initialTheme]
@@ -234,6 +275,7 @@ export class WindowHost {
     })
     this.window.on('closed', () => {
       this.closed = true
+      this.clearCrashTimers()
       this.unwirePageInput()
       void this.devtools.detach()
       this.shield.destroy()
@@ -262,21 +304,37 @@ export class WindowHost {
 
   private loadView(view: WebContentsView, viewKind: ViewKind): void {
     if (this.shellEntry.type === 'file') {
-      void view.webContents.loadFile(this.shellEntry.path)
+      const targetPath = viewKind === 'overlay' ? resolveOverlayFilePath(this.shellEntry.path) : this.shellEntry.path
+      void view.webContents.loadFile(targetPath)
       return
     }
-    void view.webContents.loadURL(this.shellEntry.url)
-    void viewKind
+    const targetUrl = viewKind === 'overlay' ? resolveOverlayUrl(this.shellEntry.url) : this.shellEntry.url
+    void view.webContents.loadURL(targetUrl)
   }
 
-  private dispatchShellResize(): void {
+  private dispatchShellResize(scaleEpoch = this.appliedScaleEpoch): void {
     if (this.shellView.webContents.isDestroyed()) return
+    const epoch = Number.isFinite(scaleEpoch) ? Math.trunc(scaleEpoch) : 0
     try {
       void this.shellView.webContents
-        .executeJavaScript('window.dispatchEvent(new Event("resize"))', true)
+        .executeJavaScript(`window.__ginkoScaleEpoch=${epoch};window.dispatchEvent(new Event("resize"))`, true)
         .catch(() => {})
     } catch {
       // 视图尚未加载完成：首次 reportViewport 会自然到达
+    }
+  }
+
+  private clearCrashTimers(): void {
+    for (const kind of ['chrome', 'overlay'] as const) {
+      const state = this.crashRecovery[kind]
+      if (state.reloadTimer !== null) {
+        clearTimeout(state.reloadTimer)
+        state.reloadTimer = null
+      }
+      if (state.stableTimer !== null) {
+        clearTimeout(state.stableTimer)
+        state.stableTimer = null
+      }
     }
   }
 
@@ -285,6 +343,15 @@ export class WindowHost {
       if (this.closed) return
       applyViewZoom(view, this.appliedUiScale)
       if (viewKind === 'chrome' && this.appliedUiScale !== 1) this.dispatchShellResize()
+      const tracker = this.crashRecovery[viewKind]
+      if (tracker.consecutiveCrashes > 0) {
+        if (tracker.stableTimer !== null) clearTimeout(tracker.stableTimer)
+        tracker.stableTimer = setTimeout(() => {
+          tracker.stableTimer = null
+          tracker.consecutiveCrashes = 0
+        }, this.crashStableResetMs)
+        tracker.stableTimer.unref?.()
+      }
       this.onPlaneReloaded?.(this.windowId, viewKind)
     })
     view.webContents.on('render-process-gone', () => {
@@ -292,9 +359,9 @@ export class WindowHost {
       this.generation[viewKind] += 1
       this.onViewGeneration?.(this.windowId, viewKind, this.generation[viewKind])
       if (viewKind === 'chrome') options.onRendererGone(this.windowId)
-      if (viewKind === 'overlay' || viewKind === 'notice') this.onPlaneCrashed?.(this.windowId, viewKind)
+      if (viewKind === 'overlay') this.onPlaneCrashed?.(this.windowId, viewKind)
       this.appliedViewState.delete(view)
-      if (viewKind === 'overlay' || viewKind === 'notice') {
+      if (viewKind === 'overlay') {
         try {
           view.webContents.setBackgroundThrottling?.(false)
         } catch {
@@ -302,7 +369,29 @@ export class WindowHost {
         }
       }
       applyViewZoom(view, this.appliedUiScale)
-      if (this.generation[viewKind] <= 3) view.webContents.reload()
+      const tracker = this.crashRecovery[viewKind]
+      if (tracker.stableTimer !== null) {
+        clearTimeout(tracker.stableTimer)
+        tracker.stableTimer = null
+      }
+      if (tracker.reloadTimer !== null) {
+        clearTimeout(tracker.reloadTimer)
+        tracker.reloadTimer = null
+      }
+      tracker.consecutiveCrashes += 1
+      const delayMs =
+        this.crashBackoffMs[Math.min(tracker.consecutiveCrashes - 1, this.crashBackoffMs.length - 1)] ?? 30_000
+      const triggerReload = (): void => {
+        tracker.reloadTimer = null
+        if (this.closed || view.webContents.isDestroyed()) return
+        view.webContents.reload()
+      }
+      if (delayMs <= 0) {
+        triggerReload()
+      } else {
+        tracker.reloadTimer = setTimeout(triggerReload, delayMs)
+        tracker.reloadTimer.unref?.()
+      }
     })
   }
 
@@ -333,38 +422,12 @@ export class WindowHost {
     })
   }
 
-  ensureNoticeView(): WebContentsView | null {
-    if (this.closed) return null
-    if (this.noticeView !== null) return this.noticeView
-    this.generation.notice = 1
-    const view = this.createPrivilegedView('notice')
-    view.setBackgroundColor('#00000000')
-    this.noticeView = view
-    this.zOrderDirty = true
-    this.window.contentView.addChildView(view)
-    this.wireView(view, 'notice', {
-      shellEntry: this.shellEntry,
-      preloadPath: this.preloadPath,
-      title: '',
-      onClosed: () => {},
-      onRendererGone: () => {},
-    })
-    this.loadView(view, 'notice')
-    applyViewZoom(view, this.appliedUiScale)
-    this.emitCreated('notice', view)
-    return view
-  }
-
   get shellWebContents(): Electron.WebContents {
     return this.shellView.webContents
   }
 
   get overlayWebContents(): Electron.WebContents {
     return this.overlayView.webContents
-  }
-
-  get noticeWebContents(): Electron.WebContents | null {
-    return this.noticeView?.webContents ?? null
   }
 
   get isClosed(): boolean {
@@ -375,11 +438,10 @@ export class WindowHost {
     return this.generation[viewKind]
   }
 
-  sandboxFlagsForTest(): { chrome: boolean; overlay: boolean; notice: boolean | null; shield: boolean | null } {
+  sandboxFlagsForTest(): { chrome: boolean; overlay: boolean; shield: boolean | null } {
     return {
       chrome: this.isSandboxed(this.shellView) === true,
       overlay: this.isSandboxed(this.overlayView) === true,
-      notice: this.noticeView === null ? null : this.isSandboxed(this.noticeView) === true,
       shield: this.shield.activeView === null ? null : this.isSandboxed(this.shield.activeView) === true,
     }
   }
@@ -488,14 +550,17 @@ export class WindowHost {
   }
 
   /**
-   * 对三个特权视图及插件视图应用界面缩放（`decisions/0039`）。
+   * 对双特权壳层视图及插件视图应用界面缩放（`decisions/0039`）。
    * `page` 的网页缩放仍由 `nav_zoom` 独立控制。
    */
-  applyUiScale(scale: number): void {
+  applyUiScale(scale: number, scaleEpoch?: number): void {
     if (this.closed) return
     const normalized = Number.isFinite(scale) && scale > 0 ? scale : 1
     this.appliedUiScale = normalized
-    for (const view of [this.shellView, this.overlayView, this.noticeView]) {
+    if (typeof scaleEpoch === 'number' && Number.isFinite(scaleEpoch)) {
+      this.appliedScaleEpoch = Math.trunc(scaleEpoch)
+    }
+    for (const view of [this.shellView, this.overlayView]) {
       applyViewZoom(view, normalized)
     }
     for (const view of this.plugins.allViews()) {
@@ -507,18 +572,15 @@ export class WindowHost {
     applyViewportRadius(this.plugins.activeView, normalized)
     applyViewportRadius(this.devtools.currentView, normalized)
     applyViewportRadius(this.shield.activeView, normalized)
-    // `setZoomFactor` 在部分平台上不触发布局 observer：显式触发一次 resize，让壳层重新上报 CSS 度量。
-    this.dispatchShellResize()
+    // `setZoomFactor` 在部分平台上不触发布局 observer：显式写入最新 scaleEpoch 并触发一次 resize。
+    this.dispatchShellResize(this.appliedScaleEpoch)
   }
 
   /** 动态同步窗口已挂载视图与后续新建视图的拼写检查开关。 */
   setSpellcheckEnabled(enabled: boolean): void {
     this.spellcheckEnabled = enabled
     if (this.closed) return
-    syncViewsSpellcheck(
-      [this.shellView, this.overlayView, this.noticeView, this.pageView, ...this.plugins.allViews()],
-      enabled,
-    )
+    syncViewsSpellcheck([this.shellView, this.overlayView, this.pageView, ...this.plugins.allViews()], enabled)
   }
 
   private syncTitleBarOverlay(): void {
@@ -548,7 +610,6 @@ export class WindowHost {
     const devtools = plan.layers.find((layer) => layer.slot === 'devtools')
     const shield = plan.layers.find((layer) => layer.slot === 'shield')
     const overlay = plan.layers.find((layer) => layer.slot === 'overlay')
-    const notice = plan.layers.find((layer) => layer.slot === 'notice')
     if (isSilentTestWindowMode()) {
       this.planTrace.push({
         generation: plan.generation,
@@ -565,15 +626,6 @@ export class WindowHost {
       applyVisibilityLayer(this.appliedViewState, this.shield.activeView, shield, true)
       if (overlay !== undefined) {
         applyBoundsLayer(this.appliedViewState, this.overlayView, overlay.visible ? overlay.rect : emptyRect(), true)
-      }
-      if (notice?.visible === true) this.ensureNoticeView()
-      if (this.noticeView !== null) {
-        applyBoundsLayer(
-          this.appliedViewState,
-          this.noticeView,
-          notice?.visible === true ? (notice.rect ?? emptyRect()) : emptyRect(),
-          true,
-        )
       }
       if (this.zOrderDirty) {
         this.ensureZOrder()
@@ -609,7 +661,6 @@ export class WindowHost {
     if (devtoolsView !== null) this.window.contentView.addChildView(devtoolsView)
     if (shieldView !== null) this.window.contentView.addChildView(shieldView)
     this.window.contentView.addChildView(this.overlayView)
-    if (this.noticeView !== null) this.window.contentView.addChildView(this.noticeView)
   }
 
   private syncZOrderNow(): void {
@@ -716,14 +767,9 @@ export class WindowHost {
     return this.overlayView.getBounds()
   }
 
-  getNoticePlaneBounds(): ViewportRect {
-    return this.noticeView?.getBounds() ?? emptyRect()
-  }
-
   webContentsFor(viewKind: ViewKind): Electron.WebContents | null {
     if (viewKind === 'chrome') return this.shellView.webContents
-    if (viewKind === 'overlay') return this.overlayView.webContents
-    return this.noticeView?.webContents ?? null
+    return this.overlayView.webContents
   }
 
   sendOutbound(viewKind: ViewKind, outbound: Outbound, generation: number): void {
@@ -745,7 +791,6 @@ export class WindowHost {
     if (this.closed || owner === undefined) return
     if (isSilentTestWindowMode()) return
     if (this.window.isDestroyed() || this.window.isFocused() !== true) return
-    if (owner === 'notice') return
     // 用户正在窗内停靠的 DevTools 控制台输入时，后台广播不得把焦点抢回页面。
     if (owner === 'page' && this.devtools.isFocused()) return
     const contents =

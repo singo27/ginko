@@ -433,6 +433,7 @@ export function verifyPackagedDesktopRuntime({ resourcesDir, desktopRoot, log = 
     'dist/electron/plugin-preload.cjs',
     'dist/electron/probe.cjs',
     'dist/shell/index.html',
+    'dist/shell/overlay.html',
     'dist/pages/start/index.html',
     'dist/pages/error/index.html',
     'dist/pages/proxy-blocked/index.html',

@@ -112,6 +112,9 @@ describe('tab_activate 与 tab_list active 状态同步', () => {
         broadcast: vi.fn(),
         broadcastAll: vi.fn(),
       },
+      shellUi: {
+        handle: (id: string, fn: (input: unknown, inv: unknown) => unknown) => handlers.set(id, fn),
+      },
       sessionHost: {
         sessions: { get: () => ({ id: sessionId }) },
         sessionRuntime: {

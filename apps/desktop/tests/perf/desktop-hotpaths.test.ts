@@ -27,7 +27,6 @@ import type {
   TabSummary,
 } from '@ginko/desktop-contracts'
 import { readGitRefsStamp } from '../../scripts/resolve-app-version.mjs'
-import { EventHub } from '../../src/main/event/hub'
 import { SessionRuntimeManager } from '../../src/main/session-runtime/session-runtime-manager'
 import { persistOpenTabs } from '../../src/main/session-runtime/tab-features'
 import type { TabViewEntry } from '../../src/main/session-runtime/types'
@@ -259,78 +258,6 @@ describe('历史跨日分桶缓存与前缀和二分虚拟列表（history-view 
         expect(win.offsetY).toBe(win.visibleItems[0]!.top)
       }
     }
-  })
-})
-
-describe('EventHub 环形缓冲、二分游标读取、分槽合并与池化 CSPRNG ULID', () => {
-  it('跨 8KB 随机池边界生成合法 evt_ ULID，环满淘汰后精确返回 events 或 reset，且 signal 不覆盖 invalidate', () => {
-    let now = 1_700_000_000_000
-    const hub = new EventHub({
-      clock: { now: () => (now += 1) },
-      capacity: 16,
-      signalQueueLimit: 8,
-      coalesceFlushMs: 16,
-    })
-
-    // 连续产出 900 条事件（900 * 10 = 9000 bytes > 8192 bytes，覆盖 CSPRNG 池自动重填）
-    const seenIds = new Set<string>()
-    for (let i = 0; i < 900; i += 1) {
-      const env = hub.emit({
-        type: 'window.focused',
-        stream: 'window:win_1',
-        scope: { windowId: 'win_1' },
-        payload: { i },
-      })
-      expect(env).not.toBeNull()
-      expect(env!.id).toMatch(/^evt_[0-9abcdefghjkmnpqrstvwxyz]{26}$/)
-      seenIds.add(env!.id)
-    }
-    expect(seenIds.size).toBe(900)
-
-    // 容量 16：当前最新 seq 为 900，保留 885..900；afterSeq=884 仍可无缝续读，afterSeq=883 触发 reset
-    const okRead = hub.read({ stream: 'window:win_1', afterSeq: 884 })
-    expect(okRead.kind).toBe('events')
-    if (okRead.kind === 'events') {
-      expect(okRead.events).toHaveLength(16)
-      expect(okRead.events[0]?.seq).toBe(885)
-      expect(okRead.events[15]?.seq).toBe(900)
-    }
-
-    const gapRead = hub.read({ stream: 'window:win_1', afterSeq: 883 })
-    expect(gapRead.kind).toBe('reset')
-
-    // 同一 coalesceKey 下同时入队 invalidate 与 signal：两者必须分槽保留，signal 绝不可吞掉 invalidate
-    const deliveredClasses: string[] = []
-    hub.subscribe('app', (ev) => {
-      deliveredClasses.push(`${ev.class}:${(ev.payload as { tag: string }).tag}`)
-    })
-    hub.enqueue({
-      type: 'window.focused',
-      stream: 'app',
-      scope: {},
-      class: 'invalidate',
-      coalesceKey: 'ses:1',
-      payload: { tag: 'inv-1' },
-    })
-    hub.enqueue({
-      type: 'window.focused',
-      stream: 'app',
-      scope: {},
-      class: 'signal',
-      coalesceKey: 'ses:1',
-      payload: { tag: 'sig-1' },
-    })
-    hub.enqueue({
-      type: 'window.focused',
-      stream: 'app',
-      scope: {},
-      class: 'invalidate',
-      coalesceKey: 'ses:1',
-      payload: { tag: 'inv-2' },
-    })
-    hub.flush()
-    expect(deliveredClasses).toEqual(['invalidate:inv-2', 'signal:sig-1'])
-    hub.dispose()
   })
 })
 

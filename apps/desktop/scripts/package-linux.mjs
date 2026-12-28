@@ -161,6 +161,7 @@ if (!flag('skip-build')) {
   console.log(`[${targetName}] 构建 main / preload / probe / mcp / 壳层 ...`)
   const built = spawnSync(process.execPath, [join(desktopRoot, 'scripts', 'build.mjs')], {
     cwd: desktopRoot,
+    env: { ...process.env, GINKO_PACKAGED_BUILD: '1' },
     stdio: 'inherit',
   })
   if (built.status !== 0) fail('构建失败')
@@ -171,6 +172,7 @@ for (const required of [
   'mcp/ginko-mcp.cjs',
   'mcp/ginko-cli.cjs',
   'shell/index.html',
+  'shell/overlay.html',
   'pages/start/index.html',
   'pages/error/index.html',
   'pages/proxy-blocked/index.html',

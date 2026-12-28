@@ -542,7 +542,7 @@ async function importFromChrome(mode: 'direct' | 'csv'): Promise<void> {
 }
 
 function openPasswordRowMenu(item: SavedPasswordSummary): void {
-  void store.invoke('password_showMenu', {
+  void store.shellUi('password_showMenu', {
     credentialId: item.credentialId,
     revealed: revealedMap[item.credentialId] !== undefined,
   })

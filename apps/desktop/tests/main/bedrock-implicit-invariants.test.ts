@@ -58,7 +58,6 @@ import { attachAppLifecycle, shutdownAll, type ShutdownTarget } from '../../src/
 import { WindowManager } from '../../src/main/bedrock/window-manager'
 import type { ProxyResolverProvider, WindowManagerService, WindowState } from '../../src/main/bedrock/types-host'
 import { DecisionService } from '@ginko/control-plane'
-import { EventHub } from '../../src/main/event/hub'
 import { HttpAuthManager, type HttpAuthTarget } from '../../src/main/http-auth'
 import { NoticeCenter } from '../../src/main/notice-center'
 import { NetworkActivityTracker } from '../../src/main/session-runtime/network-activity-tracker'
@@ -494,7 +493,6 @@ describe('Section 3 主进程隐式不变量回归（BR-SH* / BR-WM* / BR-PRJ2 /
       clock,
       auditLog: {} as AuditLog,
       confirmations: { list: () => [], get: () => null } as never,
-      events: new EventHub({ clock }),
       onAudit: vi.fn(),
     })
     const offMirA = wm.useMirrorStateResolver(() => 'tab_A')
@@ -653,7 +651,6 @@ describe('Section 3 主进程隐式不变量回归（BR-SH* / BR-WM* / BR-PRJ2 /
       clock,
       auditLog: {} as AuditLog,
       confirmations: { list: () => [], get: () => null } as never,
-      events: new EventHub({ clock }),
       onAudit: vi.fn(),
     })
 
@@ -840,30 +837,6 @@ describe('Section 3 主进程隐式不变量回归（BR-SH* / BR-WM* / BR-PRJ2 /
     manager.onWindowSessionSwitched('win_1', 'ses_2')
     expect(cb3).toHaveBeenCalledWith()
     expect(surfaces.list('win_1')).toHaveLength(0)
-  })
-
-  it('BR-EVT2：跨流全局 seq 递增不得触发其他流的假阳性 reset', () => {
-    const hub = new EventHub({ clock: new ManualClock(1), capacity: 2 })
-    const e1 = hub.emit({ type: 'tab.updated', scope: { windowId: 'w1' } })!
-    expect(e1.seq).toBe(1)
-    // w2 发射 5 条事件（seq 2..6）
-    for (let i = 0; i < 5; i += 1) {
-      hub.emit({ type: 'tab.updated', scope: { windowId: 'w2' }, stream: 'window:w2' })
-    }
-    // w1 发射 seq 7, 8（仅淘汰了 client 已见过的 seq 1）
-    const e7 = hub.emit({ type: 'tab.updated', scope: { windowId: 'w1' } })!
-    const e8 = hub.emit({ type: 'tab.updated', scope: { windowId: 'w1' } })!
-    expect(e7.seq).toBe(7)
-    expect(e8.seq).toBe(8)
-
-    // 客户端持有 afterSeq=1，实际零漏事件 → 必须返回 [7, 8] 而非 reset
-    const res = hub.read({ stream: 'window:w1', afterSeq: 1 })
-    expect(res.kind).toBe('events')
-    if (res.kind === 'events') {
-      expect(res.events.map((e) => e.seq)).toEqual([7, 8])
-    }
-    // 客户端持有 afterSeq=0，确实漏了被淘汰的 seq 1 → 返回 reset
-    expect(hub.read({ stream: 'window:w1', afterSeq: 0 }).kind).toBe('reset')
   })
 
   it('BR-DEC2：unbindPresentation 传出正确 windowId；onWindowClosed 解绑不可取消 UI 决定并全局广播；continuation 同步抛错不中断 expireAll', () => {

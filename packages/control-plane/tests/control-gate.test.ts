@@ -540,13 +540,13 @@ describe('ControlGate Phase 0+1', () => {
     expect(badMode.ok).toBe(false)
     if (!badMode.ok) expect(badMode.error.code).toBe('INVALID_INPUT')
 
-    const badRegion = await gate.execute({
+    const badTheme = await gate.execute({
       caller: { kind: 'human', windowId: WINDOW, viewKind: 'chrome' },
-      capabilityId: 'ui_pointerDown',
-      rawInput: { region: 'page' },
+      capabilityId: 'ui_setThemePreference',
+      rawInput: { preference: 'invalid' },
     })
-    expect(badRegion.ok).toBe(false)
-    if (!badRegion.ok) expect(badRegion.error.code).toBe('INVALID_INPUT')
+    expect(badTheme.ok).toBe(false)
+    if (!badTheme.ok) expect(badTheme.error.code).toBe('INVALID_INPUT')
 
     const extraView = await gate.execute({
       caller: { kind: 'human', windowId: WINDOW, viewKind: 'chrome' },
@@ -580,18 +580,18 @@ describe('ControlGate Phase 0+1', () => {
     ).toBe(true)
   })
 
-  it('notice 视图调用非白名单能力返回 GRANT_DENIED 并写拒绝审计', async () => {
+  it('overlay 视图调用非白名单能力（如 password_remove）返回 GRANT_DENIED 并写拒绝审计', async () => {
     const { gate, audit } = setup()
     const result = await gate.execute({
-      caller: { kind: 'human', windowId: WINDOW, viewKind: 'notice' },
-      capabilityId: 'tab_close',
-      rawInput: { tabId: TAB_HUMAN },
+      caller: { kind: 'human', windowId: WINDOW, viewKind: 'overlay' },
+      capabilityId: 'password_remove',
+      rawInput: { credentialId: 'pwd_1' },
     })
     expect(result.ok).toBe(false)
     if (result.ok) throw new Error('unreachable')
     expect(result.error.code).toBe('GRANT_DENIED')
     const lines = audit.readAll()
-    expect(lines.some((line) => line.capability === 'tab_close' && line.resultCode === 'GRANT_DENIED')).toBe(true)
+    expect(lines.some((line) => line.capability === 'password_remove' && line.resultCode === 'GRANT_DENIED')).toBe(true)
   })
 
   it('session_create 把 clientId / windowId 传给 bridge；MCP 不带窗口', async () => {

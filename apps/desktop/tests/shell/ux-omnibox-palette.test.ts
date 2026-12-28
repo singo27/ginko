@@ -582,10 +582,10 @@ describe('Cmd/Ctrl + K 全局快速跳转面板与诊断检查更新', () => {
     expect(diagnosticsVue).toContain('data-testid="diagnostic-check-update"')
     expect(diagnosticsVue).toContain("'app_checkUpdate'")
     expect(appearanceVue).toContain('data-testid="toggle-spellcheck"')
-    // 地址栏自动补全必须挂在 Layer 4 `omnibox` 浮层，防止被 Layer 1 原生 pageView 遮挡
+    // 地址栏自动补全走轻量 shell-ipc（omnibox_sync），挂在 Layer 4 `omnibox` 浮层防止被原生 pageView 遮挡
     expect(addressBarVue).not.toContain('data-testid="omnibox-dropdown"')
-    expect(addressBarVue).toContain("key: 'omnibox'")
-    expect(addressBarVue).toContain('allowChromeOverlap: true')
+    expect(addressBarVue).toContain("'omnibox_sync'")
+    expect(addressBarVue).toContain("'omnibox_close'")
     expect(omniboxDialogVue).toContain('data-testid="omnibox-dropdown"')
     expect(overlayRegistry).toContain('omnibox: OmniboxDropdownDialog')
     expect(commandPaletteVue).toContain('data-testid="identity-switcher-modal"')

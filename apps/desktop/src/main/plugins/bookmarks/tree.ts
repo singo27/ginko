@@ -13,7 +13,7 @@ import {
   tryNormalizeOrigin,
   type BookmarkNode,
 } from '@ginko/browser-core'
-import type { CommandInput } from '@ginko/desktop-contracts'
+import type { CommandInput, ShellUiInput } from '@ginko/desktop-contracts'
 import type { BookmarkNotify } from './helpers'
 import { faviconsForUrls, resolveBookmarkTarget, toView } from './helpers'
 import { activeBookmarkableTabOf } from './context-menu'
@@ -88,7 +88,7 @@ export function buildFolderMenuTemplate(options: {
 export function showFolderMenu(
   ctx: Context,
   windowId: string,
-  input: CommandInput<'bookmark_openFolderMenu'>,
+  input: ShellUiInput<'bookmark_openFolderMenu'>,
 ): { ok: true } {
   const state = ctx.windowManager.windows.get(windowId)
   if (state === undefined) throw new GinkoError('INVALID_INPUT', '窗口不存在')
@@ -326,5 +326,5 @@ export function bindBookmarkTree(ctx: Context, notify: BookmarkNotify): void {
     return { node: toView(node) }
   })
   ctx.capabilities.bind('bookmark_exportHtml', (input, inv) => exportHtml(ctx, inv.windowId, input))
-  ctx.capabilities.bind('bookmark_openFolderMenu', (input, inv) => showFolderMenu(ctx, inv.windowId, input))
+  ctx.shellUi.handle('bookmark_openFolderMenu', (input, inv) => showFolderMenu(ctx, inv.windowId, input))
 }

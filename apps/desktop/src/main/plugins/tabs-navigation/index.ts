@@ -22,8 +22,6 @@ export const TABS_NAVIGATION_CAPABILITIES: readonly CommandName[] = [
   'tab_closeOthers',
   'tab_activateIndex',
   'tab_cycle',
-  'tab_showMenu',
-  'nav_showAddressMenu',
   'tab_restoreRecentlyClosed',
   'nav_go',
   'nav_back',
@@ -55,7 +53,7 @@ export const TABS_NAVIGATION_CAPABILITIES: readonly CommandName[] = [
 
 export const tabsNavigationPlugin: Plugin = {
   name: 'tabs-navigation',
-  inject: ['core', 'capabilities', 'sessionHost', 'windowManager', 'projection', 'writeGateSource'],
+  inject: ['core', 'capabilities', 'shellUi', 'sessionHost', 'windowManager', 'projection', 'writeGateSource'],
   apply(ctx) {
     ctx.on('ginko:tab/open-in-other-identity', (url, fromSessionId) => {
       openInOtherIdentity(ctx, url, fromSessionId)

@@ -1,34 +1,24 @@
 /**
- * 壳层快照结构共享、WeakMap 索引缓存与三平面投影落态（纯状态变换，无 IPC 副作用）。
+ * 壳层快照结构共享、WeakMap 索引缓存与双渲染器投影落态（纯状态变换，无 IPC 副作用）。
  */
 import { markRaw } from 'vue'
 import type {
   AgentTabSummary,
   DecisionView,
-  NoticeEvent,
+  NoticeSpec,
   SessionSummary,
   ShellSnapshot,
   SurfaceSpec,
   TabSummary,
+  ViewportRect,
   WindowProjection,
 } from '@ginko/desktop-contracts'
 import { applyViewMode, deriveFocusOwner, sameFocusOwner, type ShellStoreState } from './store-types'
 
-/** 出站事件渲染侧去重 LRU 上限（event-plane.md §4）。 */
-export const MAX_SEEN_EVENT_IDS = 256
-
-export function rememberSeenEventId(seen: Set<string>, id: string): boolean {
-  if (seen.has(id)) {
-    seen.delete(id)
-    seen.add(id)
-    return false
-  }
-  seen.add(id)
-  if (seen.size > MAX_SEEN_EVENT_IDS) {
-    const oldest = seen.values().next().value
-    if (oldest !== undefined) seen.delete(oldest)
-  }
-  return true
+function sameRect(a: ViewportRect | null, b: ViewportRect | null): boolean {
+  if (a === b) return true
+  if (a === null || b === null) return false
+  return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -381,6 +371,8 @@ export function applyProjectionState(state: ShellStoreState, projection: WindowP
       ) as unknown as SurfaceSpec[]
       if (ui.surfaces !== nextSurfaces) ui.surfaces = nextSurfaces
     }
+    state.notices = projection.notices
+    if (!sameRect(state.noticeRect, projection.noticeRect)) state.noticeRect = projection.noticeRect
     if (!sameFocusOwner(state.focusOwner, projection.focusOwner)) state.focusOwner = projection.focusOwner
     const nextColor = projection.sessionColor ?? null
     if (state.sessionColor !== nextColor) state.sessionColor = nextColor
@@ -464,23 +456,46 @@ export function applyProjectionState(state: ShellStoreState, projection: WindowP
     ) {
       state.overlayActiveDownloadCount = projection.activeDownloadCount
     }
-    return
   }
-  if (!state.connected) state.connected = true
-  state.projectionRevision = projection.revision
-  if (state.ui.theme !== projection.effectiveTheme) state.ui.theme = projection.effectiveTheme
-  state.notices = projection.notices
 }
 
-export function applyNoticeEventState(state: ShellStoreState, event: NoticeEvent): void {
-  if (event.v !== 1) return
-  if (event.type === 'notice.show') {
-    const index = state.notices.findIndex((notice) => notice.noticeId === event.notice.noticeId)
-    if (index >= 0) state.notices.splice(index, 1, event.notice)
-    else state.notices.push(event.notice)
-    return
-  }
-  if (event.type === 'notice.hide') {
-    state.notices = state.notices.filter((notice) => notice.noticeId !== event.noticeId)
+export function applyOverlayNoticesState(
+  state: ShellStoreState,
+  payload: {
+    effectiveTheme: 'dark' | 'light'
+    uiScale: number
+    overlayRect: ViewportRect
+    noticeRect: ViewportRect | null
+    notices: NoticeSpec[]
+  },
+): void {
+  if (!state.connected) state.connected = true
+  if (state.ui.theme !== payload.effectiveTheme) state.ui.theme = payload.effectiveTheme
+  if (state.overlayUiScale !== payload.uiScale) state.overlayUiScale = payload.uiScale
+  if (!sameRect(state.overlayRect, payload.overlayRect)) state.overlayRect = payload.overlayRect
+  if (!sameRect(state.noticeRect, payload.noticeRect)) state.noticeRect = payload.noticeRect
+  state.notices = payload.notices
+}
+
+export function applyOverlaySurfacesState(
+  state: ShellStoreState,
+  payload: {
+    overlayRect: ViewportRect
+    catcher: ViewportRect | null
+    surfaces: SurfaceSpec[]
+    noticeRect: ViewportRect | null
+  },
+): void {
+  if (!state.connected) state.connected = true
+  if (!sameRect(state.overlayRect, payload.overlayRect)) state.overlayRect = payload.overlayRect
+  if (!sameRect(state.catcher, payload.catcher)) state.catcher = payload.catcher
+  if (!sameRect(state.noticeRect, payload.noticeRect)) state.noticeRect = payload.noticeRect
+  if (payload.surfaces.length > 0 || state.ui.surfaces.length > 0) {
+    const nextSurfaces = shareKeyedList(
+      state.ui.surfaces as unknown as Array<Record<string, unknown>>,
+      payload.surfaces as unknown as Array<Record<string, unknown>>,
+      (item) => String(item['surfaceId'] ?? ''),
+    ) as unknown as SurfaceSpec[]
+    if (state.ui.surfaces !== nextSurfaces) state.ui.surfaces = nextSurfaces
   }
 }

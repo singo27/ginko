@@ -12,11 +12,13 @@ import type {
   DiagnosticQueryResult,
   InvokeResult,
   LogSink,
-  NoticeProjection,
   OverlayProjection,
   PackageSkillEntry,
   ShellPreferences,
   ShellSnapshot,
+  ShellUiCommandName,
+  ShellUiInput,
+  ShellUiOutput,
   SkillSummary,
   ThemePreference,
   ViewKind,
@@ -39,11 +41,26 @@ import type { DownloadItem, NativeImage, Session as ElectronSession } from 'elec
 import type { ChromeImporter } from '../../adapters/electron/chrome-import'
 import type { PlanTraceEntry, ShellEntry, WindowHost } from '../../adapters/electron/window-host'
 import type { DiagnosticService } from '../diagnostics/service'
-import type { EventHub } from '../event/hub'
 import type { PasswordVault } from '../password-vault'
 import type { SessionHostService, ViewBinding, WindowManagerService, WindowState } from './types-host'
 
 export type { ShellEntry, ViewBinding, WindowState }
+
+export type ShellUiInvocation = {
+  windowId: string
+  viewKind: ViewKind
+}
+
+export type ShellUiHandler<C extends ShellUiCommandName> = (
+  input: ShellUiInput<C>,
+  invocation: ShellUiInvocation,
+) => ShellUiOutput<C> | Promise<ShellUiOutput<C>>
+
+export interface ShellUiService {
+  handle<C extends ShellUiCommandName>(op: C, handler: ShellUiHandler<C>): () => void
+  isHandled(op: string): boolean
+  dispatch(op: string, rawInput: unknown, windowId: string, viewKind: ViewKind): Promise<InvokeResult<unknown>>
+}
 export type { CreateWindowOptions, SessionHostService, WindowManagerService } from './types-host'
 export type { BeforeRequestDetails } from '../../adapters/partition'
 
@@ -150,7 +167,6 @@ export type CoreService = {
   grants: GrantService
   confirmations: ConfirmationService
   controlGate: ControlGate
-  events: EventHub
   chromeImporter: ChromeImporter
   passwords: PasswordVault
   paths: CorePaths
@@ -243,7 +259,6 @@ export interface ProjectionComposerService {
     state: WindowState,
     precomputed?: { snapshot?: ShellSnapshot; plan?: import('@ginko/desktop-contracts').ViewPlan | null },
   ): OverlayProjection
-  buildNoticeProjection(state: WindowState): NoticeProjection
 }
 
 export type {
@@ -325,6 +340,7 @@ export type TestHarnessService = {
 export interface HostServices {
   core: CoreService
   capabilities: CapabilitiesFacet
+  shellUi: ShellUiService
   entityResolvers: EntityResolverRegistry
   proxyResolver: ProxyResolverService
   permissionBroker: PermissionBrokerService

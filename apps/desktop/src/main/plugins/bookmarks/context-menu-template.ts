@@ -3,7 +3,7 @@
  */
 import type { MenuItemConstructorOptions } from 'electron'
 import { BOOKMARK_MAX_NESTING, type BookmarkNode } from '@ginko/browser-core'
-import type { BookmarkScope, CommandInput } from '@ginko/desktop-contracts'
+import type { BookmarkScope, ShellUiInput } from '@ginko/desktop-contracts'
 
 export type BookmarkMenuCandidateSession = { id: string; name: string }
 
@@ -115,7 +115,7 @@ export function buildMoveToFolderSubmenu(options: {
 }
 
 export function buildBookmarkContextMenuTemplate(options: {
-  input: CommandInput<'bookmark_showMenu'>
+  input: ShellUiInput<'bookmark_showMenu'>
   node: BookmarkNode | null
   scopeNodes: readonly BookmarkNode[]
   activeSession: BookmarkMenuCandidateSession | null

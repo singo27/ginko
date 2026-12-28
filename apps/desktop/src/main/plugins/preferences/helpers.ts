@@ -11,8 +11,9 @@ const UI_SCALE_TIMEOUT_MS = 300
 export function setUiScale(ctx: Context, scale: ReturnType<typeof normalizeUiScale>): void {
   const windows = ctx.windowManager
   for (const [windowId, state] of windows.windows) {
+    state.scaleEpoch = (state.scaleEpoch ?? 0) + 1
     state.pendingUiScale = scale
-    state.host.applyUiScale(scale)
+    state.host.applyUiScale(scale, state.scaleEpoch)
     const existing = windows.uiScaleTimers.get(windowId)
     if (existing !== undefined) clearTimeout(existing)
     const timer = setTimeout(() => {
@@ -22,13 +23,22 @@ export function setUiScale(ctx: Context, scale: ReturnType<typeof normalizeUiSca
       const previousScale = current.uiScale
       const nextScale = current.pendingUiScale
       if (current.contentRect !== null && previousScale > 0 && previousScale !== nextScale) {
+        // 缩放切换时壳层边距（侧栏宽 x、顶栏高 y、右下边距）按 nextScale / previousScale 等比缩放，
+        // 剩余网页内容区（width / height）由窗口内边界扣除缩放后的壳层边距反向求得，绝不反向放大溢出窗口。
         const ratio = nextScale / previousScale
         const rect = current.contentRect
+        const winBounds = current.host.window.getContentBounds()
+        const prevRightMargin = Math.max(0, winBounds.width - (rect.x + rect.width))
+        const prevBottomMargin = Math.max(0, winBounds.height - (rect.y + rect.height))
+        const nextX = Math.max(0, Math.min(winBounds.width, Math.round(rect.x * ratio)))
+        const nextY = Math.max(0, Math.min(winBounds.height, Math.round(rect.y * ratio)))
+        const nextRight = Math.max(0, Math.round(prevRightMargin * ratio))
+        const nextBottom = Math.max(0, Math.round(prevBottomMargin * ratio))
         current.contentRect = {
-          x: Math.round(rect.x * ratio),
-          y: Math.round(rect.y * ratio),
-          width: Math.round(rect.width * ratio),
-          height: Math.round(rect.height * ratio),
+          x: nextX,
+          y: nextY,
+          width: Math.max(0, winBounds.width - nextX - nextRight),
+          height: Math.max(0, winBounds.height - nextY - nextBottom),
         }
       }
       current.uiScale = nextScale
@@ -39,7 +49,7 @@ export function setUiScale(ctx: Context, scale: ReturnType<typeof normalizeUiSca
             level: 'warn',
             subsystem: 'window.runtime',
             event: 'ui-scale.timeout',
-            msg: '界面缩放切换未在 300ms 内收到新度量，已用旧内容矩形落地',
+            msg: '界面缩放切换未在 300ms 内收到新度量，已按窗口边界反推内容矩形落地',
             data: { scale },
           },
           { windowId },

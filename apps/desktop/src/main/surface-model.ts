@@ -352,6 +352,13 @@ export class SurfaceManager {
   }
 
   reportMetrics(windowId: string, surfaceId: string, intrinsicSize: Size): SurfaceSpec {
+    const surface = this.reportMetricsQuiet(windowId, surfaceId, intrinsicSize)
+    this.onChanged(windowId)
+    return surface
+  }
+
+  /** 就地更新内在尺寸但不触发整窗广播（供 shell-ipc 走轻量 overlay-surfaces 增量推送）。 */
+  reportMetricsQuiet(windowId: string, surfaceId: string, intrinsicSize: Size): SurfaceSpec {
     const surface = this.require(windowId, surfaceId)
     if (intrinsicSize.width <= 0 || intrinsicSize.height <= 0) {
       throw new GinkoError('INVALID_INPUT', '浮层内在尺寸必须大于 0')
@@ -360,7 +367,6 @@ export class SurfaceManager {
       width: Math.round(intrinsicSize.width),
       height: Math.round(intrinsicSize.height),
     }
-    this.onChanged(windowId)
     return surface
   }
 
@@ -383,6 +389,13 @@ export class SurfaceManager {
   }
 
   move(windowId: string, surfaceId: string, delta: DipDelta): SurfaceSpec {
+    const surface = this.moveQuiet(windowId, surfaceId, delta)
+    this.onChanged(windowId)
+    return surface
+  }
+
+  /** 就地拖拽 floating 浮层但不触发整窗广播（供 shell-ipc 走轻量 overlay-surfaces 增量推送）。 */
+  moveQuiet(windowId: string, surfaceId: string, delta: DipDelta): SurfaceSpec {
     const surface = this.require(windowId, surfaceId)
     if (surface.geometry.kind !== 'floating') {
       throw new GinkoError('INVALID_INPUT', '只有 floating 浮层可以拖拽')
@@ -397,8 +410,74 @@ export class SurfaceManager {
       ...(surface.geometry.allowChromeOverlap === true ? { allowChromeOverlap: true } : {}),
       origin: { x: origin.x + delta.x, y: origin.y + delta.y },
     }
-    this.onChanged(windowId)
     return surface
+  }
+
+  /**
+   * 就地创建或更新地址栏 `omnibox` 轻浮层，不触发整窗 `onChanged` 广播：
+   * 彻底消除每次按键全量 `ShellSnapshot` 重建与 chrome IPC。
+   */
+  upsertOmniboxQuiet(
+    windowId: string,
+    input: {
+      origin: { x: number; y: number }
+      size: Size
+      props: OmniboxDropdownProps
+    },
+  ): { surface: SurfaceSpec; closedDisjoint: boolean } {
+    const content = normalizeSurfaceContent({ key: 'omnibox', props: input.props })
+    const geometry: SurfaceGeometry = {
+      kind: 'floating',
+      origin: input.origin,
+      size: input.size,
+      allowChromeOverlap: true,
+    }
+    const stack = this.stacks.get(windowId) ?? []
+    const existing = stack.find((item) => item.band === 'float' && item.content.key === 'omnibox')
+    if (existing !== undefined) {
+      existing.geometry = geometry
+      existing.content = content
+      return { surface: existing, closedDisjoint: false }
+    }
+    const now = this.clock.now()
+    const surface: SurfaceSpec = {
+      slot: 'overlay',
+      plane: 'float',
+      band: 'float',
+      modality: 'none',
+      geometry,
+      content,
+      dismissal: { esc: true, outside: 'none', closeButton: false },
+      trust: 'trusted',
+      restore: 'drop',
+      surfaceId: this.nextId('surf'),
+      windowId,
+      openedAt: now,
+    }
+    const disjoint = stack.filter(
+      (item) => item.band === 'float' && item.content.key !== 'omnibox' && hullDisjoint(item, surface),
+    )
+    const { removed, kept } = this.expandDescendants(stack, disjoint)
+    kept.push(surface)
+    kept.sort((a, b) => SURFACE_PLANE_ORDER[a.plane] - SURFACE_PLANE_ORDER[b.plane] || a.openedAt - b.openedAt)
+    this.stacks.set(windowId, kept)
+    if (removed.length > 0) this.emitClosed(removed, 'disjoint')
+    return { surface, closedDisjoint: removed.length > 0 }
+  }
+
+  /** 静默关闭 `omnibox` 浮层（不触发 `onChanged` 整窗快照广播，也不反向派发 `omnibox-closed`）。 */
+  closeOmniboxQuiet(windowId: string, surfaceId?: string): SurfaceSpec | null {
+    const stack = this.stacks.get(windowId)
+    if (stack === undefined || stack.length === 0) return null
+    const target =
+      surfaceId !== undefined
+        ? stack.find((item) => item.surfaceId === surfaceId && item.content.key === 'omnibox')
+        : stack.find((item) => item.content.key === 'omnibox')
+    if (target === undefined) return null
+    const { kept } = this.expandDescendants(stack, [target])
+    if (kept.length === 0) this.stacks.delete(windowId)
+    else this.stacks.set(windowId, kept)
+    return target
   }
 
   updateContent(windowId: string, surfaceId: string, content: SurfaceContent): SurfaceSpec {

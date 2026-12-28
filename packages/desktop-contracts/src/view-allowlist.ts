@@ -1,39 +1,31 @@
 /**
- * 每个 `viewKind` 的能力白名单（preload 第一层 + ControlGate 第二层同源）。
+ * 每个 `viewKind` 的业务能力白名单（preload 第一层 + ControlGate 第二层同源）。
  *
- * 权威出处：`docs/design/01-browser/window-and-surface.md` §9。
- *
- * `chrome` 放行全部人侧能力；`notice` 只允许关闭 / 展开提示与上报渲染异常；`overlay` 精确覆盖浮层内真实交互。
+ * `chrome` 放行全部人侧能力；`overlay` 精确覆盖浮层与合并通知栈内的合法交互。
+ * 高频纯 UI / 几何 / 拖拽 / omnibox / 右键菜单走 `shell-ui.ts` 白名单。
  */
 import type { CommandName } from './protocol'
 import type { ViewKind } from './events'
 
-const NOTICE_CAPABILITIES = [
-  'notice_dismiss',
-  'notice_setExpanded',
-  'shell_reportError',
-] as const satisfies readonly CommandName[]
-
 /**
- * overlay 浮层内真实合法的用户交互能力。
- * 覆盖 Inbox / Bookmarks / History / Downloads / Identity（含只读 `proxy_profile_list`）/
+ * overlay 浮层与通知栈内真实合法的用户交互能力。
+ * 覆盖 ToastStack / Inbox / Bookmarks / History / Downloads / Identity（含只读 `proxy_profile_list`）/
  * Pairing / Decision 全部调用点。建改删配置池仍只在 chrome 设置页。
  */
 const OVERLAY_CAPABILITIES = [
   'ui_openSurface',
   'ui_closeSurface',
   'shell_reportError',
-  'ui_reportSurfaceMetrics',
-  'ui_moveSurface',
   'ui_resolveDecision',
   'ui_submitHttpAuth',
   'password_resolvePrompt',
   'password_applyAutofill',
   'decision_listPending',
-  'ui_pointerDown',
   'ui_setViewMode',
   'ui_setContent',
   'notice_raise',
+  'notice_dismiss',
+  'notice_setExpanded',
   'confirmation_list',
   'confirmation_approve',
   'confirmation_reject',
@@ -60,19 +52,16 @@ const OVERLAY_CAPABILITIES = [
   'bookmark_move',
   'bookmark_add',
   'bookmark_remove',
-  'bookmark_showMenu',
   'settings_update',
   'history_search',
   'history_clear',
   'history_remove',
-  'history_showMenu',
   'download_list',
   'download_open',
   'download_showInFolder',
   'download_cancel',
   'download_retry',
   'download_clear',
-  'download_showMenu',
   'permission_list',
   'permission_revoke',
   'session_list',
@@ -97,7 +86,6 @@ const OVERLAY_CAPABILITIES = [
 export const VIEW_KIND_ALLOWLIST: Record<ViewKind, ReadonlySet<string> | 'all'> = {
   chrome: 'all',
   overlay: new Set<string>(OVERLAY_CAPABILITIES),
-  notice: new Set<string>(NOTICE_CAPABILITIES),
 }
 
 export function isCapabilityAllowedForViewKind(viewKind: ViewKind, capabilityId: string): boolean {

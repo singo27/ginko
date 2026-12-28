@@ -495,6 +495,21 @@ export class ConfirmationService {
     return this.frozen.get(confirmationId)?.traceId
   }
 
+  /** 读取服务端冻结调用（供 `confirmation_execute` 续跑，无需客户端复述原参数）。 */
+  getFrozenCall(confirmationId: string): FrozenCall | null {
+    const frozen = this.frozen.get(confirmationId)
+    if (frozen === undefined) return null
+    return { ...frozen, args: { ...frozen.args }, target: { ...frozen.target } }
+  }
+
+  /** 消费并清理 `approved_grant` 后的服务端续跑缓存（防同一 confirmationId 重复续跑）。 */
+  consumeGrantContinuation(confirmationId: string): FrozenCall | null {
+    const frozen = this.frozen.get(confirmationId)
+    if (frozen === undefined) return null
+    this.frozen.delete(confirmationId)
+    return { ...frozen, args: { ...frozen.args }, target: { ...frozen.target } }
+  }
+
   /**
    * 人批准：`once` 只放行冻结的这一次；`day` / `forever` 生成渐进 Grant 并直接放行后续调用。
    * M1：写类（`platform.write` / `data.write`）只允许 `once`。
@@ -552,7 +567,6 @@ export class ConfirmationService {
       resolvedAt: now,
     }
     this.store.updateConfirmation(next)
-    this.frozen.delete(confirmationId)
     return { status: 'approved_grant', grantId: grant.id }
   }
 

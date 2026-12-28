@@ -48,9 +48,13 @@ describe('Layer 4 / Layer 5 透明视图底板隔离', () => {
     expect(vibrancyCanvasMatch?.[1]).toContain('var(--vibrancy-veil)')
   })
 
-  it('NoticeApp 与 OverlayApp 根节点不挂 bg-canvas', () => {
-    expect(readShell('NoticeApp.vue')).not.toContain('bg-canvas')
+  it('OverlayApp 根节点不挂 bg-canvas，且 overlay.html 自带透明背景与独立入口', () => {
+    const overlayHtml = readShell('overlay.html')
+    expect(overlayHtml).toContain('shell-overlay-document')
+    expect(overlayHtml).toContain('background: transparent')
+    expect(overlayHtml).toContain('./overlay-main.ts')
     expect(readShell('OverlayApp.vue')).not.toContain('bg-canvas')
+    expect(readShell('OverlayApp.vue')).toContain('ToastStack')
   })
 
   it('macOS 毛玻璃默认采用低透纱层，并支持四档透明度切换与设置项入口', () => {

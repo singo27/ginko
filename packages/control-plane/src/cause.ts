@@ -7,7 +7,14 @@
  */
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { newCallId } from '@ginko/browser-core'
-import type { Cause, EventScope } from '@ginko/desktop-contracts'
+import type { Cause } from '@ginko/desktop-contracts'
+
+export type EventScope = {
+  sessionId?: string
+  tabId?: string
+  windowId?: string
+  clientId?: string
+}
 
 const storage = new AsyncLocalStorage<Cause>()
 

@@ -1,9 +1,18 @@
 /**
- * 壳层与 preload 桥的访问层：把 `window.ginko` 收敛成唯一入口，统一错误提示与能力调用。
+ * 壳层与 preload 桥的访问层：把 `window.ginko` 收敛成唯一入口，统一业务能力与轻量 shell-ui 调用。
  *
- * 纪律：壳层不允许 import electron / node:*（I9）；任何业务动作必须对应能力注册表中的一项。
+ * 纪律：壳层不允许 import electron / node:*（I9）。
  */
-import type { CommandInput, CommandName, CommandOutput, InvokeResult, ShellBridge } from '@ginko/desktop-contracts'
+import type {
+  CommandInput,
+  CommandName,
+  CommandOutput,
+  InvokeResult,
+  ShellBridge,
+  ShellUiCommandName,
+  ShellUiInput,
+  ShellUiOutput,
+} from '@ginko/desktop-contracts'
 
 let bridgeRef: ShellBridge | null = null
 
@@ -18,10 +27,22 @@ export function getBridge(): ShellBridge {
   return bridgeRef
 }
 
-/** 调用一个能力（已统一信封，调用方自行决定是否提示错误）。 */
+/** 调用一个业务能力（走 ControlGate）。 */
 export function invokeCapability<C extends CommandName>(
   channel: C,
   payload: CommandInput<C>,
 ): Promise<InvokeResult<CommandOutput<C>>> {
   return getBridge().invoke(channel, payload)
+}
+
+/** 调用高频纯 UI / 几何 / 拖拽 / omnibox / 右键菜单操作（走轻量 shell-ipc，绕过 ControlGate）。 */
+export function invokeShellUi<C extends ShellUiCommandName>(
+  op: C,
+  payload: ShellUiInput<C>,
+): Promise<InvokeResult<ShellUiOutput<C>>> {
+  const bridge = getBridge()
+  if (typeof bridge.shellUi === 'function') {
+    return bridge.shellUi(op, payload)
+  }
+  return (bridge.invoke as unknown as (c: string, p: unknown) => Promise<InvokeResult<ShellUiOutput<C>>>)(op, payload)
 }

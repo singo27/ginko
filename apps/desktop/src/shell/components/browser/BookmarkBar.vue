@@ -314,7 +314,7 @@ function openMiddleFolder(folder: BookmarkNodeView): void {
 
 function openNodeMenu(node: BookmarkNodeView, event: MouseEvent): void {
   const anchor = anchorRectFromEvent(event)
-  void store.invoke('bookmark_showMenu', {
+  void store.shellUi('bookmark_showMenu', {
     surface: 'bar',
     target: 'node',
     bookmarkId: node.bookmarkId,
@@ -345,7 +345,7 @@ function openBlankMenu(event: MouseEvent): void {
           height: Math.round(barRect.height),
         }
       : undefined
-  void store.invoke('bookmark_showMenu', {
+  void store.shellUi('bookmark_showMenu', {
     surface: 'bar',
     target: 'blank',
     scope,
@@ -496,7 +496,7 @@ function measure(): void {
 function openFolderMenu(node: BookmarkNodeView, event: MouseEvent): void {
   const target = event.currentTarget as HTMLElement | null
   const rect = target?.getBoundingClientRect()
-  void store.invoke('bookmark_openFolderMenu', {
+  void store.shellUi('bookmark_openFolderMenu', {
     bookmarkId: node.bookmarkId,
     x: rect !== undefined ? Math.round(rect.left) : Math.round(event.clientX),
     y: rect !== undefined ? Math.round(rect.bottom + 2) : Math.round(event.clientY),

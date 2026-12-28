@@ -112,7 +112,7 @@ export function useBookmarksContextActions(options: {
 
   function openRowContextMenu(node: BookmarkNodeView, inSearch = false): void {
     closeMenus()
-    void store.invoke('bookmark_showMenu', {
+    void store.shellUi('bookmark_showMenu', {
       surface: 'manager',
       target: 'node',
       bookmarkId: node.bookmarkId,
@@ -122,7 +122,7 @@ export function useBookmarksContextActions(options: {
 
   function openRootContextMenu(root: BookmarkRootKind): void {
     closeMenus()
-    void store.invoke('bookmark_showMenu', {
+    void store.shellUi('bookmark_showMenu', {
       surface: 'manager',
       target: 'root',
       scope: activeScope.value,
@@ -134,7 +134,7 @@ export function useBookmarksContextActions(options: {
     if (searching.value) return
     closeMenus()
     const root = createTarget.value.scope === activeScope.value ? createTarget.value.root : 'toolbar'
-    void store.invoke('bookmark_showMenu', {
+    void store.shellUi('bookmark_showMenu', {
       surface: 'manager',
       target: 'blank',
       scope: activeScope.value,

@@ -15,8 +15,6 @@ export const BOOKMARKS_CAPABILITIES: readonly CommandName[] = [
   'bookmark_update',
   'bookmark_move',
   'bookmark_exportHtml',
-  'bookmark_openFolderMenu',
-  'bookmark_showMenu',
   'bookmark_add',
   'bookmark_remove',
 ]
@@ -41,7 +39,7 @@ function maybeRaiseUpgradeNotice(ctx: Context): void {
 
 export const bookmarksPlugin: Plugin = {
   name: 'bookmarks',
-  inject: ['core', 'capabilities', 'sessionHost', 'windowManager', 'entityResolvers', 'projection'],
+  inject: ['core', 'capabilities', 'shellUi', 'sessionHost', 'windowManager', 'entityResolvers', 'projection'],
   apply(ctx: Context) {
     let globalRevision = 0
     const revisions = new Map<string, number>()

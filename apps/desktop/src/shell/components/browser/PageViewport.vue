@@ -137,11 +137,21 @@ function measure(): ViewportRect | null {
   return { x: rect.x, y: rect.y, width: rect.width, height: rect.height }
 }
 
+function currentScaleEpoch(): number | undefined {
+  const winEpoch = (window as Window & { __ginkoScaleEpoch?: unknown }).__ginkoScaleEpoch
+  const snapEpoch = store.snapshot?.window.scaleEpoch
+  const a = typeof winEpoch === 'number' && Number.isFinite(winEpoch) ? Math.trunc(winEpoch) : -1
+  const b = typeof snapEpoch === 'number' && Number.isFinite(snapEpoch) ? Math.trunc(snapEpoch) : -1
+  const max = Math.max(a, b)
+  return max >= 0 ? max : undefined
+}
+
 function report(): void {
   if (store.ui.sidebarBridging) return
   const rect = measure()
   if (rect === null) return
-  void store.invoke('layout_reportViewport', { rect })
+  const scaleEpoch = currentScaleEpoch()
+  void store.shellUi('layout_reportViewport', { rect, ...(scaleEpoch !== undefined ? { scaleEpoch } : {}) })
 }
 
 function scheduleReport(): void {

@@ -7,12 +7,7 @@ import { GinkoError, isAllowedNavigationUrl } from '@ginko/browser-core'
 import type { CommandName } from '@ginko/desktop-contracts'
 import { applyHistoryNavigation, applyHistoryTitle, type LastVisit } from '../../session-runtime/history-visit'
 
-export const HISTORY_CAPABILITIES: readonly CommandName[] = [
-  'history_search',
-  'history_clear',
-  'history_remove',
-  'history_showMenu',
-]
+export const HISTORY_CAPABILITIES: readonly CommandName[] = ['history_search', 'history_clear', 'history_remove']
 
 function requireSessionId(input: { sessionId?: string }): string {
   if (typeof input.sessionId !== 'string' || input.sessionId === '') {
@@ -67,7 +62,7 @@ export function buildHistoryMenuTemplate(options: {
 
 export const historyPlugin: Plugin = {
   name: 'history',
-  inject: ['core', 'capabilities', 'sessionHost', 'windowManager'],
+  inject: ['core', 'capabilities', 'shellUi', 'sessionHost', 'windowManager'],
   apply(ctx: Context) {
     const lastVisits = new Map<string, LastVisit>()
     const visitSessions = new Map<string, string>()
@@ -156,7 +151,7 @@ export const historyPlugin: Plugin = {
       broadcastSession(ctx, sessionId)
       return { ok: true }
     })
-    ctx.capabilities.bind('history_showMenu', (input, invocation) => {
+    ctx.shellUi.handle('history_showMenu', (input, invocation) => {
       const windowId = invocation.windowId
       const state = ctx.windowManager.requireWindow(windowId)
       if (state.sessionId === null) throw new GinkoError('INVALID_INPUT', '当前窗口没有活跃身份')

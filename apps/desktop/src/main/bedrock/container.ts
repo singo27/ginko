@@ -316,6 +316,12 @@ export class HostContainer {
   set capabilities(value: HostServices['capabilities']) {
     this.provide('capabilities', value)
   }
+  get shellUi(): HostServices['shellUi'] {
+    return this.get('shellUi') as HostServices['shellUi']
+  }
+  set shellUi(value: HostServices['shellUi']) {
+    this.provide('shellUi', value)
+  }
   get entityResolvers(): HostServices['entityResolvers'] {
     return this.get('entityResolvers') as HostServices['entityResolvers']
   }

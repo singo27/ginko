@@ -116,7 +116,7 @@ const emit = defineEmits<{
 const store = useShellStore()
 
 function openRowMenu(entry: HistoryEntry): void {
-  void store.invoke('history_showMenu', {
+  void store.shellUi('history_showMenu', {
     entryId: entry.id,
     url: entry.url,
     title: entry.title,

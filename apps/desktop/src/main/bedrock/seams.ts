@@ -12,6 +12,7 @@ import type {
   WriteGateRule,
 } from '@ginko/control-plane'
 import type { HostContainer } from './container'
+import { ShellUiRouterService } from './shell-ipc'
 import type {
   BookmarkLookup,
   CapabilitiesFacet,
@@ -329,6 +330,7 @@ export class WriteGateSourceServiceImpl implements WriteGateSourceService {
 
 export function installSeams(ctx: HostContainer, registry: CapabilityRegistry): void {
   const caps = new CapabilitiesFacetService(ctx, registry)
+  const shellUi = new ShellUiRouterService(ctx)
   const entities = new EntityResolverRegistryService(ctx)
   const proxy = new ProxyResolverServiceImpl(ctx)
   const perms = new PermissionBrokerServiceImpl(ctx)
@@ -336,6 +338,7 @@ export function installSeams(ctx: HostContainer, registry: CapabilityRegistry): 
   const writeGate = new WriteGateSourceServiceImpl(ctx)
 
   ctx.provideScoped('capabilities', caps, (scope) => caps.bindFor(scope))
+  ctx.provideScoped('shellUi', shellUi, (scope) => shellUi.bindFor(scope))
   ctx.provideScoped('entityResolvers', entities, (scope) => entities.bindFor(scope))
   ctx.provideScoped('proxyResolver', proxy, (scope) => proxy.bindFor(scope))
   ctx.provideScoped('permissionBroker', perms, (scope) => perms.bindFor(scope))

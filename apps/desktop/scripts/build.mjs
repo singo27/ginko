@@ -421,7 +421,9 @@ function computeGlobalBuildHash(memo) {
     '../../tsconfig.base.json',
   ]
   const hasher = createHash('sha256')
-  hasher.update(`node:${process.version}|sourcemap:${process.env.GINKO_SOURCEMAP === '1' ? '1' : '0'}\0`)
+  hasher.update(
+    `node:${process.version}|sourcemap:${process.env.GINKO_SOURCEMAP === '1' ? '1' : '0'}|packaged:${process.env.GINKO_PACKAGED_BUILD === '1' || process.env.GINKO_STRIP_SELF_TEST === '1' ? '1' : '0'}\0`,
+  )
   for (const rel of globalFiles) {
     const abs = resolve(repoRoot, rel)
     const norm = relative(monorepoRoot, abs).replaceAll('\\', '/')
@@ -734,6 +736,7 @@ async function main() {
     const nowSec = Date.now() / 1000
     touchIfExists(join(repoRoot, 'dist', 'electron', 'main.cjs'), nowSec)
     touchIfExists(join(repoRoot, 'dist', 'shell', 'index.html'), nowSec)
+    touchIfExists(join(repoRoot, 'dist', 'shell', 'overlay.html'), nowSec)
   }
 
   if (jobsToRun.length > 0) {

@@ -90,7 +90,7 @@ export function bindChrome(ctx: Context): void {
     for (const timer of viewportBridgeTimers.values()) clearTimeout(timer)
     viewportBridgeTimers.clear()
   })
-  ctx.capabilities.bind('layout_reportViewport', async (input, invocation) => {
+  ctx.shellUi.handle('layout_reportViewport', async (input, invocation) => {
     const windowId = invocation.windowId
     const state = windows.windows.get(windowId)
     if (!state) return { ok: true }
@@ -128,6 +128,15 @@ export function bindChrome(ctx: Context): void {
         return { ok: true }
       }
     }
+    // 消除 uiScale 切换竞态：缩放挂起期间拒绝旧 scaleEpoch 的陈旧 CSS 度量，防止用新倍率乘旧矩形。
+    if (
+      state.pendingUiScale !== null &&
+      typeof input.scaleEpoch === 'number' &&
+      Number.isFinite(input.scaleEpoch) &&
+      input.scaleEpoch < (state.scaleEpoch ?? 0)
+    ) {
+      return { ok: true }
+    }
     const firstFrame = state.contentRect === null
     const scale = state.pendingUiScale ?? state.uiScale
     const rect = input.rect
@@ -162,7 +171,7 @@ export function bindChrome(ctx: Context): void {
     }
     return { ok: true }
   })
-  ctx.capabilities.bind('layout_updateWindowControls', async (input, invocation) => {
+  ctx.shellUi.handle('layout_updateWindowControls', async (input, invocation) => {
     if (typeof input.color !== 'string' || typeof input.symbolColor !== 'string') {
       throw new GinkoError('INVALID_INPUT', 'updateWindowControls 参数不完整')
     }

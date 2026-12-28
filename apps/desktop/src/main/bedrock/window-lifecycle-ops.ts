@@ -146,6 +146,7 @@ export async function createWindow(
     contentRect: null,
     uiScale: normalizeUiScale(ctx.core.store.getSetting('ui.scale')),
     pendingUiScale: null,
+    scaleEpoch: 0,
     planGeneration: 1,
     viewGeneration: 1,
     record: createWindowRecord(windowHost.windowId, {
@@ -154,7 +155,7 @@ export async function createWindow(
       width: geometry.width,
       height: geometry.height,
     }),
-    revisions: { chrome: 0, overlay: 0, notice: 0 },
+    revisions: { chrome: 0, overlay: 0 },
     hiddenByClose: false,
     viewportBridging: false,
     devTools: readStoredDevToolsPrefs(ctx.core.store.getSetting('devtools.prefs')),

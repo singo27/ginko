@@ -72,7 +72,7 @@ export function buildPasswordMenuTemplate(options: {
 export function bindPasswordMenu(ctx: Context): void {
   const vault = ctx.core.passwords
   const windows = ctx.windowManager
-  ctx.capabilities.bind('password_showMenu', async (input, invocation) => {
+  ctx.shellUi.handle('password_showMenu', async (input, invocation) => {
     const windowId = invocation.windowId
     const state = windows.requireWindow(windowId)
     const activeSessionId = state.sessionId

@@ -10,21 +10,7 @@
 import type { CapabilitySpec } from '@ginko/desktop-contracts'
 
 export const M1_CAPABILITY_SPECS = [
-  // ── 壳层几何：唯一允许的非业务通道（browser-shell §1.2）──────────────────
-  {
-    id: 'layout_reportViewport',
-    tier: 'read',
-    viewAction: true,
-    targetKind: 'none',
-    description: '壳层上报主内容承载矩形，main 同 tick 同步原生视图 bounds',
-  },
-  {
-    id: 'layout_updateWindowControls',
-    tier: 'read',
-    viewAction: true,
-    targetKind: 'none',
-    description: '壳层上报标题栏高度与主题配色，main 同步系统窗口按钮 Overlay',
-  },
+  // ── 壳层视图模式与浮层（高频几何 / 拖拽 / omnibox / 右键菜单走轻量 shell-ipc）──
   {
     id: 'ui_setViewMode',
     tier: 'read',
@@ -53,29 +39,6 @@ export const M1_CAPABILITY_SPECS = [
     targetKind: 'none',
     auditFields: ['surfaceId'],
     description: '关闭浮层（缺省关栈顶）',
-  },
-  {
-    id: 'ui_reportSurfaceMetrics',
-    tier: 'read',
-    viewAction: true,
-    targetKind: 'none',
-    auditFields: ['surfaceId'],
-    description: '渲染器上报浮层内在尺寸，main 求解最终矩形',
-  },
-  {
-    id: 'ui_moveSurface',
-    tier: 'read',
-    viewAction: true,
-    targetKind: 'none',
-    auditFields: ['surfaceId'],
-    description: '拖拽浮层：只报增量，main 夹取并持久化',
-  },
-  {
-    id: 'ui_pointerDown',
-    tier: 'read',
-    viewAction: true,
-    targetKind: 'none',
-    description: 'chrome / catcher 指针按下：关点外轻浮层，shield 激活时同 tick 收回',
   },
   {
     id: 'ui_setThemePreference',
@@ -178,13 +141,6 @@ export const M1_CAPABILITY_SPECS = [
     description: '将用户从自动填充候选列表选中的凭据填入当前未借出人类标签',
   },
   {
-    id: 'password_showMenu',
-    tier: 'human-only',
-    humanOnly: true,
-    targetKind: 'none',
-    description: '打开已保存密码行的原生右键菜单（复制账号密码 / 打开网站 / 编辑 / 切换作用域 / 删除）',
-  },
-  {
     id: 'decision_listPending',
     tier: 'human-only',
     humanOnly: true,
@@ -215,6 +171,7 @@ export const M1_CAPABILITY_SPECS = [
   {
     id: 'session_status',
     tier: 'read',
+    mcpHidden: true,
     targetKind: 'session',
     description: '读取身份详情、锁占用与当前标签计数',
   },
@@ -229,12 +186,14 @@ export const M1_CAPABILITY_SPECS = [
   {
     id: 'session_create',
     tier: 'system',
+    mcpHidden: true,
     targetKind: 'none',
     description: '新建身份（独立分区、身份色、代理与 UA 可选）',
   },
   {
     id: 'session_update',
     tier: 'system',
+    mcpHidden: true,
     targetKind: 'session',
     description: '修改身份名称 / 身份色 / 备注 / 代理 / UA',
   },
@@ -268,13 +227,6 @@ export const M1_CAPABILITY_SPECS = [
     description: '在同组内调整身份在会话列表中的顺序（人的侧栏动作）',
   },
   {
-    id: 'session_showMenu',
-    tier: 'human-only',
-    humanOnly: true,
-    targetKind: 'session',
-    description: '打开身份行原生右键菜单（人的侧栏动作）',
-  },
-  {
     id: 'session_inspectExposure',
     tier: 'human-only',
     humanOnly: true,
@@ -285,6 +237,7 @@ export const M1_CAPABILITY_SPECS = [
   {
     id: 'proxy_profile_list',
     tier: 'read',
+    mcpHidden: true,
     targetKind: 'none',
     description: '列出命名代理配置（id/name/protocol/host/port/bypass/hasCredential，无账密）',
   },
@@ -332,6 +285,7 @@ export const M1_CAPABILITY_SPECS = [
   {
     id: 'tab_activate',
     tier: 'act',
+    mcpHidden: true,
     targetKind: 'tab',
     tabAccess: 'owned-only',
     description: '激活（切换到）标签（客户端仅限自有标签；人的标签由人切换）',
@@ -530,20 +484,6 @@ export const M1_CAPABILITY_SPECS = [
     description: '在自有标签或借出的标签上执行可信输入（点击 / 悬浮 / 填表 / 输入 / 按键 / 滚动 / 下拉选择）',
   },
   {
-    id: 'tab_showMenu',
-    tier: 'human-only',
-    humanOnly: true,
-    targetKind: 'tab',
-    description: '打开标签原生右键菜单（固定 / 静音 / 复制 / 关闭其他 / 关闭 / 恢复，人的标签条动作）',
-  },
-  {
-    id: 'nav_showAddressMenu',
-    tier: 'human-only',
-    humanOnly: true,
-    targetKind: 'none',
-    description: '打开地址栏输入框或标签栏空白区原生右键菜单（粘贴并前往 / 复制完整网址 / 新建恢复标签）',
-  },
-  {
     id: 'tab_restoreRecentlyClosed',
     tier: 'human-only',
     humanOnly: true,
@@ -556,12 +496,13 @@ export const M1_CAPABILITY_SPECS = [
     tier: 'act',
     targetKind: 'tab',
     tabAccess: 'owned-or-lent',
-    auditFields: ['tabId', 'url'],
-    description: '在指定标签导航到 http/https URL（客户端只能操作自有标签或借出标签）',
+    auditFields: ['tabId', 'url', 'action'],
+    description: '在指定标签执行导航（统一支持 action=goto/back/forward/reload；客户端仅限自有标签或借出标签）',
   },
   {
     id: 'page_back',
     tier: 'act',
+    mcpHidden: true,
     targetKind: 'tab',
     tabAccess: 'owned-or-lent',
     description: '在指定标签后退（自有标签或借出标签）',
@@ -569,6 +510,7 @@ export const M1_CAPABILITY_SPECS = [
   {
     id: 'page_forward',
     tier: 'act',
+    mcpHidden: true,
     targetKind: 'tab',
     tabAccess: 'owned-or-lent',
     description: '在指定标签前进（自有标签或借出标签）',
@@ -576,6 +518,7 @@ export const M1_CAPABILITY_SPECS = [
   {
     id: 'page_reload',
     tier: 'act',
+    mcpHidden: true,
     targetKind: 'tab',
     tabAccess: 'owned-or-lent',
     auditFields: ['tabId', 'ignoreCache'],
@@ -584,6 +527,7 @@ export const M1_CAPABILITY_SPECS = [
   {
     id: 'page_findInPage',
     tier: 'read',
+    mcpHidden: true,
     targetKind: 'tab',
     tabAccess: 'any-visible',
     description: '在可见或后台标签内统计页内文本匹配（不改动人类查找条）',
@@ -599,6 +543,7 @@ export const M1_CAPABILITY_SPECS = [
   {
     id: 'page_evaluate',
     tier: 'act',
+    mcpHidden: true,
     targetKind: 'tab',
     tabAccess: 'owned-or-lent',
     auditFields: ['tabId'],
@@ -737,29 +682,33 @@ export const M1_CAPABILITY_SPECS = [
     id: 'bookmark_list',
     tier: 'read',
     targetKind: 'bookmark_scope',
-    description: '列出全局或指定身份的书签',
+    description: '列出全局或指定身份的书签（支持 format=flat 扁平列表或 format=tree 书签树）',
   },
   {
     id: 'bookmark_tree',
     tier: 'read',
+    mcpHidden: true,
     targetKind: 'bookmark_scope',
     description: '读取全局或指定身份的书签树（toolbar / other 双根，含文件夹实体）',
   },
   {
     id: 'bookmark_createFolder',
     tier: 'system',
+    mcpHidden: true,
     targetKind: 'bookmark_scope',
     description: '在全局或指定身份的书签树中新建文件夹（parentId 空串 = 根下）',
   },
   {
     id: 'bookmark_update',
     tier: 'system',
+    mcpHidden: true,
     targetKind: 'bookmark',
     description: '重命名书签 / 文件夹或修改书签 URL',
   },
   {
     id: 'bookmark_move',
     tier: 'system',
+    mcpHidden: true,
     targetKind: 'bookmark',
     description: '在书签树中移动节点（目标父 + 目标位置）',
   },
@@ -771,40 +720,30 @@ export const M1_CAPABILITY_SPECS = [
     description: '导出 Chrome 兼容书签 HTML（系统保存对话框）',
   },
   {
-    id: 'bookmark_openFolderMenu',
-    tier: 'read',
-    viewAction: true,
-    targetKind: 'bookmark',
-    description: '打开书签文件夹的原生递归菜单（main Menu，坐标 CSS px → DIP）',
-  },
-  {
-    id: 'bookmark_showMenu',
-    tier: 'human-only',
-    humanOnly: true,
-    targetKind: 'none',
-    description: '打开书签栏 / 书签管理器 / 书签气泡原生右键菜单（跨身份打开、多级移入文件夹、就地编辑与删除）',
-  },
-  {
     id: 'bookmark_add',
     tier: 'system',
+    mcpHidden: true,
     targetKind: 'bookmark_scope',
     description: '收藏当前页或指定 URL 到全局或指定身份',
   },
   {
     id: 'bookmark_remove',
     tier: 'system',
+    mcpHidden: true,
     targetKind: 'bookmark',
     description: '删除书签',
   },
   {
     id: 'history_search',
     tier: 'read',
+    mcpHidden: true,
     targetKind: 'session',
     description: '搜索当前身份的浏览历史',
   },
   {
     id: 'history_clear',
     tier: 'system',
+    mcpHidden: true,
     targetKind: 'session',
     description: '清空当前身份的浏览历史（可限定时间）',
   },
@@ -816,15 +755,9 @@ export const M1_CAPABILITY_SPECS = [
     description: '删除当前身份的一条浏览历史（误访问清理）',
   },
   {
-    id: 'history_showMenu',
-    tier: 'human-only',
-    humanOnly: true,
-    targetKind: 'none',
-    description: '打开浏览历史条目原生右键菜单（新标签打开 / 跨身份打开 / 复制链接 / 收藏 / 删除）',
-  },
-  {
     id: 'download_list',
     tier: 'read',
+    mcpHidden: true,
     targetKind: 'session',
     description: '列出当前身份的下载记录',
   },
@@ -862,13 +795,6 @@ export const M1_CAPABILITY_SPECS = [
     humanOnly: true,
     targetKind: 'download',
     description: '取消进行中的下载（已结束的下载不可取消）',
-  },
-  {
-    id: 'download_showMenu',
-    tier: 'human-only',
-    humanOnly: true,
-    targetKind: 'none',
-    description: '打开下载记录原生右键菜单（打开 / 显示文件 / 复制路径与链接 / 重试或取消）',
   },
   // ── Chrome 迁移（M1a 刚需，0029 §2；人的本机文件向导）────────────────────
   {
@@ -1046,6 +972,7 @@ export const M1_CAPABILITY_SPECS = [
   {
     id: 'pkg_draft',
     tier: 'system',
+    humanOnly: true,
     targetKind: 'none',
     auditFields: ['packageId', 'version'],
     description:
@@ -1054,6 +981,7 @@ export const M1_CAPABILITY_SPECS = [
   {
     id: 'pkg_trial',
     tier: 'read',
+    humanOnly: true,
     targetKind: 'none',
     auditFields: ['packageId'],
     description:
@@ -1062,18 +990,21 @@ export const M1_CAPABILITY_SPECS = [
   {
     id: 'settings_get',
     tier: 'read',
+    mcpHidden: true,
     targetKind: 'none',
     description: '读取搜索引擎、主题、并发上限等非敏感设置',
   },
   {
     id: 'grant_list',
     tier: 'read',
+    mcpHidden: true,
     targetKind: 'none',
     description: '列出本客户端当前有效 Grant、作用域与过期时间',
   },
   {
     id: 'grant_capabilities',
     tier: 'read',
+    mcpHidden: true,
     targetKind: 'none',
     description: '返回注册表全部可申请能力目录及档位说明',
   },
@@ -1099,6 +1030,7 @@ export const M1_CAPABILITY_SPECS = [
   {
     id: 'grant_revoke',
     tier: 'read',
+    mcpHidden: true,
     targetKind: 'none',
     description: '撤销本客户端持有的某条 Grant（safeDegrade）',
   },
@@ -1176,8 +1108,16 @@ export const M1_CAPABILITY_SPECS = [
     description: '查询本客户端确认卡状态（轮询闭环）',
   },
   {
+    id: 'confirmation_execute',
+    tier: 'read',
+    targetKind: 'none',
+    auditFields: ['confirmationId'],
+    description: '服务端直接按冻结参数续跑已获批准的确认卡（无需客户端复述原参数）',
+  },
+  {
     id: 'settings_update',
     tier: 'system',
+    mcpHidden: true,
     targetKind: 'none',
     description: '更新非敏感 UI 偏好（书签栏显隐、默认搜索引擎模板）',
   },

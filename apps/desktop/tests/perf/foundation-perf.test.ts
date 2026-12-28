@@ -25,7 +25,6 @@ import { AuditLog, type AuditWriter } from '@ginko/control-plane'
 import {
   estimateSnapshotNodeChars,
   type ChromeProjection,
-  type NoticeProjection,
   type Outbound,
   type OverlayProjection,
   type ProbeSnapshotNode,
@@ -252,7 +251,6 @@ describe('Cut 2 · 单遍 broadcast() 与空态隐藏 overlay IPC 静默', () =>
       layers: [
         { slot: 'chrome', visible: true, bounds: { x: 0, y: 0, width: 1200, height: 800 } },
         { slot: 'overlay', visible: overlayVisible, bounds: { x: 0, y: 0, width: 1200, height: 800 } },
-        { slot: 'notice', visible: false, bounds: { x: 0, y: 0, width: 0, height: 0 } },
       ],
       overlay: { surfaceRects: {}, backdropRect: null, hitRegions: [] },
     })
@@ -273,11 +271,10 @@ describe('Cut 2 · 单遍 broadcast() 与空态隐藏 overlay IPC 静默', () =>
     const wm = {
       effectiveTheme: 'dark',
       windows: new Map([['win_1', state]]),
+      notices: { count: () => 0, list: () => [] },
       viewBindings: new Map([
         [101, { windowId: 'win_1', viewKind: 'chrome' as const, generation: 1, hello: true }],
         [102, { windowId: 'win_1', viewKind: 'overlay' as const, generation: 1, hello: true }],
-        // notice 尚未 hello，验证不会无谓构造 NoticeProjection
-        [103, { windowId: 'win_1', viewKind: 'notice' as const, generation: 1, hello: false }],
       ]),
       applyPlan: vi.fn(() => fakePlan()),
     } as unknown as WindowManagerService
@@ -291,21 +288,18 @@ describe('Cut 2 · 单遍 broadcast() 与空态隐藏 overlay IPC 静默', () =>
     )
     const buildChromeProjection = vi.fn(() => ({ viewKind: 'chrome' }) as unknown as ChromeProjection)
     const buildOverlayProjection = vi.fn(() => ({ viewKind: 'overlay' }) as unknown as OverlayProjection)
-    const buildNoticeProjection = vi.fn(() => ({ viewKind: 'notice' }) as unknown as NoticeProjection)
 
     const ctx = {
       projection: {
         buildSnapshot,
         buildChromeProjection,
         buildOverlayProjection,
-        buildNoticeProjection,
       },
     } as unknown as Context
 
     // 第 1 次广播：chrome 与空态 overlay 各自收到初始干净投影，且 buildSnapshot 仅调用 1 次
     broadcast(wm, ctx, 'win_1')
     expect(buildSnapshot).toHaveBeenCalledTimes(1)
-    expect(buildNoticeProjection).not.toHaveBeenCalled()
     expect(sent.map((item) => item.viewKind)).toEqual(['chrome', 'overlay'])
 
     // 第 2、3 次广播（例如标题加载变化）：overlay 仍隐藏且空态，必须静默跳过 overlay IPC
@@ -329,7 +323,7 @@ describe('Cut 2 · 单遍 broadcast() 与空态隐藏 overlay IPC 静默', () =>
     expect(sent.map((item) => item.viewKind)).toEqual(['chrome', 'overlay'])
   })
 
-  it('0023 P0-5：空态 notice 静默跳过重复 IPC，有通知或主题切换立即恢复', () => {
+  it('0023 P0-5：合并进 overlay 的通知非空时自动解除静默并恢复投递', () => {
     const sent: Array<{ viewKind: ViewKind }> = []
     let noticeCount = 0
     const state = {
@@ -346,27 +340,33 @@ describe('Cut 2 · 单遍 broadcast() 与空态隐藏 overlay IPC 静默', () =>
     const wm = {
       effectiveTheme: 'dark',
       windows: new Map([['win_1', state]]),
-      notices: { count: () => noticeCount },
-      viewBindings: new Map([[103, { windowId: 'win_1', viewKind: 'notice' as const, generation: 1, hello: true }]]),
-      applyPlan: vi.fn(() => null),
+      notices: { count: () => noticeCount, list: () => [] },
+      viewBindings: new Map([[102, { windowId: 'win_1', viewKind: 'overlay' as const, generation: 1, hello: true }]]),
+      applyPlan: vi.fn(() => ({
+        layers: [{ slot: 'overlay', visible: noticeCount > 0, rect: { x: 0, y: 0, width: 0, height: 0 } }],
+      })),
     } as unknown as WindowManagerService
-    const buildNoticeProjection = vi.fn(() => ({ viewKind: 'notice' }) as unknown as NoticeProjection)
-    const ctx = { projection: { buildNoticeProjection } } as unknown as Context
+    const buildSnapshot = vi.fn(() => ({
+      sessions: [{ id: 'ses_1', color: 'crimson' }],
+      window: { surfaces: [], decisions: [] },
+    }))
+    const buildOverlayProjection = vi.fn(() => ({ viewKind: 'overlay' }) as unknown as OverlayProjection)
+    const ctx = { projection: { buildSnapshot, buildOverlayProjection } } as unknown as Context
 
     broadcast(wm, ctx, 'win_1')
     broadcast(wm, ctx, 'win_1')
     broadcast(wm, ctx, 'win_1')
-    expect(buildNoticeProjection).toHaveBeenCalledTimes(1)
+    expect(buildOverlayProjection).toHaveBeenCalledTimes(1)
     expect(sent).toHaveLength(1)
 
     ;(wm as { effectiveTheme: string }).effectiveTheme = 'light'
     broadcast(wm, ctx, 'win_1')
-    expect(buildNoticeProjection).toHaveBeenCalledTimes(2)
+    expect(buildOverlayProjection).toHaveBeenCalledTimes(2)
 
     noticeCount = 1
     broadcast(wm, ctx, 'win_1')
     broadcast(wm, ctx, 'win_1')
-    expect(buildNoticeProjection).toHaveBeenCalledTimes(4)
+    expect(buildOverlayProjection).toHaveBeenCalledTimes(4)
   })
 
   it('0023 P0-5：ProjectionDomainCache 未脏域跳过 SQLite 查询，写入即精确失效', () => {

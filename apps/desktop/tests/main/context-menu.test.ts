@@ -267,6 +267,9 @@ describe('网页与标签条右键菜单（browser-shell §2.3 / tab-model §3.1
       capabilities: {
         bind: (id: string, fn: (input: unknown, inv: unknown) => Promise<unknown>) => handlers.set(id, fn),
       },
+      shellUi: {
+        handle: (id: string, fn: (input: unknown, inv: unknown) => Promise<unknown>) => handlers.set(id, fn),
+      },
       core: {
         pairing: { list: () => pairings },
         runHuman,

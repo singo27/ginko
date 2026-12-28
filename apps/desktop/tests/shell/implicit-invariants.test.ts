@@ -92,14 +92,13 @@ describe('Shell 隐式不变量回归（PL-F2）', () => {
     setActivePinia(createPinia())
   })
 
-  it('PL-F2：connected === true 且 projectionRevision > 0 时收到 revision === 0 的 reset 帧必须强制应用快照', () => {
+  it('PL-F2：connected === true 且 projectionRevision > 0 时收到 revision === 0 的 welcome 重握手帧必须强制应用快照', () => {
     const store = useShellStore()
 
     // 1. 初始 welcome(revision=5) 建立已连接态
     store.applyOutbound({
       t: 'welcome',
       protocolVersion: 1,
-      viewKind: 'chrome',
       projection: makeChromeProjection(5, '旧页面', '旧身份'),
     })
     expect(store.connected).toBe(true)
@@ -114,10 +113,10 @@ describe('Shell 隐式不变量回归（PL-F2）', () => {
     expect(store.projectionRevision).toBe(5)
     expect(store.snapshot?.window.tabs[0]?.title).toBe('旧页面')
 
-    // 3. 收到 reset(revision=0) 时必须无条件重置并覆盖快照
+    // 3. 收到重连 welcome(revision=0) 时必须无条件重置并覆盖快照
     store.applyOutbound({
-      t: 'reset',
-      reason: 'resync',
+      t: 'welcome',
+      protocolVersion: 1,
       projection: makeChromeProjection(0, '重置后新页面', '重置后身份'),
     })
     expect(store.connected).toBe(true)
@@ -125,7 +124,7 @@ describe('Shell 隐式不变量回归（PL-F2）', () => {
     expect(store.snapshot?.window.tabs[0]?.title).toBe('重置后新页面')
     expect(store.snapshot?.sessions[0]?.name).toBe('重置后身份')
 
-    // 4. reset 后新版本 projection(revision=1) 正常递增应用
+    // 4. welcome 重置后新版本 projection(revision=1) 正常递增应用
     store.applyOutbound({
       t: 'projection',
       projection: makeChromeProjection(1, '续传页面', '重置后身份'),

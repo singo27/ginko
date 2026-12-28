@@ -1,5 +1,5 @@
 /**
- * 可逆投影合成器：chrome / overlay / notice 三视图。
+ * 可逆投影合成器：chrome / overlay 双视图（notices 合并入 overlay）。
  */
 import type { HostContainer } from './container'
 import {
@@ -10,7 +10,6 @@ import {
   parseThemePreference,
   type ChromeProjection,
   type DownloadSummary,
-  type NoticeProjection,
   type OverlayProjection,
   type ShellPreferences,
   type ShellSnapshot,
@@ -85,7 +84,6 @@ export class ProjectionComposer implements ProjectionComposerService {
       buildSnapshot: (state) => this.buildSnapshot(state),
       buildChromeProjection: (state, snapshot) => this.buildChromeProjection(state, snapshot),
       buildOverlayProjection: (state, precomputed) => this.buildOverlayProjection(state, precomputed),
-      buildNoticeProjection: (state) => this.buildNoticeProjection(state),
     }
   }
 
@@ -199,6 +197,7 @@ export class ProjectionComposer implements ProjectionComposerService {
           contentRect: state.contentRect ?? windows.defaultContentRect(state),
           solveAppliedSize: (r, d, s) => solveDockedDevToolsLayout(r, { open: true, dock: d, sizePx: s }).appliedSizePx,
         }),
+        scaleEpoch: state.scaleEpoch ?? 0,
       },
     }
     for (const slice of this.appSlices) {
@@ -294,6 +293,8 @@ export class ProjectionComposer implements ProjectionComposerService {
       catcher: plan.overlay.catcher,
       surfaces,
       decisions: snapshot.window.decisions,
+      notices: windows.notices.list(state.host.windowId),
+      noticeRect: plan.notice.rect,
       focusOwner: plan.focusOwner,
       sessions: snapshot.sessions,
       activeTab: snapshot.window.tabs.find((tab) => tab.tabId === snapshot.window.activeTabId) ?? null,
@@ -313,16 +314,6 @@ export class ProjectionComposer implements ProjectionComposerService {
       agentTabs: snapshot.window.agentTabs,
       mirroringTabId: snapshot.window.mirroringTabId,
       find: snapshot.window.find,
-    }
-  }
-
-  buildNoticeProjection(state: WindowState): NoticeProjection {
-    state.revisions.notice += 1
-    return {
-      viewKind: 'notice',
-      revision: state.revisions.notice,
-      effectiveTheme: this.ctx.windowManager.effectiveTheme,
-      notices: this.ctx.windowManager.notices.list(state.host.windowId),
     }
   }
 

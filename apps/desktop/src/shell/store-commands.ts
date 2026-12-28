@@ -1,5 +1,5 @@
 /**
- * 主进程下发 `UiCommand` 的统一分发器（仅 chrome 渲染器消费）。
+ * 主进程下发 `UiCommand` 的统一分发器（双渲染器共用；overlay 消费 `history-reload`）。
  */
 import type {
   CommandInput,
@@ -125,6 +125,9 @@ export async function dispatchUiCommand(host: UiCommandHost, command: UiCommand)
       break
     case 'history-reload':
       host.ui.historyReloadToken += 1
+      break
+    case 'omnibox-closed':
+      host.ui.omniboxClosedSeq += 1
       break
   }
 }

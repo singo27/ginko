@@ -26,11 +26,24 @@ const HTTP_SESSION_IDLE_TTL_MS = 30 * 60 * 1_000
 const HTTP_SESSION_SWEEP_INTERVAL_MS = 60_000
 const MAX_IN_FLIGHT_PER_SESSION = 8
 const MAX_JSONRPC_BATCH_SIZE = 32
+const MAX_SSE_STREAMS_PER_SESSION = 2
+const MAX_SSE_STREAMS_TOTAL = 64
+const SSE_HEARTBEAT_INTERVAL_MS = 25_000
+const HTTP_HEADERS_TIMEOUT_MS = 10_000
+const HTTP_REQUEST_TIMEOUT_MS = 30_000
+const HTTP_KEEPALIVE_TIMEOUT_MS = 60_000
 
 type ActiveRequestEntry = {
   clientId: string
   persistent: boolean
   abortController: AbortController
+}
+
+type SseStreamEntry = {
+  sessionId: string
+  clientId: string
+  res: ServerResponse
+  heartbeat: ReturnType<typeof setInterval>
 }
 
 export type McpRpcSession = {
@@ -39,6 +52,8 @@ export type McpRpcSession = {
   connectionId: string
   inFlight: number
   abortController: AbortController
+  /** 按握手阶段协商的协议版本（`server/discover` = modern，`initialize` = legacy）。 */
+  negotiatedProtocolVersion?: string
 }
 
 export type JsonRpcRequest = {
@@ -208,6 +223,7 @@ export class McpHttpTransport {
   private configuredPreferredPort: number
   private readonly sessions = new Map<string, HttpSessionRecord>()
   private readonly activeRequests = new Set<ActiveRequestEntry>()
+  private readonly sseStreams = new Set<SseStreamEntry>()
   private sweepTimer: ReturnType<typeof setInterval> | null = null
   private rebindQueue: Promise<unknown> = Promise.resolve()
   private stopped = false
@@ -254,12 +270,31 @@ export class McpHttpTransport {
     return false
   }
 
-  /**
-   * 向已建立服务端推送流的 HTTP 会话广播 JSON-RPC 通知。
-   * 当前 Streamable HTTP 不开放 GET SSE 持久流（返回 405），此处为安全 no-op。
-   */
-  notifyAll(_notification: Record<string, unknown>): void {
-    // 无独立 SSE 持久流时安全忽略，不抛错
+  /** 向已建立 Streamable HTTP `GET /mcp` SSE 流的活跃会话实时推送 JSON-RPC 通知（如 `list_changed`）。 */
+  notifyAll(notification: Record<string, unknown>): void {
+    if (this.sseStreams.size === 0) return
+    const frame = `event: message\ndata: ${JSON.stringify(notification)}\n\n`
+    for (const stream of [...this.sseStreams]) {
+      if (stream.res.writableEnded || stream.res.destroyed) {
+        this.closeSseStream(stream)
+        continue
+      }
+      try {
+        stream.res.write(frame)
+      } catch {
+        this.closeSseStream(stream)
+      }
+    }
+  }
+
+  get sseStreamCount(): number {
+    return this.sseStreams.size
+  }
+
+  private configureServerTimeouts(server: Server): void {
+    server.headersTimeout = HTTP_HEADERS_TIMEOUT_MS
+    server.requestTimeout = HTTP_REQUEST_TIMEOUT_MS
+    server.keepAliveTimeout = HTTP_KEEPALIVE_TIMEOUT_MS
   }
 
   async start(): Promise<string> {
@@ -274,6 +309,7 @@ export class McpHttpTransport {
         })
       })
     })
+    this.configureServerTimeouts(server)
     this.server = server
     try {
       const preferred = this.configuredPreferredPort
@@ -337,6 +373,7 @@ export class McpHttpTransport {
         })
       })
     })
+    this.configureServerTimeouts(nextServer)
     let boundPort: number
     try {
       boundPort = await listenLoopback(nextServer, target)
@@ -369,6 +406,9 @@ export class McpHttpTransport {
   }
 
   disconnectClient(clientId: string): void {
+    for (const stream of [...this.sseStreams]) {
+      if (stream.clientId === clientId) this.closeSseStream(stream)
+    }
     const victims: HttpSessionRecord[] = []
     for (const session of this.sessions.values()) {
       if (session.clientId === clientId) victims.push(session)
@@ -386,6 +426,9 @@ export class McpHttpTransport {
   async stop(): Promise<void> {
     this.stopped = true
     this.stopSessionSweeper()
+    for (const stream of [...this.sseStreams]) {
+      this.closeSseStream(stream)
+    }
     const snapshot = [...this.sessions.values()]
     this.sessions.clear()
     for (const session of snapshot) {
@@ -449,8 +492,7 @@ export class McpHttpTransport {
 
     const method = (req.method ?? '').toUpperCase()
     if (method === 'GET') {
-      // Streamable HTTP 规范允许不支持独立 GET SSE 流的服务端返回 405。
-      writeEmpty(res, 405, { Allow: 'POST, DELETE' })
+      this.handleGetSse(req, res, pairing.clientId)
       return
     }
     if (method === 'DELETE') {
@@ -458,11 +500,93 @@ export class McpHttpTransport {
       return
     }
     if (method !== 'POST') {
-      writeEmpty(res, 405, { Allow: 'POST, DELETE' })
+      writeEmpty(res, 405, { Allow: 'GET, POST, DELETE' })
       return
     }
 
     await this.handlePost(req, res, pairing.clientId, pairing.displayName)
+  }
+
+  private handleGetSse(req: IncomingMessage, res: ServerResponse, clientId: string): void {
+    const accept = singleHeader(req.headers.accept) ?? ''
+    if (!accept.toLowerCase().includes('text/event-stream')) {
+      writeJson(res, 406, {
+        error: 'NOT_ACCEPTABLE',
+        message: 'GET /mcp SSE 通知流要求 Accept: text/event-stream',
+      })
+      return
+    }
+    const sessionId = singleHeader(req.headers['mcp-session-id'])
+    if (sessionId === undefined) {
+      writeJson(res, 400, { error: 'INVALID_INPUT', message: 'GET /mcp 需要 Mcp-Session-Id 头' })
+      return
+    }
+    const session = this.sessions.get(sessionId)
+    if (session === undefined) {
+      writeJson(res, 404, { error: 'NOT_FOUND', message: 'MCP 会话不存在或已过期' })
+      return
+    }
+    if (session.clientId !== clientId) {
+      writeJson(res, 403, { error: 'GRANT_DENIED', message: '无权订阅其他客户端的 MCP 会话' })
+      return
+    }
+    if (this.sseStreams.size >= MAX_SSE_STREAMS_TOTAL) {
+      writeJson(res, 503, { error: 'CAPACITY', message: `活跃 SSE 通知流已达上限（${MAX_SSE_STREAMS_TOTAL}）` })
+      return
+    }
+    let sessionStreams = 0
+    for (const item of this.sseStreams) {
+      if (item.sessionId === sessionId) sessionStreams += 1
+    }
+    if (sessionStreams >= MAX_SSE_STREAMS_PER_SESSION) {
+      writeJson(res, 429, { error: 'CAPACITY', message: `单会话 SSE 通知流已达上限（${MAX_SSE_STREAMS_PER_SESSION}）` })
+      return
+    }
+
+    req.setTimeout(0)
+    res.setTimeout(0)
+    session.lastUsedAt = Date.now()
+    this.options.onClientActivity?.(clientId)
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache, no-store',
+      Connection: 'keep-alive',
+      'Mcp-Session-Id': session.sessionId,
+    })
+    res.flushHeaders?.()
+    res.write(': ginko-mcp-stream-ready\n\n')
+
+    const heartbeat = setInterval(() => {
+      if (res.writableEnded || res.destroyed) {
+        this.closeSseStream(entry)
+        return
+      }
+      session.lastUsedAt = Date.now()
+      try {
+        res.write(': keepalive\n\n')
+      } catch {
+        this.closeSseStream(entry)
+      }
+    }, SSE_HEARTBEAT_INTERVAL_MS)
+    heartbeat.unref?.()
+
+    const entry: SseStreamEntry = { sessionId: session.sessionId, clientId, res, heartbeat }
+    this.sseStreams.add(entry)
+    const onDone = () => this.closeSseStream(entry)
+    res.once('close', onDone)
+    req.once('close', onDone)
+  }
+
+  private closeSseStream(entry: SseStreamEntry): void {
+    if (!this.sseStreams.delete(entry)) return
+    clearInterval(entry.heartbeat)
+    if (!entry.res.writableEnded && !entry.res.destroyed) {
+      try {
+        entry.res.end()
+      } catch {
+        // 忽略已断开响应
+      }
+    }
   }
 
   private handleDelete(req: IncomingMessage, res: ServerResponse, clientId: string): void {
@@ -495,6 +619,43 @@ export class McpHttpTransport {
         jsonrpc: '2.0',
         id: null,
         error: { code: -32600, message: 'Content-Type 必须为 application/json' },
+      })
+      return
+    }
+
+    // 读请求体前先校验 Mcp-Session-Id 归属与在途并发上限，避免恶意大包耗尽内存与连接槽位
+    const requestedSessionId = singleHeader(req.headers['mcp-session-id'])
+    if (requestedSessionId !== undefined) {
+      const existing = this.sessions.get(requestedSessionId)
+      if (existing === undefined) {
+        writeJson(res, 404, {
+          jsonrpc: '2.0',
+          id: null,
+          error: { code: -32600, message: 'MCP 会话不存在或已失效，请重新初始化' },
+        })
+        return
+      }
+      if (existing.clientId !== clientId) {
+        writeJson(res, 403, {
+          jsonrpc: '2.0',
+          id: null,
+          error: { code: -32600, message: 'Mcp-Session-Id 不属于当前配对令牌' },
+        })
+        return
+      }
+      if (existing.inFlight >= MAX_IN_FLIGHT_PER_SESSION) {
+        writeJson(res, 429, {
+          jsonrpc: '2.0',
+          id: null,
+          error: { code: -32600, message: `单会话在途调用过多（上限 ${MAX_IN_FLIGHT_PER_SESSION}）` },
+        })
+        return
+      }
+    } else if (this.countStatelessInFlightForClient(clientId) >= MAX_IN_FLIGHT_PER_SESSION) {
+      writeJson(res, 429, {
+        jsonrpc: '2.0',
+        id: null,
+        error: { code: -32600, message: `单客户端无状态在途调用过多（上限 ${MAX_IN_FLIGHT_PER_SESSION}）` },
       })
       return
     }
@@ -602,12 +763,18 @@ export class McpHttpTransport {
       connectionId: session.connectionId,
       inFlight: session.inFlight,
       abortController: reqAbort,
+      ...(session.negotiatedProtocolVersion !== undefined
+        ? { negotiatedProtocolVersion: session.negotiatedProtocolVersion }
+        : {}),
     }
     const responses: Array<Record<string, unknown>> = []
     try {
       for (const rpc of requests) {
         if (reqAbort.signal.aborted) break
         const reply = await this.options.dispatchRpc(rpcSession, rpc)
+        if (rpcSession.negotiatedProtocolVersion !== undefined) {
+          session.negotiatedProtocolVersion = rpcSession.negotiatedProtocolVersion
+        }
         if (reply !== null) responses.push(reply)
       }
     } finally {
@@ -785,6 +952,9 @@ export class McpHttpTransport {
 
   private closeSessionRecord(session: HttpSessionRecord, reason: string): void {
     if (!this.sessions.delete(session.sessionId)) return
+    for (const stream of [...this.sseStreams]) {
+      if (stream.sessionId === session.sessionId) this.closeSseStream(stream)
+    }
     session.abortController.abort(new Error(reason))
     this.options.onSessionClosed?.(session)
   }

@@ -11,10 +11,18 @@ import { M1_CAPABILITY_SPECS } from '../src/capability-catalog'
 import { ALL_CAPABILITY_SCHEMAS, assertAllCapabilitySchemas } from '../src/tool-schemas'
 
 describe('能力静态目录与审计字段', () => {
-  it('底座目录精确 174 条且不含任何静态 data.* 能力', () => {
+  it('底座目录精确 162 条且不含任何静态 data.* 能力（13 项纯 UI/菜单已迁出至 shell-ipc，新增 confirmation_execute）', () => {
     const specs: readonly CapabilitySpec[] = M1_CAPABILITY_SPECS
-    expect(specs).toHaveLength(174)
+    expect(specs).toHaveLength(162)
     expect(specs.filter((spec) => spec.id.startsWith('data.'))).toEqual([])
+    expect(specs.find((spec) => spec.id === 'confirmation_execute')).toMatchObject({
+      id: 'confirmation_execute',
+      tier: 'read',
+      targetKind: 'none',
+      auditFields: ['confirmationId'],
+    })
+    expect(specs.find((spec) => spec.id === 'pkg_draft')?.humanOnly).toBe(true)
+    expect(specs.find((spec) => spec.id === 'pkg_trial')?.humanOnly).toBe(true)
     const tabLend = specs.find((spec) => spec.id === 'tab_lend')
     expect(tabLend).toMatchObject({
       id: 'tab_lend',

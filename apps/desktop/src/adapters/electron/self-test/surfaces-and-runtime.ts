@@ -7,18 +7,7 @@ import { assert, E2E_PROTOCOL_VERSION, overlayWebContents, parseMcpTool, waitFor
 import type { Phase1SelfTestContext } from './types'
 
 export async function runSurfacesAndRuntimeSuite(ctx: Phase1SelfTestContext): Promise<void> {
-  const {
-    deps,
-    fixture,
-    record,
-    focusWindowForReclaim,
-    invokeOk,
-    exec,
-    execOverlay,
-    execNotice,
-    snapshot,
-    connectMcpClient,
-  } = ctx
+  const { deps, fixture, record, focusWindowForReclaim, invokeOk, exec, execOverlay, snapshot, connectMcpClient } = ctx
 
   // 46. 真 Layer 4 浮层（锚定 Popover + 右上精确几何非模态 FloatingPanel，底下网页全程不黑屏）
   await record('layout.layer4-popover-and-nonmodal', async () => {
@@ -82,10 +71,10 @@ export async function runSurfacesAndRuntimeSuite(ctx: Phase1SelfTestContext): Pr
     await waitFor(() => (deps.harness.windowManager.surfacePlaneBoundsFor(windowId)?.width ?? -1) === 0)
   })
 
-  await record('runtime.sandbox-and-lazy-notice', async () => {
+  await record('runtime.sandbox-and-2-renderer-notice', async () => {
     const originalSessionId = snapshot().window.activeSessionId
     assert(typeof originalSessionId === 'string', '没有活跃身份')
-    const extra = await invokeOk<{ sessionId: string }>('session_create', { name: '惰性通知窗' })
+    const extra = await invokeOk<{ sessionId: string }>('session_create', { name: '双渲染器通知窗' })
     await invokeOk('session_switch', { sessionId: originalSessionId })
     const created = await invokeOk<{ windowId: string }>('app_newWindow', { sessionId: extra.sessionId })
     assert(created.windowId !== deps.harness.windowManager.focusedWindowId(), '应新开独立窗口而不是复用当前窗')
@@ -101,25 +90,15 @@ export async function runSurfacesAndRuntimeSuite(ctx: Phase1SelfTestContext): Pr
         readSandboxFlag(overlayContents),
       'getLastWebPreferences().sandbox 不为 true',
     )
-    assert(
-      deps.harness.windowManager.noticeWebContentsFor(created.windowId) === null,
-      '无提示窗口不应实例化 noticeView',
-    )
     await deps.controlGate.execute({
       caller: { kind: 'human', windowId: created.windowId, viewKind: 'chrome' },
       capabilityId: 'notice_raise',
-      rawInput: { severity: 'info', message: '惰性通知首帧' },
+      rawInput: { severity: 'info', message: '双渲染器通知首帧' },
     })
-    const createdNotice = await waitFor(
-      () => deps.harness.windowManager.noticeWebContentsFor(created.windowId) !== null,
-    )
-    assert(createdNotice, '首次 notice_raise 后未实例化 noticeView')
-    const after = deps.harness.sandboxFlagsFor(created.windowId)
-    assert(after?.notice === true, 'noticeView 未开 sandbox')
-    const projection = deps.harness.windowManager.noticeProjectionFor(created.windowId)
+    const projection = deps.harness.windowManager.overlayProjectionFor(created.windowId)
     assert(
-      projection !== null && projection.notices.some((item) => item.message === '惰性通知首帧'),
-      'welcome 投影未含首条提示',
+      projection !== null && projection.notices.some((item) => item.message === '双渲染器通知首帧'),
+      'overlay 投影未含合并通知首帧',
     )
     await deps.harness.closeWindow(created.windowId)
   })
@@ -193,72 +172,39 @@ export async function runSurfacesAndRuntimeSuite(ctx: Phase1SelfTestContext): Pr
     assert(!remaining.decisions.some((item) => item.decisionId === decisionId), '窗口 1 解析后该决定仍在全局收件箱')
   })
 
-  await record('runtime.notice-viewkind-denied', async () => {
+  await record('runtime.overlay-viewkind-denied', async () => {
     const windowId = deps.harness.windowManager.focusedWindowId()
     assert(windowId !== null, '没有活动窗口')
-    const raised = await invokeOk<{ noticeId: string }>('notice_raise', {
-      severity: 'info',
-      message: '越权拦截夹具',
-    })
     const denied = await deps.controlGate.execute({
-      caller: { kind: 'human', windowId, viewKind: 'notice' },
-      capabilityId: 'tab_close',
-      rawInput: { tabId: snapshot().window.activeTabId },
+      caller: { kind: 'human', windowId, viewKind: 'overlay' },
+      capabilityId: 'proxy_profile_create',
+      rawInput: { name: '越权测试', protocol: 'http', host: '127.0.0.1', port: 8080 },
     })
     assert(
       !denied.ok && denied.error?.code === 'GRANT_DENIED',
-      `notice 越权应 GRANT_DENIED，实际 ${JSON.stringify(denied)}`,
+      `overlay 越权应 GRANT_DENIED，实际 ${JSON.stringify(denied)}`,
     )
     const auditDenied = deps.auditLog
       .readAll()
-      .some((line) => line.capability === 'tab_close' && line.resultCode === 'GRANT_DENIED')
-    assert(auditDenied, 'notice 越权未写拒绝审计')
-    const fromRenderer = (await execNotice(
-      `window.ginko.invoke('tab_close', ${JSON.stringify({ tabId: snapshot().window.activeTabId })})`,
+      .some((line) => line.capability === 'proxy_profile_create' && line.resultCode === 'GRANT_DENIED')
+    assert(auditDenied, 'overlay 越权未写拒绝审计')
+    const fromRenderer = (await execOverlay(
+      `window.ginko.invoke('proxy_profile_create', ${JSON.stringify({ name: '越权', protocol: 'http', host: '127.0.0.1', port: 8080 })})`,
     )) as { ok?: boolean; error?: { code?: string } }
-    assert(fromRenderer?.ok === false && fromRenderer.error?.code === 'GRANT_DENIED', 'notice preload 第一层未拦截')
-    await invokeOk('notice_dismiss', { noticeId: raised.noticeId })
+    assert(fromRenderer?.ok === false && fromRenderer.error?.code === 'GRANT_DENIED', 'overlay preload 第一层未拦截')
   })
 
-  await record('runtime.notice-projection-size', async () => {
-    const sessionId = snapshot().window.activeSessionId
-    assert(typeof sessionId === 'string', '没有活跃身份')
-    const pairing = deps.control.pairing.create({ displayName: 'Notice Size', harnessKind: 'generic' })
-    deps.control.grants.createFromTemplate({
-      clientId: pairing.pairing.clientId,
-      template: 'autobrowse',
-      sessions: [sessionId],
-      origins: 'all',
-    })
-    const mcp = await connectMcpClient(pairing.token)
-    await mcp.request('initialize', {
-      protocolVersion: E2E_PROTOCOL_VERSION,
-      capabilities: {},
-      clientInfo: { name: 'notice-size' },
-    })
-    for (let index = 0; index < 8; index += 1) {
-      await mcp.request('tools/call', {
-        name: 'tab_open',
-        arguments: { sessionId, url: `${fixture.url}/second`, render: 'background' },
-      })
-    }
+  await record('runtime.notice-projection-merged', async () => {
     const windowId = deps.harness.windowManager.focusedWindowId()
     assert(windowId !== null, '没有活动窗口')
-    await invokeOk('notice_raise', { severity: 'info', message: '体积夹具' })
-    const projection = deps.harness.windowManager.noticeProjectionFor(windowId)
-    assert(projection !== null, '缺少 NoticeProjection')
-    const encoded = JSON.stringify(projection)
-    assert(!encoded.includes('"tabs"'), 'NoticeProjection 不得含标签数组')
-    assert(!('window' in projection), 'NoticeProjection 不得含窗口快照')
-    const first = encoded.length
-    await mcp.request('tools/call', {
-      name: 'tab_open',
-      arguments: { sessionId, url: `${fixture.url}/second`, render: 'background' },
-    })
-    const again = JSON.stringify(deps.harness.windowManager.noticeProjectionFor(windowId))
-    assert(Math.abs((again?.length ?? 0) - first) < 80, '后台标签增加后 NoticeProjection 体积应恒定')
-    mcp.close()
-    await deps.harness.closeAllClientTabs()
+    const raised = await invokeOk<{ noticeId: string }>('notice_raise', { severity: 'info', message: '合并通知夹具' })
+    const projection = deps.harness.windowManager.overlayProjectionFor(windowId)
+    assert(projection !== null, '缺少 OverlayProjection')
+    assert(
+      projection.notices.some((item) => item.message === '合并通知夹具'),
+      'OverlayProjection 未含提示条目',
+    )
+    await invokeOk('notice_dismiss', { noticeId: raised.noticeId })
   })
 
   await record('runtime.catcher-reclaim-through-bubble', async () => {

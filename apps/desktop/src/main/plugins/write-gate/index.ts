@@ -25,7 +25,7 @@ export const writeGatePlugin: Plugin = {
   inject: ['core', 'sessionHost', 'windowManager', 'writeGateSource'],
   apply(ctx: Context) {
     const gatePending: GatePending = new Map()
-    if (process.env.GINKO_WRITE_GATE_FIXTURE === '1') {
+    if (ctx.core.isPackaged !== true && process.env.GINKO_WRITE_GATE_FIXTURE === '1') {
       ctx.writeGateSource.addRules(FIXTURE_RULES)
     }
     const controller = createWriteGateController(ctx, gatePending)

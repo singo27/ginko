@@ -1208,6 +1208,9 @@ describe('PL-D1 [P0], PL-D2, PL-D4: 单页借出隔离、CDP/策略前置顺序�
       capabilities: {
         bind: (id: string, fn: (input: unknown, inv: unknown) => Promise<unknown>) => handlers.set(id, fn),
       },
+      shellUi: {
+        handle: (id: string, fn: (input: unknown, inv: unknown) => Promise<unknown>) => handlers.set(id, fn),
+      },
       windowManager: { windows: new Map(), windowIdShowingSession: () => 'win_1', broadcastAll: () => undefined },
       sessionHost: {
         sessions: { get: () => ({ id: 'ses_1' }) },

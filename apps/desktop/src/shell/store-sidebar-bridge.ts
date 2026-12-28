@@ -5,10 +5,10 @@
  * 220ms 宽度过渡期间用 1:1 网页快照替代原生视图实时 resize，结束时一次性 commit。
  */
 import type {
-  CommandInput,
-  CommandName,
-  CommandOutput,
   ShellSnapshot,
+  ShellUiCommandName,
+  ShellUiInput,
+  ShellUiOutput,
   TabSummary,
   ViewportRect,
 } from '@ginko/desktop-contracts'
@@ -26,7 +26,7 @@ export type SidebarBridgeHost = {
   ui: UiState
   snapshot: ShellSnapshot | null
   activeTab: TabSummary | null
-  invoke: <C extends CommandName>(channel: C, payload: CommandInput<C>) => Promise<CommandOutput<C> | null>
+  shellUi: <C extends ShellUiCommandName>(op: C, payload: ShellUiInput<C>) => Promise<ShellUiOutput<C> | null>
 }
 
 function prefersReducedMotion(): boolean {
@@ -96,7 +96,7 @@ export async function toggleSidebarCollapsed(host: SidebarBridgeHost): Promise<v
     flip()
     const rect = viewportMeasureFn?.()
     if (rect !== null && rect !== undefined) {
-      void host.invoke('layout_reportViewport', { rect, transition: 'hold' }).catch(() => {})
+      void host.shellUi('layout_reportViewport', { rect, transition: 'hold' }).catch(() => {})
     }
     sidebarFallbackTimer = setTimeout(() => {
       sidebarFallbackTimer = null
@@ -117,7 +117,7 @@ export async function toggleSidebarCollapsed(host: SidebarBridgeHost): Promise<v
   const seq = ++sidebarTransitionSeq
   let snapshotDataUrl: string | null = null
   try {
-    const captured = await host.invoke('layout_reportViewport', { rect, transition: 'capture' })
+    const captured = await host.shellUi('layout_reportViewport', { rect, transition: 'capture' })
     snapshotDataUrl = captured?.snapshotDataUrl ?? null
   } catch {
     snapshotDataUrl = null
@@ -138,7 +138,7 @@ export async function toggleSidebarCollapsed(host: SidebarBridgeHost): Promise<v
   }
   host.ui.sidebarBridging = true
   try {
-    await host.invoke('layout_reportViewport', { rect, transition: 'hold' })
+    await host.shellUi('layout_reportViewport', { rect, transition: 'hold' })
   } catch {
     host.ui.sidebarBridging = false
     host.ui.viewportSnapshotUrl = null
@@ -164,7 +164,7 @@ export async function finishSidebarTransition(host: SidebarBridgeHost, expectedS
   }
   host.ui.sidebarBridging = false
   const rect = viewportMeasureFn?.() ?? { x: 0, y: 0, width: 0, height: 0 }
-  await host.invoke('layout_reportViewport', { rect, transition: 'commit' }).catch(() => {})
+  await host.shellUi('layout_reportViewport', { rect, transition: 'commit' }).catch(() => {})
   await waitNextPaintFrames(2)
   if (seq === sidebarTransitionSeq) {
     host.ui.viewportSnapshotUrl = null
@@ -182,6 +182,6 @@ export function abortSidebarBridge(host: SidebarBridgeHost): void {
   host.ui.viewportSnapshotUrl = null
   if (wasBridging) {
     const rect = viewportMeasureFn?.() ?? { x: 0, y: 0, width: 0, height: 0 }
-    void host.invoke('layout_reportViewport', { rect, transition: 'commit' }).catch(() => {})
+    void host.shellUi('layout_reportViewport', { rect, transition: 'commit' }).catch(() => {})
   }
 }

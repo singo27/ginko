@@ -27,6 +27,7 @@ function createFakeBroadcastEnv() {
       sendOutbound: (viewKind: string, outbound: Outbound) => {
         sent.push({ viewKind, outbound })
       },
+      getSurfacePlaneBounds: () => ({ x: 900, y: 700, width: 300, height: 84 }),
       cachedPluginPackageIds: () => [],
     },
   } as unknown as WindowState
@@ -35,12 +36,16 @@ function createFakeBroadcastEnv() {
     windows: new Map([['win_1', state]]),
     viewBindings: new Map([
       [1, { windowId: 'win_1', viewKind: 'chrome', generation: 1, hello: true }],
-      [2, { windowId: 'win_1', viewKind: 'notice', generation: 1, hello: true }],
+      [2, { windowId: 'win_1', viewKind: 'overlay', generation: 1, hello: true }],
     ]),
     snapshotTimers: new Map<string, NodeJS.Timeout>(),
     effectiveTheme: 'light' as const,
-    notices: { count: () => 1 },
-    applyPlan: vi.fn(() => ({ layers: [] })),
+    notices: { count: () => 1, list: () => [{ noticeId: 'n1', severity: 'info', message: 'ok', at: 1, ttlMs: 6000 }] },
+    applyPlan: vi.fn(() => ({
+      layers: [],
+      overlay: { rect: null, catcher: null, order: [], surfaceRects: {} },
+      notice: { rect: { x: 900, y: 700, width: 300, height: 84 }, visible: true },
+    })),
     windowIdShowingSession: (sid: string) => (sid === 'ses_1' ? 'win_1' : null),
     broadcast: vi.fn((winId: string) => broadcast(wm, ctx, winId)),
     scheduleBroadcast: vi.fn((winId: string) => scheduleBroadcast(wm, winId)),
@@ -54,7 +59,7 @@ function createFakeBroadcastEnv() {
         window: { surfaces: [], decisions: [] },
       })),
       buildChromeProjection: vi.fn(() => ({ viewKind: 'chrome', revision: 1 })),
-      buildNoticeProjection: vi.fn(() => ({ viewKind: 'notice', revision: 1, effectiveTheme: 'light', notices: [] })),
+      buildOverlayProjection: vi.fn(() => ({ viewKind: 'overlay', revision: 1, notices: [], noticeRect: null })),
     },
   } as unknown as Context
 
@@ -100,11 +105,12 @@ describe('window-manager-broadcast 去抖合并与单通道通知', () => {
     }
   })
 
-  it('broadcastNotice() 仅向 notice 视图投递单份 projection 帧，无冗余 event 帧', () => {
+  it('broadcastNotice() 仅向 overlay 视图投递轻量 notices 帧（零 buildSnapshot、零冗余 IPC）', () => {
     const { wm, ctx, sent } = createFakeBroadcastEnv()
     broadcastNotice(wm, ctx, 'win_1')
     expect(sent).toHaveLength(1)
-    expect(sent[0]?.viewKind).toBe('notice')
-    expect(sent[0]?.outbound.t).toBe('projection')
+    expect(sent[0]?.viewKind).toBe('overlay')
+    expect(sent[0]?.outbound.t).toBe('notices')
+    expect(ctx.projection.buildSnapshot).not.toHaveBeenCalled()
   })
 })

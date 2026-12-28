@@ -143,7 +143,7 @@ export function bindDownloadCommands(ctx: Context, liveDownloads: Map<string, Do
     ctx.core.onAudit({ type: 'download_cancelled', sessionId: record.sessionId, downloadId: input.downloadId })
     return { ok: true }
   })
-  ctx.capabilities.bind('download_showMenu', (input, invocation) => {
+  ctx.shellUi.handle('download_showMenu', (input, invocation) => {
     const windowId = invocation.windowId
     const state = ctx.windowManager.requireWindow(windowId)
     const record = ctx.core.store.getDownload(input.downloadId)

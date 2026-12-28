@@ -49,7 +49,7 @@ export async function revokePairing(
 ): Promise<{ ok: true }> {
   ctx.core.pairing.revoke(clientId)
   mcpServer.disconnectClient(clientId)
-  // S7：吊销配对立即撤销全部有效 Grant、作废待决/已批未消费确认卡、并收回该客户端全部借出标签。
+  // S7：吊销配对立即撤销全部有效 Grant、作废待决/已批未消费确认卡、收回借出标签并关闭该客户端自有 ②/③ 标签。
   for (const grant of ctx.core.grants.listForClient(clientId)) {
     if (grant.revokedAt === undefined) {
       try {
@@ -64,6 +64,21 @@ export async function revokePairing(
   }
   for (const runtime of ctx.sessionHost.sessionRuntime.allRuntimes()) {
     for (const entry of runtime.list()) {
+      if (entry.owner !== 'human' && entry.owner.clientId === clientId) {
+        ctx.writeGateSource.supersedeForTab(entry.tabId)
+        try {
+          runtime.closeTab(entry.tabId)
+        } catch {
+          // 忽略已关闭视图
+        }
+        try {
+          ctx.sessionHost.tabGuard.disposeTab(entry.tabId)
+        } catch {
+          // 忽略已分离 CDP
+        }
+        ctx.emit('ginko:tab/changed', entry.sessionId, entry.tabId)
+        continue
+      }
       let lend
       try {
         lend = ctx.sessionHost.tabs.get(entry.tabId).lend

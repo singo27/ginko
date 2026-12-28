@@ -1,7 +1,6 @@
 /**
  * 壳层全局状态的类型、初始态与纯视角投影转换（供 `store.ts` 及子模块共用，零循环依赖）。
  */
-import { markRaw } from 'vue'
 import type {
   AgentTabSummary,
   BookmarkScope,
@@ -70,6 +69,8 @@ export type UiState = {
   } | null
   /** 浏览历史列表刷新序号（供主进程右键删除后即时同步）。 */
   historyReloadToken: number
+  /** 主进程侧（Esc / 互斥浮层 / 点外）关闭 omnibox 时递增，供 AddressBar 收起本地展开态。 */
+  omniboxClosedSeq: number
 }
 
 export type ShellStoreState = {
@@ -79,7 +80,7 @@ export type ShellStoreState = {
   ui: UiState
   mirrorFrame: MirrorFrame | null
   notices: NoticeSpec[]
-  seenEventIds: Set<string>
+  noticeRect: ViewportRect | null
   overlayRect: ViewportRect | null
   overlayUiScale: number
   catcher: ViewportRect | null
@@ -159,6 +160,7 @@ export function initialUiState(): UiState {
     pendingAddressBarCommand: null,
     pendingPasswordManagerCommand: null,
     historyReloadToken: 0,
+    omniboxClosedSeq: 0,
   }
 }
 
@@ -169,10 +171,9 @@ export function createInitialShellState(): ShellStoreState {
     projectionRevision: 0,
     ui: initialUiState(),
     mirrorFrame: null,
-    /** 通知平面镜像（仅 notice 渲染器使用；其他渲染器保持空数组）。 */
+    /** 合并进 overlay 渲染器的一次性提示栈镜像及其 DIP 区域。 */
     notices: [],
-    /** 已消费事件 id 有界 LRU 去重集（防重连回放重复执行副作用）。 */
-    seenEventIds: markRaw(new Set<string>()),
+    noticeRect: null,
     overlayRect: null,
     /** 浮层视图已应用的整体缩放；DIP→文档内 CSS px 的唯一换算因子（见 `overlay-geometry.ts`）。 */
     overlayUiScale: 1,

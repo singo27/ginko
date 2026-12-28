@@ -28,6 +28,8 @@ export type CreatedPairing = {
 
 const HARNESS_KINDS: readonly HarnessKind[] = ['claude-code', 'codex', 'cursor', 'generic', 'companion']
 const DISPLAY_NAME_MAX = 64
+/** `last_seen_at` 写库节流间隔（毫秒）：避免每次 HTTP MCP 请求都触发 SQLite 写入放大。 */
+export const PAIRING_LAST_SEEN_THROTTLE_MS = 60_000
 
 /** 判定配对记录是否为插件伴生进程内部凭据（0032 / 决策 0067）。 */
 export function isCompanionPairing(pairing: Pick<PairingRecord, 'harnessKind'> | null | undefined): boolean {
@@ -45,6 +47,7 @@ export class PairingService {
   private readonly store: BrowserStore
   private readonly clock: Clock
   private readonly random: (size: number) => Buffer
+  private readonly lastSeenWrittenAt = new Map<string, number>()
 
   constructor(options: PairingServiceOptions) {
     this.store = options.store
@@ -82,15 +85,17 @@ export class PairingService {
   }
 
   revoke(clientId: string): void {
+    this.lastSeenWrittenAt.delete(clientId)
     this.store.revokePairing(clientId, this.clock.now())
   }
 
   /** 彻底删除已吊销配对（未吊销拒绝，必须先 revoke 以断连并回收 Grant / 借出标签）。 */
   delete(clientId: string): void {
+    this.lastSeenWrittenAt.delete(clientId)
     this.store.deletePairing(clientId)
   }
 
-  /** 校验令牌并返回配对身份；未知 / 已吊销一律返回 null（调用方转 PAIRING_INVALID）。 */
+  /** 校验令牌并返回配对身份；未知 / 已吊销一律返回 null（调用方转 PAIRING_INVALID）。`last_seen_at` 按 60s 节流落库。 */
   authenticate(token: string): PairingRecord | null {
     if (typeof token !== 'string' || !token.startsWith('ginko_pat_')) return null
     const expectedHash = sha256Hex(token)
@@ -100,8 +105,13 @@ export class PairingService {
     const expectedBuf = Buffer.from(expectedHash, 'utf8')
     if (actualBuf.length !== expectedBuf.length || !timingSafeEqual(actualBuf, expectedBuf)) return null
     const now = this.clock.now()
-    this.store.markPairingSeen(pairing.clientId, now)
-    return { ...pairing, lastSeenAt: now }
+    const prevWritten = this.lastSeenWrittenAt.get(pairing.clientId)
+    if (prevWritten === undefined || now - prevWritten >= PAIRING_LAST_SEEN_THROTTLE_MS) {
+      this.store.markPairingSeen(pairing.clientId, now)
+      this.lastSeenWrittenAt.set(pairing.clientId, now)
+      return { ...pairing, lastSeenAt: now }
+    }
+    return { ...pairing, lastSeenAt: pairing.lastSeenAt ?? prevWritten }
   }
 
   /** 全部已吊销 / 已存在 clientId（诊断与向导使用）。 */

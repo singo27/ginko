@@ -17,8 +17,8 @@ export type { DecisionAction, DecisionView }
 /** 原生平面（由底向上）：chrome → page → shield → float → modal → notice；os 无视图。 */
 export type SurfacePlane = 'chrome' | 'float' | 'modal' | 'notice' | 'os'
 
-/** 浮层所属原生槽位。 */
-export type SurfaceSlot = 'overlay' | 'notice'
+/** 浮层所属原生槽位（合并后统一落在 `overlay`）。 */
+export type SurfaceSlot = 'overlay'
 
 /** 语义层带：条幅 / 轻浮层 / 模态 / 关键告警。 */
 export type SurfaceBand = 'inline' | 'float' | 'modal' | 'critical'

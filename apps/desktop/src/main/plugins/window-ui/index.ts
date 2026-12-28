@@ -10,15 +10,10 @@ import { bindPasswords } from './passwords'
 import { bindSurfaces } from './surfaces'
 
 export const WINDOW_UI_CAPABILITIES: readonly CommandName[] = [
-  'layout_reportViewport',
-  'layout_updateWindowControls',
   'ui_setViewMode',
   'ui_setContent',
   'ui_openSurface',
   'ui_closeSurface',
-  'ui_reportSurfaceMetrics',
-  'ui_moveSurface',
-  'ui_pointerDown',
   'ui_resolveDecision',
   'ui_submitHttpAuth',
   'password_list',
@@ -28,7 +23,6 @@ export const WINDOW_UI_CAPABILITIES: readonly CommandName[] = [
   'password_reveal',
   'password_resolvePrompt',
   'password_applyAutofill',
-  'password_showMenu',
   'decision_listPending',
   'notice_raise',
   'notice_dismiss',
@@ -39,7 +33,7 @@ export const WINDOW_UI_CAPABILITIES: readonly CommandName[] = [
 
 export const windowUiPlugin: Plugin = {
   name: 'window-ui',
-  inject: ['core', 'capabilities', 'windowManager', 'sessionHost'],
+  inject: ['core', 'capabilities', 'shellUi', 'windowManager', 'sessionHost'],
   apply(ctx) {
     bindSurfaces(ctx)
     bindHttpAuth(ctx)

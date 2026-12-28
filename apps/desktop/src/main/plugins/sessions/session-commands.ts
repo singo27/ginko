@@ -214,7 +214,7 @@ export function bindSessionCommands(ctx: Context): void {
     windows.broadcastAll()
     return { ok: true }
   })
-  ctx.capabilities.bind('session_showMenu', (input, invocation) => {
+  ctx.shellUi.handle('session_showMenu', (input, invocation) => {
     const state = windows.requireWindow(invocation.windowId)
     const target = host.sessions.get(input.sessionId)
     const ordered = host.sessions.listOrdered()

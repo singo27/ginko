@@ -83,7 +83,7 @@ export async function runPackagesCompanionAndTailSuite(ctx: Phase1SelfTestContex
       )
       assert(visible, 'fail-open 未在兜底时限内强制显窗')
       assert(Date.now() - startedAt >= BOOT_REVEAL_DEADLINE_DEV_MS - 500, '探针窗口过早显窗，未走 ready 门控')
-      const notices = deps.harness.windowManager.noticeProjectionFor(probeId)?.notices ?? []
+      const notices = deps.harness.windowManager.overlayProjectionFor(probeId)?.notices ?? []
       assert(
         notices.some((notice) => notice.severity === 'warning'),
         'fail-open 未 raise 警告 notice',

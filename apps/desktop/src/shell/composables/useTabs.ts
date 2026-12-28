@@ -189,11 +189,11 @@ export function useTabs() {
   }
 
   function openTabMenu(tabId: string): void {
-    void store.invoke('tab_showMenu', { tabId })
+    void store.shellUi('tab_showMenu', { tabId })
   }
 
   function openTabStripMenu(): void {
-    void store.invoke('nav_showAddressMenu', { target: 'tabstrip' })
+    void store.shellUi('nav_showAddressMenu', { target: 'tabstrip' })
   }
 
   /** 点击 Agent 标签胶囊主体：只预览不中断任务（② 激活带拦截层观看，③ 打开只读镜像）。 */

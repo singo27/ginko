@@ -264,7 +264,7 @@ describe('planWindowViews', () => {
     expect(scaled.layers[1]?.rect).toEqual(content)
   })
 
-  it('noticeCount>0 时 notice 槽位可见', () => {
+  it('noticeCount>0 时合并入 overlay 槽位可见且 plan.notice 给出精确区域', () => {
     const plan = planWindowViews({
       bounds,
       contentRect: content,
@@ -279,8 +279,10 @@ describe('planWindowViews', () => {
       generation: 1,
     })
     expect(plan.notice.visible).toBe(true)
-    expect(plan.layers[4]?.visible).toBe(true)
-    expect((plan.layers[4]?.rect.height ?? 0) > 0).toBe(true)
+    const overlayLayer = plan.layers.find((layer) => layer.slot === 'overlay')
+    expect(overlayLayer?.visible).toBe(true)
+    expect(overlayLayer?.rect).toEqual(plan.notice.rect)
+    expect((plan.notice.rect?.height ?? 0) > 0).toBe(true)
   })
 
   it('右上非模态 find 默认落点 310×40、无 catcher、不遮挡左侧与下方网页', () => {
@@ -395,7 +397,7 @@ describe('planWindowViews', () => {
     expect(bridging.layers[2]?.visible).toBe(false)
     expect(bridging.pageVisibility.visible).toBe(false)
     expect(bridging.layers[3]?.visible).toBe(true)
-    expect(bridging.layers[4]?.visible).toBe(true)
+    expect(bridging.notice.visible).toBe(true)
     expect(bridging.focusOwner).toBe('chrome')
 
     const resumed = planWindowViews({
@@ -575,6 +577,6 @@ describe('overlayPlaneBounds', () => {
     })
     expect(plan.notice.visible).toBe(false)
     expect(plan.notice.rect).toBeNull()
-    expect(plan.layers.find((layer) => layer.slot === 'notice')?.visible).toBe(false)
+    expect(plan.layers.some((layer) => layer.slot === ('notice' as never))).toBe(false)
   })
 })

@@ -23,11 +23,13 @@ import type {
   DataPanelId,
   DipDelta,
   InvokeResult,
-  NoticeEvent,
   NoticeSeverity,
   Outbound,
   OverlayAnchorRect,
   ShellSnapshot,
+  ShellUiCommandName,
+  ShellUiInput,
+  ShellUiOutput,
   SurfaceRequest,
   SurfaceSpec,
   ThemePreference,
@@ -36,8 +38,8 @@ import type {
   WindowProjection,
   WindowViewModeView,
 } from '@ginko/desktop-contracts'
-import { DEFAULT_DATA_PANEL_ID, isKnownDomainEventType, resolveEffectiveTheme } from '@ginko/desktop-contracts'
-import { getBridge } from './bridge'
+import { DEFAULT_DATA_PANEL_ID, resolveEffectiveTheme } from '@ginko/desktop-contracts'
+import { getBridge, invokeShellUi } from './bridge'
 import { dispatchUiCommand } from './store-commands'
 import {
   abortSidebarBridge as abortSidebarBridgeState,
@@ -46,13 +48,12 @@ import {
   toggleSidebarCollapsed as toggleSidebarCollapsedState,
 } from './store-sidebar-bridge'
 import {
-  MAX_SEEN_EVENT_IDS,
-  applyNoticeEventState,
+  applyOverlayNoticesState,
+  applyOverlaySurfacesState,
   applyProjectionState,
   applySnapshotState,
   lookupSessionById,
   lookupTabById,
-  rememberSeenEventId,
   shallowEqualRecord,
 } from './store-snapshot-sharing'
 import {
@@ -69,7 +70,7 @@ import {
   type UiState,
 } from './store-types'
 
-export { MAX_SEEN_EVENT_IDS, shallowEqualRecord }
+export { shallowEqualRecord }
 export type { PackageId, PersonalDataSection, RightViewMode, SettingsSection, ShellTheme, UiState }
 
 export const useShellStore = defineStore('shell', {
@@ -166,7 +167,7 @@ export const useShellStore = defineStore('shell', {
     },
     applyOutbound(outbound: Outbound) {
       const state = this.$state
-      if (outbound.t === 'welcome' || outbound.t === 'reset') {
+      if (outbound.t === 'welcome') {
         state.projectionRevision = -1
         applyProjectionState(state, outbound.projection, true)
         return
@@ -175,16 +176,12 @@ export const useShellStore = defineStore('shell', {
         applyProjectionState(state, outbound.projection)
         return
       }
-      if (outbound.t === 'event') {
-        if (!isKnownDomainEventType(outbound.event.type)) return
-        const eventId = outbound.event.id
-        if (typeof eventId === 'string' && eventId !== '' && !rememberSeenEventId(state.seenEventIds, eventId)) return
-        if (outbound.event.type.startsWith('notice.')) {
-          const payload = outbound.event.payload as NoticeEvent | null
-          if (payload !== null && typeof payload === 'object' && 'type' in payload) {
-            applyNoticeEventState(state, payload)
-          }
-        }
+      if (outbound.t === 'notices') {
+        applyOverlayNoticesState(state, outbound)
+        return
+      }
+      if (outbound.t === 'overlay-surfaces') {
+        applyOverlaySurfacesState(state, outbound)
         return
       }
       if (outbound.t === 'command') {
@@ -218,8 +215,14 @@ export const useShellStore = defineStore('shell', {
         .invoke('notice_setExpanded', { noticeId, expanded })
         .catch(() => {})
     },
-    applyNoticeEvent(event: NoticeEvent) {
-      applyNoticeEventState(this.$state, event)
+    /** 轻量纯 UI / 几何 / 拖拽 / omnibox / 右键菜单通道（绕过 ControlGate）。 */
+    async shellUi<C extends ShellUiCommandName>(op: C, payload: ShellUiInput<C>): Promise<ShellUiOutput<C> | null> {
+      const result: InvokeResult<ShellUiOutput<C>> = await invokeShellUi(op, payload)
+      if (!result.ok) {
+        this.pushNotice('error', result.error.message)
+        return null
+      }
+      return result.data
     },
     /**
      * 数据视图专用：返回完整信封（含错误码），供导入向导区分 `NEEDS_HUMAN(file_dialog_required)`
@@ -458,11 +461,11 @@ export const useShellStore = defineStore('shell', {
         dismissal: { outside: 'close', esc: true },
       })
     },
-    /** 非模态收件箱拖拽：只报 DIP 增量，main 夹取。 */
+    /** 非模态收件箱拖拽：只报 DIP 增量，经轻量 shell-ipc 就地更新 overlay。 */
     async moveFloatingInbox(delta: DipDelta): Promise<void> {
       const surface = this.ui.surfaces.find((item) => item.content.key === 'inbox')
       if (surface === undefined) return
-      await this.invoke('ui_moveSurface', { surfaceId: surface.surfaceId, delta })
+      await this.shellUi('ui_moveSurface', { surfaceId: surface.surfaceId, delta })
     },
     async openPanel(
       panel:
@@ -511,7 +514,7 @@ export const useShellStore = defineStore('shell', {
       await this.closeSurfaceByKey(panel === 'inbox' ? 'inbox' : `popover:${panel}`)
     },
     async reportPointerDown(region: 'chrome' | 'catcher'): Promise<void> {
-      await this.invoke('ui_pointerDown', { region })
+      await this.shellUi('ui_pointerDown', { region })
     },
     async handleUiCommand(command: UiCommand): Promise<void> {
       await dispatchUiCommand(this, command)

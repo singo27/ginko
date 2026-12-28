@@ -1,55 +1,23 @@
 /**
- * 三个壳层入口共用的运行时内核（`docs/design/01-browser/window-and-surface.md` §9）：
- * hello → 等待 welcome 拿到首帧切片与游标 → 再挂载根组件。就绪前不渲染半成品。
+ * 双壳层入口共用的运行时内核（`chrome` / `overlay`）：
+ * hello → 等待 welcome 拿到首帧投影 → 挂载传入的独立根组件（避免双入口互相打包）。
  */
 import { createApp, type App, type Component } from 'vue'
 import { createPinia } from 'pinia'
 import type { Outbound, ViewKind } from '@ginko/desktop-contracts'
 import { getBridge } from './bridge'
-import ChromeApp from './App.vue'
-import NoticeApp from './NoticeApp.vue'
-import OverlayApp from './OverlayApp.vue'
 import { isCompatibleShellProtocol, protocolMismatchMessage } from './protocol-guard'
 import { useShellStore } from './store'
 import './styles.css'
 
-const ROOT_BY_KIND: Record<ViewKind, Component> = {
-  chrome: ChromeApp,
-  overlay: OverlayApp,
-  notice: NoticeApp,
-}
-
-function resolveViewKind(): ViewKind {
+function resolveViewKind(fallback: ViewKind): ViewKind {
   try {
     const kind = getBridge().viewKind
-    if (kind === 'overlay' || kind === 'notice' || kind === 'chrome') return kind
+    if (kind === 'overlay' || kind === 'chrome') return kind
   } catch {
-    // preload 尚未注入时退回 chrome（构建/接线错误会在 getBridge 再抛）
+    // preload 尚未注入时使用入口默认 viewKind（构建/接线错误会在 getBridge 再抛）
   }
-  return 'chrome'
-}
-
-function cursorKey(viewKind: ViewKind): string {
-  return `ginko:shell-cursor:${viewKind}`
-}
-
-function readStoredCursor(viewKind: ViewKind): number | undefined {
-  try {
-    const raw = sessionStorage.getItem(cursorKey(viewKind))
-    if (raw === null) return undefined
-    const value = Number(raw)
-    return Number.isFinite(value) && value >= 0 ? value : undefined
-  } catch {
-    return undefined
-  }
-}
-
-function persistCursor(viewKind: ViewKind, afterSeq: number): void {
-  try {
-    sessionStorage.setItem(cursorKey(viewKind), String(afterSeq))
-  } catch {
-    // 沙箱无 sessionStorage 时忽略
-  }
+  return fallback
 }
 
 function renderProtocolMismatch(actual: number): void {
@@ -71,16 +39,15 @@ function waitForWelcome(
   return new Promise((resolve, reject) => {
     const off = bridge.onOutbound((outbound) => {
       apply(outbound)
-      if (outbound.t === 'welcome' || outbound.t === 'reset') {
-        if (outbound.t === 'welcome' && !isCompatibleShellProtocol(outbound.protocolVersion)) {
+      if (outbound.t === 'welcome') {
+        if (!isCompatibleShellProtocol(outbound.protocolVersion)) {
           onMismatch(outbound.protocolVersion)
         }
         resolve()
       }
     })
     try {
-      const afterSeq = readStoredCursor(viewKind)
-      bridge.hello({ viewKind, ...(afterSeq !== undefined ? { afterSeq } : {}) })
+      bridge.hello({ viewKind })
     } catch (error) {
       off()
       reject(error)
@@ -117,7 +84,8 @@ if (typeof window !== 'undefined') {
   })
 }
 
-export async function bootShell(viewKind: ViewKind = resolveViewKind()): Promise<App> {
+export async function bootShell(entryViewKind: ViewKind, rootComponent: Component): Promise<App> {
+  const viewKind = resolveViewKind(entryViewKind)
   if (viewKind !== 'chrome') {
     globalThis.document?.documentElement.classList.add('shell-overlay-document')
   }
@@ -132,9 +100,10 @@ export async function bootShell(viewKind: ViewKind = resolveViewKind()): Promise
         return
       }
       if (mismatch !== null) return
-      if (outbound.t === 'welcome' || outbound.t === 'reset') persistCursor(viewKind, outbound.cursor.afterSeq)
-      if (outbound.t === 'event') persistCursor(viewKind, outbound.event.seq)
-      if (outbound.t === 'command' && viewKind !== 'chrome') return
+      // 双渲染器均可接收其需要的 command（例如 overlay 消费 history-reload 刷新历史气泡）。
+      if (outbound.t === 'command' && viewKind === 'overlay' && outbound.command.type !== 'history-reload') {
+        return
+      }
       store.applyOutbound(outbound)
     },
     (version) => {
@@ -145,7 +114,7 @@ export async function bootShell(viewKind: ViewKind = resolveViewKind()): Promise
     renderProtocolMismatch(mismatch)
     return createApp({ render: () => null })
   }
-  const app = createApp(ROOT_BY_KIND[viewKind])
+  const app = createApp(rootComponent)
   app.config.errorHandler = (error, _instance, info) => {
     reportRendererIssue('error', `vue-${String(info)}`, error)
   }

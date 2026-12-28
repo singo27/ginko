@@ -26,8 +26,8 @@ export const ACTIVATION_GRACE_MS = 400
  */
 export type WindowContentMode = { kind: 'browse' } | { kind: 'app'; route: string | null }
 
-/** 焦点归属（栈顶）。`notice` 永不入栈。 */
-export type FocusOwner = 'page' | 'plugin' | 'shield' | { surface: string } | 'chrome' | 'notice'
+/** 焦点归属（栈顶）。 */
+export type FocusOwner = 'page' | 'plugin' | 'shield' | { surface: string } | 'chrome'
 
 /** 开发者工具停靠模式：右侧停靠 / 底部停靠 / 独立窗口。 */
 export type DevToolsDockMode = 'right' | 'bottom' | 'detach'
@@ -43,8 +43,8 @@ export type DevToolsStateView = {
   tabId: string | null
 }
 
-/** 原生槽位（`devtools` 仅在浏览模式停靠打开时按需启用；`plugin` 承载已启动包的独立工作台视图）。 */
-export type ViewSlot = 'chrome' | 'page' | 'plugin' | 'devtools' | 'shield' | 'overlay' | 'notice'
+/** 原生槽位（双壳层渲染器 `chrome`/`overlay` + 内容槽 `page`/`plugin`/`devtools`/`shield`）。 */
+export type ViewSlot = 'chrome' | 'page' | 'plugin' | 'devtools' | 'shield' | 'overlay'
 
 export type ViewLayerPlan = {
   slot: ViewSlot
@@ -96,7 +96,7 @@ export function parseViewKindArg(argv: readonly string[]): ViewKind {
   for (const arg of argv) {
     if (!arg.startsWith(prefix)) continue
     const value = arg.slice(prefix.length)
-    if (value === 'overlay' || value === 'notice' || value === 'chrome') return value
+    if (value === 'overlay' || value === 'chrome') return value
   }
   return 'chrome'
 }

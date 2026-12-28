@@ -19,7 +19,6 @@ import type {
 } from '@ginko/plugin-sdk'
 import type { DecisionView } from './decision'
 import type { DiagnosticQueryInput, DiagnosticQueryResult } from './diagnostics'
-import type { OverlayAnchorRect } from './geometry'
 import type {
   AppUpdateCheckInput,
   AppUpdateCheckOutput,
@@ -56,7 +55,6 @@ import type {
 } from './companion-rpa'
 import type { PlatformPackageSnapshot } from './platform-package'
 import type { UiScale } from './ui-scale'
-import type { DipDelta, Size, ViewportRect } from './geometry'
 import type { ProbeFrameInfo, ProbeSnapshotNode } from './probe-protocol'
 import type { NoticeSeverity, SurfaceRequest, SurfaceSpec } from './surface'
 import type { CloseBehavior } from './system-integration'
@@ -142,6 +140,7 @@ export type UiCommand =
       credentialId: string
     }
   | { type: 'history-reload' }
+  | { type: 'omnibox-closed' }
 
 // ── 快照 DTO（main → 壳层，不可变轮询）────────────────────────────────────
 
@@ -419,6 +418,8 @@ export type WindowSnapshot = {
   decisions: DecisionView[]
   /** 当前窗口开发者工具停靠与开关状态（main 权威）。 */
   devTools?: DevToolsStateView
+  /** 界面缩放代次（用于过滤缩放切换过渡期的陈旧视口度量，消除 scaleEpoch 竞态）。 */
+  scaleEpoch?: number
 }
 
 /** 零 CDP 控制台观测条目（`page_console` 返回项，已脱敏截断）。 */
@@ -739,40 +740,12 @@ export type PageWaitUntil = {
 /** 全部壳层可调用的命令（M1a）。
  *  M1b 起同一份能力注册表会额外派生 MCP 工具（100% 能力对等，见 0028 / 0027 §2）。 */
 export type CommandMap = {
-  // 几何上报：壳层唯一允许的「非业务」通道（browser-shell §1.2）
-  layout_reportViewport: {
-    input: {
-      rect: ViewportRect
-      /**
-       * 侧栏展开/收起等布局过渡的视口桥接相位：
-       * - `'capture'`：仅抓取当前可见网页的视口位图并返回 `snapshotDataUrl`，暂不隐藏 `page` 槽位；
-       * - `'hold'`：壳层已渲染快照就位，暂停 `page` 槽位（不触发布局重排，超时自动解除）；
-       * - `'commit'`：过渡结束落定最终矩形并恢复 `page` 槽位（全程仅一次 resize）。
-       */
-      transition?: 'capture' | 'hold' | 'commit'
-    }
-    output: { ok: true; snapshotDataUrl?: string | null }
-  }
-  // 壳层上报主题配色，main 单点计算系统窗口按钮 Overlay 高度（browser-shell §1.1）
-  layout_updateWindowControls: {
-    input: { color: string; symbolColor: string }
-    output: { ok: true }
-  }
   // 窗口视图模式（浏览器 / 平台工作台 / 设置 / 沉浸）：main 推导网页可见性与内容矩形
   ui_setViewMode: { input: { mode: WindowViewModeView }; output: { ok: true } }
   // 内容模式（browse / 不透明 app route）；与 setViewMode 并存至 Phase 4
   ui_setContent: { input: { content: WindowContentMode }; output: { ok: true } }
   // 打开一个无决定浮层（带决定的浮层由 main 独占发起）
   ui_openSurface: { input: { surface: SurfaceRequest }; output: { surfaceId: string } }
-  // 渲染器只报内在尺寸，main 求解最终矩形
-  ui_reportSurfaceMetrics: {
-    input: { surfaceId: string; intrinsicSize: Size }
-    output: { ok: true }
-  }
-  // 拖拽只报 DIP / 屏幕域增量（不乘 uiScale），main 夹取并持久化窗口内位置
-  ui_moveSurface: { input: { surfaceId: string; delta: DipDelta }; output: { ok: true } }
-  // catcher / chrome 带指针按下（点外关闭轻浮层；shield 激活时同 tick 收回）
-  ui_pointerDown: { input: { region: 'chrome' | 'catcher' }; output: { ok: true } }
   // 关闭浮层（缺省关栈顶）；关闭带决定的浮层等价于取消纯 UI 决定
   ui_closeSurface: { input: { surfaceId?: string }; output: { ok: true } }
   // 解析决定（CAS 一次；二次调用返回 CONFIRMATION_ALREADY_CONSUMED，过期返回 CONFIRMATION_EXPIRED）
@@ -845,7 +818,6 @@ export type CommandMap = {
   session_switch: { input: { sessionId: string }; output: { ok: true } }
   session_togglePin: { input: { sessionId: string }; output: { pinned: boolean } }
   session_reorder: { input: { sessionId: string; toIndex: number }; output: { ok: true } }
-  session_showMenu: { input: { sessionId: string }; output: { ok: true } }
   /** 站点设备权限白名单（「身份 × 站点」；human-only：人查看与撤销）。 */
   permission_list: {
     input: { sessionId?: string }
@@ -1048,27 +1020,21 @@ export type CommandMap = {
       writeGateWarning?: 'entity_bound_no_endpoints'
     }
   }
-  /** 打开标签原生右键菜单（固定 / 静音 / 复制 / 关闭其他 / 关闭 / 恢复）。 */
-  tab_showMenu: { input: { tabId: string }; output: { ok: true } }
-  /** 打开地址栏输入框或标签栏空白区原生右键菜单（粘贴并前往 / 复制完整网址 / 新建恢复标签）。 */
-  nav_showAddressMenu: {
-    input: {
-      target: 'address' | 'tabstrip'
-      currentText?: string
-      selectedText?: string
-      activeUrl?: string
-    }
-    output: { ok: true }
-  }
   /** 按序号激活标签（`0..8`，`-1` 表示最后一个；Cmd/Ctrl+1..9）。 */
   tab_activateIndex: { input: { index: number }; output: { tabId: string | null } }
   /** 在当前身份的标签间循环切换（Ctrl+Tab / Ctrl+Shift+Tab）。 */
   tab_cycle: { input: { step: 1 | -1 }; output: { tabId: string | null } }
   // 导航
   nav_go: { input: { input: string }; output: NavResult }
-  /** 在指定标签内导航（客户端只能操作自有标签 / 借出标签；替代暴露 nav_go 的越权面）。 */
+  /** 在指定标签内导航（统一 goto / back / forward / reload；客户端只能操作自有标签或已借出标签）。 */
   page_navigate: {
-    input: { tabId: string; url: string; sessionId?: string }
+    input: {
+      tabId: string
+      url?: string
+      action?: 'goto' | 'back' | 'forward' | 'reload'
+      ignoreCache?: boolean
+      sessionId?: string
+    }
     output: { url: string; title: string }
   }
   page_back: { input: { tabId: string; sessionId?: string }; output: { url: string; title: string } }
@@ -1191,7 +1157,10 @@ export type CommandMap = {
   find_next: { input: { forward: boolean }; output: FindStateView }
   find_stop: { input: Record<string, never>; output: FindStateView }
   // 书签 / 历史 / 下载（业务能力去窗口化：目标 ID 由 MCP Schema 必填，人侧省略时由 ControlGate 补齐）
-  bookmark_list: { input: { scope?: BookmarkScope; sessionId?: string }; output: BookmarkListOutput }
+  bookmark_list: {
+    input: { scope?: BookmarkScope; sessionId?: string; format?: 'flat' | 'tree' }
+    output: BookmarkListOutput & { tree?: BookmarkTreeOutput }
+  }
   bookmark_tree: { input: { scope?: BookmarkScope; sessionId?: string }; output: BookmarkTreeOutput }
   bookmark_createFolder: {
     input: { scope?: BookmarkScope; sessionId?: string; parentId?: string; root: 'toolbar' | 'other'; title: string }
@@ -1216,22 +1185,6 @@ export type CommandMap = {
     input: { scope?: BookmarkScope; sessionId?: string }
     output: { ok: boolean; path?: string }
   }
-  bookmark_openFolderMenu: {
-    input: { bookmarkId: string; x: number; y: number }
-    output: { ok: true }
-  }
-  bookmark_showMenu: {
-    input: {
-      surface: 'bar' | 'manager' | 'popover'
-      target: 'node' | 'root' | 'blank'
-      bookmarkId?: string
-      scope?: BookmarkScope
-      root?: 'toolbar' | 'other'
-      inSearch?: boolean
-      anchor?: OverlayAnchorRect
-    }
-    output: { ok: true }
-  }
   bookmark_add: {
     input: {
       scope?: BookmarkScope
@@ -1251,22 +1204,12 @@ export type CommandMap = {
   }
   history_clear: { input: { sessionId?: string; fromTs?: number }; output: { deletedCount: number } }
   history_remove: { input: { entryId: number; sessionId?: string }; output: { ok: true } }
-  history_showMenu: {
-    input: {
-      entryId: number
-      url: string
-      title?: string
-      surface?: 'manager' | 'popover'
-    }
-    output: { ok: true }
-  }
   download_list: { input: { sessionId?: string }; output: { downloads: DownloadSummary[] } }
   download_open: { input: { downloadId: string }; output: { ok: true } }
   download_showInFolder: { input: { downloadId: string }; output: { ok: true } }
   download_cancel: { input: { downloadId: string }; output: { ok: true } }
   download_retry: { input: { downloadId: string }; output: { ok: true } }
   download_clear: { input: { sessionId?: string }; output: { deletedCount: number } }
-  download_showMenu: { input: { downloadId: string }; output: { ok: true } }
   // 密码记忆、自动填充与设置管理（全量 human-only；MCP 物理不可见，密码零落日志）
   password_list: {
     input: { query?: string; scope?: PasswordScope | 'all'; sessionId?: string }
@@ -1301,10 +1244,6 @@ export type CommandMap = {
   }
   password_applyAutofill: {
     input: { requestId: string; credentialId: string }
-    output: { ok: true }
-  }
-  password_showMenu: {
-    input: { credentialId: string; revealed?: boolean }
     output: { ok: true }
   }
   // Chrome 迁移（M1a 刚需，0029 §2）
@@ -1488,6 +1427,11 @@ export type CommandMap = {
   confirmation_status: {
     input: { confirmationId: string }
     output: { status: string; resultingGrantId?: string; errorCode?: string }
+  }
+  /** 服务端续跑：直接按服务端冻结参数消费已批准确认卡，无需客户端复述原始参数。 */
+  confirmation_execute: {
+    input: { confirmationId: string }
+    output: { ok: true; capability: string; result: unknown }
   }
   app_setDefaultBrowser: { input: { enable: boolean }; output: { isDefault: boolean } }
   app_clearSiteData: { input: { sessionId?: string; origin: string }; output: { ok: true } }

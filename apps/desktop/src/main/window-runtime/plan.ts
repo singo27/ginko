@@ -379,14 +379,16 @@ export function planWindowViews(input: PlanWindowViewsInput): ViewPlan {
   const needsCatcher =
     !hasModal && overlaySurfaces.some((surface) => surface.dismissal.outside === 'close' && surface.band === 'float')
   const catcher = needsCatcher && (pageVisible || pluginVisible) ? contentRect : hasModal ? fullWindow(bounds) : null
-  let overlayRect: ViewportRect | null = hasModal ? fullWindow(bounds) : null
+  let surfaceOverlayRect: ViewportRect | null = hasModal ? fullWindow(bounds) : null
   if (!hasModal && overlaySurfaces.length > 0) {
     for (const surface of overlaySurfaces) {
       const rect = surfaceRects[surface.surfaceId]
       if (rect === undefined) continue
-      overlayRect = overlayRect === null ? rect : unionRect(overlayRect, rect)
+      surfaceOverlayRect = surfaceOverlayRect === null ? rect : unionRect(surfaceOverlayRect, rect)
     }
-    if (catcher !== null) overlayRect = overlayRect === null ? catcher : unionRect(overlayRect, catcher)
+    if (catcher !== null) {
+      surfaceOverlayRect = surfaceOverlayRect === null ? catcher : unionRect(surfaceOverlayRect, catcher)
+    }
     const allAllowChromeOverlap =
       catcher === null &&
       overlaySurfaces.length > 0 &&
@@ -398,16 +400,26 @@ export function planWindowViews(input: PlanWindowViewsInput): ViewPlan {
       )
     // 非模态 hull 不得伸进 chrome 带：WebContentsView 是矩形，点外 catcher 只覆盖 contentRect。
     // 仅无 catcher 且显式声明 allowChromeOverlap 的紧凑浮层允许紧贴输入壳下方。
-    if (!allAllowChromeOverlap && overlayRect !== null && overlayRect.y < contentRect.y) {
-      const delta = contentRect.y - overlayRect.y
-      overlayRect = { ...overlayRect, y: contentRect.y, height: Math.max(0, overlayRect.height - delta) }
+    if (!allAllowChromeOverlap && surfaceOverlayRect !== null && surfaceOverlayRect.y < contentRect.y) {
+      const delta = contentRect.y - surfaceOverlayRect.y
+      surfaceOverlayRect = {
+        ...surfaceOverlayRect,
+        y: contentRect.y,
+        height: Math.max(0, surfaceOverlayRect.height - delta),
+      }
     }
   }
   const hasCritical = surfaces.some((surface) => surface.band === 'critical')
   const noticeRect = hasCritical ? null : noticeRegionBounds(bounds, noticeCount, scale, expandedNoticeCount)
+  // 双渲染器合并：notices 渲染在 overlay 内；无模态时取浮层 hull 与通知区的最小包围盒。
+  const overlayRect: ViewportRect | null = hasModal
+    ? fullWindow(bounds)
+    : surfaceOverlayRect !== null && noticeRect !== null
+      ? unionRect(surfaceOverlayRect, noticeRect)
+      : (surfaceOverlayRect ?? noticeRect)
   const occludedRatio =
-    pageVisible && overlayRect !== null && pageRect.width * pageRect.height > 0
-      ? Math.min(1, intersectArea(pageRect, overlayRect) / (pageRect.width * pageRect.height))
+    pageVisible && surfaceOverlayRect !== null && pageRect.width * pageRect.height > 0
+      ? Math.min(1, intersectArea(pageRect, surfaceOverlayRect) / (pageRect.width * pageRect.height))
       : 0
   const derivedFocus: FocusOwner =
     lendingActive && pageVisible ? 'shield' : pageVisible ? 'page' : pluginVisible ? 'plugin' : 'chrome'
@@ -426,7 +438,6 @@ export function planWindowViews(input: PlanWindowViewsInput): ViewPlan {
       { slot: 'page', rect: pageRect, visible: pageVisible },
       { slot: 'shield', rect: pageVisible ? pageRect : EMPTY, visible: lendingActive && pageVisible },
       { slot: 'overlay', rect: overlayRect ?? EMPTY, visible: overlayRect !== null },
-      { slot: 'notice', rect: noticeRect ?? EMPTY, visible: noticeRect !== null },
       { slot: 'devtools', rect: devtoolsRect, visible: effectiveDevtoolsVisible },
       { slot: 'plugin', rect: pluginRect, visible: pluginVisible },
     ],

@@ -1,12 +1,13 @@
 /**
- * 本机常见 AI Agent 目录的极薄 Router Skill 探测与安全写入引擎（0032 P1）。
+ * 本机常见 AI Agent 目录的极薄 Router Skill 探测与安全写入引擎（0032 P1 / Stage L3 符号链接加固）。
  *
  * 供 `ginko-cli.ts`（CLI 轨道）与 `control-mcp`（设置页 GUI 轨道）共用：
  * - 零 Electron 依赖、零商业插件词；
  * - 严格按 `GINKO_ROUTER_SKILL_MARKER` 判定托管所有权，默认严禁覆写用户自写或第三方文件；
+ * - 全链路 `lstatSync` 检查符号链接，绝不跟随或覆写任何符号链接（即使 `--force` 也拒绝）；
  * - 已同步目录再次写入幂等返回 `unchanged`。
  */
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { lstatSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import {
@@ -44,6 +45,23 @@ function isExistingDirectory(dirPath: string): boolean {
   }
 }
 
+function lstatSafe(filePath: string) {
+  try {
+    return lstatSync(filePath)
+  } catch {
+    return null
+  }
+}
+
+function hasSymlinkInChain(rootDir: string, targetPath: string): boolean {
+  const chain = [join(rootDir, 'skills'), join(rootDir, 'skills', 'ginko'), targetPath]
+  for (const segment of chain) {
+    const st = lstatSafe(segment)
+    if (st !== null && st.isSymbolicLink()) return true
+  }
+  return false
+}
+
 function normalizeNewlines(text: string): string {
   return text.replace(/\r\n/g, '\n')
 }
@@ -53,7 +71,19 @@ function inspectSingleTarget(spec: TargetSpec, baseHomeDir: string, expectedMark
   const targetPath = join(rootDir, 'skills', 'ginko', 'SKILL.md')
   const detected = isExistingDirectory(rootDir)
 
-  if (!existsSync(targetPath)) {
+  if (hasSymlinkInChain(rootDir, targetPath)) {
+    return {
+      agentId: spec.agentId,
+      label: spec.label,
+      rootDir,
+      targetPath,
+      detected,
+      status: 'conflict',
+    }
+  }
+
+  const stat = lstatSafe(targetPath)
+  if (stat === null) {
     return {
       agentId: spec.agentId,
       label: spec.label,
@@ -66,7 +96,6 @@ function inspectSingleTarget(spec: TargetSpec, baseHomeDir: string, expectedMark
 
   let status: RouterSkillTargetStatus['status'] = 'conflict'
   try {
-    const stat = statSync(targetPath)
     if (stat.isFile()) {
       const existing = normalizeNewlines(readFileSync(targetPath, 'utf8'))
       if (existing === expectedMarkdown) {
@@ -100,6 +129,7 @@ export function inspectRouterSkillTargets(options?: { homeDir?: string }): Route
 
 /**
  * 按选定 `agentIds` 显式写入极薄 Ginko Router Skill：
+ * - 任一路径段为符号链接时无条件拒绝（返回 `outcome: 'error'`，即使 `--force` 也不跟随符号链接）；
  * - 已同步直接返回 `unchanged`（幂等）；
  * - 存在且不含 `GINKO_ROUTER_SKILL_MARKER` 时默认返回 `skipped_conflict`（仅 `force === true` 才覆写）；
  * - 缺失或已过期（含托管标记）则建目录并写入最新正文，返回 `written`。
@@ -125,6 +155,17 @@ export function syncRouterSkillTargets(
   for (const agentId of uniqueIds) {
     const spec = specById.get(agentId)
     if (spec === undefined) continue
+    const rootDir = join(baseHomeDir, ...spec.rootSegments)
+    const targetPath = join(rootDir, 'skills', 'ginko', 'SKILL.md')
+    if (hasSymlinkInChain(rootDir, targetPath)) {
+      results.push({
+        agentId,
+        targetPath,
+        outcome: 'error',
+        message: '检测到符号链接路径，出于安全考虑拒绝写入',
+      })
+      continue
+    }
     const current = inspectSingleTarget(spec, baseHomeDir, expectedMarkdown)
     if (current.status === 'synced') {
       results.push({ agentId, targetPath: current.targetPath, outcome: 'unchanged' })

@@ -476,7 +476,7 @@ function closeOmniboxSurface(): void {
   const targetId = activeOmniboxSurfaceId ?? surfaceByKey(store.ui.surfaces, 'omnibox')?.surfaceId ?? null
   activeOmniboxSurfaceId = null
   if (targetId !== null) {
-    void store.closeSurface(targetId)
+    void store.shellUi('omnibox_close', { surfaceId: targetId })
   }
 }
 
@@ -513,29 +513,19 @@ async function syncOmniboxSurface(): Promise<void> {
   const seq = ++omniboxSyncSeq
   omniboxOpeningInFlight = true
   try {
-    const surfaceId = await store.openSurface({
-      band: 'float',
-      geometry: {
-        kind: 'floating',
-        origin: { x: originX, y: originY },
-        size: { width, height },
-        allowChromeOverlap: true,
-      },
-      dismissal: { esc: true, outside: 'none', closeButton: false },
-      trust: 'trusted',
-      restore: 'drop',
-      content: {
-        key: 'omnibox',
-        props: {
-          sessionId,
-          activeIndex,
-          items,
-        },
+    const synced = await store.shellUi('omnibox_sync', {
+      origin: { x: originX, y: originY },
+      size: { width, height },
+      props: {
+        sessionId,
+        activeIndex,
+        items,
       },
     })
+    const surfaceId = synced?.surfaceId ?? null
     if (seq !== omniboxSyncSeq) {
       if (!shouldShowOmnibox.value && surfaceId !== null) {
-        void store.closeSurface(surfaceId)
+        void store.shellUi('omnibox_close', { surfaceId })
       }
       return
     }
@@ -594,7 +584,7 @@ function openAddressContextMenu(): void {
   const selectedText = wasFocused && end > start ? currentText.slice(start, end) : ''
   const tabUrl = store.activeTab?.url ?? ''
   const activeUrl = tabUrl === 'about:blank' ? '' : tabUrl
-  void store.invoke('nav_showAddressMenu', {
+  void store.shellUi('nav_showAddressMenu', {
     target: 'address',
     currentText,
     selectedText,
@@ -745,6 +735,19 @@ watch(
 )
 
 // 主进程 Esc / 跨视图点选 / 互斥浮层关闭 Layer 4 `omnibox` 时，同步收起本地展开态。
+watch(
+  () => store.ui.omniboxClosedSeq,
+  () => {
+    if (omniboxOpeningInFlight) return
+    activeOmniboxSurfaceId = null
+    lastOmniboxSignature = ''
+    if (omniboxOpen.value) closeOmniboxDropdown()
+    if (typeof document !== 'undefined' && document.activeElement !== addressInput.value) {
+      clearBlurCloseTimer()
+      addressFocused.value = false
+    }
+  },
+)
 watch(
   () => hasSurfaceKey(store.ui.surfaces, 'omnibox'),
   (present, prev) => {

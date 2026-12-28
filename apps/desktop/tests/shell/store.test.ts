@@ -9,7 +9,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import { asDipDelta, type OverlayProjection, type ShellBridge } from '@ginko/desktop-contracts'
 import { resetAllShellComposables } from '../../src/shell/composables/reset'
 import { useNavigation } from '../../src/shell/composables/useNavigation'
-import { MAX_SEEN_EVENT_IDS, shallowEqualRecord, useShellStore } from '../../src/shell/store'
+import { shallowEqualRecord, useShellStore } from '../../src/shell/store'
 
 function makeOverlayProjection(overrides: Partial<OverlayProjection> = {}): OverlayProjection {
   return {
@@ -21,6 +21,8 @@ function makeOverlayProjection(overrides: Partial<OverlayProjection> = {}): Over
     catcher: { x: 0, y: 0, width: 1280, height: 800 },
     surfaces: [],
     decisions: [],
+    notices: [],
+    noticeRect: null,
     focusOwner: 'page',
     sessionColor: 'azure',
     sessions: [],
@@ -119,10 +121,9 @@ describe('壳层 Store 投影落态、结构共享与 Composable 复位', () => 
     })
   })
 
-  it('shallowEqualRecord 支持一级扁平嵌套对象比对，seenEventIds 按 LRU 上限淘汰', () => {
+  it('shallowEqualRecord 支持一级扁平嵌套对象比对', () => {
     expect(shallowEqualRecord({ a: 1, rect: { x: 1, y: 2 } }, { a: 1, rect: { x: 1, y: 2 } })).toBe(true)
     expect(shallowEqualRecord({ a: 1, rect: { x: 1, y: 2 } }, { a: 1, rect: { x: 1, y: 3 } })).toBe(false)
-    expect(MAX_SEEN_EVENT_IDS).toBe(256)
   })
 
   it('resetAllShellComposables 复位模块级 composable 状态', () => {

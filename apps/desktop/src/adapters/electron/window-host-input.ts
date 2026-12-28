@@ -28,7 +28,11 @@ export type WindowHostOptions = {
   onRendererGone: (windowId: string) => void
   onGeometryChanged?: (windowId: string) => void
   onPlaneReloaded?: (windowId: string, viewKind: ViewKind) => void
-  onPlaneCrashed?: (windowId: string, plane: 'overlay' | 'notice') => void
+  onPlaneCrashed?: (windowId: string, plane: 'overlay') => void
+  /** 渲染进程异常退出后的退避重载间隔表（ms，默认 `[500, 1500, 4000, 10000, 30000]`）。 */
+  crashBackoffMs?: readonly number[]
+  /** 崩溃重载后稳定运行满该时长重置连续崩溃计数（ms，默认 `60000`）。 */
+  crashStableResetMs?: number
   onViewCreated?: (windowId: string, viewKind: ViewKind, webContents: Electron.WebContents, generation: number) => void
   onViewGeneration?: (windowId: string, viewKind: ViewKind, generation: number) => void
   onPluginViewCreated?: (windowId: string, packageId: string, webContents: Electron.WebContents) => void

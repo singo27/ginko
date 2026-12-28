@@ -16,7 +16,7 @@ import type {
   DevToolsDockMode,
   EffectiveTheme,
   HelloPayload,
-  NoticeProjection,
+  OverlayProjection,
   PluginHostState,
   ShellSnapshot,
   SurfaceRequest,
@@ -93,11 +93,15 @@ export type WindowState = {
   contentRect: ViewportRect | null
   uiScale: number
   pendingUiScale: number | null
+  /** 界面缩放代次：每次 `setUiScale` 递增，过滤陈旧缩放前的 `layout_reportViewport` 竞态上报。 */
+  scaleEpoch: number
+  /** 最近一次 `applyPlan` 求解出的通知区 DIP 矩形（用于诊断与测试查询）。 */
+  lastNoticeRect?: ViewportRect | null
   planGeneration: number
-  /** 渲染器重载代次（三渲染器重载时 +1，区别于 `planGeneration` 帧计数；window-and-surface.md §3）。 */
+  /** 渲染器重载代次（双渲染器重载时 +1，区别于 `planGeneration` 帧计数；window-and-surface.md §3）。 */
   viewGeneration?: number
   record: WindowRecord
-  revisions: { chrome: number; overlay: number; notice: number }
+  revisions: { chrome: number; overlay: number }
   /** 由关闭行为 A 隐藏到托盘；不是 `closed`，不得释放标签与视图。 */
   hiddenByClose: boolean
   /** macOS 全屏退场隐藏到托盘过渡态：退全屏完成前保持 `hiddenByClose`，避免 `syncWindowRecord` 误清（BR-WM2）。 */
@@ -206,6 +210,7 @@ export interface WindowManagerService {
   handleHello(webContentsId: number, payload?: HelloPayload): void
   applyPlan(windowId: string): import('@ginko/desktop-contracts').ViewPlan | null
   broadcast(windowId: string): void
+  broadcastOverlaySurfaces(windowId: string): void
   scheduleBroadcast(windowId: string): void
   broadcastAll(): void
   broadcastSession(sessionId: string): void
@@ -243,12 +248,11 @@ export interface WindowManagerService {
   windowHandleFor(windowId: string): BaseWindow | null
   shellWebContentsFor(windowId: string): WebContents | null
   overlayWebContentsFor(windowId: string): WebContents | null
-  noticeWebContentsFor(windowId: string): WebContents | null
   pageWebContentsFor(windowId: string): WebContents | null
   shieldWebContentsFor(windowId: string): WebContents | null
   surfacePlaneBoundsFor(windowId: string): ViewportRect | null
   noticePlaneBoundsFor(windowId: string): ViewportRect | null
-  noticeProjectionFor(windowId: string): NoticeProjection | null
+  overlayProjectionFor(windowId: string): OverlayProjection | null
   focusStackFor(windowId: string): WindowRecord['focus'] | null
   contentModeOf(state: WindowState): WindowContentMode
   defaultContentRect(state: WindowState): ViewportRect

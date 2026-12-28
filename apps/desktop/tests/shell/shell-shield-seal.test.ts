@@ -732,15 +732,10 @@ describe('ProjectionComposer.buildSnapshot 消除重复 store.listSessions()', (
           visible: opts.overlayVisible,
           rect: { x: 880, y: 48, width: 380, height: 420 },
         },
-        {
-          slot: 'notice' as const,
-          visible: opts.noticeVisible,
-          rect: { x: 920, y: 16, width: 340, height: 72 },
-        },
       ],
     })
 
-    // 1. 初始隐藏态：overlay & shield 均进入 setVisible(false) + backgroundThrottling=true；notice 尚未创建；chrome 保持活跃
+    // 1. 初始隐藏态：overlay & shield 均进入 setVisible(false) + backgroundThrottling=true；chrome 保持活跃（仅 2 壳层渲染器）
     host.applyViewPlan(makePlan({ overlayVisible: false, noticeVisible: false, shieldVisible: false }))
     expect(shellView.visible).toBe(true)
     expect(shellView.webContents.backgroundThrottling).toBeNull()
@@ -749,26 +744,18 @@ describe('ProjectionComposer.buildSnapshot 消除重复 store.listSessions()', (
     expect(overlayView.webContents.backgroundThrottling).toBe(true)
     expect(shieldView.visible).toBe(false)
     expect(shieldView.webContents.backgroundThrottling).toBe(true)
-    expect(host.noticeWebContents).toBeNull()
 
-    // 2. 全部显现：懒创建 notice，三层均立即解除节流并恢复可见
+    // 2. 全部显现：双辅助视图（overlay / shield）均立即解除节流并恢复可见，且不创建第三壳层视图
     host.applyViewPlan(makePlan({ overlayVisible: true, noticeVisible: true, shieldVisible: true }))
-    const noticeView = electronHarness.createdViews.find((v) => v.webContents === (host.noticeWebContents as unknown))!
-    expect(noticeView).toBeDefined()
     expect(overlayView.visible).toBe(true)
     expect(overlayView.webContents.backgroundThrottling).toBe(false)
-    expect(noticeView.visible).toBe(true)
-    expect(noticeView.webContents.backgroundThrottling).toBe(false)
     expect(shieldView.visible).toBe(true)
     expect(shieldView.webContents.backgroundThrottling).toBe(false)
 
-    // 3. 再次收起：overlay / notice / shield 全部回到休眠节流态
+    // 3. 再次收起：overlay / shield 全部回到休眠节流态
     host.applyViewPlan(makePlan({ overlayVisible: false, noticeVisible: false, shieldVisible: false }))
     expect(overlayView.visible).toBe(false)
     expect(overlayView.webContents.backgroundThrottling).toBe(true)
-    expect(noticeView.visible).toBe(false)
-    expect(noticeView.bounds).toEqual({ x: 0, y: 0, width: 0, height: 0 })
-    expect(noticeView.webContents.backgroundThrottling).toBe(true)
     expect(shieldView.visible).toBe(false)
     expect(shieldView.webContents.backgroundThrottling).toBe(true)
 

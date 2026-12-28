@@ -1,7 +1,7 @@
 /**
- * 按 `viewKind` 裁剪的窗口投影切片与单出站流 tagged union（纯类型）。
+ * 按 `viewKind` 裁剪的双渲染器窗口投影切片（`chrome` / `overlay`）。
  *
- * 权威出处：`docs/design/01-browser/window-and-surface.md` §9、`docs/design/event-plane.md` §4。
+ * v0.6.0：一次性提示（notices）已合并进 `OverlayProjection`，壳层仅保留两个特权渲染器。
  */
 import type { DecisionView } from './decision'
 import type { ViewKind } from './events'
@@ -38,7 +38,7 @@ export type OverlayProjection = {
   activeSessionId: string | null
   sessionColor?: string
   /**
-   * 浮层视图已应用的整体缩放。`overlayRect` / `surfaces[].rect` 是 DIP；
+   * 浮层视图已应用的整体缩放。`overlayRect` / `surfaces[].rect` / `noticeRect` 是 DIP；
    * 浮层文档被 `uiScale` 缩放，渲染前须除以它换算成文档内 CSS px（`ui-scale.ts` 三单位域）。
    */
   uiScale: UiScale
@@ -46,6 +46,9 @@ export type OverlayProjection = {
   catcher: ViewportRect | null
   surfaces: SurfaceSpec[]
   decisions: DecisionView[]
+  /** 合并进浮层渲染器的一次性提示栈及其右下区域 DIP 矩形（无提示或关键告警暂停时为 `null`）。 */
+  notices: NoticeSpec[]
+  noticeRect: ViewportRect | null
   focusOwner: FocusOwner
   /** 浮层内对话框需要的最小会话切片（身份切换器 / 下载气泡 / 权限面板）。 */
   sessions: SessionSummary[]
@@ -82,14 +85,7 @@ export type OverlayProjection = {
   find: FindStateView
 }
 
-export type NoticeProjection = {
-  viewKind: 'notice'
-  revision: number
-  effectiveTheme: 'dark' | 'light'
-  notices: NoticeSpec[]
-}
-
-export type WindowProjection = ChromeProjection | OverlayProjection | NoticeProjection
+export type WindowProjection = ChromeProjection | OverlayProjection
 
 export function projectionViewKind(projection: WindowProjection): ViewKind {
   return projection.viewKind

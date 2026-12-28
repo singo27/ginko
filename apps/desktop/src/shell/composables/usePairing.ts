@@ -36,21 +36,29 @@ registerShellComposableReset(() => {
   loaded = false
 })
 
-export function buildAiSetupPrompt(url: string, token: string): string {
+/**
+ * 生成安全的 AI 接入验证指令（严禁将明文 Bearer 令牌写入聊天上下文！）。
+ * 凭据写入改由本地 `ginko mcp setup <agent> --yes` 或独立一次复制令牌按钮完成。
+ */
+export function buildAiSetupPrompt(url: string, agentKind: string = 'claude-code'): string {
+  const agent =
+    agentKind === 'claude-code' || agentKind === 'codex' || agentKind === 'cursor' || agentKind === 'antigravity'
+      ? agentKind
+      : '<claude-code|codex|cursor|antigravity>'
   return [
-    '请帮我把本机正在运行的 Ginko 浏览器接入为你的 MCP 工具（Streamable HTTP），并完成初始化自检：',
+    '我已在本机使用 `ginko mcp setup` 配置好 Ginko 浏览器的本地 MCP 服务（为保护安全，配对令牌未粘贴在聊天记录中）：',
     '',
     '- 服务名称：ginko',
     '- 传输协议：Streamable HTTP',
-    `- URL：${url}`,
-    `- 请求头：Authorization: Bearer ${token}`,
+    `- 本机 URL：${url}`,
+    `- 本地自动写入命令参考：\`GINKO_PAIRING_TOKEN="<刚复制的一次性令牌>" ginko mcp setup ${agent} --yes\``,
     '',
-    '请依次完成以下三件事：',
-    '1. **配通 MCP**：如果你可以修改自己的 MCP 配置或执行 CLI（如 claude mcp add / codex mcp add / 编辑配置文件），请直接用上面的 URL 与 Bearer 令牌添加 ginko MCP 服务；如无法自动修改，请直接输出适配你当前客户端的确切配置片段与粘贴步骤。',
-    '2. **安装极薄 Router Skill（可选）**：如果你支持本机技能目录（如 ~/.claude/skills、~/.codex/skills、~/.cursor/skills、~/.agents/skills），请在 `ginko/SKILL.md` 写入一份极薄引导技能：说明“当任务需要访问用户已登录多账号网页、协同当前标签或使用 Ginko 已启用插件能力时优先使用 ginko MCP，先调 `ginko_overview` 再按需用 `pkg_skill` 拉取具体技能 SOP”。',
-    '3. **首轮总览与现成示例**：连接成功后立即调用一次 `ginko_overview`（恒放行只读），汇报你看到的身份列表、授权状态与已启用插件技能，并结合我的当前环境主动给我 **3 条马上就能直接发给你的现成指令示例**（如需重启客户端生效请提示我）。',
+    '请直接完成首轮接入自检：',
+    '1. 立即调用一次 `ginko_overview`（恒放行只读），汇报你看到的身份列表、授权状态与已启用插件技能；',
+    '2. 若尚未发现 `ginko` 工具，请提示我执行上述本地 `ginko mcp setup` 命令并重启客户端后再试；',
+    '3. 结合我的当前环境给出 **3 条马上就能直接发给你的现成指令示例**。',
     '',
-    '安全提示：该令牌仅作用于本机 127.0.0.1 回环地址，可随时在 Ginko「设置 → Agent 配对与授权」中吊销。',
+    '安全提示：配对令牌仅作用于本机 127.0.0.1 回环地址且绝不进入聊天上下文，可随时在 Ginko「设置 → Agent 配对与授权」中吊销。',
   ].join('\n')
 }
 
@@ -84,7 +92,7 @@ export function usePairing() {
   const aiSetupPrompt = computed(() => {
     const pairing = createdPairing.value
     if (pairing === null || !mcpHttpEnabled.value) return ''
-    return buildAiSetupPrompt(mcpHttpUrl.value, pairing.token)
+    return buildAiSetupPrompt(mcpHttpUrl.value, pairingForm.harnessKind)
   })
 
   const pairingConfigJson = computed(() => {

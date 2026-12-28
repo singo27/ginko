@@ -139,7 +139,7 @@ async function retry(downloadId: string): Promise<void> {
 }
 
 function openRowMenu(downloadId: string): void {
-  void store.invoke('download_showMenu', { downloadId })
+  void store.shellUi('download_showMenu', { downloadId })
 }
 
 async function copyPath(path: string): Promise<void> {

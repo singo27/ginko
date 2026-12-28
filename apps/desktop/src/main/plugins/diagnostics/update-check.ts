@@ -1,9 +1,9 @@
 /**
  * 客户端版本更新按需检查实现（`app_checkUpdate`）：
  * - 零后台定时器、零启动自动联网、零设备指纹/安装 ID 遥测；仅在用户显式触发时请求一次；
- * - 兼容两类数据源：
- *   1) Ed25519 签名发行清单（含 `signature` 或开启 `requireSignature` 时 fail-closed 验签）；
- *   2) GitHub Releases `releases/latest` JSON（`tag_name`、`html_url`、`body`）。
+ * - 官方更新端点（`ginko.tapi.fun`）默认强制 Ed25519 验签（fail-closed）；
+ * - 若清单包含 `assets[]`，规范化后的 `assets[]` 一并纳入 Ed25519 签名载荷，防篡改下载链接或哈希；
+ * - 兼容显式自定义非官方端点（如 GitHub Releases `releases/latest` JSON）。
  */
 import { createPublicKey, verify } from 'node:crypto'
 import { GinkoError } from '@ginko/browser-core'
@@ -15,6 +15,7 @@ import {
 } from '@ginko/desktop-contracts'
 
 export const DEFAULT_APP_UPDATE_ENDPOINT = 'https://ginko.tapi.fun/releases/latest.json'
+const OFFICIAL_UPDATE_HOSTS = new Set(['ginko.tapi.fun'])
 const UPDATE_CHECK_TIMEOUT_MS = 10_000
 const MAX_RELEASE_NOTES_CHARS = 4_000
 
@@ -27,6 +28,15 @@ export const OFFICIAL_RELEASE_TRUST_ROOTS: UpdateTrustRoots = Object.freeze({
     '-----END PUBLIC KEY-----',
   ].join('\n'),
 })
+
+export type ReleaseAssetEntry = {
+  readonly arch?: string
+  readonly file: string
+  readonly platform?: string
+  readonly sha256?: string
+  readonly size?: number
+  readonly url: string
+}
 
 export type UpdateFetchResponse = {
   ok: boolean
@@ -67,6 +77,15 @@ function assertAllowedUpdateUrl(rawUrl: string, label: string): string {
   return parsed.toString()
 }
 
+function isOfficialUpdateEndpoint(endpointUrl: string): boolean {
+  try {
+    const parsed = new URL(endpointUrl)
+    return OFFICIAL_UPDATE_HOSTS.has(parsed.hostname.toLowerCase())
+  } catch {
+    return false
+  }
+}
+
 function normalizeSemverTag(raw: unknown): string {
   if (typeof raw !== 'string') {
     throw new GinkoError('PACKAGE_INVALID', '远程发行清单缺少合法版本号', { reason: 'invalid_release_version' })
@@ -80,13 +99,62 @@ function normalizeSemverTag(raw: unknown): string {
   return cleaned
 }
 
+/** 规范化并排序 `assets[]`，供 Ed25519 签名载荷严格覆盖所有安装包下载项。 */
+export function canonicalizeReleaseAssets(rawAssets: unknown): ReleaseAssetEntry[] | undefined {
+  if (rawAssets === undefined) return undefined
+  if (!Array.isArray(rawAssets)) {
+    throw new GinkoError('PACKAGE_INVALID', '发行清单 assets 必须是数组', { reason: 'invalid_release_assets' })
+  }
+  const normalized: ReleaseAssetEntry[] = []
+  for (const item of rawAssets) {
+    if (!isRecord(item)) {
+      throw new GinkoError('PACKAGE_INVALID', '发行清单 assets 条目必须是对象', { reason: 'invalid_release_assets' })
+    }
+    const file = typeof item['file'] === 'string' ? item['file'].trim() : ''
+    const rawUrl = typeof item['url'] === 'string' ? item['url'].trim() : ''
+    if (file === '' || rawUrl === '') {
+      throw new GinkoError('PACKAGE_INVALID', '发行清单 assets 条目缺少 file 或 url', {
+        reason: 'invalid_release_assets',
+      })
+    }
+    const url = assertAllowedUpdateUrl(rawUrl, `发行资产 ${file}`)
+    const platform =
+      typeof item['platform'] === 'string' && item['platform'].trim() !== '' ? item['platform'].trim() : undefined
+    const arch = typeof item['arch'] === 'string' && item['arch'].trim() !== '' ? item['arch'].trim() : undefined
+    const sha256 =
+      typeof item['sha256'] === 'string' && item['sha256'].trim() !== ''
+        ? item['sha256'].trim().toLowerCase()
+        : undefined
+    const size =
+      typeof item['size'] === 'number' && Number.isFinite(item['size']) && item['size'] >= 0 ? item['size'] : undefined
+    normalized.push({
+      ...(arch !== undefined ? { arch } : {}),
+      file,
+      ...(platform !== undefined ? { platform } : {}),
+      ...(sha256 !== undefined ? { sha256 } : {}),
+      ...(size !== undefined ? { size } : {}),
+      url,
+    })
+  }
+  normalized.sort((a, b) => {
+    const ka = `${a.platform ?? ''}\0${a.arch ?? ''}\0${a.file}\0${a.url}`
+    const kb = `${b.platform ?? ''}\0${b.arch ?? ''}\0${b.file}\0${b.url}`
+    return ka < kb ? -1 : ka > kb ? 1 : 0
+  })
+  return normalized
+}
+
 export function canonicalReleaseUpdatePayload(manifest: {
   latestVersion: string
   releaseUrl: string
   publishedAt?: string
   notes?: string
+  assets?: readonly ReleaseAssetEntry[]
 }): Buffer {
+  const canonicalAssets =
+    manifest.assets !== undefined && manifest.assets.length > 0 ? canonicalizeReleaseAssets(manifest.assets) : undefined
   const ordered = {
+    ...(canonicalAssets !== undefined ? { assets: canonicalAssets } : {}),
     latestVersion: manifest.latestVersion,
     ...(manifest.notes !== undefined ? { notes: manifest.notes } : {}),
     ...(manifest.publishedAt !== undefined ? { publishedAt: manifest.publishedAt } : {}),
@@ -96,7 +164,13 @@ export function canonicalReleaseUpdatePayload(manifest: {
 }
 
 function verifyReleaseManifestSignature(
-  payload: { latestVersion: string; releaseUrl: string; publishedAt?: string; notes?: string },
+  payload: {
+    latestVersion: string
+    releaseUrl: string
+    publishedAt?: string
+    notes?: string
+    assets?: readonly ReleaseAssetEntry[]
+  },
   rawSig: unknown,
   trustRoots: UpdateTrustRoots,
 ): void {
@@ -193,14 +267,28 @@ export async function checkHostAppUpdate(
     typeof body['publishedAt'] === 'string' && body['publishedAt'].trim() !== ''
       ? body['publishedAt'].trim()
       : undefined
+  const assets =
+    body['assets'] !== undefined && body['signature'] !== undefined
+      ? canonicalizeReleaseAssets(body['assets'])
+      : Array.isArray(body['assets']) &&
+          body['assets'].every((item) => isRecord(item) && typeof item['file'] === 'string')
+        ? canonicalizeReleaseAssets(body['assets'])
+        : undefined
 
-  if (body['signature'] !== undefined || config.requireSignature === true) {
+  // 官方更新源默认强制验签（fail-closed）；非官方源若携带 signature 也必须通过验签。
+  const mustVerifySignature =
+    body['signature'] !== undefined ||
+    config.requireSignature === true ||
+    (config.requireSignature !== false && isOfficialUpdateEndpoint(endpointUrl))
+
+  if (mustVerifySignature) {
     verifyReleaseManifestSignature(
       {
         latestVersion,
         releaseUrl,
         ...(publishedAt !== undefined ? { publishedAt } : {}),
         ...(notes !== undefined ? { notes } : {}),
+        ...(assets !== undefined && assets.length > 0 ? { assets } : {}),
       },
       body['signature'],
       config.trustRoots ?? OFFICIAL_RELEASE_TRUST_ROOTS,

@@ -16,7 +16,7 @@ import {
   handleWindowCloseRequest,
 } from './window-close-ops'
 import type { CreateWindowOptions, WindowManagerService } from './types-host'
-import { emitWindowFocused, schedulePersistWindowState } from './window-manager-broadcast'
+import { schedulePersistWindowState } from './window-manager-broadcast'
 
 export function createManagedWindowHost(
   wm: WindowManagerService,
@@ -102,7 +102,6 @@ export function createManagedWindowHost(
       wm.broadcast(windowId)
     },
     onViewFocus: (windowId, source) => handleViewFocus(wm, windowId, source),
-    onWindowFocus: (windowId) => emitWindowFocused(wm, ctx, windowId),
     onViewCreated: (windowId, viewKind, webContents, generation) => {
       wm.viewBindings.set(webContents.id, { windowId, viewKind, generation, hello: false })
     },

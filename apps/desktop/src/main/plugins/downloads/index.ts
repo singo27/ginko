@@ -14,12 +14,11 @@ export const DOWNLOADS_CAPABILITIES: readonly CommandName[] = [
   'download_clear',
   'download_retry',
   'download_cancel',
-  'download_showMenu',
 ]
 
 export const downloadsPlugin: Plugin = {
   name: 'downloads',
-  inject: ['core', 'capabilities', 'sessionHost', 'windowManager', 'entityResolvers', 'downloadBroker'],
+  inject: ['core', 'capabilities', 'shellUi', 'sessionHost', 'windowManager', 'entityResolvers', 'downloadBroker'],
   apply(ctx: Context) {
     const liveDownloads = new Map<string, DownloadItem>()
     const reservedPaths = new Set<string>()

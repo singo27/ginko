@@ -34,8 +34,12 @@ import type { CommandName } from '@ginko/desktop-contracts'
 const registry = new CapabilityRegistry().loadCatalog(M1_CAPABILITY_SPECS)
 const capabilities = registry.list()
 const exposedCapabilities = capabilities.filter((capability) => !capability.humanOnly && !capability.viewAction)
+const defaultExposedCapabilities = exposedCapabilities.filter((capability) => !capability.mcpHidden)
 const tools = buildToolList(capabilities)
+const externalTools = buildToolList(capabilities, { includeCompanionOnly: false })
+const allCatalogTools = buildToolList(capabilities, { includeHidden: true })
 const toolNames = tools.map((tool) => tool.name).sort()
+const allCatalogToolNames = allCatalogTools.map((tool) => tool.name).sort()
 const descriptionById = new Map<string, string>(
   capabilities.map((capability): [string, string] => [capability.id, capability.description]),
 )
@@ -81,33 +85,53 @@ const EMPTY_INPUT_CAPABILITIES = [
   'ginko_overview',
 ]
 
-/** 纯净底座静态交付 MCP 工具集（48 条，含 5 条 companionOnly，零内置 `data.*`）。 */
-const M1_PROTOCOL_TOOLS = [
+/** 外部 MCP 精简高内聚工具集（20 条）：默认向外部 AI Agent 暴露。 */
+const EXTERNAL_MCP_TOOLS = [
   'session_list',
-  'session_status',
-  'session_create',
-  'session_update',
-  'proxy_profile_list',
   'tab_list',
   'tab_open',
   'tab_close',
-  'tab_activate',
   'tab_requestLend',
   'tab_release',
   'page_navigate',
-  'page_back',
-  'page_forward',
-  'page_reload',
   'page_snapshot',
   'page_read',
   'page_console',
   'page_network',
   'page_screenshot',
   'page_act',
-  'page_findInPage',
   'page_wait',
-  'page_evaluate',
   'bookmark_list',
+  'ginko_overview',
+  'pkg_skill',
+  'grant_request',
+  'confirmation_status',
+  'confirmation_execute',
+] as const
+
+/** 伴生专用内置工具集（5 条）：仅对伴生进程可见，外部 MCP 默认隔离。 */
+const COMPANION_MCP_TOOLS = [
+  'platform_identityProbe',
+  'platform_signedFetch',
+  'platform_downloadFile',
+  'rpa_companion_reportState',
+  'rpa_companion_syncBindings',
+] as const
+
+/** 纯净底座全量目录工具集（49 条 = 20 外部 + 5 伴生 + 24 mcpHidden 兼容能力）。 */
+const M1_PROTOCOL_TOOLS = [
+  ...EXTERNAL_MCP_TOOLS,
+  ...COMPANION_MCP_TOOLS,
+  'session_status',
+  'session_create',
+  'session_update',
+  'proxy_profile_list',
+  'tab_activate',
+  'page_back',
+  'page_forward',
+  'page_reload',
+  'page_findInPage',
+  'page_evaluate',
   'bookmark_tree',
   'bookmark_createFolder',
   'bookmark_update',
@@ -121,31 +145,25 @@ const M1_PROTOCOL_TOOLS = [
   'settings_update',
   'grant_list',
   'grant_capabilities',
-  'ginko_overview',
-  'pkg_skill',
-  'pkg_draft',
-  'pkg_trial',
-  'grant_request',
   'grant_revoke',
-  'confirmation_status',
-  'platform_identityProbe',
-  'platform_signedFetch',
-  'platform_downloadFile',
-  'rpa_companion_reportState',
-  'rpa_companion_syncBindings',
 ] as const
 
 /** 允许的属性类型集合（JSON Schema 子集）。 */
 const PROPERTY_TYPES = new Set(['string', 'number', 'integer', 'boolean', 'array', 'object'])
 
 describe('MCP 工具清单（tools/list 派生）', () => {
-  it('只暴露非 human-only、非 viewAction 能力，session_delete 不在列表', () => {
-    // 工具清单必须与注册表过滤结果逐项一致（顺序保持注册顺序）
-    expect(tools.map((tool) => tool.name)).toEqual(exposedCapabilities.map((capability) => capability.id))
-    expect(tools.length).toBeGreaterThan(0)
+  it('只暴露非 human-only、非 viewAction、非 mcpHidden 能力，session_delete / pkg_draft / pkg_trial 不在列表', () => {
+    // 默认工具清单收敛为 20 外部 + 5 伴生 = 25 条，与过滤结果逐项一致
+    expect(tools.map((tool) => tool.name)).toEqual(defaultExposedCapabilities.map((capability) => capability.id))
+    expect(externalTools.map((tool) => tool.name).sort()).toEqual([...EXTERNAL_MCP_TOOLS].sort())
+    expect(externalTools).toHaveLength(20)
+    expect(allCatalogTools.map((tool) => tool.name)).toEqual(exposedCapabilities.map((capability) => capability.id))
+    expect(tools.length).toBe(25)
 
-    const names = new Set(tools.map((tool) => tool.name))
+    const names = new Set(allCatalogTools.map((tool) => tool.name))
     const neverExposed = [
+      'pkg_draft',
+      'pkg_trial',
       // human-only（I16）
       'session_delete',
       'session_togglePin',
@@ -223,9 +241,10 @@ describe('MCP 工具清单（tools/list 派生）', () => {
     expect(names.has('session_delete'), 'session_delete 是 human-only，必须物理不存在').toBe(false)
   })
 
-  it('tools/list 与 mcp-protocol.md §3.1 M1 工具表 100% 一致', () => {
-    expect([...toolNames].sort()).toEqual([...M1_PROTOCOL_TOOLS].sort())
-    expect(tools.length).toBe(M1_PROTOCOL_TOOLS.length)
+  it('tools/list 默认收敛为 20 外部 + 5 伴生，全量 includeHidden 与 49 条目录 100% 一致', () => {
+    expect(toolNames).toEqual([...EXTERNAL_MCP_TOOLS, ...COMPANION_MCP_TOOLS].sort())
+    expect(allCatalogToolNames).toEqual([...M1_PROTOCOL_TOOLS].sort())
+    expect(allCatalogTools.length).toBe(M1_PROTOCOL_TOOLS.length)
   })
 
   it('每个工具都有非空 description 与合法 inputSchema', () => {
@@ -312,21 +331,22 @@ describe('MCP 工具清单（tools/list 派生）', () => {
     }
     expect(colorProp.description).not.toContain('#E8590C')
 
-    // page_navigate：显式标签 + URL；不得出现 pasteMode（I8 只能经决定通道放行）
+    // page_navigate：显式标签 + 统一 action=goto/back/forward/reload；不得出现 pasteMode（I8 只能经决定通道放行）
     const pageNavigate = schemaOf('page_navigate')
-    expect(pageNavigate.required.sort()).toEqual(['tabId', 'url'].sort())
+    expect(pageNavigate.required).toEqual(['tabId'])
+    expect(leafOf('page_navigate', 'action').enum).toEqual(['goto', 'back', 'forward', 'reload'])
     expect(
       (pageNavigate.properties as Record<string, unknown>).pasteMode,
       'pasteMode 不得出现在工具 schema',
     ).toBeUndefined()
     // 地址栏动作 nav_go 属于人：MCP 工具面物理不存在
-    const toolNames = new Set(tools.map((tool) => tool.name))
-    expect(toolNames.has('nav_go'), 'nav_go 不应出现在 tools/list').toBe(false)
-    expect(toolNames.has('page_navigate'), 'page_navigate 应出现在 tools/list').toBe(true)
+    const allNames = new Set(allCatalogTools.map((tool) => tool.name))
+    expect(allNames.has('nav_go'), 'nav_go 不应出现在 tools/list').toBe(false)
+    expect(allNames.has('page_navigate'), 'page_navigate 应出现在 tools/list').toBe(true)
 
-    expect(toolNames.has('find_stop'), 'find_stop 不应出现在 tools/list').toBe(false)
-    expect(toolNames.has('history_search'), 'history_search 应出现在 tools/list').toBe(true)
-    expect(toolNames.has('history_list'), 'history_list 不应出现在 tools/list').toBe(false)
+    expect(allNames.has('find_stop'), 'find_stop 不应出现在 tools/list').toBe(false)
+    expect(allNames.has('history_search'), 'history_search 应在目录 Schema 中保留兼容').toBe(true)
+    expect(allNames.has('history_list'), 'history_list 不应出现在 tools/list').toBe(false)
 
     // session_update：sessionId + patch 必填；patch 是一层嵌套对象
     const sessionUpdate = schemaOf('session_update')
@@ -453,9 +473,9 @@ describe('MCP 工具清单（tools/list 派生）', () => {
     const tierById = new Map<string, string>(
       capabilities.map((capability): [string, string] => [capability.id, capability.tier]),
     )
-    for (const tool of tools) {
+    for (const tool of allCatalogTools) {
       const hasConfirmationId = Object.hasOwn(tool.inputSchema.properties, 'confirmationId')
-      if (tool.name === 'confirmation_status') {
+      if (tool.name === 'confirmation_status' || tool.name === 'confirmation_execute') {
         // 业务入参就是 confirmationId，不是非 read 工具的重调令牌
         expect(hasConfirmationId).toBe(true)
         expect(tool.inputSchema.required).toContain('confirmationId')
@@ -467,7 +487,7 @@ describe('MCP 工具清单（tools/list 派生）', () => {
         expect(tool.inputSchema.required, 'confirmationId 必须是可选字段').not.toContain('confirmationId')
       }
       // 静态表只放业务入参：confirmationId 由生成器统一附加，不逐工具重复
-      if (tool.name !== 'confirmation_status') {
+      if (tool.name !== 'confirmation_status' && tool.name !== 'confirmation_execute') {
         expect(
           Object.hasOwn(schemaOf(tool.name).properties, 'confirmationId'),
           `${tool.name} 的 TOOL_INPUT_SCHEMAS 不应内联 confirmationId`,
@@ -477,13 +497,13 @@ describe('MCP 工具清单（tools/list 派生）', () => {
     // 抽样：read 的 page_snapshot 不带、system 的 session_create 带
     expect(
       Object.hasOwn(
-        tools.find((tool) => tool.name === 'page_snapshot')?.inputSchema.properties ?? {},
+        allCatalogTools.find((tool) => tool.name === 'page_snapshot')?.inputSchema.properties ?? {},
         'confirmationId',
       ),
     ).toBe(false)
     expect(
       Object.hasOwn(
-        tools.find((tool) => tool.name === 'session_create')?.inputSchema.properties ?? {},
+        allCatalogTools.find((tool) => tool.name === 'session_create')?.inputSchema.properties ?? {},
         'confirmationId',
       ),
     ).toBe(true)
@@ -505,7 +525,8 @@ describe('MCP 工具清单（tools/list 派生）', () => {
     }
     expect(Object.hasOwn(ALL_CAPABILITY_SCHEMAS, 'session_delete')).toBe(true)
     expect(Object.hasOwn(ALL_CAPABILITY_SCHEMAS, 'nav_go')).toBe(true)
-    expect(Object.hasOwn(ALL_CAPABILITY_SCHEMAS, 'ui_pointerDown')).toBe(true)
+    expect(Object.hasOwn(ALL_CAPABILITY_SCHEMAS, 'ui_setViewMode')).toBe(true)
+    expect(Object.hasOwn(ALL_CAPABILITY_SCHEMAS, 'ui_pointerDown')).toBe(false)
     expect(Object.hasOwn(TOOL_INPUT_SCHEMAS, 'session_delete')).toBe(false)
     for (const feedCap of [
       'pkg_feed_list',
@@ -580,15 +601,15 @@ describe('MCP 工具清单（tools/list 派生）', () => {
     expect(Object.hasOwn(ALL_CAPABILITY_SCHEMAS['proxy_profile_update']!.properties, 'credential')).toBe(true)
   })
 
-  it('TOOL_INPUT_SCHEMAS 与工具面双向一致且不含 confirmationId', () => {
-    // 不漏：所有工具都有 schema；不多：schema 表里没有 human-only / viewAction 残留
-    expect(Object.keys(TOOL_INPUT_SCHEMAS).sort()).toEqual(toolNames)
+  it('TOOL_INPUT_SCHEMAS 与全量工具目录双向一致且不含 confirmationId', () => {
+    // 不漏：所有非 human/view 工具都有 schema；不多：schema 表里没有 human-only / viewAction 残留
+    expect(Object.keys(TOOL_INPUT_SCHEMAS).sort()).toEqual(allCatalogToolNames)
     expect(Object.hasOwn(TOOL_INPUT_SCHEMAS, 'session_delete')).toBe(false)
 
     // confirmationId 由控制面统一附加（control-plane §3.1），不在本表内联；
-    // 例外：confirmation_status 的业务入参就是 confirmationId。
+    // 例外：confirmation_status / confirmation_execute 的业务入参就是 confirmationId。
     for (const [id, schema] of Object.entries(TOOL_INPUT_SCHEMAS)) {
-      if (id === 'confirmation_status') {
+      if (id === 'confirmation_status' || id === 'confirmation_execute') {
         expect(Object.hasOwn(schema.properties, 'confirmationId')).toBe(true)
         continue
       }
@@ -598,10 +619,10 @@ describe('MCP 工具清单（tools/list 派生）', () => {
 
   it('targetKind 覆盖列表内全部工具并标注关键能力', () => {
     const requiresTarget = buildRequiresTargetMap(capabilities)
-    for (const tool of tools) {
+    for (const tool of allCatalogTools) {
       expect(typeof requiresTarget[tool.name], `${tool.name} 缺少 targetKind`).toBe('boolean')
     }
-    expect(Object.keys(requiresTarget).sort()).toEqual(toolNames)
+    expect(Object.keys(requiresTarget).sort()).toEqual(allCatalogToolNames)
 
     const byId = new Map(capabilities.map((capability) => [capability.id, capability]))
     // noTarget 白名单：自描述 / 全局管理 / 新建 / 伴生进程自上报，不需要既有浏览器目标

@@ -434,6 +434,7 @@ export class ControlGate {
     // read 档能力不接受重调令牌，传非法 confirmationId 须交由 Schema 校验拒绝。
     const confirmationIdIsBusinessArg =
       definition.id === 'confirmation_status' ||
+      definition.id === 'confirmation_execute' ||
       definition.id === 'confirmation_approve' ||
       definition.id === 'confirmation_reject'
     const allowsReplayConfirmationId =

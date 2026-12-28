@@ -7,6 +7,7 @@ import { monitorEventLoopDelay } from 'node:perf_hooks'
 import {
   IPC_HELLO_CHANNEL,
   IPC_INVOKE_CHANNEL,
+  IPC_SHELL_UI_CHANNEL,
   type ErrorPayloadView,
   type HelloPayload,
 } from '@ginko/desktop-contracts'
@@ -15,7 +16,7 @@ import { ChromeImporter } from '../adapters/electron/chrome-import'
 import { KeepaliveHost } from '../adapters/electron/keepalive-host'
 import { registerPluginIpcHandlers } from '../adapters/electron/plugin-ipc'
 import { createElectronSafeStoragePort } from '../adapters/electron/safe-storage-port'
-import { runSelfTest, writeSelfTestReport, type SelfTestReport } from '../adapters/electron/self-test'
+import type { SelfTestReport } from '../adapters/electron/self-test'
 import type { ElectronSessionLike } from '../adapters/partition'
 import { DEFAULT_MCP_HTTP_PORT } from '../adapters/mcp/http-transport'
 import { generateInstallId, MCP_INSTALL_ID_SETTING_KEY, resolveMcpEndpointPath } from '../mcp/socket-path'
@@ -28,8 +29,12 @@ import { PasswordVault } from './password-vault'
 import { mountHostPlugins } from './plugins/mount'
 import { loadOrCreateSensitiveParamHmacKey } from './sensitive-param-key'
 
+declare const __GINKO_SELF_TEST_BUILD__: boolean | undefined
+const SELF_TEST_COMPILED_IN = typeof __GINKO_SELF_TEST_BUILD__ !== 'undefined' ? __GINKO_SELF_TEST_BUILD__ : true
+
 const processStartedAt = Date.now()
-const benchLoopMonitor = process.env.GINKO_BENCH === '1' ? monitorEventLoopDelay({ resolution: 10 }) : null
+const benchEnabled = !app.isPackaged && process.env.GINKO_BENCH === '1'
+const benchLoopMonitor = benchEnabled ? monitorEventLoopDelay({ resolution: 10 }) : null
 benchLoopMonitor?.enable()
 // I12 / S5：主进程启动自检禁止全局调试口与 Node 检查器旗标（打包直启也生效）。
 const FORBIDDEN_ARG_PREFIXES = ['--remote-debugging-port', '--remote-debugging-pipe', '--inspect']
@@ -69,7 +74,7 @@ if (!app.requestSingleInstanceLock()) {
   app.exit(1)
 }
 
-const selfTest = process.env.GINKO_SELF_TEST === '1'
+const selfTest = SELF_TEST_COMPILED_IN && !app.isPackaged && process.env.GINKO_SELF_TEST === '1'
 let target: ShutdownTarget | null = null
 const pendingLaunchUrls: string[] = []
 app.on('open-url', (event, url) => {
@@ -87,7 +92,7 @@ const menuHost: MenuHost = {
 }
 
 function resolveShellEntry(): ShellEntry {
-  const url = process.env.GINKO_SHELL_URL?.trim()
+  const url = !app.isPackaged ? process.env.GINKO_SHELL_URL?.trim() : undefined
   if (url) return { type: 'url', url }
   return { type: 'file', path: join(__dirname, '..', 'shell', 'index.html') }
 }
@@ -240,6 +245,11 @@ async function bootstrap(): Promise<void> {
     if (binding === null) return notFound('调用来源不是已知窗口的壳层')
     return invokeHumanCapability(menuHost, String(channel), payload, binding.windowId, binding.viewKind)
   })
+  ipcMain.handle(IPC_SHELL_UI_CHANNEL, async (event, op: unknown, payload: unknown) => {
+    const binding = windowManager.viewBindingFor(event.sender.id)
+    if (binding === null) return notFound('调用来源不是已知窗口的壳层')
+    return ctx.shellUi.dispatch(String(op), payload, binding.windowId, binding.viewKind)
+  })
   ipcMain.on(IPC_HELLO_CHANNEL, (event, payload: HelloPayload | undefined) => {
     windowManager.handleHello(event.sender.id, payload)
   })
@@ -282,13 +292,13 @@ async function bootstrap(): Promise<void> {
   }
   await windowManager.start()
   registerGinkoProtocolClient({
-    skip: selfTest || process.env.GINKO_BENCH === '1',
+    skip: selfTest || benchEnabled,
     onWarning: (message, details) => core.onWarning(message, details),
   })
   next.systemIntegration = installSystemIntegration(ctx)
   const initialLaunchArgv = [...process.argv, ...pendingLaunchUrls.splice(0)]
   next.systemIntegration.handleLaunchArgv(initialLaunchArgv)
-  if (process.env.GINKO_BENCH === '1') {
+  if (benchEnabled) {
     console.error(`[bench] readyMs=${Date.now() - processStartedAt}`)
     // 就绪后重置直方图，专测稳态主线程事件循环 p99 延迟（不含启动期一次性同步编译）
     benchLoopMonitor?.reset()
@@ -307,7 +317,8 @@ async function bootstrap(): Promise<void> {
   } catch (error) {
     console.error('[warn] 注册全局收回快捷键失败：', error)
   }
-  if (!selfTest) return
+  if (!SELF_TEST_COMPILED_IN || !selfTest) return
+  const { runSelfTest, writeSelfTestReport } = await import('../adapters/electron/self-test')
   const harness = ctx.get('testHarness')
   if (harness === undefined) throw new Error('自测插件未提供 testHarness')
   const phase = process.env.GINKO_SELF_TEST_PHASE === '2' ? 2 : 1

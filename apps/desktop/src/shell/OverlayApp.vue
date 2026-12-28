@@ -1,19 +1,24 @@
 <!--
-  浮层渲染根（viewKind=overlay）：
+  浮层与通知合平面渲染根（viewKind=overlay）：
   - 按 OverlayProjection 的 surfaces / decisions 经内容注册表动态挂载；
-  - catcher 覆盖 overlay 平面空白区，点外关闭与 shield 一击收回由 main 同 tick 处理；
-  - 卡片矩形来自 main 求解的 surface.rect（相对 overlayRect）；
+  - 一次性提示栈（ToastStack）合并渲染在同一 overlay 平面右下角（noticeRect 相对 overlayRect），消除第三渲染器；
+  - catcher 仅在需要点外关闭（catcher !== null 或存在浮层）时挂载，不阻挡纯通知模式；
   - 同停靠区的非模态轻浮层（如 find 与 inbox）并存时均可交互；存在模态时仅栈顶可交互，下层 inert 冻结。
 -->
 <template>
   <div
     ref="rootEl"
-    class="shell-root relative h-full w-full text-text-primary"
+    class="shell-root pointer-events-none relative h-full w-full text-text-primary"
     :class="rootClass"
     data-testid="layer4-overlay-root"
   >
-    <div class="absolute inset-0" data-testid="overlay-catcher" @pointerdown="onCatcher" />
-    <div v-if="overlayError !== null" class="shell-overlay" data-testid="overlay-error-boundary">
+    <div
+      v-if="showCatcher"
+      class="pointer-events-auto absolute inset-0"
+      data-testid="overlay-catcher"
+      @pointerdown="onCatcher"
+    />
+    <div v-if="overlayError !== null" class="shell-overlay pointer-events-auto" data-testid="overlay-error-boundary">
       <div class="w-[360px]">
         <ErrorBoundaryFallback
           compact
@@ -34,7 +39,7 @@
             ? `surface:omnibox:${overlayResetKey}`
             : `${surface.surfaceId}:${overlayResetKey}`
         "
-        class="absolute"
+        class="pointer-events-auto absolute"
         :style="surfaceStyle(surface)"
         :data-surface-id="surface.surfaceId"
         :data-surface-key="surface.content.key"
@@ -44,6 +49,14 @@
         <component :is="componentForSurface(surface.content.key)" :surface="surface" />
       </div>
     </template>
+    <div
+      v-if="notices.length > 0 && noticeBoxStyle !== null"
+      class="pointer-events-none absolute z-20"
+      :style="noticeBoxStyle"
+      data-testid="notice-layer-root"
+    >
+      <ToastStack />
+    </div>
   </div>
 </template>
 
@@ -53,6 +66,7 @@ import type { SurfaceSpec } from '@ginko/desktop-contracts'
 import { getBridge } from './bridge'
 import { cn } from './cn'
 import ErrorBoundaryFallback from './components/layout/ErrorBoundaryFallback.vue'
+import ToastStack from './components/layout/ToastStack.vue'
 import { useShellKeyboard } from './composables/useShellKeyboard'
 import { identityClass } from './identity'
 import { componentForSurface } from './overlay-registry'
@@ -62,7 +76,9 @@ import { useShellStore } from './store'
 const store = useShellStore()
 const ui = computed(() => store.ui)
 const surfaces = computed(() => store.ui.surfaces)
+const notices = computed(() => store.notices ?? [])
 const hasModalSurface = computed(() => surfaces.value.some((surface) => surface.modality === 'window'))
+const showCatcher = computed(() => store.catcher !== null || surfaces.value.length > 0)
 const rootEl = ref<HTMLElement | null>(null)
 const overlayError = ref<string | null>(null)
 const overlayResetKey = ref(0)
@@ -73,6 +89,24 @@ const rootClass = computed(() =>
     identityClass(store.sessionColor ?? store.activeSession?.color ?? 'crimson'),
   ),
 )
+
+const noticeBoxStyle = computed<Record<string, string> | null>(() => {
+  if (notices.value.length === 0) return null
+  const noticeRect = store.noticeRect
+  const overlay = store.overlayRect ?? { x: 0, y: 0, width: 0, height: 0 }
+  if (noticeRect === null) {
+    const fallback: Record<string, string> = { right: '0px', bottom: '0px', width: '100%', height: '100%' }
+    return fallback
+  }
+  const box = surfaceCssBox(noticeRect, overlay, store.overlayUiScale)
+  const positioned: Record<string, string> = {
+    left: `${box.left}px`,
+    top: `${box.top}px`,
+    width: `${box.width}px`,
+    height: `${box.height}px`,
+  }
+  return positioned
+})
 
 function reportBoundaryError(event: string, error: unknown): void {
   const message = error instanceof Error ? error.message : String(error)

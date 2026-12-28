@@ -4,7 +4,7 @@
 import type { Context } from '../../bedrock/api'
 import { GinkoError, isAllowedNavigationUrl, MAX_PAGE_URL_CHARS, newId, nextSiblingPosition } from '@ginko/browser-core'
 import type { BookmarkNotify } from './helpers'
-import { faviconsForUrls, resolveBookmarkTarget } from './helpers'
+import { faviconsForUrls, resolveBookmarkTarget, toView } from './helpers'
 
 export function bindBookmarkRecords(ctx: Context, notify: BookmarkNotify): void {
   ctx.capabilities.bind('bookmark_list', async (input, inv) => {
@@ -12,6 +12,21 @@ export function bindBookmarkRecords(ctx: Context, notify: BookmarkNotify): void 
     const records = ctx.core.store.listBookmarks(target)
     const activeSessionId =
       target.scope === 'session' ? target.sessionId : (ctx.windowManager.windows.get(inv.windowId)?.sessionId ?? null)
+    const favicons =
+      inv.clientId === 'human'
+        ? faviconsForUrls(
+            ctx.core.store,
+            activeSessionId,
+            records.map((bookmark) => bookmark.url),
+          )
+        : undefined
+    const tree =
+      input.format === 'tree'
+        ? {
+            nodes: ctx.core.store.listBookmarkTree(target).map(toView),
+            ...(favicons !== undefined ? { favicons } : {}),
+          }
+        : undefined
     return {
       bookmarks: records.map((bookmark) => ({
         bookmarkId: bookmark.id,
@@ -21,15 +36,8 @@ export function bindBookmarkRecords(ctx: Context, notify: BookmarkNotify): void 
         url: bookmark.url,
         folder: bookmark.folder,
       })),
-      ...(inv.clientId === 'human'
-        ? {
-            favicons: faviconsForUrls(
-              ctx.core.store,
-              activeSessionId,
-              records.map((bookmark) => bookmark.url),
-            ),
-          }
-        : {}),
+      ...(favicons !== undefined ? { favicons } : {}),
+      ...(tree !== undefined ? { tree } : {}),
     }
   })
   ctx.capabilities.bind('bookmark_add', async (input) => {
