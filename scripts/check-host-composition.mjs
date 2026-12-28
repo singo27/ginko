@@ -1,11 +1,14 @@
 #!/usr/bin/env node
 /**
  * 宿主组合层与不变量安全门禁：
- *   1. 若存在 `apps/desktop/src/main/bedrock/types.ts` 的 `interface Events` 声明，校验代码中 `ginko:*` 内部事件均有声明；
+ *   1. 强制解析 `apps/desktop/src/main/bedrock/types.ts` 的 `interface HostEvents` 声明（缺失即失败），
+ *      校验主进程代码中全部 `ginko:*` 内部事件均有声明；
  *   2. 强安全不变量静态扫描：
  *      - I1：`session.fromPartition`（除 `plugin-protocol.ts` 内存隔离视图）与 `persist:` 分区字面量必须为 0；
  *      - I14：零模型 SDK 依赖、零主流模型服务域名出站；
- *      - 开源边界红线：开源仓源码中禁止商业平台硬编码词（如 douyin / qianchuan / taobao / @ginko/data-core）。
+ *      - 开源边界红线：开源仓运行时源码与依赖禁止商业平台硬编码词与私有数据核/引擎依赖
+ *        （`douyin`/`qianchuan`/`doudian`/`taobao`/`pinduoduo`/`jinritemai`/中文商业平台名、`@ginko/data-core`、
+ *        `@ginko/rpa-kit`、`@duckdb/node-api`/`duckdb`、`ginko-plugins/`、`SOURCE_DATE_BASES`/`payment_day`/`stat_day`/`agw-js-conv`）。
  *
  * 注意：已取消机械的 350/400 行文件切分红线与脆弱文档正则反爬；模块边界由 dependency-cruiser 强制。
  */
@@ -21,6 +24,13 @@ const FORBIDDEN_MODEL_DEP_PATTERN =
   /^(?:openai|@anthropic-ai\/sdk|@google\/generative-ai|@google\/genai|@mistralai\/.*|groq-sdk|ollama|@aws-sdk\/client-bedrock.*|@ai-sdk\/.*|ai)$/i
 const FORBIDDEN_MODEL_HOST_PATTERN =
   /api\.openai\.com|api\.anthropic\.com|generativelanguage\.googleapis\.com|api\.deepseek\.com|openrouter\.ai\/api|api\.groq\.com|bedrock-runtime\.[a-z0-9-]+\.amazonaws\.com/i
+const FORBIDDEN_PRIVATE_DEP_PATTERN = /^(?:@ginko\/data-core|@ginko\/rpa-kit|@duckdb\/node-api|duckdb)$/i
+const FORBIDDEN_OPEN_CORE_SOURCE_PATTERNS = [
+  { label: '商业平台标识', re: /\b(?:douyin|qianchuan|doudian|taobao|pinduoduo|jinritemai)\b/i },
+  { label: '中文商业平台名', re: /抖音|抖店|千川|淘宝|拼多多/ },
+  { label: '私有数据核/跨仓路径/DuckDB', re: /@ginko\/data-core|@ginko\/rpa-kit|@duckdb\/node-api|ginko-plugins\//i },
+  { label: '私有领域 ETL 常量', re: /\b(?:SOURCE_DATE_BASES|payment_day|stat_day|agw-js-conv)\b/ },
+]
 
 const IPC_CHANNELS = new Set([
   'ginko:shield-input',
@@ -39,7 +49,7 @@ function readIfExists(rel) {
 }
 
 function extractEventsBody(source) {
-  const decl = /interface\s+Events\s*\{/.exec(source)
+  const decl = /interface\s+HostEvents\s*\{/.exec(source)
   if (decl === null) return null
   const start = decl.index + decl[0].length - 1
   let depth = 0
@@ -76,14 +86,22 @@ function listDirOrEmpty(dir) {
   return existsSync(dir) ? readdirSync(dir) : []
 }
 
-function walkTs(dir, out = []) {
+function walkSourceFiles(dir, exts, out = []) {
   if (!existsSync(dir)) return out
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const full = join(dir, entry.name)
-    if (entry.isDirectory()) walkTs(full, out)
-    else if (entry.isFile() && entry.name.endsWith('.ts')) out.push(full)
+    if (entry.isDirectory()) {
+      if (entry.name === 'node_modules' || entry.name === 'dist') continue
+      walkSourceFiles(full, exts, out)
+    } else if (entry.isFile() && exts.some((ext) => entry.name.endsWith(ext))) {
+      out.push(full)
+    }
   }
   return out
+}
+
+function walkTs(dir, out = []) {
+  return walkSourceFiles(dir, ['.ts'], out)
 }
 
 function relative(from, abs) {
@@ -93,14 +111,19 @@ function relative(from, abs) {
 const desktopSrcFiles = walkTs(join(ROOT, 'apps/desktop/src'))
 const mainPrefix = `${join(ROOT, MAIN_SRC)}/`
 
-// ---- 1. 内部事件声明一致性（如果仍存在 Events 接口）----
+// ---- 1. 内部事件声明一致性（强制解析 interface HostEvents，禁止静默空转）----
 let declaredCount = 0
 let usedCount = 0
 const eventsSource = readIfExists(EVENTS_FILE)
 const eventsBody = eventsSource === null ? null : extractEventsBody(eventsSource)
-if (eventsBody !== null) {
+if (eventsBody === null) {
+  errors.push(`未能定位 ${EVENTS_FILE} 中的 interface HostEvents 声明`)
+} else {
   const declared = new Set([...eventsBody.matchAll(/'ginko:[^']+'/g)].map((m) => m[0].slice(1, -1)))
   declaredCount = declared.size
+  if (declaredCount === 0) {
+    errors.push(`${EVENTS_FILE} 中的 interface HostEvents 未声明任何 ginko:* 事件`)
+  }
   for (const file of desktopSrcFiles) {
     if (!file.startsWith(mainPrefix)) continue
     const source = readFileSync(file, 'utf8')
@@ -115,13 +138,21 @@ if (eventsBody !== null) {
   }
 }
 
-// ---- 2. 不变量静态扫描（I1 / I14）----
+// ---- 2. 不变量静态扫描（I1 / I14 / 开源红线）----
 const I1_FROM_PARTITION_EXEMPT_FILES = new Set(['apps/desktop/src/adapters/electron/plugin-protocol.ts'])
 
 let fromPartitionHits = 0
+let redlineHits = 0
 const allRuntimeTsFiles = [
   ...desktopSrcFiles,
   ...listDirOrEmpty(join(ROOT, 'packages')).flatMap((pkg) => walkTs(join(ROOT, `packages/${pkg}/src`))),
+]
+const allOpenCoreScanFiles = [
+  ...walkSourceFiles(join(ROOT, 'apps/desktop/src'), ['.ts', '.vue', '.js', '.html']),
+  ...walkSourceFiles(join(ROOT, 'apps/store-web'), ['.ts', '.js', '.html']),
+  ...listDirOrEmpty(join(ROOT, 'packages')).flatMap((pkg) =>
+    walkSourceFiles(join(ROOT, `packages/${pkg}/src`), ['.ts', '.js']),
+  ),
 ]
 for (const file of allRuntimeTsFiles) {
   const relFile = relative(ROOT, file)
@@ -141,6 +172,17 @@ for (const file of allRuntimeTsFiles) {
     errors.push(`I14：源码出现模型服务域名（${relFile}）`)
   }
 }
+for (const file of allOpenCoreScanFiles) {
+  const relFile = relative(ROOT, file)
+  const source = readFileSync(file, 'utf8')
+  for (const rule of FORBIDDEN_OPEN_CORE_SOURCE_PATTERNS) {
+    const hit = rule.re.exec(source)
+    if (hit !== null) {
+      redlineHits += 1
+      errors.push(`开源红线：${relFile} 命中禁用${rule.label}（${hit[0]}）`)
+    }
+  }
+}
 
 const packageFiles = [
   'package.json',
@@ -150,8 +192,17 @@ const packageFiles = [
 for (const rel of packageFiles) {
   if (!existsSync(join(ROOT, rel))) continue
   const manifest = JSON.parse(readFileSync(join(ROOT, rel), 'utf8'))
-  for (const dep of Object.keys({ ...manifest.dependencies, ...manifest.devDependencies })) {
+  for (const dep of Object.keys({
+    ...manifest.dependencies,
+    ...manifest.devDependencies,
+    ...manifest.optionalDependencies,
+    ...manifest.peerDependencies,
+  })) {
     if (FORBIDDEN_MODEL_DEP_PATTERN.test(dep)) errors.push(`I14：依赖树含模型 SDK（${rel} → ${dep}）`)
+    if (FORBIDDEN_PRIVATE_DEP_PATTERN.test(dep)) {
+      redlineHits += 1
+      errors.push(`开源红线：依赖树含私有/重型引擎依赖（${rel} → ${dep}）`)
+    }
   }
 }
 
@@ -161,5 +212,5 @@ if (errors.length > 0) {
   process.exit(1)
 }
 console.log(
-  `check-host-composition: ok（事件 ${declaredCount} 声明 / ${usedCount} 使用点；I1 fromPartition=${fromPartitionHits}，I14 模型 SDK/域名为 0）`,
+  `check-host-composition: ok（事件 ${declaredCount} 声明 / ${usedCount} 使用点；I1 fromPartition=${fromPartitionHits}，I14 模型 SDK/域名为 0，开源红线违规=${redlineHits}）`,
 )

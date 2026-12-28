@@ -3,12 +3,12 @@
 > **定位**：`02-control` MCP 契约——Streamable HTTP+SSE/薄桥/CLI、铁律、静态工具面、动态网关、`confirmation_execute`、技能通道、Tasks 与标准错误码。
 > **不管**：Grant/确认卡/闸门/审计（`control-plane.md`）；标签（`../01-browser/tab-model.md`）；伴生协议（`../03-packages/companion-rpa.md`）。
 
-状态：现行（v0.6.0 已落地 Streamable HTTP `GET /mcp` SSE 通知流、`confirmation_execute`、`ginko mcp setup <agent>`、48 静态工具与动态 `<pkg>_*` 网关，并退役 `pkg_draft`/`pkg_trial`）。
+状态：现行（v0.6.0 已落地 Streamable HTTP `GET /mcp` SSE 通知流、`confirmation_execute`、`ginko mcp setup <agent>`、外部 21 精简静态工具面 + 伴生专用 4 工具 + 24 项 `mcpHidden` 兼容保留与动态 `<pkg>_*` 网关，并退役 `pkg_draft`/`pkg_trial`）。
 
 ## 0. 速览
 
-- **传输与防线**：回环 Streamable HTTP（`POST/GET/DELETE /mcp` + Bearer + SSE 推送）为主入口，兼容 `ginko mcp` stdio→UDS/管道与 `ginko mcp setup <agent>` 本地配置写入；严校 `Host`、拒 `Origin`、令牌只存 `sha256`（§1）。
-- **工具面**：非 `human-only` 按角色隔离（外部 44 + 伴生专用 4，共 48 静态工具，`check:caps` 校验），新增 `confirmation_execute` 直接执行冻结参数，启用插件伴生动态注册 `<pkg>_*`（§2–§4）。
+- **传输与防线**：回环 Streamable HTTP（`POST/GET/DELETE /mcp` + Bearer + SSE 推送）为主入口，兼容 `ginko mcp` stdio→UDS/管道与 `ginko mcp setup <agent>` 本地原子配置写入；严校 `Host`、拒 `Origin`、令牌只存 `sha256`（§1）。
+- **工具面**：非 `human-only` 按角色与精简门面隔离——外部默认 `tools/list` 暴露 **21** 静态工具（含统一 `bookmark_manage` 与 `confirmation_execute`），伴生凭据另见 **4** 伴生专用工具，其余 **24** 细粒度兼容工具标 `mcpHidden: true` 不进默认列表（共 49 项 Schema，`check:caps` 校验），启包伴生另动态注册 `<pkg>_*`（§2–§4）。
 - **长任务与错误**：Tasks 按 `taskSupport: 'optional'` 动态启用否则轮询/执行（§5）；返回值防误读（§6）；全量错误码见 §7。
 
 ## 1. 传输、配对握手与 `ginko` CLI
@@ -24,26 +24,24 @@
 
 已启平台插件伴生经 `rpa_companion_reportState` 动态注册 `<packageId>_*`（校 `${packageId}.` 前缀、禁 `human-only` 与覆写静态能力，变更发 `notifications/tools/list_changed`），经 `ControlGate` 审批审计后转发伴生，停包卸载。
 
-### 3.1 静态交付工具集（48 静态工具，`check:caps` 校验；带 `[伴生专用]` 仅对 `companion` 凭据可见）
+### 3.1 静态交付工具集（外部默认暴露 21 + 伴生专用 4；另有 24 项 `mcpHidden: true` 兼容工具，共 49 项 Schema）
 
 | 工具名 | 要点 | 档位 |
 | --- | --- | --- |
-| `session_list` / `session_status` / `proxy_profile_list` | 列表(恒放行) / 状态(锁、`evaluate`、`writeGate`) / 代理(无账密) | `read` |
-| `session_create` / `session_update` | 创建与更新身份 | `system` |
+| `session_list` | 会话身份列表（恒放行） | `read` |
 | `tab_list` / `tab_requestLend` | 列标签 / 申借人标签（批后获 `act.lent`） | `read` |
-| `tab_open` / `tab_close` / `tab_activate` | 开可见或后台标签；`close`/`activate` 限自有 | `act` |
+| `tab_open` / `tab_close` | 开可见或后台标签；`close` 限自有 | `act` |
 | `tab_release` | 归还借出（`safeDegrade`） | `act.lent` |
-| `page_navigate` / `page_back` / `page_forward` / `page_reload` | 统一导航（`page_navigate` 支持 `goto/back/forward/reload`）与兼容动作 | `act` / `act.lent` |
+| `page_navigate` | 统一导航（支持 `goto`/`back`/`forward`/`reload`） | `act` / `act.lent` |
 | `page_act` | 按 `ref` 执行 `click/hover/fill/type/press/select/scroll`（禁坐标） | `act` / `act.lent` |
-| `page_evaluate` | 默认关；仅 `generic` 人开可调，绑实体永久 `GRANT_DENIED` | `act` |
-| `page_snapshot` / `page_read` / `page_console` / `page_network` / `page_screenshot` / `page_findInPage` / `page_wait` | 快照(§3.3)/零 CDP 正文/脱敏观测/遮罩截图/查找/零 CDP `networkidle` | `read` |
-| `bookmark_list` / `bookmark_tree` | 扁平或双根树（读全局须 `scope.global`） | `read` |
-| `bookmark_createFolder` / `bookmark_update` / `bookmark_move` / `bookmark_add` / `bookmark_remove` | 书签与文件夹增改移删（写全局必卡仅这次） | `system` |
-| `history_search` / `download_list` | 历史搜索与下载列表 | `read` |
-| `history_clear` / `settings_update` | 清历史 / 更新非敏感偏好（含 `spellcheck`） | `system` |
-| `settings_get` / `grant_list` / `grant_capabilities` / `ginko_overview` / `pkg_skill` / `grant_request` / `grant_revoke` / `confirmation_status` / `confirmation_execute` | 恒放行：配置、Grant、目录、总览与技能、申撤权、查卡与免复述参数直接执行已批确认卡 | `read` |
+| `page_snapshot` / `page_read` / `page_console` / `page_network` / `page_screenshot` / `page_wait` | 快照(§3.3)/零 CDP 正文/脱敏观测/遮罩截图/零 CDP `networkidle` | `read` |
+| `bookmark_list` | 扁平书签列表（读全局须 `scope.global`） | `read` |
+| `bookmark_manage` | 统一书签写管理（`add`/`createFolder`/`update`/`move`/`remove`，写全局必卡仅这次） | `system` |
+| `ginko_overview` / `pkg_skill` / `grant_request` / `confirmation_status` / `confirmation_execute` | 恒放行：总览与技能、申权、查卡与免复述参数直接执行已批确认卡 | `read` |
 | `platform_identityProbe` | `[伴生专用]` 声明式登录/风控/身份探针（fail-closed，零明文 Cookie） | `read` |
 | `platform_signedFetch` / `platform_downloadFile` / `rpa_companion_reportState` | `[伴生专用]` 只读签名抓取 / 白名单流式下载 / 伴生上报与动态工具注册 | `act` |
+
+> **24 项 `mcpHidden: true` 兼容工具**（不在外部默认 `tools/list` 暴露，降低 Agent 决策噪声；完整索引见 `docs/code-map.md` §3）：`session_status` / `session_create` / `session_update` / `proxy_profile_list` / `tab_activate` / `page_back` / `page_forward` / `page_reload` / `page_findInPage` / `page_evaluate`（默认关且绑实体永久 `GRANT_DENIED`）/ `bookmark_tree` / `bookmark_createFolder` / `bookmark_update` / `bookmark_move` / `bookmark_add` / `bookmark_remove` / `history_search` / `history_clear` / `download_list` / `settings_get` / `settings_update` / `grant_list` / `grant_capabilities` / `grant_revoke`。
 
 ### 3.2 M3 扩展工具集（占位）
 
@@ -55,7 +53,7 @@
 
 ## 4. 可见性与放行解耦
 
-`tools/list` 按凭据角色切分：外部 Agent 暴露 44 静态 + 动态 `<pkg>_*`；`companion` 另可见 4 伴生工具，`ControlGate` 拒非伴生直调。越界非 `read` 出卡、`read` 返 `GRANT_DENIED`。WebMCP 挂 `webmcp_<sessionId>_<tool>`；`page_evaluate` 默认关、绑实体永久锁死（I21）。
+`tools/list` 按凭据角色与精简门面切分：外部 Agent 默认暴露 **21** 项静态工具 + 动态 `<pkg>_*`；`companion` 另可见 **4** 项伴生专用工具（共 25 项），`ControlGate` 拒非伴生直调；其余 **24** 项低频细粒度工具标 `mcpHidden: true` 不在默认 `tools/list` 列出。越界非 `read` 出卡、`read` 返 `GRANT_DENIED`。WebMCP 挂 `webmcp_<sessionId>_<tool>`；`page_evaluate` 默认关、绑实体永久锁死（I21）。
 
 ## 5. Tasks 双模、`confirmation_execute` 与轮询降级
 

@@ -10,7 +10,7 @@
 | `packages/plugin-sdk/` | 9 | [packages/plugin-sdk/README.md](../packages/plugin-sdk/README.md) | `packages/plugin-sdk/src/index.ts` | 跨仓公共插件契约（独立 semver，零运行时依赖） |
 | `packages/desktop-contracts/` | 44 | [packages/desktop-contracts/README.md](../packages/desktop-contracts/README.md) | `packages/desktop-contracts/src/index.ts` | 桌面端内部私有共享协议（壳层/探针/IPC，零运行时依赖） |
 | `packages/browser-core/` | 43 | [packages/browser-core/README.md](../packages/browser-core/README.md) | `packages/browser-core/src/index.ts` | 浏览器纯领域层（会话/标签/租约/双锁/Schema/迁移） |
-| `packages/control-plane/` | 39 | [packages/control-plane/README.md](../packages/control-plane/README.md) | `packages/control-plane/src/index.ts` | 控制面内核（ControlGate/目录/Grant/确认卡/审计/写闸） |
+| `packages/control-plane/` | 40 | [packages/control-plane/README.md](../packages/control-plane/README.md) | `packages/control-plane/src/index.ts` | 控制面内核（ControlGate/目录/Grant/确认卡/审计/写闸） |
 | `apps/desktop/` | 534 | [apps/desktop/README.md](../apps/desktop/README.md) | `apps/desktop/src/main/index.ts` | Electron 桌面宿主、壳层双渲染器、适配层、探针与 CLI |
 | `apps/store-web/` | 3 | [apps/store-web/README.md](../apps/store-web/README.md) | `apps/store-web/store.js` | 网页版签名插件商店前端静态页 |
 | `examples/hello-plugin/` | 3 | [examples/README.md](../examples/README.md) | `examples/hello-plugin/hello@1.0.0/package.yaml` | 零依赖全栈参考插件样板 |
@@ -28,7 +28,7 @@
 | `apps/desktop/src/preload/` | 3 | 沙箱 Preload 窄桥（shell / plugin / shield） |
 | `apps/desktop/src/pages/` | 11 | 内置零特权网页（start / error / crash / proxy-blocked） |
 
-## 2. 宿主插件与能力归属（8 required + 8 optional + 1 self-test，共 160 能力）
+## 2. 宿主插件与能力归属（8 required + 8 optional + 1 self-test，共 161 能力）
 
 真源：`apps/desktop/src/main/plugins/mount.ts` 与各插件目录 `index.ts`。
 
@@ -44,7 +44,7 @@
 | `proxy-pool` | `required` | `apps/desktop/src/main/plugins/proxy-pool/` | 6 | 4 | Tier A proxy-pool：命名代理配置池 + inherit 解析 + 凭据金库 + SOCKS5 loopback（0014 D） |
 | `preferences` | `optional` | `apps/desktop/src/main/plugins/preferences/` | 2 | 6 | Tier B preferences：主题 / 缩放 / 设置 / 默认浏览器 / 站点数据（6 条能力） |
 | `start-page` | `optional` | `apps/desktop/src/main/plugins/start-page/` | 1 | 0 | Tier B start-page：本地起始页 / 错误页 HTTP 服务，处理 ginko:// 内部跳转 |
-| `bookmarks` | `optional` | `apps/desktop/src/main/plugins/bookmarks/` | 7 | 8 | Tier B bookmarks：书签树 / 收藏 / 导出 / 原生右键菜单与 bookmarksRevision 投影（10 条能力） |
+| `bookmarks` | `optional` | `apps/desktop/src/main/plugins/bookmarks/` | 7 | 9 | Tier B bookmarks：书签树 / 收藏 / 统一管理 / 导出 / 原生右键菜单与 bookmarksRevision 投影（9 … |
 | `history` | `optional` | `apps/desktop/src/main/plugins/history/` | 1 | 3 | Tier B history：会话隔离浏览历史落库与 search / clear / remove / 原生右键菜单（4 条能力） |
 | `downloads` | `optional` | `apps/desktop/src/main/plugins/downloads/` | 4 | 6 | Tier B downloads：分区下载接管、归属反查与 7 条下载能力（含原生右键菜单） |
 | `chrome-import` | `optional` | `apps/desktop/src/main/plugins/chrome-import/` | 1 | 3 | Tier B chrome-import：从 Chrome 导入书签 / 历史（2 条能力） |
@@ -52,56 +52,57 @@
 | `diagnostics` | `optional` | `apps/desktop/src/main/plugins/diagnostics/` | 2 | 6 | Tier B diagnostics：渲染错误上报、诊断查询/导出、审计时间线与按需客户端更新检查（5 条能力） |
 | `self-test` | `self-test` | `apps/desktop/src/main/plugins/self-test/` | 1 | 0 | 按需自测插件：向 runSelfTest 暴露受控探针（仅 GINKO_SELF_TEST=1 挂载） |
 
-## 3. 静态 MCP 工具代码落点（共 48 工具：外部 44 + 伴生专用 4）
+## 3. 静态 MCP 工具代码落点（外部可见 21 + 伴生专用 4；兼容隐藏 24，合计 49 项）
 
 目录真源：`packages/control-plane/src/capability-catalog.ts`；输入 Schema：`packages/control-plane/src/tool-schemas.ts`；传输入口：`apps/desktop/src/adapters/mcp/mcp-server.ts`。
 
 | 工具名 | 档位 | 可见角色 | 归属插件入口 | 说明 |
 | --- | --- | --- | --- | --- |
 | `session_list` | `read` | 外部可见 | `apps/desktop/src/main/plugins/sessions/` | 列出全部身份（id、名称、身份色、平台、健康状态） |
-| `session_status` | `read` | 外部可见 | `apps/desktop/src/main/plugins/sessions/` | 读取身份详情、锁占用与当前标签计数 |
-| `session_create` | `system` | 外部可见 | `apps/desktop/src/main/plugins/sessions/` | 新建身份（独立分区、身份色、代理与 UA 可选） |
-| `session_update` | `system` | 外部可见 | `apps/desktop/src/main/plugins/sessions/` | 修改身份名称 / 身份色 / 备注 / 代理 / UA |
-| `proxy_profile_list` | `read` | 外部可见 | `apps/desktop/src/main/plugins/proxy-pool/` | 列出命名代理配置（id/name/protocol/host/port/bypass/hasCredential，无账密） |
+| `session_status` | `read` | 兼容隐藏（mcpHidden） | `apps/desktop/src/main/plugins/sessions/` | 读取身份详情、锁占用与当前标签计数 |
+| `session_create` | `system` | 兼容隐藏（mcpHidden） | `apps/desktop/src/main/plugins/sessions/` | 新建身份（独立分区、身份色、代理与 UA 可选） |
+| `session_update` | `system` | 兼容隐藏（mcpHidden） | `apps/desktop/src/main/plugins/sessions/` | 修改身份名称 / 身份色 / 备注 / 代理 / UA |
+| `proxy_profile_list` | `read` | 兼容隐藏（mcpHidden） | `apps/desktop/src/main/plugins/proxy-pool/` | 列出命名代理配置（id/name/protocol/host/port/bypass/hasCredential，无账密） |
 | `tab_list` | `read` | 外部可见 | `apps/desktop/src/main/plugins/tabs-navigation/` | 列出某身份下对当前客户端可见的标签（人标签 + 自有客户端标签） |
 | `tab_open` | `act` | 外部可见 | `apps/desktop/src/main/plugins/tabs-navigation/` | 新开一个标签并异步发起首跳导航（人恒为可见标签；客户端可选 render=visible/background） |
 | `tab_close` | `act` | 外部可见 | `apps/desktop/src/main/plugins/tabs-navigation/` | 关闭标签（客户端仅限自有标签；人的标签需先借用，否则返回 NOT_LENT） |
-| `tab_activate` | `act` | 外部可见 | `apps/desktop/src/main/plugins/tabs-navigation/` | 激活（切换到）标签（客户端仅限自有标签；人的标签由人切换） |
+| `tab_activate` | `act` | 兼容隐藏（mcpHidden） | `apps/desktop/src/main/plugins/tabs-navigation/` | 激活（切换到）标签（客户端仅限自有标签；人的标签由人切换） |
 | `tab_requestLend` | `read` | 外部可见 | `apps/desktop/src/main/plugins/tab-lending/` | 申请借用人的标签（read 档；人批准后获得该标签临时 act.lent 输入权限） |
 | `page_screenshot` | `read` | 外部可见 | `apps/desktop/src/main/plugins/tabs-navigation/` | 读取标签截图（敏感元素矩形默认不可逆遮罩；空白 / 遮罩失败返回 SCREENSHOT_UNAVAILABLE） |
 | `tab_release` | `act.lent` | 外部可见 | `apps/desktop/src/main/plugins/tab-lending/` | 客户端主动归还借出的标签（只归还控制，safeDegrade 免卡） |
 | `page_act` | `act` | 外部可见 | `apps/desktop/src/main/plugins/tabs-navigation/` | 在自有标签或借出的标签上执行可信输入（点击 / 悬浮 / 填表 / 输入 / 按键 / 滚动 / 下拉选择） |
 | `page_navigate` | `act` | 外部可见 | `apps/desktop/src/main/plugins/tabs-navigation/` | 在指定标签执行导航（统一支持 action=goto/back/forward/reload；客户端仅限自有标签或借出标签） |
-| `page_back` | `act` | 外部可见 | `apps/desktop/src/main/plugins/tabs-navigation/` | 在指定标签后退（自有标签或借出标签） |
-| `page_forward` | `act` | 外部可见 | `apps/desktop/src/main/plugins/tabs-navigation/` | 在指定标签前进（自有标签或借出标签） |
-| `page_reload` | `act` | 外部可见 | `apps/desktop/src/main/plugins/tabs-navigation/` | 刷新指定标签（可忽略缓存） |
-| `page_findInPage` | `read` | 外部可见 | `apps/desktop/src/main/plugins/tabs-navigation/` | 在可见或后台标签内统计页内文本匹配（不改动人类查找条） |
+| `page_back` | `act` | 兼容隐藏（mcpHidden） | `apps/desktop/src/main/plugins/tabs-navigation/` | 在指定标签后退（自有标签或借出标签） |
+| `page_forward` | `act` | 兼容隐藏（mcpHidden） | `apps/desktop/src/main/plugins/tabs-navigation/` | 在指定标签前进（自有标签或借出标签） |
+| `page_reload` | `act` | 兼容隐藏（mcpHidden） | `apps/desktop/src/main/plugins/tabs-navigation/` | 刷新指定标签（可忽略缓存） |
+| `page_findInPage` | `read` | 兼容隐藏（mcpHidden） | `apps/desktop/src/main/plugins/tabs-navigation/` | 在可见或后台标签内统计页内文本匹配（不改动人类查找条） |
 | `page_wait` | `read` | 外部可见 | `apps/desktop/src/main/plugins/tabs-navigation/` | 等待文本/选择器出现与消失、refGone、URL 匹配或加载完成（有长轮询的后台页优先 load=complete 或 selector/text，零 CDP） |
-| `page_evaluate` | `act` | 外部可见 | `apps/desktop/src/main/plugins/tabs-navigation/` | 在标签执行表达式并返回不可信信封；默认关闭，仅无业务绑定会话经人显式开启后可用 |
+| `page_evaluate` | `act` | 兼容隐藏（mcpHidden） | `apps/desktop/src/main/plugins/tabs-navigation/` | 在标签执行表达式并返回不可信信封；默认关闭，仅无业务绑定会话经人显式开启后可用 |
 | `page_snapshot` | `read` | 外部可见 | `apps/desktop/src/main/plugins/tabs-navigation/` | 读取标签页面的结构化快照（敏感元素值已脱敏，页面内容不可信） |
 | `page_read` | `read` | 外部可见 | `apps/desktop/src/main/plugins/tabs-navigation/` | 读取标签页面的可见正文或标题大纲（敏感元素已脱敏，页面内容不可信） |
 | `page_console` | `read` | 外部可见 | `apps/desktop/src/main/plugins/tabs-navigation/` | 零 CDP 读取标签近期控制台消息（已脱敏，页面内容不可信） |
 | `page_network` | `read` | 外部可见 | `apps/desktop/src/main/plugins/tabs-navigation/` | 零 CDP 读取标签近期网络请求摘要（URL 敏感参数已脱敏，零凭据/请求体） |
 | `bookmark_list` | `read` | 外部可见 | `apps/desktop/src/main/plugins/bookmarks/` | 列出全局或指定身份的书签（支持 format=flat 扁平列表或 format=tree 书签树） |
-| `bookmark_tree` | `read` | 外部可见 | `apps/desktop/src/main/plugins/bookmarks/` | 读取全局或指定身份的书签树（toolbar / other 双根，含文件夹实体） |
-| `bookmark_createFolder` | `system` | 外部可见 | `apps/desktop/src/main/plugins/bookmarks/` | 在全局或指定身份的书签树中新建文件夹（parentId 空串 = 根下） |
-| `bookmark_update` | `system` | 外部可见 | `apps/desktop/src/main/plugins/bookmarks/` | 重命名书签 / 文件夹或修改书签 URL |
-| `bookmark_move` | `system` | 外部可见 | `apps/desktop/src/main/plugins/bookmarks/` | 在书签树中移动节点（目标父 + 目标位置） |
-| `bookmark_add` | `system` | 外部可见 | `apps/desktop/src/main/plugins/bookmarks/` | 收藏当前页或指定 URL 到全局或指定身份 |
-| `bookmark_remove` | `system` | 外部可见 | `apps/desktop/src/main/plugins/bookmarks/` | 删除书签 |
-| `history_search` | `read` | 外部可见 | `apps/desktop/src/main/plugins/history/` | 搜索当前身份的浏览历史 |
-| `history_clear` | `system` | 外部可见 | `apps/desktop/src/main/plugins/history/` | 清空当前身份的浏览历史（可限定时间） |
-| `download_list` | `read` | 外部可见 | `apps/desktop/src/main/plugins/downloads/` | 列出当前身份的下载记录 |
-| `settings_get` | `read` | 外部可见 | `apps/desktop/src/main/plugins/preferences/` | 读取搜索引擎、主题、并发上限等非敏感设置 |
-| `grant_list` | `read` | 外部可见 | `apps/desktop/src/main/plugins/control-mcp/` | 列出本客户端当前有效 Grant、作用域与过期时间 |
-| `grant_capabilities` | `read` | 外部可见 | `apps/desktop/src/main/plugins/control-mcp/` | 返回注册表全部可申请能力目录及档位说明 |
+| `bookmark_manage` | `system` | 外部可见 | `apps/desktop/src/main/plugins/bookmarks/` | 管理书签与文件夹（统一支持 action=add/update/move/remove/createFolder） |
+| `bookmark_tree` | `read` | 兼容隐藏（mcpHidden） | `apps/desktop/src/main/plugins/bookmarks/` | 读取全局或指定身份的书签树（toolbar / other 双根，含文件夹实体） |
+| `bookmark_createFolder` | `system` | 兼容隐藏（mcpHidden） | `apps/desktop/src/main/plugins/bookmarks/` | 在全局或指定身份的书签树中新建文件夹（parentId 空串 = 根下） |
+| `bookmark_update` | `system` | 兼容隐藏（mcpHidden） | `apps/desktop/src/main/plugins/bookmarks/` | 重命名书签 / 文件夹或修改书签 URL |
+| `bookmark_move` | `system` | 兼容隐藏（mcpHidden） | `apps/desktop/src/main/plugins/bookmarks/` | 在书签树中移动节点（目标父 + 目标位置） |
+| `bookmark_add` | `system` | 兼容隐藏（mcpHidden） | `apps/desktop/src/main/plugins/bookmarks/` | 收藏当前页或指定 URL 到全局或指定身份 |
+| `bookmark_remove` | `system` | 兼容隐藏（mcpHidden） | `apps/desktop/src/main/plugins/bookmarks/` | 删除书签 |
+| `history_search` | `read` | 兼容隐藏（mcpHidden） | `apps/desktop/src/main/plugins/history/` | 搜索当前身份的浏览历史 |
+| `history_clear` | `system` | 兼容隐藏（mcpHidden） | `apps/desktop/src/main/plugins/history/` | 清空当前身份的浏览历史（可限定时间） |
+| `download_list` | `read` | 兼容隐藏（mcpHidden） | `apps/desktop/src/main/plugins/downloads/` | 列出当前身份的下载记录 |
+| `settings_get` | `read` | 兼容隐藏（mcpHidden） | `apps/desktop/src/main/plugins/preferences/` | 读取搜索引擎、主题、并发上限等非敏感设置 |
+| `grant_list` | `read` | 兼容隐藏（mcpHidden） | `apps/desktop/src/main/plugins/control-mcp/` | 列出本客户端当前有效 Grant、作用域与过期时间 |
+| `grant_capabilities` | `read` | 兼容隐藏（mcpHidden） | `apps/desktop/src/main/plugins/control-mcp/` | 返回注册表全部可申请能力目录及档位说明 |
 | `ginko_overview` | `read` | 外部可见 | `apps/desktop/src/main/plugins/control-mcp/` | 恒放行只读总览：返回当前身份列表、本客户端授权摘要、已启用插件与全部可用技能 L1 路由目录 |
 | `pkg_skill` | `read` | 外部可见 | `apps/desktop/src/main/plugins/control-mcp/` | 恒放行只读技能拉取：按 skillId 返回底座通用技能或已启用插件技能的完整 L2 操作剧本（SOP） |
 | `grant_request` | `read` | 外部可见 | `apps/desktop/src/main/plugins/control-mcp/` | 申请一组能力与作用域（origins 不得为 all），生成待批确认卡 |
-| `grant_revoke` | `read` | 外部可见 | `apps/desktop/src/main/plugins/control-mcp/` | 撤销本客户端持有的某条 Grant（safeDegrade） |
+| `grant_revoke` | `read` | 兼容隐藏（mcpHidden） | `apps/desktop/src/main/plugins/control-mcp/` | 撤销本客户端持有的某条 Grant（safeDegrade） |
 | `confirmation_status` | `read` | 外部可见 | `apps/desktop/src/main/plugins/control-mcp/` | 查询本客户端确认卡状态（轮询闭环） |
 | `confirmation_execute` | `read` | 外部可见 | `apps/desktop/src/main/plugins/control-mcp/` | 服务端直接按冻结参数续跑已获批准的确认卡（无需客户端复述原参数） |
-| `settings_update` | `system` | 外部可见 | `apps/desktop/src/main/plugins/preferences/` | 更新非敏感 UI 偏好（书签栏显隐、默认搜索引擎模板） |
+| `settings_update` | `system` | 兼容隐藏（mcpHidden） | `apps/desktop/src/main/plugins/preferences/` | 更新非敏感 UI 偏好（书签栏显隐、默认搜索引擎模板） |
 | `platform_identityProbe` | `read` | 伴生专用 | `apps/desktop/src/main/plugins/packages/` | 只读探测指定身份在目标平台包下的登录/风控健康与账号实体身份（不返 Cookie，异常 fail-closed unknown） |
 | `platform_signedFetch` | `act` | 伴生专用 | `apps/desktop/src/main/plugins/packages/` | 按官方包白名单声明在自有/借出页执行只读签名请求（禁裸 URL、禁写端点、瞬时 CDP 守 I21/I23） |
 | `platform_downloadFile` | `act` | 伴生专用 | `apps/desktop/src/main/plugins/packages/` | 按官方包 download.allowedHosts 逐跳验白流式下载导出文件并落盘至受控运行目录（跨域无 cookie 守 I11/I27） |
@@ -109,7 +110,7 @@
 
 ## 4. 内部事件总线收发矩阵（共 24 个 `ginko:*` 事件）
 
-类型真源：`apps/desktop/src/main/bedrock/types.ts`（`interface Events`）；下表路径相对 `apps/desktop/src/main/`。
+类型真源：`apps/desktop/src/main/bedrock/types.ts`（`interface HostEvents`）；下表路径相对 `apps/desktop/src/main/`。
 
 | 事件名 | 发布方（emit/serial） | 订阅方（on/once） |
 | --- | --- | --- |
@@ -134,7 +135,7 @@
 | `ginko:packages/changed` | `plugins/packages/index.ts`、`plugins/packages/registry.ts` | `bedrock/window-manager-broadcast.ts`、`plugins/packages/index.ts`、`plugins/packages/primitives.ts` |
 | `ginko:packages/bindings-changed` | `plugins/packages/primitives.ts` | `plugins/packages/primitives.ts` |
 | `ginko:bookmarks/changed` | `bedrock/session-host-runtime-deps.ts`、`plugins/chrome-import/index.ts` | `plugins/bookmarks/index.ts` |
-| `ginko:proxy/profiles-changed` | `plugins/preferences/index.ts`、`plugins/proxy-pool/index.ts`、`plugins/proxy-pool/profiles.ts` | `plugins/proxy-pool/index.ts` |
+| `ginko:proxy/profiles-changed` | `plugins/preferences/index.ts`、`plugins/proxy-pool/index.ts`、`plugins/proxy-pool/profiles.ts` | `plugins/proxy-pool/index.ts`、`plugins/window-ui/http-auth.ts` |
 | `ginko:app/close-behavior-changed` | `plugins/preferences/index.ts` | `system-integration/index.ts` |
 | `ginko:app/before-quit` | `bedrock/shutdown.ts` | `plugins/proxy-pool/index.ts`、`plugins/window-ui/http-auth.ts` |
 
@@ -197,7 +198,7 @@
 | `packages/plugin-sdk/src/companion.ts` | 伴生进程协议、通用旁路原生运行时（nativeRuntimes）、官方进程内扩展模块（extendsPackage）与只读三原语共享契约 |
 | `packages/plugin-sdk/src/index.ts` | @ginko/plugin-sdk 唯一公共出口：外部插件与 Ginko 开源底座之间的跨仓契约（零运行时依赖） |
 | `packages/plugin-sdk/src/json-schema.ts` | 插件动态工具与控制面共享的能力档位与 JSON Schema 子集类型（零运行时依赖） |
-| `packages/plugin-sdk/src/manifest.ts` | 外部插件清单、官方扩展模块（extendsPackage）、通用旁路运行时（nativeRuntimes）与商店展示共享契约 |
+| `packages/plugin-sdk/src/manifest.ts` | 外部插件清单、官方扩展模块（extendsPackage）、通用旁路运行时（nativeRuntimes）与商店展示共享契约（单一真源） |
 | `packages/plugin-sdk/src/plugin-bridge.ts` | ginko-pkg:// 插件视图 ↔ main 宿主的窄桥契约（零 node: / electron / vue 依赖） |
 | `packages/plugin-sdk/src/skills.ts` | 协议化 Skill 契约与纯解析校验器（零 node: / electron / vue 依赖） |
 
@@ -216,7 +217,7 @@
 | `packages/desktop-contracts/src/packages.ts` | 官方托管插件商店与已安装平台包契约（跨 main / renderer 共享的纯类型与纯函数） |
 | `packages/desktop-contracts/src/permissions.ts` | 设备权限种类的共享真源（contracts 无依赖，browser-core 与壳层都从这里取） |
 | `packages/desktop-contracts/src/platform-declarations.ts` | 平台包端点声明契约（v0.6.0）：仅保留 endpoints.yaml 的 EndpointDecl 纯类型与运行期校验 |
-| `packages/desktop-contracts/src/platform-package.ts` | 平台包清单契约（v0.6.0 精简纯净版）：零组件图空转、零跨进程 peerAccess、支持 extendsPackage 与 native… |
+| `packages/desktop-contracts/src/platform-package.ts` | 平台包清单契约（v0.6.0 单一真源复用 @ginko/plugin-sdk + 桌面端独有 semver/权限 Diff 辅助函数） |
 | `packages/desktop-contracts/src/plugin-bridge.ts` | ginko-pkg:// 插件视图窄桥契约：单一真源位于 @ginko/plugin-sdk，内部桌面契约按需重导出 |
 | `packages/desktop-contracts/src/probe-protocol.ts` | 页面探针（isolated world preload）与 main 之间的私有 IPC 契约 |
 | `packages/desktop-contracts/src/projection.ts` | 按 viewKind 裁剪的双渲染器窗口投影切片（chrome / overlay） |
@@ -261,21 +262,22 @@
 | `packages/browser-core/src/time.ts` | 时间来源抽象：所有领域逻辑通过注入 Clock 取时间，保证单测可确定性复现 |
 | `packages/browser-core/src/url.ts` | URL / Origin 规范化与小工具 |
 
-### 6.4 `packages/control-plane/src/`（15 文件）
+### 6.4 `packages/control-plane/src/`（16 文件）
 
 | 文件 | 摘要 |
 | --- | --- |
+| `packages/control-plane/src/approval-engine.ts` | 唯一 SQLite 审批引擎内核（approvals 表） |
 | `packages/control-plane/src/audit-fields.ts` | 审计参数投影：按能力声明字段 + 字段级脱敏（单一真源） |
-| `packages/control-plane/src/audit-log.ts` | 只追加审计时间线（两阶段 + 哈希链 + 串行异步持久化 + 断电 EOF 截断隔离 + 媒体轮转） |
+| `packages/control-plane/src/audit-log.ts` | 只追加审计时间线（两阶段 + 哈希链 + 单一串行异步持久化 + 断电 EOF 截断隔离 + 媒体轮转） |
 | `packages/control-plane/src/capabilities.ts` | 可逆能力注册表：静态目录绑定、动态注册、按 id 调用、统一错误信封 |
-| `packages/control-plane/src/capability-catalog.ts` | M1 能力纯静态目录：173 条声明的机器可解析真源（不含 handler） |
+| `packages/control-plane/src/capability-catalog.ts` | M1 能力纯静态目录：161 条声明的机器可解析真源（不含 handler） |
 | `packages/control-plane/src/cause.ts` | 受控因果帧：能力网关帧与原生被动源隔离帧（AsyncLocalStorage） |
 | `packages/control-plane/src/confirmations.ts` | 确认卡服务：机械六要素、冻结参数、单一执行者与渐进授权落地 |
 | `packages/control-plane/src/control-gate.ts` | 全进程唯一控制闸门：壳层 / 菜单 / 快捷键 / MCP / 调度器统一入口 |
 | `packages/control-plane/src/decisions.ts` | 统一决定引擎（原 apps/desktop/src/main/decision/{kernel,service}.ts 迁入 @ginko/c… |
 | `packages/control-plane/src/grants.ts` | Grant 服务：授权的落库形态、四套默认模板（M1 可用两套）与卡片渐进授权落地 |
 | `packages/control-plane/src/index.ts` | @ginko/control-plane 入口：纯 TypeScript 控制面（能力注册表、Grant 策略、配对、统一审批引擎、审计、写端… |
-| `packages/control-plane/src/json-schema.ts` | 严格预编译 JSON Schema 校验器（零 eval / new Function / 外部依赖，注册期 fail-closed） |
+| `packages/control-plane/src/json-schema.ts` | 基于标准 ajv 的预编译 JSON Schema 校验器（注册期严格 fail-closed） |
 | `packages/control-plane/src/pairing.ts` | 配对服务：harness 接入的唯一凭证发放 / 校验入口 |
 | `packages/control-plane/src/policy.ts` | 授权策略引擎（Grant 匹配 + 档位决策 + 域无关 GrantConstraints 求值 + PSL 公共托管域规则） |
 | `packages/control-plane/src/tool-schemas.ts` | MCP 工具输入 Schema 与「是否需要显式目标」元数据（tools/list 的唯一生成源） |

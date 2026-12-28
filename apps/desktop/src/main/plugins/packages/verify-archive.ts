@@ -58,12 +58,17 @@ export type PackageTrustRoots = Readonly<Record<string, string>>
 /** 仅非打包开发态生效的本地开发公钥环 JSON 文件路径（`{ "<keyId>": "<SPKI PEM>" }`）。 */
 export const DEV_TRUST_ROOTS_FILE_ENV = 'GINKO_DEV_TRUST_ROOTS_FILE'
 
-/** 官方商店签名密钥角色规划（商店与发版私钥分离，预留备用轮换 `keyId` 槽位）。 */
+/** 官方商店签名密钥角色规划（商店与发版私钥分离，预留独立主/备轮换 `keyId` 槽位）。 */
 export const OFFICIAL_STORE_KEY_IDS = Object.freeze({
+  /** 当前已编入客户端信任根并激活的过渡商店 keyId（离线生成独立商店私钥并嵌入公钥后切至 `primary`）。 */
+  active: 'ginko-official-2026',
   primary: 'ginko-store-2026',
   standby: 'ginko-store-2027-standby',
   legacy: 'ginko-official-2026',
 })
+
+/** 当前默认商店签名 `keyId`（必须始终存在于 `OFFICIAL_STORE_TRUST_ROOTS`）。 */
+export const DEFAULT_OFFICIAL_STORE_KEY_ID = OFFICIAL_STORE_KEY_IDS.active
 
 /** 编译内置的插件商店官方验签公钥环（支持按 `keyId` 平滑轮换并行公钥，与桌面发版公钥环严格分离）。 */
 export const OFFICIAL_PACKAGE_TRUST_ROOTS: PackageTrustRoots = Object.freeze({
@@ -448,10 +453,11 @@ export async function unpackTarGzSafely(
     if (unpackedBytes > limits.maxUnpackedBytes) {
       throw new PackageArchiveError('ARCHIVE_TOO_LARGE', `解压总大小超过上限 ${limits.maxUnpackedBytes}`)
     }
-    if (seenPaths.has(safeRel)) {
-      throw new PackageArchiveError('UNSAFE_ARCHIVE_ENTRY', `归档内存在重复文件路径：${safeRel}`)
+    const normalizedPathKey = safeRel.toLowerCase()
+    if (seenPaths.has(normalizedPathKey)) {
+      throw new PackageArchiveError('UNSAFE_ARCHIVE_ENTRY', `归档内存在重复或仅大小写不同的文件路径：${safeRel}`)
     }
-    seenPaths.add(safeRel)
+    seenPaths.add(normalizedPathKey)
 
     const targetFile = resolve(rootResolved, safeRel)
     assertInsideRoot(rootResolved, targetFile, safeRel)

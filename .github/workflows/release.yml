@@ -214,13 +214,10 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      - name: 构建契约与桌面产物
+      - name: 构建契约与生产桌面产物（剔除 self-test 与 e2e-human-bridge）
+        env:
+          GINKO_PACKAGED_BUILD: '1'
         run: pnpm run build
-
-      - name: 跨平台启动冒烟校验（macOS / Windows）
-        if: matrix.id != 'linux-x64'
-        shell: bash
-        run: node apps/desktop/scripts/smoke-boot.mjs
 
       - name: 打包 Linux (${{ matrix.arch }}, AppImage + deb)
         if: matrix.id == 'linux-x64'
@@ -232,6 +229,22 @@ jobs:
           node apps/desktop/scripts/package-linux.mjs --arch "$GINKO_TARGET_ARCH" --skip-build --version "$GINKO_RELEASE_VERSION"
           node apps/desktop/scripts/package-linux.mjs --target deb --arch "$GINKO_TARGET_ARCH" --skip-build --version "$GINKO_RELEASE_VERSION"
           ls -lh apps/desktop/release
+
+      - name: 打包态启动冒烟校验 (Linux AppImage + Fuses)
+        if: matrix.id == 'linux-x64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb xauth libgtk-3-0t64 libnotify4 libnss3 libxss1 libxtst6 \
+            libatspi2.0-0t64 libsecret-1-0 libasound2t64 libgbm1 libdrm2 \
+            libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libxkbcommon0 \
+            libpango-1.0-0 libcairo2 libcups2t64 libgl1 libgl1-mesa-dri libegl1 dbus-x11
+          appimage=$(ls apps/desktop/release/*.AppImage | head -n 1)
+          APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a node apps/desktop/scripts/smoke-boot.mjs \
+            --binary "$appimage" \
+            --extra-flag=--no-sandbox
 
       - name: 打包 macOS (${{ matrix.arch }}, dmg)
         if: matrix.id == 'macos-arm64' || matrix.id == 'macos-x64'
@@ -250,6 +263,13 @@ jobs:
           node apps/desktop/scripts/package-mac.mjs --arch "$GINKO_TARGET_ARCH" --skip-build --version "$GINKO_RELEASE_VERSION"
           ls -lh apps/desktop/release
 
+      - name: 打包态启动冒烟校验 (macOS arm64 Ginko.app + Fuses)
+        if: matrix.id == 'macos-arm64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          node apps/desktop/scripts/smoke-boot.mjs --binary apps/desktop/release/Ginko.app/Contents/MacOS/Ginko
+
       - name: 打包 Windows (${{ matrix.arch }}, NSIS + portable)
         if: matrix.id == 'windows-x64'
         shell: bash
@@ -263,6 +283,14 @@ jobs:
         run: |
           node apps/desktop/scripts/package-win.mjs --arch "$GINKO_TARGET_ARCH" --skip-build --version "$GINKO_RELEASE_VERSION"
           ls -lh apps/desktop/release
+
+      - name: 打包态启动冒烟校验 (Windows x64 portable + Fuses)
+        if: matrix.id == 'windows-x64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          portable=$(ls apps/desktop/release/*-portable.exe | head -n 1)
+          node apps/desktop/scripts/smoke-boot.mjs --binary "$portable"
 
       - name: 上传安装包 Artifact
         uses: actions/upload-artifact@v6
@@ -280,6 +308,8 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: write
+    env:
+      HAS_RELEASE_KEY: ${{ secrets.GINKO_RELEASE_SIGNING_KEY != '' }}
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
@@ -317,24 +347,22 @@ jobs:
           (( $(wc -l < SHA256SUMS.txt) == 6 )) || { echo "预期 SHA256SUMS.txt 含 6 条摘要记录" >&2; exit 1; }
           cat SHA256SUMS.txt
 
-      - name: 生成并 Ed25519 签名客户端更新清单 latest.json（开源底座独立发版）
+      - name: 生成并 Ed25519 签名客户端更新清单 latest.json（面向 ginko.tapi.fun 单一真源）
         if: env.HAS_RELEASE_KEY == 'true'
         shell: bash
         env:
-          HAS_RELEASE_KEY: ${{ secrets.GINKO_RELEASE_SIGNING_KEY != '' }}
           GINKO_RELEASE_SIGNING_KEY: ${{ secrets.GINKO_RELEASE_SIGNING_KEY }}
-          GINKO_RELEASE_KEY_ID: ${{ secrets.GINKO_RELEASE_KEY_ID || 'ginko-release-2026' }}
+          GINKO_RELEASE_KEY_ID: ${{ secrets.GINKO_RELEASE_KEY_ID || 'ginko-official-2026' }}
           GINKO_RELEASE_PUBLIC_KEY: ${{ secrets.GINKO_RELEASE_PUBLIC_KEY }}
           RELEASE_VERSION: ${{ needs.verify.outputs.version }}
-          RELEASE_TAG: ${{ needs.verify.outputs.tag }}
-          GH_REPO: ${{ github.repository }}
+          SITE_URL: https://ginko.tapi.fun
         run: |
           set -euo pipefail
           node scripts/pkg-tool.mjs sign-release \
             --version "$RELEASE_VERSION" \
-            --release-url "https://github.com/${GH_REPO}/releases/tag/${RELEASE_TAG}" \
+            --release-url "${SITE_URL}/#downloads" \
             --from-dir release-artifacts \
-            --base-url "https://github.com/${GH_REPO}/releases/download/${RELEASE_TAG}" \
+            --base-url "${SITE_URL}/releases/v${RELEASE_VERSION}" \
             --key-id "$GINKO_RELEASE_KEY_ID" \
             --out release-artifacts/latest.json
           if [[ -n "${GINKO_RELEASE_PUBLIC_KEY:-}" ]]; then

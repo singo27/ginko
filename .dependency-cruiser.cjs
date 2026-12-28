@@ -159,6 +159,19 @@ module.exports = {
         pathNot: ['(^|/)node_modules/@ginko/plugin-sdk(/|$)|^@ginko/plugin-sdk(/|$)'],
       },
     },
+    {
+      name: 'open-core-no-private-packages',
+      severity: 'error',
+      comment: '开源仓全仓严禁引用私有数据核、RPA 骨架、DuckDB 原生引擎或跨仓 ginko-plugins 路径',
+      from: { path: '^(apps|packages)/' },
+      to: {
+        path: [
+          '(^|/)node_modules/(@ginko/data-core|@ginko/rpa-kit|@duckdb/node-api|duckdb)(/|$)',
+          '^(@ginko/data-core|@ginko/rpa-kit|@duckdb/node-api|duckdb)(/|$)',
+          '(^|/)ginko-plugins/',
+        ],
+      },
+    },
 
     // ── apps/desktop/src/shell：纯快照渲染层（I9 / I13）─────────────────────────
     {
@@ -273,6 +286,7 @@ module.exports = {
       from: { path: '^apps/desktop/src/pages/' },
       to: {
         path: [
+          '(^|/)packages/plugin-sdk/',
           '(^|/)packages/desktop-contracts/',
           '(^|/)packages/browser-core/',
           '(^|/)packages/control-plane/',

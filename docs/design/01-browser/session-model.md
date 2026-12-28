@@ -8,7 +8,7 @@
 ## 0. 速览
 
 - **身份即分区**：会话（UI「身份」）= 独立 Chromium 分区 `session:<id>`（仅 `session.fromPath()`，I1），无行业字段（§1、§3.1）。
-- **契约与删除**：内存类型与 `browser.db` DDL 以源码为准（`SCHEMA_VERSION=9`，§2）；删除走两段墓碑，`sessionId` 永不复用（I7，§3.2）。
+- **契约与删除**：内存类型与 `browser.db` DDL 以源码为准（`SCHEMA_VERSION=12`，§2）；删除走两段墓碑，`sessionId` 永不复用（I7，§3.2）。
 - **健康与常量**：健康仅真探测写入（I26，§4）；固定锁序「标签租约 → 会话锁」，运行时并发与时间常量真源见 §5.2。
 
 ## 1. 定义与粒度
@@ -26,7 +26,7 @@
 
 ### 2.2 `userData/browser.db` 核心表与红线（DDL 真源 `packages/browser-core/src/store/schema.ts`）
 
-WAL 模式，`main` 经 `Store` 独占写；`ensureSchema()` 配合 `PRAGMA user_version`（v10，含 FTS5、`window_sessions.content_json` 与密文 `saved_credentials`）幂等迁移，破坏性升级前必备份；`Store.domainVersion` 供投影按域缓存失效。表红线：`sessions`（`partition_key UNIQUE`、`storage_path` 清理依据）；`session_tombstones`（`purged_at` 落定永留防复用）；`session_tabs_state`/`history_entries`/`site_favicons` 随会话 `CASCADE`；`bookmark_nodes`/`saved_credentials` 双作用域（`global` 必 `session_id IS NULL`，`session` 非空 `CASCADE`，密码仅存 AES-GCM 密文）；`downloads` **无 CASCADE** 保审计；`window_sessions` 同事务显式删；`proxy_profiles` **零账密列**（`has_credential` 仅金库成功置位）；`app_settings` 存 `pkg.entityBindings` 会话锁表。
+WAL 模式，`main` 经 `Store` 独占写；`ensureSchema()` 配合 `PRAGMA user_version`（v12，含 FTS5、`window_sessions.content_json`、密文 `saved_credentials` 与唯一审批表 `approvals`）幂等迁移，破坏性升级前必备份；`Store.domainVersion` 供投影按域缓存失效。表红线：`sessions`（`partition_key UNIQUE`、`storage_path` 清理依据）；`session_tombstones`（`purged_at` 落定永留防复用）；`session_tabs_state`/`history_entries`/`site_favicons` 随会话 `CASCADE`；`bookmark_nodes`/`saved_credentials` 双作用域（`global` 必 `session_id IS NULL`，`session` 非空 `CASCADE`，密码仅存 AES-GCM 密文）；`downloads` **无 CASCADE** 保审计；`window_sessions` 同事务显式删；`proxy_profiles` **零账密列**（`has_credential` 仅金库成功置位）；`app_settings` 存 `pkg.entityBindings` 会话锁表。
 
 ## 3. 物理隔离与两段墓碑
 

@@ -33,7 +33,7 @@
 **结论（含最终现行态）**：
 - **`0034` 真 Layer 4 与标签地基**：`WindowHost` 常驻顶层透明 Layer 4 视图，淘汰弹层隐藏网页的黑屏过渡态，承载气泡、非模态浮窗与透底模态框。单会话可见标签上限 `50` 下沉至 `TabRegistry` 统一统计人与客户端标签，防止满额接管死锁；Agent 标签「无损查看」与显式「接管」分离（窗口激活首击 `400ms` 宽限由 `0042` 补齐）。地址栏右侧常驻书签与历史图标及按需下载图标，右键沿用原生菜单；自测采用幂等显示、`showInactive()`、避免抢占焦点与原生无头模式。
 - **`0036` 声明式浮层与决定通道**：废除闭集枚举与壳层反向驱动接口，浮层按五轴声明且几何禁止按内容键分支；原生视图五槽封顶（`chrome → page → shield → overlay → notice`，`os` 无视图），浮层栈、焦点、视图模式与主题全归主进程权威。跨身份粘贴、删除身份、危险下载（移除同步阻塞原生框）与设备权限接入决定通道，由 `human-only` `ui_resolveDecision` 单次 CAS 消费，文案由主进程拼装。删除串窗单槽提示，改按窗口隔离并去重合并；不做事件溯源，安全审计仍在闸门同步 fail-closed。
-- **`0037` 窗口运行时、计划器与事件平面（现行态）**：新增主进程唯一 `WindowRecord`（生命周期、代次、焦点栈与不透明 `route`，`WindowHost` 退化为执行器），视图几何与焦点由纯函数 `planWindowViews` 求解。气泡点外关闭改由覆盖内容区的 `catcher` 实现，取消「新浮层必关旧浮层」改显式仲裁，几何拆为两段式（渲染器只报内在尺寸与拖拽增量）。决定升为一等实体 `DecisionRecord`（独立于呈现存在，关窗、超时、退出与跨重启过期终态必写审计，后由 `0038` 封装 `ResolutionCenter`），通知进入窗口投影不再靠事件搬运。事件平面落地标准信封、四类投递（`projection / invalidate / signal / latest`）、每渲染器单有序出站流与代次握手、缺口 `RESET`，经 `AsyncLocalStorage` 贯通因果链（后由 `0038` 扩为双层 `Cause`）；三渲染器收口为统一 `viewKind` 运行时，裁剪投影并双向校验。桌面通知、Theatre、MCP 订阅与决定持久化暂缓。
+- **`0037` 窗口运行时、计划器与事件平面（历史基线，v0.6.0 已进一步收口）**：原版新增主进程唯一 `WindowRecord`、纯函数 `planWindowViews`、`DecisionRecord`、`AsyncLocalStorage` 因果链，并曾落地三渲染器与 `EventHub` 环缓冲/`RESET`。**v0.6.0 现行演进**：拆除空转的 `EventHub` 游标环缓冲与独立第三 `notice` 渲染器，收敛为 `chrome` / `overlay` 双渲染器独立构建（通知投影并入 `overlay`）、单出站流 `ginko:out` 与高频轻量 `shell-ipc`，并将决定与确认卡合入单一 SQLite 审批引擎（见 `docs/design/01-browser/window-and-surface.md`、`docs/design/event-plane.md`）。
 
 **理由**：审批写操作时藏网页黑屏违背安全初衷，真 Layer 4 跨平台稳定且不挤压宽表；声明式模型与独立通知槽根治提示不可见、串窗与几何硬编码；窗口记录、决定实体与事件信封补齐退出丢单与缺因果链短板。
 

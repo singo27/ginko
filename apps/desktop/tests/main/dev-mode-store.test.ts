@@ -2,14 +2,19 @@
  * 开发态隔离、本地签名插件商店与 `!app.isPackaged` 信任根门控单测（`decisions/0064`、`docs/design/03-packages/packages.md`、`security.md` S8）。
  */
 import { execFileSync } from 'node:child_process'
-import { generateKeyPairSync } from 'node:crypto'
+import { generateKeyPairSync, sign } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { gzipSync } from 'node:zlib'
 import { Context } from '../../src/main/bedrock/api'
 import { afterEach, describe, expect, it } from 'vitest'
 import { startE2eHumanBridge } from '../../src/adapters/electron/e2e-human-bridge'
 import {
+  canonicalizeReleaseAssets,
+  canonicalReleaseUpdatePayload,
+  checkHostAppUpdate,
+  DEFAULT_OFFICIAL_RELEASE_KEY_ID,
   DEV_RELEASE_TRUST_ROOTS_FILE_ENV,
   OFFICIAL_RELEASE_KEY_IDS,
   OFFICIAL_RELEASE_TRUST_ROOTS,
@@ -18,12 +23,15 @@ import {
 import { PackageRuntime, readPackageRegistry } from '../../src/main/plugins/packages/registry'
 import { PackageStoreService } from '../../src/main/plugins/packages/store'
 import {
+  DEFAULT_OFFICIAL_STORE_KEY_ID,
   DEV_TRUST_ROOTS_FILE_ENV,
   OFFICIAL_PACKAGE_TRUST_ROOTS,
   OFFICIAL_STORE_KEY_IDS,
   OFFICIAL_STORE_TRUST_ROOTS,
+  PackageArchiveError,
   PackageSignatureError,
   resolvePackageTrustRoots,
+  unpackTarGzSafely,
 } from '../../src/main/plugins/packages/verify-archive'
 // @ts-expect-error .mjs 脚本模块无独立 .d.mts 声明
 import { isSafeDevResetDir, resolveDevCacheDir, resolveDevUserDataDir } from '../../scripts/dev-paths.mjs'
@@ -31,12 +39,16 @@ import { isSafeDevResetDir, resolveDevCacheDir, resolveDevUserDataDir } from '..
 import { classifyChangedBuildJobs } from '../../scripts/dev-rebuild.mjs'
 // @ts-expect-error .mjs 脚本模块无独立 .d.mts 声明
 import { computeNextDevSeq, DEV_STORE_KEY_ID, startDevStoreServer } from '../../scripts/dev-store.mjs'
+// @ts-expect-error .mjs 脚本模块无独立 .d.mts 声明
+import { assertStrippedPackagedMainBundle } from '../../scripts/package-staging.mjs'
 
 const tempDirs: string[] = []
 const monorepoRoot = resolve(import.meta.dirname, '..', '..', '..', '..')
 
 afterEach(() => {
   delete process.env[DEV_TRUST_ROOTS_FILE_ENV]
+  delete process.env[DEV_RELEASE_TRUST_ROOTS_FILE_ENV]
+  delete process.env['GINKO_UPDATE_CHECK_URL']
   while (tempDirs.length > 0) {
     const dir = tempDirs.pop()
     if (dir !== undefined) rmSync(dir, { recursive: true, force: true })
@@ -314,10 +326,12 @@ describe('开发态路径隔离与非壳层增量重编规划器', () => {
 })
 
 describe('商店与发版密钥分离、备用轮换环与非打包 E2E 人机能力桥（Stage L7）', () => {
-  it('商店与发版密钥角色规划严格分离，resolveReleaseTrustRoots 在打包态 fail-closed', () => {
+  it('商店与发版密钥角色规划严格分离，默认激活 keyId 必存在于内置信任根，resolveReleaseTrustRoots 在打包态 fail-closed', () => {
     expect(OFFICIAL_STORE_TRUST_ROOTS).toBe(OFFICIAL_PACKAGE_TRUST_ROOTS)
     expect(OFFICIAL_STORE_KEY_IDS.primary).not.toBe(OFFICIAL_RELEASE_KEY_IDS.primary)
     expect(OFFICIAL_STORE_KEY_IDS.standby).not.toBe(OFFICIAL_RELEASE_KEY_IDS.standby)
+    expect(Object.hasOwn(OFFICIAL_STORE_TRUST_ROOTS, DEFAULT_OFFICIAL_STORE_KEY_ID)).toBe(true)
+    expect(Object.hasOwn(OFFICIAL_RELEASE_TRUST_ROOTS, DEFAULT_OFFICIAL_RELEASE_KEY_ID)).toBe(true)
 
     const dir = makeTempDir('ginko-release-ring-')
     const { publicKey } = generateKeyPairSync('ed25519')
@@ -334,6 +348,208 @@ describe('商店与发版密钥分离、备用轮换环与非打包 E2E 人机�
     })
     expect(devRing[OFFICIAL_RELEASE_KEY_IDS.standby]).toBe(pem)
     expect(devRing['ginko-official-2026']).toBe(OFFICIAL_RELEASE_TRUST_ROOTS['ginko-official-2026'])
+  })
+
+  it('pkg-tool 默认商店/发版 keyId 严格命中客户端内置信任根，并拒绝非法 assets URL 与无效字段', () => {
+    const dir = makeTempDir('ginko-pkg-tool-defaults-')
+    const { privateKey, publicKey } = generateKeyPairSync('ed25519')
+    const privPem = privateKey.export({ type: 'pkcs8', format: 'pem' }).toString()
+    const pubPem = publicKey.export({ type: 'spki', format: 'pem' }).toString()
+    const pubFile = join(dir, 'pub.pem')
+    writeFileSync(pubFile, pubPem, 'utf8')
+
+    const pkgTool = join(monorepoRoot, 'scripts', 'pkg-tool.mjs')
+    const outLatest = join(dir, 'latest.json')
+    execFileSync(
+      process.execPath,
+      [
+        pkgTool,
+        'sign-release',
+        '--version',
+        '0.6.0',
+        '--release-url',
+        'https://ginko.tapi.fun/#downloads',
+        '--out',
+        outLatest,
+      ],
+      { env: { ...process.env, GINKO_RELEASE_SIGNING_KEY: privPem }, stdio: 'pipe' },
+    )
+    const latestDoc = JSON.parse(readFileSync(outLatest, 'utf8')) as { signature: { keyId: string } }
+    expect(Object.hasOwn(OFFICIAL_RELEASE_TRUST_ROOTS, latestDoc.signature.keyId)).toBe(true)
+
+    const srcDir = join(dir, 'src')
+    mkdirSync(join(srcDir, 'demo@1.0.0-rc.2'), { recursive: true })
+    mkdirSync(join(srcDir, 'demo@1.0.0-rc.10'), { recursive: true })
+    for (const ver of ['1.0.0-rc.2', '1.0.0-rc.10']) {
+      writeFileSync(
+        join(srcDir, `demo@${ver}`, 'package.yaml'),
+        `id: demo
+version: ${ver}
+sdk: 1
+kind: platform
+display:
+  name: 示例
+  shortBadge: 示
+  accent: slate
+  description: 语义版本测试包
+  portals:
+    - name: 首页
+      desc: 入口
+      url: https://demo.example.com/
+origins:
+  - https://demo.example.com
+`,
+        'utf8',
+      )
+    }
+    const outReg = join(dir, 'reg')
+    execFileSync(
+      process.execPath,
+      [pkgTool, 'build-registry', '--src', srcDir, '--out', outReg, '--no-plugin-assets', '--seq', '1'],
+      { env: { ...process.env, GINKO_STORE_SIGNING_KEY: privPem }, stdio: 'pipe' },
+    )
+    const catalogSig = JSON.parse(readFileSync(join(outReg, 'catalog.json.sig'), 'utf8')) as { keyId: string }
+    const catalogDoc = JSON.parse(readFileSync(join(outReg, 'catalog.json'), 'utf8')) as {
+      packages: Array<{ id: string; latest: string }>
+    }
+    expect(Object.hasOwn(OFFICIAL_STORE_TRUST_ROOTS, catalogSig.keyId)).toBe(true)
+    // SemVer 2.0.0：数字预发布标识 rc.10 > rc.2（防字典序回退）
+    expect(catalogDoc.packages[0]?.latest).toBe('1.0.0-rc.10')
+
+    // 拒绝非 https 或含 userinfo 的 assets[].url
+    const badAssetsPath = join(dir, 'bad-assets.json')
+    writeFileSync(
+      badAssetsPath,
+      JSON.stringify([{ file: 'Ginko.AppImage', url: 'https://user:pass@ginko.tapi.fun/Ginko.AppImage' }]),
+      'utf8',
+    )
+    expect(() =>
+      execFileSync(
+        process.execPath,
+        [
+          pkgTool,
+          'sign-release',
+          '--version',
+          '0.6.0',
+          '--release-url',
+          'https://ginko.tapi.fun/#downloads',
+          '--assets-json',
+          badAssetsPath,
+          '--out',
+          join(dir, 'bad-latest.json'),
+        ],
+        { env: { ...process.env, GINKO_RELEASE_SIGNING_KEY: privPem }, stdio: 'pipe' },
+      ),
+    ).toThrow()
+  })
+
+  it('update-check 在打包态硬忽略 GINKO_UPDATE_CHECK_URL，且 canonicalizeReleaseAssets 对非法字段 fail-closed', async () => {
+    process.env['GINKO_UPDATE_CHECK_URL'] = 'https://attacker.example.com/latest.json'
+    const requestedUrls: string[] = []
+    const { publicKey, privateKey } = generateKeyPairSync('ed25519')
+    const pubPem = publicKey.export({ type: 'spki', format: 'pem' }).toString()
+    const payload = {
+      latestVersion: '0.6.1',
+      releaseUrl: 'https://ginko.tapi.fun/#downloads',
+    }
+    const validSig = sign(null, canonicalReleaseUpdatePayload(payload), privateKey).toString('base64')
+
+    await checkHostAppUpdate(
+      '0.6.0',
+      {},
+      {
+        isPackaged: true,
+        trustRoots: { [DEFAULT_OFFICIAL_RELEASE_KEY_ID]: pubPem },
+        fetchImpl: async (url) => {
+          requestedUrls.push(url)
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              ...payload,
+              signature: { algorithm: 'ed25519', keyId: DEFAULT_OFFICIAL_RELEASE_KEY_ID, signature: validSig },
+            }),
+          }
+        },
+      },
+    )
+    expect(requestedUrls).toEqual(['https://ginko.tapi.fun/releases/latest.json'])
+
+    // 非打包开发态允许 GINKO_UPDATE_CHECK_URL 覆盖
+    requestedUrls.length = 0
+    await checkHostAppUpdate(
+      '0.6.0',
+      {},
+      {
+        isPackaged: false,
+        fetchImpl: async (url) => {
+          requestedUrls.push(url)
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ latestVersion: '0.6.1', releaseUrl: 'https://attacker.example.com/r' }),
+          }
+        },
+      },
+    )
+    expect(requestedUrls).toEqual(['https://attacker.example.com/latest.json'])
+
+    expect(() =>
+      canonicalizeReleaseAssets([{ file: 'a.dmg', url: 'https://ginko.tapi.fun/a.dmg', sha256: 'not-hex' }]),
+    ).toThrow(/sha256/)
+    expect(() => canonicalizeReleaseAssets([{ file: 'a.dmg', url: 'https://ginko.tapi.fun/a.dmg', size: -1 }])).toThrow(
+      /size/,
+    )
+    expect(() =>
+      canonicalizeReleaseAssets([{ file: 'a.dmg', url: 'https://ginko.tapi.fun/a.dmg', platform: 123 }]),
+    ).toThrow(/platform/)
+    expect(() =>
+      canonicalizeReleaseAssets([{ file: 'a.dmg', url: 'https://ginko.tapi.fun/a.dmg', extra: true }]),
+    ).toThrow(/未知字段/)
+  })
+
+  it('unpackTarGzSafely 对仅大小写不同的归档路径 fail-closed 拒绝（防 Windows/macOS 覆盖绕过）', async () => {
+    const buildTarEntry = (relPath: string, body: string): Buffer => {
+      const content = Buffer.from(body, 'utf8')
+      const header = Buffer.alloc(512)
+      header.write(relPath, 0, 100, 'utf8')
+      header.write('0000644\0', 100, 8, 'ascii')
+      header.write('0000000\0', 108, 8, 'ascii')
+      header.write('0000000\0', 116, 8, 'ascii')
+      header.write(`${content.length.toString(8).padStart(11, '0')}\0`, 124, 12, 'ascii')
+      header.write('00000000000\0', 136, 12, 'ascii')
+      header.fill(0x20, 148, 156)
+      header[156] = 48
+      header.write('ustar\0', 257, 6, 'ascii')
+      header.write('00', 263, 2, 'ascii')
+      let sum = 0
+      for (const b of header) sum += b
+      header.write(`${sum.toString(8).padStart(6, '0')}\0 `, 148, 8, 'ascii')
+      const rem = content.length % 512
+      const pad = rem === 0 ? Buffer.alloc(0) : Buffer.alloc(512 - rem)
+      return Buffer.concat([header, content, pad])
+    }
+
+    const archive = gzipSync(
+      Buffer.concat([
+        buildTarEntry('package.yaml', 'id: a'),
+        buildTarEntry('Package.yaml', 'id: b'),
+        Buffer.alloc(1024),
+      ]),
+    )
+    const dest = makeTempDir('ginko-case-collide-')
+    await expect(
+      unpackTarGzSafely(archive, dest, { maxArchiveBytes: 1024 * 1024, maxUnpackedBytes: 1024 * 1024, maxFiles: 10 }),
+    ).rejects.toThrow(PackageArchiveError)
+  })
+
+  it('assertStrippedPackagedMainBundle 拦截残留自测/E2E 桥接标识并放行纯净生产产物', () => {
+    expect(() => assertStrippedPackagedMainBundle('const x = "clean production bundle";')).not.toThrow()
+    expect(() => assertStrippedPackagedMainBundle('process.env.GINKO_E2E_HUMAN_BRIDGE_FILE')).toThrow(
+      /GINKO_E2E_HUMAN_BRIDGE_FILE/,
+    )
+    expect(() => assertStrippedPackagedMainBundle('function startE2eHumanBridge() {}')).toThrow(/startE2eHumanBridge/)
+    expect(() => assertStrippedPackagedMainBundle('const e = SELF_TEST_PLUGIN_ENTRY')).toThrow(/SELF_TEST_PLUGIN_ENTRY/)
   })
 
   it('pkg-tool sign-release 支持 --from-dir 自动汇总安装包并经 --pub-ring 校验备用轮换 keyId', () => {
@@ -450,5 +666,57 @@ describe('商店与发版密钥分离、备用轮换环与非打包 E2E 人机�
       await bridge.close()
     }
     expect(existsSync(descPath)).toBe(false)
+  })
+
+  it('build.mjs AST require 扫描忽略字符串/模板字面量/注释/正则，同时严格阻断真实外部 require，且 THIRD_PARTY_NOTICES 覆盖新内联依赖', async () => {
+    const buildMod = (await import('../../scripts/build.mjs')) as {
+      extractRequireSpecifiers: (fileName: string, source: string) => string[]
+      assertSelfContainedBundleSource: (
+        entryLabel: string,
+        source: string,
+        allowedSpecifiers: ReadonlySet<string>,
+        hint: string,
+      ) => void
+    }
+    const stagingMod = (await import('../../scripts/package-staging.mjs')) as {
+      THIRD_PARTY_NOTICES: string
+    }
+
+    const fakeBundle = [
+      'const electron = require("electron");',
+      "const fs = require('node:fs');",
+      'const path = require(`node:path`);',
+      '// require("comment-single")',
+      '/* require("comment-block") */',
+      `const ajvStr = 'require("ajv/dist/runtime/uri").default';`,
+      'const ajvTpl = tag`require("ajv/dist/runtime/validation_error").default`;',
+      'const re = /require\\("regex-literal"\\)/;',
+      'const member = loader.require("member-call");',
+    ].join('\n')
+
+    expect(buildMod.extractRequireSpecifiers('main.cjs', fakeBundle)).toEqual(['electron', 'node:fs', 'node:path'])
+    expect(() =>
+      buildMod.assertSelfContainedBundleSource(
+        'main.cjs',
+        fakeBundle,
+        new Set(['electron', 'node:fs', 'node:path']),
+        '不允许',
+      ),
+    ).not.toThrow()
+
+    const badBundle = `${fakeBundle}\nconst leaked = \`\${require("left-pad")}\`;\n`
+    expect(() =>
+      buildMod.assertSelfContainedBundleSource(
+        'main.cjs',
+        badBundle,
+        new Set(['electron', 'node:fs', 'node:path']),
+        '不允许',
+      ),
+    ).toThrow(/left-pad/)
+
+    expect(stagingMod.THIRD_PARTY_NOTICES).toContain('Ajv')
+    expect(stagingMod.THIRD_PARTY_NOTICES).toContain('tldts')
+    expect(stagingMod.THIRD_PARTY_NOTICES).toContain('jpeg-js')
+    expect(stagingMod.THIRD_PARTY_NOTICES).toContain('BSD-3-Clause')
   })
 })

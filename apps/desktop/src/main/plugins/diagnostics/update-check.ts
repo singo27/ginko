@@ -25,12 +25,17 @@ export type UpdateTrustRoots = Readonly<Record<string, string>>
 /** 仅非打包开发态生效的本地发版验签公钥环 JSON 文件（与插件商店公钥环分离）。 */
 export const DEV_RELEASE_TRUST_ROOTS_FILE_ENV = 'GINKO_DEV_RELEASE_TRUST_ROOTS_FILE'
 
-/** 官方客户端发版签名密钥角色规划（与插件商店 `OFFICIAL_STORE_KEY_IDS` 分离，预留备用轮换 `keyId`）。 */
+/** 官方客户端发版签名密钥角色规划（与插件商店 `OFFICIAL_STORE_KEY_IDS` 分离，预留独立主/备轮换 `keyId`）。 */
 export const OFFICIAL_RELEASE_KEY_IDS = Object.freeze({
+  /** 当前已编入客户端信任根并激活的过渡发版 keyId（离线生成独立发版私钥并嵌入公钥后切至 `primary`）。 */
+  active: 'ginko-official-2026',
   primary: 'ginko-release-2026',
   standby: 'ginko-release-2027-standby',
   legacy: 'ginko-official-2026',
 })
+
+/** 当前默认发版签名 `keyId`（必须始终存在于 `OFFICIAL_RELEASE_TRUST_ROOTS`）。 */
+export const DEFAULT_OFFICIAL_RELEASE_KEY_ID = OFFICIAL_RELEASE_KEY_IDS.active
 
 export const OFFICIAL_RELEASE_TRUST_ROOTS: UpdateTrustRoots = Object.freeze({
   'ginko-official-2026': [
@@ -171,7 +176,11 @@ function normalizeSemverTag(raw: unknown): string {
   return cleaned
 }
 
-/** 规范化并排序 `assets[]`，供 Ed25519 签名载荷严格覆盖所有安装包下载项。 */
+const RELEASE_ASSET_ALLOWED_KEYS = new Set(['file', 'url', 'platform', 'arch', 'sha256', 'size'])
+const RELEASE_ASSET_IDENT_RE = /^[A-Za-z0-9_-]{1,32}$/
+const RELEASE_ASSET_SHA256_RE = /^[0-9a-f]{64}$/i
+
+/** 规范化并排序 `assets[]`，供 Ed25519 签名载荷严格覆盖所有安装包下载项（非法字段一律 fail-closed）。 */
 export function canonicalizeReleaseAssets(rawAssets: unknown): ReleaseAssetEntry[] | undefined {
   if (rawAssets === undefined) return undefined
   if (!Array.isArray(rawAssets)) {
@@ -182,6 +191,13 @@ export function canonicalizeReleaseAssets(rawAssets: unknown): ReleaseAssetEntry
     if (!isRecord(item)) {
       throw new GinkoError('PACKAGE_INVALID', '发行清单 assets 条目必须是对象', { reason: 'invalid_release_assets' })
     }
+    for (const key of Object.keys(item)) {
+      if (!RELEASE_ASSET_ALLOWED_KEYS.has(key)) {
+        throw new GinkoError('PACKAGE_INVALID', `发行清单 assets 包含未知字段：${key}`, {
+          reason: 'invalid_release_assets',
+        })
+      }
+    }
     const file = typeof item['file'] === 'string' ? item['file'].trim() : ''
     const rawUrl = typeof item['url'] === 'string' ? item['url'].trim() : ''
     if (file === '' || rawUrl === '') {
@@ -190,15 +206,42 @@ export function canonicalizeReleaseAssets(rawAssets: unknown): ReleaseAssetEntry
       })
     }
     const url = assertAllowedUpdateUrl(rawUrl, `发行资产 ${file}`)
-    const platform =
-      typeof item['platform'] === 'string' && item['platform'].trim() !== '' ? item['platform'].trim() : undefined
-    const arch = typeof item['arch'] === 'string' && item['arch'].trim() !== '' ? item['arch'].trim() : undefined
-    const sha256 =
-      typeof item['sha256'] === 'string' && item['sha256'].trim() !== ''
-        ? item['sha256'].trim().toLowerCase()
-        : undefined
-    const size =
-      typeof item['size'] === 'number' && Number.isFinite(item['size']) && item['size'] >= 0 ? item['size'] : undefined
+    let platform: string | undefined
+    if (item['platform'] !== undefined) {
+      if (typeof item['platform'] !== 'string' || !RELEASE_ASSET_IDENT_RE.test(item['platform'].trim())) {
+        throw new GinkoError('PACKAGE_INVALID', `发行资产 ${file} 的 platform 字段非法`, {
+          reason: 'invalid_release_assets',
+        })
+      }
+      platform = item['platform'].trim()
+    }
+    let arch: string | undefined
+    if (item['arch'] !== undefined) {
+      if (typeof item['arch'] !== 'string' || !RELEASE_ASSET_IDENT_RE.test(item['arch'].trim())) {
+        throw new GinkoError('PACKAGE_INVALID', `发行资产 ${file} 的 arch 字段非法`, {
+          reason: 'invalid_release_assets',
+        })
+      }
+      arch = item['arch'].trim()
+    }
+    let sha256: string | undefined
+    if (item['sha256'] !== undefined) {
+      if (typeof item['sha256'] !== 'string' || !RELEASE_ASSET_SHA256_RE.test(item['sha256'].trim())) {
+        throw new GinkoError('PACKAGE_INVALID', `发行资产 ${file} 的 sha256 必须是 64 位十六进制串`, {
+          reason: 'invalid_release_assets',
+        })
+      }
+      sha256 = item['sha256'].trim().toLowerCase()
+    }
+    let size: number | undefined
+    if (item['size'] !== undefined) {
+      if (typeof item['size'] !== 'number' || !Number.isSafeInteger(item['size']) || item['size'] < 0) {
+        throw new GinkoError('PACKAGE_INVALID', `发行资产 ${file} 的 size 必须是非负安全整数`, {
+          reason: 'invalid_release_assets',
+        })
+      }
+      size = item['size']
+    }
     normalized.push({
       ...(arch !== undefined ? { arch } : {}),
       file,
@@ -278,11 +321,10 @@ export async function checkHostAppUpdate(
   config: DiagnosticsUpdateConfig = {},
 ): Promise<AppUpdateCheckOutput> {
   const currentVersion = normalizeSemverTag(currentAppVersion)
+  // S8 fail-closed：打包态（或缺省）硬忽略 `GINKO_UPDATE_CHECK_URL`，防环境变量覆盖官方强验签端点。
+  const envEndpoint = config.isPackaged === false ? process.env['GINKO_UPDATE_CHECK_URL']?.trim() : undefined
   const rawEndpoint =
-    input.endpointUrl?.trim() ||
-    config.updateEndpointUrl?.trim() ||
-    process.env['GINKO_UPDATE_CHECK_URL']?.trim() ||
-    DEFAULT_APP_UPDATE_ENDPOINT
+    input.endpointUrl?.trim() || config.updateEndpointUrl?.trim() || envEndpoint || DEFAULT_APP_UPDATE_ENDPOINT
   const endpointUrl = assertAllowedUpdateUrl(rawEndpoint, '更新检查端点')
   const fetchImpl: UpdateFetchFn =
     config.fetchImpl ??

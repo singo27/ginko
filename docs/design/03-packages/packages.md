@@ -27,7 +27,7 @@
 ## 4. 生命周期、官方签名商店、原生运行时与启停
 
 - **钉版与防 TOCTOU（I24）**：`<userData>/packages/<id>@<semver>/` 与 manifest 全等；单次安全遍历 + 读全量字节计算 `dirSha256` 后再解析 YAML/JSON，打包态彻底禁用无签名 TOFU；Windows/POSIX 均使用 `path.sep` 校路径防穿越；`registry.json` v2 串行原子落盘。
-- **第一方签名商店、密钥分离与 CRL**：零内置底座，仅信任第一方官方签名源（公开 + 分桶私有 Bearer，`trustMode: 'official'`，移除第三方 `custom-key`）；商店公钥环（`OFFICIAL_STORE_TRUST_ROOTS`）与桌面发版公钥环（`OFFICIAL_RELEASE_TRUST_ROOTS`）按用途分离并支持多 `keyId` 平滑轮换；强制核验单调 `seq`、可选 `revoked` CRL、预览与解包后真实 manifest 一致性及禁止升级降级；预览醒目披露 `hasCompanion` / `hasNativeRuntimes` / `extendsPackage`；`store-web` 锁死 `?registry=` 同源白名单。
+- **第一方签名商店、密钥分离与 CRL**：零内置底座，仅信任第一方官方签名源（公开 + 分桶私有 Bearer，`trustMode: 'official'`，移除第三方 `custom-key`）；商店公钥环（`OFFICIAL_STORE_TRUST_ROOTS`）与桌面发版公钥环（`OFFICIAL_RELEASE_TRUST_ROOTS`，更新真源锁定 `https://ginko.tapi.fun/releases/latest.json`）物理分离并支持多 `keyId` 平滑轮换（当前激活过渡 `keyId = ginko-official-2026`，待离线生成独立主/备密钥对并随客户端发版嵌入新公钥后通过 `--key-id` 无痛切换）；强制核验单调 `seq`、可选 `revoked` CRL、预览与解包后真实 manifest 一致性及禁止升级降级；解包执行大小写不敏感路径去重防 Windows/macOS 覆盖；预览醒目披露 `hasCompanion` / `hasNativeRuntimes` / `extendsPackage`；`store-web` 锁死 `?registry=` 同源白名单并配 CSP。
 - **通用 `nativeRuntimes` 分发**：声明在 `package.yaml` 的 `nativeRuntimes[].manifestPath` 随 `.gpkg` 纳入 Ed25519 + `dirSha256` 验签，安装/升级期由底座 `native-runtime.ts` 按 `${platform}-${arch}` 从同源订阅源流式下载、校 `archiveSha256` 与逐文件 `integrity` 后解包至 `<userData>/plugin-runtimes/<pkg>/<rt>@<ver>/<plat>-<arch>/`，底座零具体引擎名称耦合。
 - **安装 ≠ 启动与启停热切**：商店与启停全 `human-only`；升级/回滚强制校验无在途伴生任务，并自动失效 `ginko-pkg://` UI 根缓存与重载视图；卸载**永留 `plugin-data/<id>/`**；v0.6.0 已退役 `pkg_draft` / `pkg_trial` 与静态组件图。
 
@@ -42,7 +42,7 @@ v0.6.0 起退役静态 `tools.yaml` / `components` 派生；插件通过伴生�
 
 ## 7. `package.yaml` 声明白名单
 
-真源 `packages/plugin-sdk/src/manifest.ts`（并由 `packages/desktop-contracts/src/platform-package.ts` 复用），未知字段 fail-closed 拒载：校 `display.portals[].url` 必为 `https://` 且 `origin ∈ origins`、`download.allowedHosts` 精确 host、`kind: 'extension'` 必配 `extendsPackage` + `extensionEntry`、`nativeRuntimes[].manifestPath` 必随包落盘。
+真源 `packages/plugin-sdk/src/manifest.ts`（并由 `packages/desktop-contracts/src/platform-package.ts` 复用），未知字段 fail-closed 拒载：校 `display.portals[].url` 必为 `https://`（本地 `http://localhost` 例外）且 `origin ∈ origins`、`download.allowedHosts` 精确 host、`kind: 'extension'` 必配 `extendsPackage` + 纯 JS `extensionEntry`（限 `.js`/`.cjs`/`.mjs`，禁 `.node`）、`nativeRuntimes[].manifestPath` 必随包落盘。
 
 ## 8. `endpoints.yaml` 白名单
 

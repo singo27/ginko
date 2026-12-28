@@ -16,11 +16,11 @@ import { copyFileSync, existsSync, readFileSync, readdirSync, realpathSync, stat
 import { createRequire } from 'node:module'
 import { dirname, join, relative, resolve } from 'node:path'
 
-const THIRD_PARTY_NOTICES = `Ginko Browser Core — Third-Party Open-Source Notices
+export const THIRD_PARTY_NOTICES = `Ginko Browser Core — Third-Party Open-Source Notices
 =====================================================
 
 Ginko is licensed under the Mozilla Public License 2.0 (see LICENSE).
-Bundled runtime artifacts incorporate the following MIT-licensed works:
+Bundled runtime artifacts incorporate the following MIT / BSD-3-Clause licensed works:
 
 1. Vue.js & Pinia
    Copyright (c) 2013-present Yuxi (Evan You) and Vue/Pinia contributors
@@ -30,7 +30,19 @@ Bundled runtime artifacts incorporate the following MIT-licensed works:
    Copyright (c) 2011-2015 Vitaly Puzrin
    License: MIT (https://github.com/nodeca/js-yaml)
 
-3. Electron & Chromium
+3. Ajv (Another JSON Schema Validator)
+   Copyright (c) 2015-2021 Evgeny Poberezkin
+   License: MIT (https://github.com/ajv-validator/ajv)
+
+4. tldts
+   Copyright (c) 2017 Thomas Parisot, 2018 Rémi Berson
+   License: MIT (https://github.com/remusao/tldts)
+
+5. jpeg-js
+   Copyright (c) 2014, Eugene Ware
+   License: BSD-3-Clause (https://github.com/eugeneware/jpeg-js)
+
+6. Electron & Chromium
    Copyright (c) Electron contributors & The Chromium Authors
    License: MIT / BSD-3-Clause
 `
@@ -414,9 +426,34 @@ export function verifyExtraResourcesCopied({ resourcesDir, extraResources, log =
   }
 }
 
+/** 生产打包态 `dist/electron/main.cjs` 严禁残留的自测与 E2E 人机桥标识符（`__GINKO_SELF_TEST_BUILD__=false` 必剔除）。 */
+export const FORBIDDEN_PACKAGED_MAIN_MARKERS = Object.freeze([
+  'GINKO_E2E_HUMAN_BRIDGE_FILE',
+  'startE2eHumanBridge',
+  'x-ginko-e2e-secret',
+  'GINKO_SELF_TEST_PHASE',
+  'SELF_TEST_PLUGIN_ENTRY',
+  'runSelfTest',
+])
+
 /**
- * 打包后校验（失败即抛错、打包脚本非零退出）：校验 `app.asar` 内核心单文件产物（含 `plugin-preload.cjs`）
- * 与 `app.asar.unpacked/dist/mcp/*` 薄桥齐全。
+ * 断言生产打包态 `main.cjs` 已通过 `GINKO_PACKAGED_BUILD=1` 彻底剔除自测与 E2E 人机桥代码。
+ *
+ * @param {string} mainSource
+ * @param {string} [label]
+ */
+export function assertStrippedPackagedMainBundle(mainSource, label = 'dist/electron/main.cjs') {
+  const hits = FORBIDDEN_PACKAGED_MAIN_MARKERS.filter((marker) => mainSource.includes(marker))
+  if (hits.length > 0) {
+    throw new Error(
+      `${label} 仍残留非生产自测/E2E 代码标识符（${hits.join(', ')}）：请确认打包前以 GINKO_PACKAGED_BUILD=1 构建 main.cjs`,
+    )
+  }
+}
+
+/**
+ * 打包后校验（失败即抛错、打包脚本非零退出）：校验 `app.asar` 内核心单文件产物（含 `plugin-preload.cjs`）、
+ * `main.cjs` 已剥离自测/E2E 代码，以及 `app.asar.unpacked/dist/mcp/*` 薄桥齐全。
  *
  * @param {{ resourcesDir: string; desktopRoot: string; log?: (message: string) => void }} options
  */
@@ -425,7 +462,8 @@ export function verifyPackagedDesktopRuntime({ resourcesDir, desktopRoot, log = 
   const unpackedRoot = join(resourcesDir, 'app.asar.unpacked')
   if (!existsSync(asarPath)) throw new Error(`产物缺少 ${asarPath}`)
 
-  const listed = listAsarEntries({ desktopRoot, asarPath })
+  const asar = loadAsarApi(desktopRoot)
+  const listed = new Set(asar.listPackage(asarPath).map((entry) => entry.replace(/\\/g, '/').replace(/^\/+/, '')))
   const asarRequired = [
     'dist/electron/main.cjs',
     'dist/electron/preload.cjs',
@@ -446,6 +484,9 @@ export function verifyPackagedDesktopRuntime({ resourcesDir, desktopRoot, log = 
     }
   }
 
+  const packagedMainSource = asar.extractFile(asarPath, 'dist/electron/main.cjs').toString('utf8')
+  assertStrippedPackagedMainBundle(packagedMainSource, 'app.asar/dist/electron/main.cjs')
+
   const unpackedRequired = [
     join(unpackedRoot, 'dist', 'mcp', 'ginko-mcp.cjs'),
     join(unpackedRoot, 'dist', 'mcp', 'ginko-cli.cjs'),
@@ -463,7 +504,7 @@ export function verifyPackagedDesktopRuntime({ resourcesDir, desktopRoot, log = 
   }
 
   log(
-    '[打包] 产物校验通过：dist/electron/{main,preload,shield,plugin-preload,probe}.cjs 在 app.asar 内；dist/mcp/** 在 app.asar.unpacked',
+    '[打包] 产物校验通过：dist/electron/{main,preload,shield,plugin-preload,probe}.cjs 在 app.asar 内且已剥离自测代码；dist/mcp/** 在 app.asar.unpacked',
   )
 }
 
@@ -510,7 +551,9 @@ function loadAsarApi(desktopRoot) {
     )
     const require = createRequire(join(appBuilderLibDir, 'package.json'))
     const asar = require('@electron/asar')
-    if (typeof asar.listPackage !== 'function') throw new Error('@electron/asar 缺少 listPackage()')
+    if (typeof asar.listPackage !== 'function' || typeof asar.extractFile !== 'function') {
+      throw new Error('@electron/asar 缺少 listPackage() / extractFile()')
+    }
     return asar
   } catch (error) {
     throw new Error(

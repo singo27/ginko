@@ -13,7 +13,7 @@
 ## 1. 威胁模型与不承诺
 
 - **恶意网页**：隔离探针零暴露（S5）；收回仅认拦截层物理输入；`untrusted` 禁提权（S2）；受控原生 UI 阻断（`../01-browser/tab-model.md` §8）；跨域下载剥 Cookie（S3）。
-- **失控 harness / 恶意包**：七档静态写死（S7）、Grant 范围/资金 `watch`、CDP 写闸门与 `human-only` 隔离；脚本跑断网沙箱，main world 禁外脚本（S6），伴生限白名单三原语。
+- **失控 harness / 恶意包**：七档静态写死（S7）、Grant 范围/资金 `watch`、`session.webRequest` 写闸门与 `human-only` 隔离；脚本跑断网沙箱，main world 禁外脚本（S6），伴生限白名单三原语。
 - **原生 UI / 备份 / 误触**：选文件转人工不曝路径；宿主运行态与插件数据物理分离、零凭据剥 PII（S1）；三锚点色、跨会话粘贴拦截、错店锁与反向补偿。
 - **不承诺**：不承诺对抗网站硬件/渲染级风控追踪；不防御 OS root 与同 OS 用户本机恶意进程；不承诺快照/截图对普通可见 PII 零残留（仅遮罩五类敏感字段）。
 
@@ -26,4 +26,4 @@
 - **S5 注入面、插件视图、原生 UI 与 CDP**：隔离探针 `sandbox+contextIsolation`（含跨源子帧，校 `sender.id`+`frameTreeNodeId`）；禁 CRX；插件前端驻 Layer 1 `ginko-pkg://<id>/` 内存零 Cookie 分区（锁 `hostname===id`、强 CSP、仅曝 `window.ginkoPlugin` 窄桥按 `sender.id` 强校五类白名单与本地已装 `manifest.origins`，停包即拒）。`page_evaluate` 默认关、绑实体永久锁死（I21）。受控原生 UI 阻断审计，OSR 禁子弹窗；CDP 仅 `main` 按页 attach，**生产禁 `--remote-debugging-port`**。
 - **S6 Main World 结构化调用**：仅允许内置签名请求（及 M3 审批 `adapter.js`）经 `Runtime.callFunctionOn` 结构化传参，与只读环境一致化垫片（草案，待 V23，不依赖 CDP）；禁代码拼接与全局暴露。
 - **S7 授权与审计不可旁路**：`human-only` 无 MCP/后门（I16）；非 `read` 必先 `audit.intent` 落盘再执行、后写 `audit.result`（败 `result_unknown` 熔断，`control-plane.md` §7）；无归因数据写回滚。
-- **S8 供应链验签、CRL 与二进制加固**：插件按 `id@ver`+整目录 `sha256` 钉版（I24）。官方商店仅认内置 Ed25519 公钥环（验 `catalog.json.sig` + 单调 `seq` + 可选签名 `revoked` 吊销列表 CRL〔阻断安装/升级/启动并在刷新时自动停运行态吊销包告警〕 + `archiveSha256` + 安全解压 + `dirSha256`）；网页商店零特权桥，仅经 `ginko://pkg/install` 交 `main` 验签并出权限 Diff（受控标签拦截）；非打包态仅 `Ginko-Dev` 允 `GINKO_DEV_TRUST_ROOTS_FILE` 追加开发公钥（禁覆写官方 `keyId`），打包态硬忽略，Electron Fuses 锁死 `EnableNodeOptionsEnvironmentVariable=0`、`EnableNodeCliInspectArguments=0`、`EnableCookieEncryption=1`、`OnlyLoadAppFromAsar=1`（保 `RunAsNode=1`）。回环 HTTP 强校 `Host`、拒 `Origin`、验 Bearer `sha256`；stdio 走 `0600` UDS / ACL 命名管道。
+- **S8 供应链验签、CRL 与二进制加固**：插件按 `id@ver`+整目录 `sha256` 钉版（I24，解压按大小写不敏感去重防 Windows/macOS 覆盖）。官方商店仅认内置 Ed25519 公钥环（商店 `OFFICIAL_STORE_TRUST_ROOTS` 与桌面更新 `OFFICIAL_RELEASE_TRUST_ROOTS` 物理分离，默认更新真源锁定 `https://ginko.tapi.fun/releases/latest.json`，打包态硬忽略 `GINKO_UPDATE_CHECK_URL`、`GINKO_PACKAGE_REGISTRY_URL`、`GINKO_PACKAGE_STORE_WEB_URL` 与开发公钥环）；验 `catalog.json.sig` + 单调 `seq` + 可选签名 `revoked` 吊销列表 CRL + `archiveSha256` + 安全解压 + `dirSha256`；网页商店零特权桥，仅经 `ginko://pkg/install` 交 `main` 验签并出权限 Diff（受控标签拦截）；非打包态仅 `Ginko-Dev` 允 `GINKO_DEV_TRUST_ROOTS_FILE` 追加开发公钥（禁覆写官方 `keyId`），打包态硬忽略并剔除自测与 E2E 桥接代码；Electron Fuses 锁死 `EnableNodeOptionsEnvironmentVariable=0`、`EnableNodeCliInspectArguments=0`、`EnableCookieEncryption=1`、`OnlyLoadAppFromAsar=1`（保 `RunAsNode=1`）。回环 HTTP 强校 `Host`、拒 `Origin`、验 Bearer `sha256`；本地代理回环采用 `http://127.0.0.1:<port>` 原生 HTTP 代理强制 407 Basic 随机高熵凭据 `timingSafeEqual` 鉴权（由 Chromium `app.on('login')` 自动回填）后经 RFC 1929 隧道连上游 SOCKS5；stdio 走 `0600` UDS / ACL 命名管道。

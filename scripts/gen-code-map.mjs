@@ -179,9 +179,10 @@ function parseCapabilities() {
         items.push({
           id,
           tier,
-          humanOnly: /\bhumanOnly: true\b/.test(text),
-          viewAction: /\bviewAction: true\b/.test(text),
-          companionOnly: /\bcompanionOnly: true\b/.test(text),
+          humanOnly: /\bhumanOnly:\s*true\b/.test(text),
+          viewAction: /\bviewAction:\s*true\b/.test(text),
+          companionOnly: /\bcompanionOnly:\s*true\b/.test(text),
+          mcpHidden: /\bmcpHidden:\s*true\b/.test(text),
           description: desc,
         })
       }
@@ -370,10 +371,11 @@ function renderMcpTools(capabilities, schemaKeys, plugins) {
     for (const capId of plugin.capabilities) capToPlugin.set(capId, plugin)
   }
   const exposed = capabilities.filter((c) => !c.humanOnly && !c.viewAction && schemaKeys.has(c.id))
+  const externalVisibleCount = exposed.filter((c) => !c.companionOnly && !c.mcpHidden).length
+  const hiddenCount = exposed.filter((c) => !c.companionOnly && c.mcpHidden).length
   const companionCount = exposed.filter((c) => c.companionOnly).length
-  const externalCount = exposed.length - companionCount
   const lines = [
-    `## 3. 静态 MCP 工具代码落点（共 ${exposed.length} 工具：外部 ${externalCount} + 伴生专用 ${companionCount}）`,
+    `## 3. 静态 MCP 工具代码落点（外部可见 ${externalVisibleCount} + 伴生专用 ${companionCount}；兼容隐藏 ${hiddenCount}，合计 ${exposed.length} 项）`,
     '',
     '目录真源：`packages/control-plane/src/capability-catalog.ts`；输入 Schema：`packages/control-plane/src/tool-schemas.ts`；传输入口：`apps/desktop/src/adapters/mcp/mcp-server.ts`。',
     '',
@@ -383,7 +385,7 @@ function renderMcpTools(capabilities, schemaKeys, plugins) {
   for (const cap of exposed) {
     const owner = capToPlugin.get(cap.id)
     const ownerCell = owner === undefined ? '—' : `\`${owner.dirRel}/\``
-    const role = cap.companionOnly ? '伴生专用' : '外部可见'
+    const role = cap.companionOnly ? '伴生专用' : cap.mcpHidden ? '兼容隐藏（mcpHidden）' : '外部可见'
     lines.push(`| \`${cap.id}\` | \`${cap.tier}\` | ${role} | ${ownerCell} | ${escapeCell(cap.description || '—')} |`)
   }
   return lines.join('\n')
@@ -394,7 +396,7 @@ function renderEventsMatrix(events) {
   const lines = [
     `## 4. 内部事件总线收发矩阵（共 ${events.length} 个 \`ginko:*\` 事件）`,
     '',
-    '类型真源：`apps/desktop/src/main/bedrock/types.ts`（`interface Events`）；下表路径相对 `apps/desktop/src/main/`。',
+    '类型真源：`apps/desktop/src/main/bedrock/types.ts`（`interface HostEvents`）；下表路径相对 `apps/desktop/src/main/`。',
     '',
     '| 事件名 | 发布方（emit/serial） | 订阅方（on/once） |',
     '| --- | --- | --- |',

@@ -31,14 +31,25 @@ import { gzipSync } from 'node:zlib'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const sdkDistPath = join(ROOT, 'packages/plugin-sdk/dist/index.js')
-if (!existsSync(sdkDistPath)) {
-  execFileSync(process.execPath, [join(ROOT, 'scripts/build-plugin-sdk.mjs')], { stdio: 'inherit' })
-}
-const { MAX_PACKAGE_ARCHIVE_BYTES, MAX_PACKAGE_FILES, MAX_PACKAGE_UNPACKED_BYTES, validatePlatformPackageManifest } =
-  await import(pathToFileURL(sdkDistPath).href)
 
-const requireFromDesktop = createRequire(join(ROOT, 'apps/desktop/package.json'))
-const { load: loadYaml } = requireFromDesktop('js-yaml')
+let cachedRegistryDeps = null
+async function loadRegistryBuildDeps() {
+  if (cachedRegistryDeps !== null) return cachedRegistryDeps
+  if (!existsSync(sdkDistPath)) {
+    execFileSync(process.execPath, [join(ROOT, 'scripts/build-plugin-sdk.mjs')], { stdio: 'inherit' })
+  }
+  const sdk = await import(pathToFileURL(sdkDistPath).href)
+  const requireFromDesktop = createRequire(join(ROOT, 'apps/desktop/package.json'))
+  const { load: loadYaml } = requireFromDesktop('js-yaml')
+  cachedRegistryDeps = {
+    MAX_PACKAGE_ARCHIVE_BYTES: sdk.MAX_PACKAGE_ARCHIVE_BYTES,
+    MAX_PACKAGE_FILES: sdk.MAX_PACKAGE_FILES,
+    MAX_PACKAGE_UNPACKED_BYTES: sdk.MAX_PACKAGE_UNPACKED_BYTES,
+    validatePlatformPackageManifest: sdk.validatePlatformPackageManifest,
+    loadYaml,
+  }
+  return cachedRegistryDeps
+}
 
 const DIR_PATTERN = /^([a-z][a-z0-9-]*)@(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/
 const PKG_ID_PATTERN = /^[a-z][a-z0-9-]*$/
@@ -46,10 +57,13 @@ const AUTHOR_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/
 const AUTHOR_FIELDS = new Set(['id', 'name', 'contact', 'url'])
 const ACCESS_VALUES = new Set(['public', 'private'])
 const SEMVER_PATTERN = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/
+const DEFAULT_STORE_KEY_ID = 'ginko-official-2026'
+const DEFAULT_RELEASE_KEY_ID = 'ginko-official-2026'
+const RELEASE_ASSET_ALLOWED_KEYS = new Set(['file', 'url', 'platform', 'arch', 'sha256', 'size'])
+const RELEASE_ASSET_IDENT_RE = /^[A-Za-z0-9_-]{1,32}$/
+const RELEASE_ASSET_SHA256_RE = /^[0-9a-f]{64}$/i
+const NUMERIC_IDENT_RE = /^\d+$/
 const TAR_BLOCK = 512
-/** 与 `@ginko/desktop-contracts` 及 `apps/desktop/src/main/plugins/packages/archive.ts` 严格单源对齐。 */
-const MAX_ARCHIVE_BYTES = MAX_PACKAGE_ARCHIVE_BYTES
-const MAX_UNPACKED_BYTES = MAX_PACKAGE_UNPACKED_BYTES
 
 function parseArgs(argv) {
   const command = argv[0]
@@ -136,7 +150,7 @@ function validateAccess(rawAccess, label) {
   return rawAccess
 }
 
-function validateManifestForBuild(rawManifest, entryName) {
+function validateManifestForBuild(rawManifest, entryName, validatePlatformPackageManifest) {
   const label = `${entryName}/package.yaml`
   if (!rawManifest || typeof rawManifest !== 'object' || Array.isArray(rawManifest)) {
     throw new Error(`${label} 必须是 YAML 对象`)
@@ -374,9 +388,9 @@ function buildTarHeader(relPath, size) {
   return header
 }
 
-function packGpkgFromEntries(entries) {
-  if (entries.length > MAX_PACKAGE_FILES) {
-    throw new Error(`包文件数 ${entries.length} 超过上限 ${MAX_PACKAGE_FILES}`)
+function packGpkgFromEntries(entries, limits) {
+  if (entries.length > limits.MAX_PACKAGE_FILES) {
+    throw new Error(`包文件数 ${entries.length} 超过上限 ${limits.MAX_PACKAGE_FILES}`)
   }
   const dirSha256 = computeEntriesHash(entries)
   const chunks = []
@@ -384,8 +398,8 @@ function packGpkgFromEntries(entries) {
   for (const entry of entries) {
     const content = readFileSync(entry.abs)
     unpackedBytes += content.length
-    if (unpackedBytes > MAX_UNPACKED_BYTES) {
-      throw new Error(`包解压总字节 ${unpackedBytes} 超过上限 ${MAX_UNPACKED_BYTES}`)
+    if (unpackedBytes > limits.MAX_PACKAGE_UNPACKED_BYTES) {
+      throw new Error(`包解压总字节 ${unpackedBytes} 超过上限 ${limits.MAX_PACKAGE_UNPACKED_BYTES}`)
     }
     chunks.push(buildTarHeader(entry.rel, content.length))
     chunks.push(content)
@@ -399,8 +413,8 @@ function packGpkgFromEntries(entries) {
   archive[6] = 0
   archive[7] = 0
   archive[9] = 3
-  if (archive.length > MAX_ARCHIVE_BYTES) {
-    throw new Error(`包体大小 ${archive.length} 超过上限 ${MAX_ARCHIVE_BYTES}`)
+  if (archive.length > limits.MAX_PACKAGE_ARCHIVE_BYTES) {
+    throw new Error(`包体大小 ${archive.length} 超过上限 ${limits.MAX_PACKAGE_ARCHIVE_BYTES}`)
   }
   const archiveSha256 = createHash('sha256').update(archive).digest('hex')
   return { archive, archiveSha256, dirSha256, unpackedBytes, fileCount: entries.length }
@@ -420,6 +434,23 @@ function canonicalReleaseMetaPayload(meta) {
   return Buffer.from(JSON.stringify(ordered), 'utf8')
 }
 
+function assertAllowedReleaseUrl(rawUrl, label) {
+  let parsed
+  try {
+    parsed = new URL(String(rawUrl ?? '').trim())
+  } catch {
+    throw new Error(`${label} URL 非法：${String(rawUrl)}`)
+  }
+  if (parsed.username !== '' || parsed.password !== '') {
+    throw new Error(`${label} 禁止携带 URL 凭据（userinfo）`)
+  }
+  const isLoopback = parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost'
+  if (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && isLoopback)) {
+    throw new Error(`${label} 仅允许 https://（或本机回环 http://127.0.0.1 / localhost）：${String(rawUrl)}`)
+  }
+  return parsed.toString()
+}
+
 function canonicalizeReleaseAssets(rawAssets) {
   if (rawAssets === undefined || rawAssets === null) return undefined
   if (!Array.isArray(rawAssets)) throw new Error('release assets 必须是数组')
@@ -427,15 +458,43 @@ function canonicalizeReleaseAssets(rawAssets) {
     if (!item || typeof item !== 'object' || Array.isArray(item)) {
       throw new Error('release assets 条目必须是对象')
     }
+    for (const key of Object.keys(item)) {
+      if (!RELEASE_ASSET_ALLOWED_KEYS.has(key)) {
+        throw new Error(`release assets 包含未知字段：${key}`)
+      }
+    }
     const file = typeof item.file === 'string' ? item.file.trim() : ''
     const rawUrl = typeof item.url === 'string' ? item.url.trim() : ''
     if (file === '' || rawUrl === '') throw new Error('release assets 条目缺少 file 或 url')
-    const url = new URL(rawUrl).toString()
-    const platform = typeof item.platform === 'string' && item.platform.trim() !== '' ? item.platform.trim() : undefined
-    const arch = typeof item.arch === 'string' && item.arch.trim() !== '' ? item.arch.trim() : undefined
-    const sha256 =
-      typeof item.sha256 === 'string' && item.sha256.trim() !== '' ? item.sha256.trim().toLowerCase() : undefined
-    const size = typeof item.size === 'number' && Number.isFinite(item.size) && item.size >= 0 ? item.size : undefined
+    const url = assertAllowedReleaseUrl(rawUrl, `release asset ${file}`)
+    let platform
+    if (item.platform !== undefined) {
+      if (typeof item.platform !== 'string' || !RELEASE_ASSET_IDENT_RE.test(item.platform.trim())) {
+        throw new Error(`release asset ${file} 的 platform 字段非法`)
+      }
+      platform = item.platform.trim()
+    }
+    let arch
+    if (item.arch !== undefined) {
+      if (typeof item.arch !== 'string' || !RELEASE_ASSET_IDENT_RE.test(item.arch.trim())) {
+        throw new Error(`release asset ${file} 的 arch 字段非法`)
+      }
+      arch = item.arch.trim()
+    }
+    let sha256
+    if (item.sha256 !== undefined) {
+      if (typeof item.sha256 !== 'string' || !RELEASE_ASSET_SHA256_RE.test(item.sha256.trim())) {
+        throw new Error(`release asset ${file} 的 sha256 必须是 64 位十六进制串`)
+      }
+      sha256 = item.sha256.trim().toLowerCase()
+    }
+    let size
+    if (item.size !== undefined) {
+      if (typeof item.size !== 'number' || !Number.isSafeInteger(item.size) || item.size < 0) {
+        throw new Error(`release asset ${file} 的 size 必须是非负安全整数`)
+      }
+      size = item.size
+    }
     return {
       ...(arch !== undefined ? { arch } : {}),
       file,
@@ -470,10 +529,12 @@ function canonicalAppReleaseUpdatePayload(manifest) {
 
 function compareSemver(a, b) {
   const parse = (v) => {
-    const dash = v.indexOf('-')
+    const plus = v.indexOf('+')
+    const withoutBuild = plus === -1 ? v : v.slice(0, plus)
+    const dash = withoutBuild.indexOf('-')
     return {
-      core: (dash === -1 ? v : v.slice(0, dash)).split('.').map((n) => Number.parseInt(n, 10)),
-      pre: dash === -1 ? '' : v.slice(dash + 1),
+      core: (dash === -1 ? withoutBuild : withoutBuild.slice(0, dash)).split('.').map((n) => Number.parseInt(n, 10)),
+      pre: dash === -1 ? '' : withoutBuild.slice(dash + 1),
     }
   }
   const l = parse(a)
@@ -485,7 +546,21 @@ function compareSemver(a, b) {
   if (l.pre === r.pre) return 0
   if (l.pre === '') return 1
   if (r.pre === '') return -1
-  return l.pre < r.pre ? -1 : 1
+  const lIds = l.pre.split('.')
+  const rIds = r.pre.split('.')
+  const minLen = Math.min(lIds.length, rIds.length)
+  for (let i = 0; i < minLen; i += 1) {
+    const x = lIds[i]
+    const y = rIds[i]
+    if (x === y) continue
+    const xNum = NUMERIC_IDENT_RE.test(x)
+    const yNum = NUMERIC_IDENT_RE.test(y)
+    if (xNum && yNum) return Number(x) < Number(y) ? -1 : 1
+    if (xNum) return -1
+    if (yNum) return 1
+    return x < y ? -1 : 1
+  }
+  return lIds.length === rIds.length ? 0 : lIds.length < rIds.length ? -1 : 1
 }
 
 function runKeygen(flags) {
@@ -528,7 +603,9 @@ function parseRevokedList(rawList) {
   })
 }
 
-function runBuildRegistry(flags, multiFlags = {}) {
+async function runBuildRegistry(flags, multiFlags = {}) {
+  const deps = await loadRegistryBuildDeps()
+  const { loadYaml, validatePlatformPackageManifest } = deps
   const defaultSrc = join(ROOT, 'examples/hello-plugin')
   const srcRoot = resolve(flags.src ?? defaultSrc)
   if (!existsSync(srcRoot)) {
@@ -559,7 +636,8 @@ function runBuildRegistry(flags, multiFlags = {}) {
   if (!keyPem) {
     throw new Error('缺少商店签名私钥：请传入 --key <private.pem> 或设置环境变量 GINKO_STORE_SIGNING_KEY')
   }
-  const keyId = flags['key-id'] ?? 'ginko-official-2026'
+  const keyId =
+    (flags['key-id'] ?? process.env['GINKO_STORE_KEY_ID'] ?? DEFAULT_STORE_KEY_ID).trim() || DEFAULT_STORE_KEY_ID
   const seq = Number.parseInt(flags.seq ?? '1', 10)
   if (!Number.isInteger(seq) || seq < 0) throw new Error('--seq 必须是非负整数')
 
@@ -576,10 +654,10 @@ function runBuildRegistry(flags, multiFlags = {}) {
     if (!DIR_PATTERN.test(entry.name)) throw new Error(`非法官方插件目录名：${entry.name}`)
     const pkgDir = join(srcRoot, entry.name)
     const rawManifest = loadYaml(readFileSync(join(pkgDir, 'package.yaml'), 'utf8'))
-    const manifest = validateManifestForBuild(rawManifest, entry.name)
+    const manifest = validateManifestForBuild(rawManifest, entry.name, validatePlatformPackageManifest)
 
     const merged = collectMergedPackageEntries(pkgDir, manifest, pluginsRoot, includePluginAssets)
-    const { archive, archiveSha256, dirSha256 } = packGpkgFromEntries(merged.entries)
+    const { archive, archiveSha256, dirSha256 } = packGpkgFromEntries(merged.entries, deps)
     const relArtifact = `packages/${manifest.id}/${entry.name}.gpkg`
     const relMeta = `packages/${manifest.id}/${entry.name}.meta.json`
     const absArtifact = join(outRoot, relArtifact)
@@ -649,7 +727,7 @@ function runBuildRegistry(flags, multiFlags = {}) {
       if (!DIR_PATTERN.test(entry.name)) throw new Error(`非法橱窗插件目录名：${entry.name}`)
       const pkgDir = join(showcaseRoot, entry.name)
       const rawManifest = loadYaml(readFileSync(join(pkgDir, 'package.yaml'), 'utf8'))
-      const manifest = validateManifestForBuild(rawManifest, entry.name)
+      const manifest = validateManifestForBuild(rawManifest, entry.name, validatePlatformPackageManifest)
       if (grouped.has(manifest.id)) {
         throw new Error(`橱窗插件 ${manifest.id} 与 --src 打包插件 id 冲突`)
       }
@@ -868,12 +946,12 @@ function inferReleaseAssetMeta(fileName) {
 
 function collectReleaseAssetsFromDir(dirPath, baseUrl) {
   const absDir = resolve(dirPath)
-  const cleanBase = String(baseUrl ?? '')
-    .trim()
-    .replace(/\/+$/, '')
-  if (cleanBase === '') {
-    throw new Error('--from-dir 需要配合 --base-url <https://...> 生成资产下载链接')
-  }
+  const cleanBase = assertAllowedReleaseUrl(
+    String(baseUrl ?? '')
+      .trim()
+      .replace(/\/+$/, ''),
+    '--base-url',
+  ).replace(/\/+$/, '')
   const exts = ['.appimage', '.deb', '.dmg', '.exe']
   const files = readdirSync(absDir, { withFileTypes: true })
     .filter((entry) => entry.isFile() && exts.some((ext) => entry.name.toLowerCase().endsWith(ext)))
@@ -902,18 +980,7 @@ function runSignRelease(flags) {
   if (!SEMVER_PATTERN.test(rawVersion)) {
     throw new Error(`--version 必须是合法 semver（收到：${flags.version ?? 'empty'}）`)
   }
-  const rawUrl = (flags['release-url'] ?? '').trim()
-  let parsedUrl
-  try {
-    parsedUrl = new URL(rawUrl)
-  } catch {
-    throw new Error(`--release-url 非法：${rawUrl}`)
-  }
-  const isLoopback = parsedUrl.hostname === '127.0.0.1' || parsedUrl.hostname === 'localhost'
-  if (parsedUrl.protocol !== 'https:' && !(parsedUrl.protocol === 'http:' && isLoopback)) {
-    throw new Error(`--release-url 必须使用 https://（或本机回环 http://）：${rawUrl}`)
-  }
-  const releaseUrl = parsedUrl.toString()
+  const releaseUrl = assertAllowedReleaseUrl(flags['release-url'], '--release-url')
   const keyPath = flags.key ? resolve(flags.key) : undefined
   const keyPem =
     keyPath !== undefined
@@ -922,7 +989,8 @@ function runSignRelease(flags) {
   if (!keyPem) {
     throw new Error('缺少发版签名私钥：请传入 --key <private.pem> 或设置环境变量 GINKO_RELEASE_SIGNING_KEY')
   }
-  const keyId = (flags['key-id'] ?? 'ginko-release-2026').trim()
+  const keyId =
+    (flags['key-id'] ?? process.env['GINKO_RELEASE_KEY_ID'] ?? DEFAULT_RELEASE_KEY_ID).trim() || DEFAULT_RELEASE_KEY_ID
   const publishedAt = (flags['published-at'] ?? new Date().toISOString()).trim()
   const rawNotes = flags['notes-file']
     ? readFileSync(resolve(flags['notes-file']), 'utf8')
@@ -971,7 +1039,7 @@ function runVerifyRelease(flags) {
     .trim()
     .replace(/^v/i, '')
   if (!SEMVER_PATTERN.test(latestVersion)) throw new Error(`latest.json 版本号非法：${body.latestVersion}`)
-  const releaseUrl = new URL(String(body.releaseUrl ?? '').trim()).toString()
+  const releaseUrl = assertAllowedReleaseUrl(body.releaseUrl, 'latest.json releaseUrl')
   const publishedAt =
     typeof body.publishedAt === 'string' && body.publishedAt.trim() !== '' ? body.publishedAt.trim() : undefined
   const notes =
@@ -999,7 +1067,7 @@ function runVerifyRelease(flags) {
 
 const { command, flags, multiFlags } = parseArgs(process.argv.slice(2))
 if (command === 'keygen') runKeygen(flags)
-else if (command === 'build-registry') runBuildRegistry(flags, multiFlags)
+else if (command === 'build-registry') await runBuildRegistry(flags, multiFlags)
 else if (command === 'verify-registry') runVerifyRegistry(flags)
 else if (command === 'sign-release') runSignRelease(flags)
 else if (command === 'verify-release') runVerifyRelease(flags)

@@ -54,20 +54,20 @@ Ginko 先确立多身份浏览器四极与 Electron 内核，否决内置 Agent 
 - **理由**：先做 M1a 自用两周可提前暴露渲染与保活问题；将高频演进的行业采集与低频稳定的浏览器宿主拆开，才能保证底座长期纯净可审计。
 - **否决方案**：M1 整包交付全部功能（战线过长）；把特定站点采集逻辑与领域报表耦合进浏览器主进程。
 
-## 6. Monorepo 形态与工程化门禁（`0033`）
+## 6. Monorepo 形态与工程化门禁（`0033`；v0.6.0 已演进）
 
-- **结论**：确立 **pnpm workspace monorepo**，按 `{contracts,cordis} → browser-core → control-plane → apps/desktop` 单向依赖（`contracts` 零环境依赖，`preload`/`renderer` 禁 `node:`），由 `dependency-cruiser` 与 `oxlint` 强制。设唯一入口 `pnpm run check`/`check:all` 与 `.githooks`，CI 仅跑静态与单测构建；增文档预算与元信息校验；拆分 `App.vue`、强制 `styles.css` 单一颜色源并递归扫描保对等。
+- **结论**：确立 **pnpm workspace monorepo**，由 `dependency-cruiser` 与 `oxlint` 强制单向依赖并设唯一入口 `pnpm run check`。**v0.6.0 演进**：已将 `@ginko/contracts` 拆分为跨仓公共契约 `@ginko/plugin-sdk`（独立 semver）与桌面内部 `@ginko/desktop-contracts`，并移除 `@ginko/cordis` 独立包、松绑正文文档硬字节预算与机械行数切分（现行拓扑见 `docs/design/architecture.md` §1）。
 - **理由**：M2 包协议与控制面需独立于 Electron，单包平铺编译期防不住越界；复用门禁可在提交前拦错并遏制文档与壳层膨胀。
 - **否决方案**：维持单包平铺 `src/`（编译期伪边界）；照搬 v1 业务分层与分号风格（污染地基与格式震荡）；预建 M2 空包（过早抽象）；把真机 E2E 塞进常规 CI（脆弱且慢）。
 
-## 7. 最小特权核与内部 Cordis 组合（`0045`）
+## 7. 最小特权核与宿主容器组合（`0045`；v0.6.0 已移除 `@ginko/cordis`）
 
-- **结论**：宿主升级为**「最小特权核（Bedrock）+ 内部 Cordis 动态组合」**。Bedrock 承载启动门（单实例锁、建库迁移、分区前删墓碑）、分区与标签宿主、五槽窗口、唯一 `ControlGate`/审计及直连核的三路紧急收回；其下挂 `required`（失活 fail-fast）与 `optional` 两档插件。新增零依赖 `@ginko/cordis`（vendor MIT 4.1.0 核心并钉版），禁插件横向 `import`（访核经 `bedrock/api`）。落地 **Seam 三角色分离**，分支常绿后**单次清拆** `BrowserBridge` 与 `ElectronBrowserBridge`，均返 `Disposable` 逆序卸载；禁未审计外部 JS 进主进程（后随 `0066` 收敛为 16 插件，见 `docs/design/host-composition.md`）。
+- **结论**：确立**最小特权核（Bedrock）+ 两档插件（`required` / `optional`）+ Seam 三角色分离**并清拆上帝桥对象（均返 `Disposable` 逆序卸载，禁插件横向 `import` 与外部 JS 进主进程）。**v0.6.0 演进**：移除 vendored `@ginko/cordis` 独立包，收敛为内聚平坦的 `bedrock/container.ts`（现行契约见 `docs/design/host-composition.md`）。
 - **理由**：双侧上帝对象令新特性沦为穿透六层的「穿糖葫芦」；此前缺可逆副作用与反应式依赖；在 M1 收口窗口一步拆桥，使后续扩展平级挂载而底座零膨胀。
 - **否决方案**：纯零内核万物可热卸（启动门与墓碑清理属物理不可逆单向门，安全底线不可降级裸奔）；新旧双轨过渡（维护分裂）；直引预发布 npm 包或手写状态机（供应链漂移或并发缺陷）；允许插件横向直连或外部 JS 进主进程（破坏隔离与安全）。
 
-## 8. 彻底插件化与纯净浏览器底座（`0066`）
+## 8. 彻底插件化与纯净浏览器底座（`0066`；v0.6.0 同步收敛）
 
-- **结论**：演进 `0045`/`0065`，确立**彻底插件化纯净底座**。① **纯净底座**：`apps/desktop` 保持零外部业务引擎、零行业 UI 与零第三方重型原生依赖，收敛为 16 个内置插件（8 `required` + 8 `optional`）、148 条静态能力与 46 个静态 MCP 工具。② **协议化插件接入**：外部插件仅依赖 `@ginko/contracts` 纯协议包（业务数据独立落盘于 `plugin-data/<id>/`），延续启停分离（`0032`）与签名商店零内置（`0064`）。③ **Layer 1 隔离视图**：原生视图加载 `ginko-pkg://<id>/`（内存隔离、强 CSP、拒设备权限），前端仅经沙箱 `window.ginkoPlugin` 白名单调能力。④ **伴生自持与动态 MCP**：伴生独立承载采集与存储，动态上报 `<packageId>_*` 工具（禁 `human-only` 与覆盖）经 `ControlGate` 执行，停包即卸载。⑤ **通用绑定锁**：底座存平台无关绑定，同步后关 `page_evaluate` 守 `I21`、注册反查守 `I2` 并收敛最小 Grant（见 `docs/design/architecture.md`）。
+- **结论**：演进 `0045`/`0065`，确立**彻底插件化纯净底座**。① **纯净底座**：`apps/desktop` 保持零外部业务引擎、零行业 UI 与零第三方重型原生依赖，收敛为 16 个内置插件（8 `required` + 8 `optional`；能力与外部 MCP 工具现行收敛数字见 `docs/state/status.md`）。② **协议化插件接入**：外部插件仅依赖 `@ginko/plugin-sdk` 纯公共契约包（v0.6.0 由原 `@ginko/contracts` 拆出，业务数据独立落盘于 `plugin-data/<id>/`），延续启停分离（`0032`）与签名商店零内置（`0064`）。③ **Layer 1 隔离视图**：原生视图加载 `ginko-pkg://<id>/`（内存隔离、强 CSP、拒设备权限），前端仅经沙箱 `window.ginkoPlugin`（独立 `plugin_ui` 身份）白名单调能力。④ **伴生自持与动态 MCP**：伴生独立承载采集与存储，动态上报 `<packageId>_*` 工具（禁 `human-only` 与覆盖）经 `ControlGate` 执行，停包即卸载；v0.6.0 补齐通用 `nativeRuntimes` 与 `extendsPackage` 官方进程内扩展。⑤ **通用绑定锁**：底座存平台无关绑定，同步后关 `page_evaluate` 守 `I21`、注册反查守 `I2` 并收敛最小 Grant（见 `docs/design/architecture.md`）。
 - **理由**：卸载重型原生依赖与行业代码，解耦插件与宿主发版周期，同时保持唯一控制面与审计。
 - **否决方案**：将领域数据引擎留在浏览器宿主内（拖累安装包与安全边界）；壳层 `<iframe>` 渲染插件前端（隔离弱于原生视图）；外部 Agent 直连伴生端口（分裂控制面与审计）。
