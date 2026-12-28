@@ -253,7 +253,6 @@ export type CompanionStateReport = {
   controlEndpoint?: string
   plans: CompanionPlanSummary[]
   tools?: CompanionDynamicToolSpec[]
-  entityBindings?: CompanionEntityBindingSyncItem[]
   meta?: Record<string, unknown>
 }
 

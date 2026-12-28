@@ -1,4 +1,4 @@
-<!-- 分栏：平台包管理、多签名订阅源与插件商店（`decisions/0032`、`0064`、`specs/0033`）。 -->
+<!-- 分栏：平台包管理、官方多源订阅与插件商店（`decisions/0032`、`0064`、`docs/design/03-packages/packages.md`）。 -->
 <template>
   <div class="flex flex-col gap-4" data-testid="package-manager">
     <section class="shell-settings-card">

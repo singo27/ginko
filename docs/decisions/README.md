@@ -20,10 +20,11 @@
 3. **三平面、微核与现代零抖动壳层（`0030`–`0056`）**：收口唯一 `ControlGate`、`SessionRuntime`、窗口/浮层/事件三平面与 16 常驻 Cordis 插件；落地标准代理池、托盘关闭 A/B 与零抖动中性壳层。
 4. **回环 HTTP 与页面读控闭环（`0057`–`0063`）**：扶正本机回环 Streamable HTTP；闭合隔离探针单帧/OOPIF 多帧与零 CDP `page_wait`；落地双作用域书签与显式 `scope.global`。
 5. **签名商店与伴生三原语（`0064`–`0065`）**：移除内置包回归纯净零内置底座，改为静态 Ed25519 签名源；以独立伴生子进程 + 声明式只读三原语承载高频采集。
-6. **彻底插件化纯净底座与 MCP 激活体系（`0066`–`0067`）**：`apps/desktop` 剥离全部外部业务引擎与行业 UI，以 `ginko-pkg://<id>/` 隔离视图与动态 `<pkg>_*` 网关支撑外部全栈插件；`0067` 补齐双轨技能同步、绿灯三选一起步授权、伴生凭据角色隔离与一源四出协议化 Skill 体系。
+6. **彻底插件化纯净底座与 MCP 激活体系（`0066`–`0067`）**：`apps/desktop` 剥离全部外部业务引擎与行业 UI，以 `ginko-pkg://<id>/` 隔离视图与动态 `<pkg>_*` 网关支撑外部全栈插件；`0067` 补齐协议化 Skill 体系与伴生凭据角色隔离。
+7. **v0.6.0 自底向上架构收口（L0–L7）**：拆除过渡期过度抽象与复杂度——移除 `@ginko/cordis` 独立包（收敛为平坦 `bedrock/container.ts`）、拆除 `EventHub` 游标环缓冲与第三 `notice` 渲染器（收敛为 `chrome` / `overlay` 双渲染器与轻量 `shell-ipc`）、写闸门由 CDP 升级为 Electron 原生 `session.webRequest` 同步拦截、补齐 Streamable HTTP `GET /mcp` SSE 通知流与 `confirmation_execute`、确立诚实原生插件模型 + 通用 `nativeRuntimes` + `extendsPackage` 进程内扩展（退役 `custom-key`、`0033` `peerAccess` 双伴生协议、组件图与 `pkg_draft`/`pkg_trial`）、分离商店与发版 Ed25519 密钥并补齐三平台 CI 矩阵。
 
 ## 3. 编号空缺与查阅说明
 
 - 历史编号不连续：部分早期编号已整条被取代或属于外部领域插件仓；编号**不复用**。
-- **继承核心**：Cordis 能力总线与可逆 `effect`；确认卡六要素单次 CAS；两段式收回与一次失败即停的人机协作护栏。
-- **已淘汰路线**：内置 Agent 与对话侧栏、平台网页永久只读、会话级独占租约、特定行业业务硬编码进底座、内置 CRX、指纹伪装。
+- **继承核心**：可逆 `effect` 与单向依赖门禁；确认卡六要素单次 CAS 与 `confirmation_execute`；两段式收回与一次失败即停的人机协作护栏；Ed25519 官方签名链。
+- **已淘汰路线**：内置 Agent 与对话侧栏、独立 `@ginko/cordis` 微核包、`EventHub`/`afterSeq`/`RESET` 游标环缓冲、第三 `notice` 渲染器、第三方 `custom-key` 源、`0033` 跨进程 `peerAccess` 协议、静态组件图/`tools.yaml`、`pkg_draft`/`pkg_trial`、特定行业业务硬编码进底座、内置 CRX、指纹伪装。

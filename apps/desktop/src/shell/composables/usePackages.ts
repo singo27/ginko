@@ -1,5 +1,5 @@
 /**
- * 平台包工作台、官方多源订阅与插件商店交互逻辑（`decisions/0032`、`0064`、`specs/0033`）。
+ * 平台包工作台、官方多源订阅与插件商店交互逻辑（`decisions/0032`、`0064`、`docs/design/03-packages/packages.md`）。
  *
  * 所有状态只读 main 投影（`installedPackages` / `packageStore` / `startedPackageIds` / `companionStates`），
  * 全部变更均走 `human-only` 注册表能力（含 `pkg_feed_*`）。

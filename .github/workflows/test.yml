@@ -1,6 +1,7 @@
-# push / PR 仓内门禁：
-# 1. `check`：文档 → 能力面 → 宿主组合 → UI 规则 → 依赖图 → lint / format → 类型 → 单测 → 构建（跳过 Electron 下载）；
-# 2. `headless-e2e`：Ubuntu 24.04 + Xvfb 真实 Electron 二进制三阶段自测（`xvfb-run -a pnpm --dir apps/desktop run m1:check`）。
+# push / PR 仓内门禁（三平台真测试矩阵）：
+# 1. `check`（Ubuntu 24.04）：文档 → 能力面 → 宿主组合 → UI 规则 → 依赖图 → lint / format → 类型 → 单测 → 构建；
+# 2. `cross-platform`（macOS 15 + Windows）：全量单元测试 + 完整构建 + 真实 Electron 无头启动与 MCP HTTP 冒烟；
+# 3. `headless-e2e`（Ubuntu 24.04 + Xvfb）：真实 Electron 二进制三阶段自测（`xvfb-run -a pnpm --dir apps/desktop run m1:check`）。
 name: test
 
 on:
@@ -29,6 +30,44 @@ jobs:
 
       - name: 构建（plugin-sdk / main / preload / shield / probe / mcp / shell）
         run: pnpm run build
+
+  cross-platform:
+    name: 跨平台单测与启动冒烟 (${{ matrix.id }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - id: macos-arm64
+            os: macos-15
+          - id: windows-x64
+            os: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: 安装依赖（含真实 Electron 二进制）
+        shell: bash
+        run: |
+          unset ELECTRON_OVERRIDE_DIST_PATH
+          pnpm install --frozen-lockfile
+
+      - name: 运行全量跨平台单元测试（plugin-sdk / browser-core / control-plane / desktop）
+        shell: bash
+        run: pnpm run check -- --only=test --no-cache
+
+      - name: 构建全量产物
+        shell: bash
+        run: pnpm run build
+
+      - name: 真实 Electron 无头启动与 MCP HTTP 冒烟校验
+        shell: bash
+        run: node apps/desktop/scripts/smoke-boot.mjs
 
   headless-e2e:
     name: 真实 Electron 无头端到端自测 (xvfb)
@@ -89,14 +128,15 @@ jobs:
             sudo chmod 4755 apps/desktop/node_modules/electron/dist/chrome-sandbox
           fi
 
-      - name: 构建跨仓协议契约与桌面产物
+      - name: 构建跨仓插件契约与桌面产物
         shell: bash
         run: |
           unset ELECTRON_OVERRIDE_DIST_PATH
           pnpm run build
 
-      - name: 运行真实 Electron 三阶段无头自测（m1:check）
+      - name: 运行真实 Electron 启动冒烟与三阶段无头自测（m1:check）
         shell: bash
         run: |
           unset ELECTRON_OVERRIDE_DIST_PATH
+          xvfb-run -a node apps/desktop/scripts/smoke-boot.mjs
           xvfb-run -a pnpm --dir apps/desktop run m1:check

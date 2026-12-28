@@ -1,15 +1,15 @@
-# 宿主组合：最小特权核、Cordis 插件与 Seam 契约
+# 宿主组合：平坦 Bedrock、插件装配与 Seam 契约
 
-> **定位**：`apps/desktop/src/main/` 组装真源——A1–A6、Bedrock B1–B5、16+1 插件、6+1 Seam、`ginko:*` 词表、173 能力归属、启停故障与插件扩展挂载。
-> **不管**：Cordis 源码（`packages/cordis/`）；控制面策略（`02-control/control-plane.md`）；出站流（`event-plane.md`）。
+> **定位**：`apps/desktop/src/main/` 组装真源——A1–A6、Bedrock B1–B5、16+1 插件、6+1 Seam、`ginko:*` 词表、160 能力归属、启停故障与插件扩展挂载。
+> **不管**：容器实现细节（`bedrock/container.ts`）；控制面策略（`02-control/control-plane.md`）；出站推送（`event-plane.md`）。
 
-状态：现行（纯净底座 + 16 常驻插件 + 1 自测插件 + `ginko-pkg://` 容器与伴生网关已落地）。
+状态：现行（v0.6.0 已移除 `@ginko/cordis` 独立包，收敛为平坦 `bedrock/container.ts` + 16 常驻插件 + 1 非打包自测插件 + 诚实原生插件容器）。
 
 ## 0. 速览
 
-- **三层与铁律**：不可卸载 Bedrock（B1–B5，§2）→ 单一 `hostFiber` → 8 `required` + 8 `optional` + 1 自测插件（零横向 import，A1–A6，§1、§3）。
+- **三层与铁律**：不可卸载平坦 Bedrock（B1–B5，§2）→ 单一 `hostFiber` → 8 `required` + 8 `optional` + 1 自测插件（零横向 import，A1–A6，§1、§3）。
 - **Seam 与事件**：6+1 可逆 Seam（§4）；`ginko:*` 词表真源见 §5.2（`check:host` 校验）。
-- **归属与扩展**：173 静态能力分档归属见 §6（`check:caps` 校验），伴生动态注册 `<pkg>_*`；启停故障 §7 · API 面 §8 · 插件挂载 §9。
+- **归属与扩展**：160 静态能力分档归属见 §6（`check:caps` 校验），伴生动态注册 `<pkg>_*`；启停故障 §7 · API 面 §8 · 插件挂载 §9。
 
 ## 1. 三层结构与铁律（A1–A6）
 
@@ -33,7 +33,7 @@ Definition / Provider / Consumer 三角色分离，注册均经 `ProviderStack` 
 
 ## 5. 内部事件平面（`ginko:*`）
 
-内部 Cordis 事件仅承插件瞬态协调信号，不入 `EventHub` 游标与审计（出站流见 [`event-plane.md`](event-plane.md)）。
+内部 `bedrock/container.ts` 协调事件仅承插件瞬态信号，不入审计（出站流见 [`event-plane.md`](event-plane.md)）。
 
 ### 5.2 词汇表（`apps/desktop/src/main/bedrock/types.ts` `Events` 双向校验）
 
@@ -47,9 +47,9 @@ Definition / Provider / Consumer 三角色分离，注册均经 `ProviderStack` 
 
 真源 `capability-catalog.ts`，与 `mount.ts` `ownedCapabilities` 逐条一致（`check:caps` 校验）。
 
-### 6.2 分档计数（173 静态能力 + 动态伴生工具）
+### 6.2 分档计数（160 静态能力 + 动态伴生工具）
 
-**173** = **8 `required`（116）**：`window-ui`(25) + `sessions`(11) + `tabs-navigation`(39) + `tab-lending`(12) + `write-gate`(0) + `permissions`(2) + `control-mcp`(23) + `proxy-pool`(4) + **8 `optional`（57）**：`preferences`(6) + `start-page`(0) + `bookmarks`(10) + `history`(4) + `downloads`(7) + `chrome-import`(3) + `packages`(22) + `diagnostics`(5)。启包后伴生另动态注册 `<packageId>_*`。
+**160** = **8 `required`（108）**：`window-ui`(19) + `sessions`(10) + `tabs-navigation`(37) + `tab-lending`(12) + `write-gate`(0) + `permissions`(2) + `control-mcp`(24) + `proxy-pool`(4) + **8 `optional`（52）**：`preferences`(6) + `start-page`(0) + `bookmarks`(8) + `history`(3) + `downloads`(6) + `chrome-import`(3) + `packages`(20) + `diagnostics`(6)。启包后伴生另动态注册 `<packageId>_*`。
 
 ## 7. 启动顺序与故障矩阵
 
@@ -66,8 +66,8 @@ Definition / Provider / Consumer 三角色分离，注册均经 `ProviderStack` 
 
 ### 8.1 允许与禁止
 
-内置插件仅可引 `@ginko/{contracts,browser-core,control-plane}` 与 `bedrock/api.ts` 白名单；depcruise 禁插件间横向 import、禁直引 `bedrock/*`、禁注册 `will-download`/快捷键/菜单、禁非 `main` 引 `@ginko/cordis` 或 `bedrock`。
+内置插件仅可引 `@ginko/{plugin-sdk,desktop-contracts,browser-core,control-plane}` 与 `bedrock/api.ts` 白名单；depcruise 禁插件间横向 import、禁直引 `bedrock/*`、禁注册 `will-download`/快捷键/菜单、禁非 `main` 引 `bedrock`。
 
 ## 9. 平台插件与伴生扩展挂载
 
-`packages`（`required: false`）挂 `hostFiber`，统一承接签名商店、组件图子 fiber、`CompanionHost`、`pkg.entityBindings` 锁与 `<pkg>_*` 动态网关；`WindowHost` 于 Layer 1 挂 `ginko-pkg://<id>/` 隔离视图。宿主零外部业务引擎与行业 UI 依赖，外部 JS 永不进 `main`（A5）。
+`packages`（`required: false`）挂 `hostFiber`，以高内聚模块（`store`/`feeds`/`verify-archive`/`native-runtime`/`registry`/`companion-host`/`primitives`/`skills-loader`）统一承接官方签名商店、通用 `nativeRuntimes`、`extendsPackage` 进程内扩展发现、`CompanionHost`、`pkg.entityBindings` 锁与 `<pkg>_*` 动态网关；`WindowHost` 于 Layer 1 挂 `ginko-pkg://<id>/` 隔离视图（独立 `plugin_ui` 身份）。宿主零外部业务引擎与行业 UI 依赖，外部 JS 永不进 `main`（A5）。

@@ -37,3 +37,5 @@
 | `0025` | MCP 一站式接入、四层权限预设与 `ginko` CLI | 2026-12-16 | `design/02-control/mcp-protocol.md`、`design/02-control/control-plane.md`、`design/01-browser/browser-shell.md` |
 | `0026` | 伴生进程托管与声明式只读三原语 | 2026-12-15 | `design/03-packages/companion-rpa.md`、`design/03-packages/packages.md` |
 | `0029` | 彻底插件化与纯净开源浏览器底座 | 2026-12-16 | `design/architecture.md`、`design/host-composition.md`、`design/03-packages/companion-rpa.md` |
+| `0032` | MCP 激活体验、`ginko mcp setup` 与协议化 Skill（v0.6.0 演进收口） | 2026-12-28 | `design/02-control/mcp-protocol.md`、`design/02-control/control-plane.md` |
+| `0033` | 多源商店、`custom-key` 与 `peerAccess` 双伴生协议（已退役，由 v0.6.0 官方双轨源 + `extendsPackage` 进程内扩展取代） | 2026-12-28 | `design/03-packages/packages.md`、`design/03-packages/companion-rpa.md` |

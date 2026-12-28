@@ -23,7 +23,7 @@ describe('包 id、信任模式、色板类与深度链接解析', () => {
   })
 
   it('isValidPackageId 仅接受小写字母开头的 kebab-case id', () => {
-    for (const id of ['alpha', 'mentor', 'zenith', 'jd-pop', 'pdd2']) {
+    for (const id of ['alpha', 'mentor', 'zenith', 'shop-pop', 'ext2']) {
       expect(isValidPackageId(id)).toBe(true)
     }
     for (const id of ['', 'Alpha', '1alpha', '../evil', 'a/b', 'a_b', 'a@1.0.0']) {

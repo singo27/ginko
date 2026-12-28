@@ -67,7 +67,12 @@ export const diagnosticsPlugin: PluginObject<DiagnosticsUpdateConfig | undefined
       )
       return { ok: true, path: target.filePath }
     })
-    ctx.capabilities.bind('app_checkUpdate', async (input) => checkHostAppUpdate(ctx.core.appVersion, input, config))
+    ctx.capabilities.bind('app_checkUpdate', async (input) =>
+      checkHostAppUpdate(ctx.core.appVersion, input, {
+        ...(ctx.core.isPackaged === undefined ? {} : { isPackaged: ctx.core.isPackaged }),
+        ...config,
+      }),
+    )
     ctx.capabilities.bind('audit_list', async (input) => {
       const page = ctx.core.auditLog.readPage(input.limit, {
         ...(input.beforeSeq !== undefined ? { beforeSeq: input.beforeSeq } : {}),

@@ -1,7 +1,7 @@
 /**
  * 受控因果帧：能力网关帧与原生被动源隔离帧（AsyncLocalStorage）。
  *
- * 权威出处：`docs/design/event-plane.md` §6、`docs/decisions/0038`。
+ * 权威出处：`docs/design/event-plane.md` §4、`docs/decisions/0038`。
  *
  * 全部 Electron / CDP 被动回调必须走 `runSystemEventFrame`，禁止裸读外层 cause。
  */

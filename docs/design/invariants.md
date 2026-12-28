@@ -1,7 +1,7 @@
 # 跨域不变量总表（I1–I27）
 
 > **定位**：开源浏览器与控制面底座 27 条不可妥协铁律索引与自动化验证入口。
-> **不管**：安全正文（`02-control/security.md`）；分层细则（`01-browser/`..`03-packages/`）；局部编号（A 见 `host-composition.md` §1、W/S/R 见 `01-browser/window-and-surface.md` §9–§10、E 见 `event-plane.md` §7）。
+> **不管**：安全正文（`02-control/security.md`）；分层细则（`01-browser/`..`03-packages/`）；局部编号（A 见 `host-composition.md` §1、W/S/R 见 `01-browser/window-and-surface.md` §9–§10、E 见 `event-plane.md` §5）。
 
 状态：现行（M1 I1–I21 与 M2 I24–I27 主体已实测闭环；平台写 `watch` 与页外脚本驱动器随 M2+/M3 闭环）。
 

@@ -58,7 +58,14 @@ export type PackageTrustRoots = Readonly<Record<string, string>>
 /** 仅非打包开发态生效的本地开发公钥环 JSON 文件路径（`{ "<keyId>": "<SPKI PEM>" }`）。 */
 export const DEV_TRUST_ROOTS_FILE_ENV = 'GINKO_DEV_TRUST_ROOTS_FILE'
 
-/** 编译内置的插件商店官方验签公钥环（支持按 `keyId` 平滑轮换并行公钥）。 */
+/** 官方商店签名密钥角色规划（商店与发版私钥分离，预留备用轮换 `keyId` 槽位）。 */
+export const OFFICIAL_STORE_KEY_IDS = Object.freeze({
+  primary: 'ginko-store-2026',
+  standby: 'ginko-store-2027-standby',
+  legacy: 'ginko-official-2026',
+})
+
+/** 编译内置的插件商店官方验签公钥环（支持按 `keyId` 平滑轮换并行公钥，与桌面发版公钥环严格分离）。 */
 export const OFFICIAL_PACKAGE_TRUST_ROOTS: PackageTrustRoots = Object.freeze({
   'ginko-official-2026': [
     '-----BEGIN PUBLIC KEY-----',
@@ -66,6 +73,9 @@ export const OFFICIAL_PACKAGE_TRUST_ROOTS: PackageTrustRoots = Object.freeze({
     '-----END PUBLIC KEY-----',
   ].join('\n'),
 })
+
+/** 语义化别名：明确表示该公钥环仅用于插件商店（`catalog.json` / `.meta.json`），不与桌面发版混用。 */
+export const OFFICIAL_STORE_TRUST_ROOTS: PackageTrustRoots = OFFICIAL_PACKAGE_TRUST_ROOTS
 
 export type SignedSignatureEnvelope = {
   algorithm: 'ed25519'

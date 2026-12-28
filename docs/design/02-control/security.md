@@ -1,7 +1,7 @@
 # 安全模型（威胁边界与 S1–S8）
 
 > **定位**：`02-control` 威胁模型、不承诺边界与八条安全不变量（S1–S8）权威正文。
-> **不管**：Grant/确认卡/写闸门/审计细则（`control-plane.md`）；墓碑（`../01-browser/session-model.md` §3.2）；包组件图（`../03-packages/packages.md` §10）。
+> **不管**：Grant/确认卡/写闸门/审计细则（`control-plane.md`）；墓碑（`../01-browser/session-model.md` §3.2）；插件商店与原生运行时（`../03-packages/packages.md` §4）。
 
 状态：现行（M1 S1–S5/S7/S8 商店与回环防线已落地；S6 审批 `adapter.js` 与 M3 供应链草案）。
 

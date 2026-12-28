@@ -1,17 +1,27 @@
 /**
  * 开发态隔离、本地签名插件商店与 `!app.isPackaged` 信任根门控单测（`decisions/0064`、`docs/design/03-packages/packages.md`、`security.md` S8）。
  */
+import { execFileSync } from 'node:child_process'
 import { generateKeyPairSync } from 'node:crypto'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { Context } from '../../src/main/bedrock/api'
 import { afterEach, describe, expect, it } from 'vitest'
+import { startE2eHumanBridge } from '../../src/adapters/electron/e2e-human-bridge'
+import {
+  DEV_RELEASE_TRUST_ROOTS_FILE_ENV,
+  OFFICIAL_RELEASE_KEY_IDS,
+  OFFICIAL_RELEASE_TRUST_ROOTS,
+  resolveReleaseTrustRoots,
+} from '../../src/main/plugins/diagnostics/update-check'
 import { PackageRuntime, readPackageRegistry } from '../../src/main/plugins/packages/registry'
 import { PackageStoreService } from '../../src/main/plugins/packages/store'
 import {
   DEV_TRUST_ROOTS_FILE_ENV,
   OFFICIAL_PACKAGE_TRUST_ROOTS,
+  OFFICIAL_STORE_KEY_IDS,
+  OFFICIAL_STORE_TRUST_ROOTS,
   PackageSignatureError,
   resolvePackageTrustRoots,
 } from '../../src/main/plugins/packages/verify-archive'
@@ -300,5 +310,145 @@ describe('开发态路径隔离与非壳层增量重编规划器', () => {
       'cli',
     ])
     expect(classifyChangedBuildJobs('packages/browser-core/src/index.ts')).toEqual(['main'])
+  })
+})
+
+describe('商店与发版密钥分离、备用轮换环与非打包 E2E 人机能力桥（Stage L7）', () => {
+  it('商店与发版密钥角色规划严格分离，resolveReleaseTrustRoots 在打包态 fail-closed', () => {
+    expect(OFFICIAL_STORE_TRUST_ROOTS).toBe(OFFICIAL_PACKAGE_TRUST_ROOTS)
+    expect(OFFICIAL_STORE_KEY_IDS.primary).not.toBe(OFFICIAL_RELEASE_KEY_IDS.primary)
+    expect(OFFICIAL_STORE_KEY_IDS.standby).not.toBe(OFFICIAL_RELEASE_KEY_IDS.standby)
+
+    const dir = makeTempDir('ginko-release-ring-')
+    const { publicKey } = generateKeyPairSync('ed25519')
+    const pem = publicKey.export({ type: 'spki', format: 'pem' }).toString()
+    const ringFile = join(dir, 'release-ring.json')
+    writeFileSync(ringFile, JSON.stringify({ [OFFICIAL_RELEASE_KEY_IDS.standby]: pem }), 'utf8')
+
+    expect(resolveReleaseTrustRoots({ isPackaged: true, env: { [DEV_RELEASE_TRUST_ROOTS_FILE_ENV]: ringFile } })).toBe(
+      OFFICIAL_RELEASE_TRUST_ROOTS,
+    )
+    const devRing = resolveReleaseTrustRoots({
+      isPackaged: false,
+      env: { [DEV_RELEASE_TRUST_ROOTS_FILE_ENV]: ringFile },
+    })
+    expect(devRing[OFFICIAL_RELEASE_KEY_IDS.standby]).toBe(pem)
+    expect(devRing['ginko-official-2026']).toBe(OFFICIAL_RELEASE_TRUST_ROOTS['ginko-official-2026'])
+  })
+
+  it('pkg-tool sign-release 支持 --from-dir 自动汇总安装包并经 --pub-ring 校验备用轮换 keyId', () => {
+    const dir = makeTempDir('ginko-pkg-tool-release-')
+    const artifactsDir = join(dir, 'artifacts')
+    mkdirSync(artifactsDir, { recursive: true })
+    writeFileSync(join(artifactsDir, 'Ginko-0.6.0-x86_64.AppImage'), Buffer.from('fake-appimage'))
+    writeFileSync(join(artifactsDir, 'Ginko-0.6.0-arm64.dmg'), Buffer.from('fake-dmg-arm64'))
+    writeFileSync(join(artifactsDir, 'Ginko-0.6.0-setup.exe'), Buffer.from('fake-exe'))
+
+    const primary = generateKeyPairSync('ed25519')
+    const standby = generateKeyPairSync('ed25519')
+    const ringPath = join(dir, 'release-ring.json')
+    writeFileSync(
+      ringPath,
+      JSON.stringify({
+        [OFFICIAL_RELEASE_KEY_IDS.primary]: primary.publicKey.export({ type: 'spki', format: 'pem' }).toString(),
+        [OFFICIAL_RELEASE_KEY_IDS.standby]: standby.publicKey.export({ type: 'spki', format: 'pem' }).toString(),
+      }),
+      'utf8',
+    )
+
+    const outFile = join(dir, 'latest.json')
+    const pkgTool = join(monorepoRoot, 'scripts', 'pkg-tool.mjs')
+    execFileSync(
+      process.execPath,
+      [
+        pkgTool,
+        'sign-release',
+        '--version',
+        '0.6.0',
+        '--release-url',
+        'https://github.com/example/ginko/releases/tag/v0.6.0',
+        '--from-dir',
+        artifactsDir,
+        '--base-url',
+        'https://github.com/example/ginko/releases/download/v0.6.0',
+        '--key-id',
+        OFFICIAL_RELEASE_KEY_IDS.standby,
+        '--out',
+        outFile,
+      ],
+      {
+        env: {
+          ...process.env,
+          GINKO_RELEASE_SIGNING_KEY: standby.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(),
+        },
+        stdio: 'pipe',
+      },
+    )
+
+    execFileSync(process.execPath, [pkgTool, 'verify-release', '--file', outFile, '--pub-ring', ringPath], {
+      stdio: 'pipe',
+    })
+
+    const signed = JSON.parse(readFileSync(outFile, 'utf8')) as {
+      latestVersion: string
+      signature: { keyId: string }
+      assets: Array<{ file: string; platform?: string; arch?: string; sha256?: string; size?: number }>
+    }
+    expect(signed.latestVersion).toBe('0.6.0')
+    expect(signed.signature.keyId).toBe(OFFICIAL_RELEASE_KEY_IDS.standby)
+    expect(signed.assets).toHaveLength(3)
+    expect(signed.assets.map((a) => `${a.platform}:${a.arch}`).sort()).toEqual([
+      'darwin:arm64',
+      'linux:x64',
+      'win32:x64',
+    ])
+  })
+
+  it('startE2eHumanBridge 严守 secret 与 Origin 门禁并正确转发 /invoke 与 /snapshot', async () => {
+    const dir = makeTempDir('ginko-e2e-bridge-')
+    const descPath = join(dir, 'bridge.json')
+    const invoked: Array<{ capabilityId: string; payload: unknown }> = []
+    const bridge = await startE2eHumanBridge({
+      descriptorFilePath: descPath,
+      invokeHuman: async (capabilityId, payload) => {
+        invoked.push({ capabilityId, payload })
+        return { ok: true, data: { echoed: capabilityId } }
+      },
+      getSnapshot: () => ({ app: { version: '0.6.0' } }),
+      getMcpHttpUrl: () => 'http://127.0.0.1:47821/mcp',
+    })
+    try {
+      expect(existsSync(descPath)).toBe(true)
+      const desc = JSON.parse(readFileSync(descPath, 'utf8')) as { url: string; secret: string; mcpHttpUrl: string }
+      expect(desc.mcpHttpUrl).toBe('http://127.0.0.1:47821/mcp')
+
+      const unauth = await fetch(`${desc.url}/snapshot`)
+      expect(unauth.status).toBe(401)
+
+      const withOrigin = await fetch(`${desc.url}/snapshot`, {
+        headers: { 'x-ginko-e2e-secret': desc.secret, origin: 'https://evil.example' },
+      })
+      expect(withOrigin.status).toBe(403)
+
+      const snapResp = await fetch(`${desc.url}/snapshot`, {
+        headers: { 'x-ginko-e2e-secret': desc.secret },
+      })
+      expect(snapResp.status).toBe(200)
+      const snapBody = (await snapResp.json()) as { ok: boolean; snapshot: { app: { version: string } } }
+      expect(snapBody.ok).toBe(true)
+      expect(snapBody.snapshot.app.version).toBe('0.6.0')
+
+      const invokeResp = await fetch(`${desc.url}/invoke`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-ginko-e2e-secret': desc.secret },
+        body: JSON.stringify({ capabilityId: 'pkg_store_refresh', payload: { force: true } }),
+      })
+      expect(invokeResp.status).toBe(200)
+      expect(await invokeResp.json()).toEqual({ ok: true, data: { echoed: 'pkg_store_refresh' } })
+      expect(invoked).toEqual([{ capabilityId: 'pkg_store_refresh', payload: { force: true } }])
+    } finally {
+      await bridge.close()
+    }
+    expect(existsSync(descPath)).toBe(false)
   })
 })

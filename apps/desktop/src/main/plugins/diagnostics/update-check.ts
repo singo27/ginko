@@ -6,6 +6,7 @@
  * - 兼容显式自定义非官方端点（如 GitHub Releases `releases/latest` JSON）。
  */
 import { createPublicKey, verify } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { GinkoError } from '@ginko/browser-core'
 import {
   compareSemver,
@@ -21,6 +22,16 @@ const MAX_RELEASE_NOTES_CHARS = 4_000
 
 export type UpdateTrustRoots = Readonly<Record<string, string>>
 
+/** 仅非打包开发态生效的本地发版验签公钥环 JSON 文件（与插件商店公钥环分离）。 */
+export const DEV_RELEASE_TRUST_ROOTS_FILE_ENV = 'GINKO_DEV_RELEASE_TRUST_ROOTS_FILE'
+
+/** 官方客户端发版签名密钥角色规划（与插件商店 `OFFICIAL_STORE_KEY_IDS` 分离，预留备用轮换 `keyId`）。 */
+export const OFFICIAL_RELEASE_KEY_IDS = Object.freeze({
+  primary: 'ginko-release-2026',
+  standby: 'ginko-release-2027-standby',
+  legacy: 'ginko-official-2026',
+})
+
 export const OFFICIAL_RELEASE_TRUST_ROOTS: UpdateTrustRoots = Object.freeze({
   'ginko-official-2026': [
     '-----BEGIN PUBLIC KEY-----',
@@ -28,6 +39,66 @@ export const OFFICIAL_RELEASE_TRUST_ROOTS: UpdateTrustRoots = Object.freeze({
     '-----END PUBLIC KEY-----',
   ].join('\n'),
 })
+
+/**
+ * 解析客户端更新清单验签公钥环（fail-closed）：
+ * - 打包态或缺省仅认编译内置 `OFFICIAL_RELEASE_TRUST_ROOTS`；
+ * - 非打包开发态可按 `GINKO_DEV_RELEASE_TRUST_ROOTS_FILE` 追加本地 Ed25519 公钥（禁覆写内置官方 keyId）。
+ */
+export function resolveReleaseTrustRoots(options: {
+  isPackaged?: boolean
+  configTrustRoots?: UpdateTrustRoots
+  env?: NodeJS.ProcessEnv
+}): UpdateTrustRoots {
+  if (options.configTrustRoots !== undefined) return options.configTrustRoots
+  if (options.isPackaged !== false) return OFFICIAL_RELEASE_TRUST_ROOTS
+
+  const env = options.env ?? process.env
+  const filePath = env[DEV_RELEASE_TRUST_ROOTS_FILE_ENV]?.trim()
+  if (!filePath) return OFFICIAL_RELEASE_TRUST_ROOTS
+
+  let raw: unknown
+  try {
+    raw = JSON.parse(readFileSync(filePath, 'utf8')) as unknown
+  } catch (error) {
+    throw new GinkoError(
+      'PACKAGE_INVALID',
+      `读取发版开发公钥环失败（${filePath}）：${error instanceof Error ? error.message : String(error)}`,
+      { reason: 'update_signature_invalid' },
+    )
+  }
+  if (!isRecord(raw)) {
+    throw new GinkoError('PACKAGE_INVALID', `发版开发公钥环必须是 JSON 对象（${filePath}）`, {
+      reason: 'update_signature_invalid',
+    })
+  }
+  const merged: Record<string, string> = { ...OFFICIAL_RELEASE_TRUST_ROOTS }
+  for (const [keyId, pem] of Object.entries(raw)) {
+    if (keyId.trim() === '' || typeof pem !== 'string' || pem.trim() === '') {
+      throw new GinkoError('PACKAGE_INVALID', `发版开发公钥环条目非法：${keyId}`, {
+        reason: 'update_signature_invalid',
+      })
+    }
+    if (Object.hasOwn(OFFICIAL_RELEASE_TRUST_ROOTS, keyId)) {
+      throw new GinkoError('PACKAGE_INVALID', `发版开发公钥环禁止覆盖内置官方 keyId：${keyId}`, {
+        reason: 'update_signature_invalid',
+      })
+    }
+    let keyType: string | undefined
+    try {
+      keyType = createPublicKey(pem).asymmetricKeyType
+    } catch {
+      keyType = undefined
+    }
+    if (keyType !== 'ed25519') {
+      throw new GinkoError('PACKAGE_INVALID', `发版开发公钥 ${keyId} 必须是合法 Ed25519 SPKI PEM`, {
+        reason: 'update_signature_invalid',
+      })
+    }
+    merged[keyId] = pem
+  }
+  return Object.freeze(merged)
+}
 
 export type ReleaseAssetEntry = {
   readonly arch?: string
@@ -53,6 +124,7 @@ export type DiagnosticsUpdateConfig = {
   updateEndpointUrl?: string
   fetchImpl?: UpdateFetchFn
   trustRoots?: UpdateTrustRoots
+  isPackaged?: boolean
   requireSignature?: boolean
 }
 
@@ -282,6 +354,10 @@ export async function checkHostAppUpdate(
     (config.requireSignature !== false && isOfficialUpdateEndpoint(endpointUrl))
 
   if (mustVerifySignature) {
+    const trustRoots = resolveReleaseTrustRoots({
+      ...(config.isPackaged === undefined ? {} : { isPackaged: config.isPackaged }),
+      ...(config.trustRoots === undefined ? {} : { configTrustRoots: config.trustRoots }),
+    })
     verifyReleaseManifestSignature(
       {
         latestVersion,
@@ -291,7 +367,7 @@ export async function checkHostAppUpdate(
         ...(assets !== undefined && assets.length > 0 ? { assets } : {}),
       },
       body['signature'],
-      config.trustRoots ?? OFFICIAL_RELEASE_TRUST_ROOTS,
+      trustRoots,
     )
   }
 

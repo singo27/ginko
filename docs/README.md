@@ -11,13 +11,11 @@
 | 路径 | 职责 |
 | --- | --- |
 | `docs/overview.md` | 全局一页纸（九条稳定事实） |
-| `docs/code-map.md` | 自动代码地图（包/16+1 插件/50 工具/事件） |
+| `docs/code-map.md` | 自动代码地图（包/16+1 插件/静态 MCP 工具/事件） |
 | `docs/governance.md` | L0–L3 治理、生命周期与门禁矩阵 |
 | `docs/product/product-design.md` | 定位、七原则、里程碑、验收 S1–S17、非目标 N1–N9 |
 | `docs/product/glossary.md` | UI/内部术语权威与禁用混称 |
-| `docs/specs/README.md` | 施工规格（`specs/` 共 3 篇，2 在建） |
-| `docs/specs/0032-mcp-activation-and-skills.md` | MCP 冷启动、工具面净化与协议化 Skill |
-| `docs/specs/0033-multi-feed-store-and-peer-companion.md` | 多源商店、`author/private` 橱窗与 `peerAccess`（待开工） |
+| `docs/specs/README.md` | 施工规格规则（当前 0 篇在建，`0032`/`0033` 已归档） |
 | `docs/state/status.md` | 活进度、路线图、门禁数字、缺口、P1–P5、待测 V |
 | `docs/decisions/README.md` | 决策总索引与 5 篇主题合集 |
 | `docs/research/README.md` | 外部研究提炼索引 |
@@ -31,16 +29,16 @@
 | --- | --- |
 | `docs/design/architecture.md` | 三铁律、单向拓扑、技术栈、多进程、存储与数据流 |
 | `docs/design/invariants.md` | 跨域不变量 I1–I27 索引与验证 |
-| `docs/design/event-plane.md` | 四类信息、信封、单出站流 `ginko:out`、因果与 E1–E9 |
-| `docs/design/host-composition.md` | A1–A6、Bedrock、16+1 插件、Seam、`ginko:*`、168 归属 |
+| `docs/design/event-plane.md` | 轻量类型化出站流 `ginko:out`、轻量 `shell-ipc` 与因果链 |
+| `docs/design/host-composition.md` | A1–A6、平坦 Bedrock、16+1 插件、Seam、`ginko:*`、160 能力归属 |
 | `docs/design/01-browser/session-model.md` | 会话、分区/墓碑、健康机、并发锁与常量 §5.2 |
 | `docs/design/01-browser/tab-model.md` | 三类标签、借出收回、保活/`watch`、OSR、原生 UI |
 | `docs/design/01-browser/browser-shell.md` | 壳层骨架、视觉护栏、浏览、防错号、配对、路由 |
-| `docs/design/01-browser/window-and-surface.md` | 窗口/浮层/决定/通知/焦点/三渲染器与 W·S·R |
+| `docs/design/01-browser/window-and-surface.md` | 窗口/浮层/决定/通知/焦点/双渲染器与 W·S·R |
 | `docs/design/02-control/control-plane.md` | 对等、七档、Grant 与三表、卡、写闸门、审计、脱敏与 §9 |
-| `docs/design/02-control/mcp-protocol.md` | HTTP/薄桥/CLI、50 工具 §3.1、动态网关、Tasks、错误码 |
+| `docs/design/02-control/mcp-protocol.md` | Streamable HTTP+SSE/CLI、工具表、`confirmation_execute`、Tasks、错误码 |
 | `docs/design/02-control/security.md` | 威胁模型、不承诺边界与安全不变量 S1–S8 |
-| `docs/design/03-packages/packages.md` | 插件与声明、商店验签、脚本边界、白名单、组件图 |
+| `docs/design/03-packages/packages.md` | 诚实原生插件、官方商店验签、`nativeRuntimes`、`extendsPackage` |
 | `docs/design/03-packages/companion-rpa.md` | 伴生托管、三原语、会话锁、动态 `<pkg>_*` 网关 |
 
 ## 2. 新增或修订
@@ -58,9 +56,9 @@
 | 会话表、分区代理、墓碑、并发常量 | `01-browser/session-model.md` §2、§3、§5 | `packages/browser-core/src/session/` | 5KB |
 | 标签借出、两段收回、保活、OSR | `01-browser/tab-model.md` §1、§3、§4、§5 | `packages/browser-core/src/tab/` | 5KB |
 | 窗口、槽位、浮层、决定、通知、焦点 | `01-browser/window-and-surface.md` §4、§5、§6、§7、§8 | `apps/desktop/src/main/window-runtime/` | 6KB |
-| 壳层三渲染器契约与 R1–R6 | `01-browser/window-and-surface.md` §9 | `apps/desktop/src/shell/` | 2KB |
+| 壳层双渲染器契约与 R1–R6 | `01-browser/window-and-surface.md` §9 | `apps/desktop/src/shell/` | 2KB |
 | 壳层布局、视觉护栏、浏览、防错号、配对 | `01-browser/browser-shell.md` §1、§2、§3、§4、§5 | `apps/desktop/src/shell/components/` | 7KB |
-| 宿主、Bedrock、Seam、`ginko:*`、事件平面 | `host-composition.md` §1、§2、§4、§5；`event-plane.md` §4、§6 | `apps/desktop/src/main/bedrock/` | 6KB |
-| 插件商店、组件图、脚本运行时 | `03-packages/packages.md` §4、§6、§7、§10 | `apps/desktop/src/main/plugins/packages/` | 5KB |
+| 宿主、Bedrock、Seam、`ginko:*`、出站推送 | `host-composition.md` §1、§2、§4、§5；`event-plane.md` §3、§4 | `apps/desktop/src/main/bedrock/` | 6KB |
+| 插件商店、原生运行时、`extendsPackage` 扩展 | `03-packages/packages.md` §4、§7、§8 | `apps/desktop/src/main/plugins/packages/` | 5KB |
 | 伴生托管、三原语、动态网关 | `03-packages/companion-rpa.md` §2、§3、§4、§5 | `packages/desktop-contracts/src/companion-rpa.ts` | 4KB |
 | 查进度、缺口与治理 | `state/status.md` §1、§3；`governance.md` §1、§2 | `scripts/check-docs.mjs` | 5KB |

@@ -1,5 +1,5 @@
 /**
- * `usePackages` 多签名订阅源 CRUD + `pkg_store_refresh(feedId)` + `packageDisplay` 安全链接单测（`specs/0033` P2）。
+ * `usePackages` 官方多源订阅 CRUD + `pkg_store_refresh(feedId)` + `packageDisplay` 安全链接单测（`docs/design/03-packages/packages.md`）。
  */
 import { createPinia, setActivePinia } from 'pinia'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'

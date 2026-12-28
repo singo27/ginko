@@ -25,19 +25,19 @@
 
 驻留 `packages`（`required: false`）插件内，守 A3/A5：
 
-1. **按需发现**：仅扫描已启动包伴生产物（`companion/companion.json`），未安装或未启动**零拉起**。
-2. **最小环境、V8 堆护栏与凭据**：以 `ELECTRON_RUN_AS_NODE=1` 拉起内嵌运行时并向 CLI 参数与 `NODE_OPTIONS` 注入 `--max-old-space-size=<MiB>`（默认 `1024`，夹取 `256..4096` 防失控导入 OOM 宿主），仅传白名单环境变量（`GINKO_MCP_URL` / `GINKO_COMPANION_TOKEN_FILE` / `GINKO_COMPANION_CONTROL_SECRET` / `GINKO_PLUGIN_DATA_DIR` / `GINKO_PACKAGE_REGISTRY_URL` 等，**禁整包继承宿主环境**）；令牌经 `0600` 文件注入，仅授心跳与已绑会话只读采集 Grant（禁 `allSessions`/写端点/`page_evaluate`/`human-only`）。
-3. **心跳、退避与回收**：30s 心跳；异常退出按 `[1s, 3s, 9s]` 退避重启，连续 3 次失败转 `degraded` 并卸载动态工具，绝不波及浏览；升级/回滚自动热重启伴生，停包或应用退出发 `SIGTERM`（超时 `SIGKILL`）回收并吊销令牌，零孤儿进程。
+1. **按需发现与串行生命周期锁**：仅扫描已启动主包伴生（`companion/companion.json`），按 `companionId` 串行加锁；启停关联 `extendsPackage` 扩展时自动优雅重启主伴生并刷新 `GINKO_PLUGIN_EXTENSIONS_JSON` 与聚合授权（合并扩展的 `origins` 与 `download.allowedHosts`）。
+2. **最小环境、V8 堆护栏与凭据**：以 `ELECTRON_RUN_AS_NODE=1` 拉起内嵌运行时并注入 `--max-old-space-size=<MiB>`（默认 `1024`，夹取 `256..4096`），仅传白名单环境变量（`GINKO_MCP_URL` / `GINKO_COMPANION_TOKEN_FILE` / `GINKO_COMPANION_CONTROL_SECRET` / `GINKO_PLUGIN_DATA_DIR` / `GINKO_PLUGIN_RUNTIME_DIR` / `GINKO_PLUGIN_EXTENSIONS_JSON` 等，**禁整包继承宿主环境**）；管道捕获 `stderr` 环形缓冲脱敏入诊断；令牌仅授心跳与已绑会话只读采集 Grant。
+3. **心跳、退避与可靠回收**：30s 心跳；异常退出按 `[1s, 3s, 9s]` 退避重启，连续 3 次转 `degraded` 卸载动态工具；停包/升级/退出发 `SIGTERM` 等待并 `SIGKILL` 兜底，吊销令牌零孤儿进程。
 
 ## 3. 声明式只读三原语（I11 / I21 / I23 / I26 / I27）
 
-仅认 Ed25519 验签且过 I24 的签名包声明，禁裸 URL/任意 JS；仅在后台 OSR 自有页或有效借出页运行，不抢焦不碰未借 ①：
+仅认 Ed25519 验签且过 I24 的签名包声明，强制校验 `callerPackageId === input.packageId`（或目标包为调用主包已启动的官方 `extendsPackage` 扩展包），禁裸 URL/任意 JS；仅在后台 OSR 自有页或有效借出页运行，不抢焦不碰未借 ①：
 
 | 原语（档位） | 入参 | 宿主校验与执行 | 返回 |
 | --- | --- | --- | --- |
 | `platform_identityProbe`（`read`） | `{sessionId,packageId,platformId,tabId?,endpointId?}` | 查后台 URL、CSRF Cookie **存在性**（禁明文）与只读身份端点；真探测回写 `SessionRegistry`，不明一律 `unknown`（I26） | `{health,csrfPresent,identity?,checkedAt}` |
-| `platform_signedFetch`（`act`） | `{tabId,packageId,endpointId,params?,body?}` | 验自有/借出页 → `effect==='read'` → 验参注非 `httpOnly` `csrf.source` → 瞬时 attach `Runtime.callFunctionOn` 后 detach → 校 `finalUrl` 与 `maxBytes` | `{status,contentType,data?,artifactPath?,sha256?,bytes,untrusted:true}` |
-| `platform_downloadFile`（`act`） | `{sessionId,packageId,url,expectedSourceId?,suggestedFilename?}` | 仅 `https:`（拒 userinfo 与私网/IPv6 SSRF）→ `allowedHosts` → 同源 `include`/跨域 `omit` ≤5 跳逐跳重验 → 流式落 `runs/` 算 `sha256` 超限即删 | `{artifactPath,sha256,bytes,mime}` |
+| `platform_signedFetch`（`act`） | `{tabId,packageId,endpointId,params?,body?}` | 验调用包归属 → 验目标页当前 `origin === url.origin ∈ allowedOrigins` → `effect==='read'` → 验参注非 `httpOnly` CSRF → 瞬时 attach 流式 `ReadableStream` `maxBytes` 截断后 detach → 强制执行 `response.schema` 校验（I27） | `{status,contentType,data?,artifactPath?,sha256?,bytes,untrusted:true}` |
+| `platform_downloadFile`（`act`） | `{sessionId,packageId,url,expectedSourceId?,suggestedFilename?}` | 仅 `https:` + 每跳 DNS 解析反重绑定（拒私网/回环/IPv6 SSRF）+ 超时中断 → `allowedHosts` → 同源 `include`/跨域 `omit` ≤5 跳 → 流式落 `runs/` 算 `sha256` 超限即删 | `{artifactPath,sha256,bytes,mime}` |
 
 ## 4. 伴生调度与防错护栏
 
@@ -45,6 +45,6 @@
 
 ## 5. 双向状态桥、会话锁与动态 MCP 网关
 
-1. **状态与动态工具（`rpa_companion_reportState`）**：上报计划摘要、心跳、`controlEndpoint` 与 `tools[]`；`CompanionToolRegistrar` 校 `${packageId}.` 前缀、禁 `human-only` 与覆写静态能力后注入 `CapabilityRegistry`（支持 `taskSupport:'optional'`），调用经 `ControlGate` 审批审计后带 `x-ginko-control-secret`（伴生 `timingSafeEqual` 验密、拒 `Origin`）回环转发，停包即时卸载。
-2. **会话锁（`rpa_companion_syncBindings`）**：先关闭新绑定 `sessionId` 的 `policy.evaluate` 并写审计（I21），写入 `app_settings['pkg.entityBindings']`、刷新 `entityRef→sessionId` 反查与最小采集 Grant，并广播 `ginko:packages/bindings-changed`。
-3. **下行控制（`human-only`）**：工作台经 `window.ginkoPlugin.invoke` 按 `pauseSessionId ?? sessionId` 切会话打开后台页处理登录或风控；计划操作（`run_now | pause | resume | update_plan`）经 `rpa_companion_control` 转发伴生。
+1. **状态与动态工具（`rpa_companion_reportState`）**：仅上报计划摘要、心跳、`controlEndpoint`、`tools[]` 与有界 `meta`（**严禁上报 `entityBindings`**，堵死伴生自签持久化 Grant）；`CompanionToolRegistrar` 校 `${packageId}.` 前缀、禁 `human-only` 与覆写静态能力后注入 `CapabilityRegistry`，调用经 `ControlGate` 审批审计后带 `x-ginko-control-secret` 回环转发，停包即时卸载。
+2. **会话锁（`rpa_companion_syncBindings`，`human-only` + `plugin_ui`）**：仅允许人工或经宿主签认的本包 `plugin_ui` 调用（伴生凭据禁止自签）；关闭新绑定 `sessionId` 的 `policy.evaluate` 并写审计（I21），写入 `app_settings['pkg.entityBindings']`、刷新 `entityRef→sessionId` 反查与最小采集 Grant，广播 `ginko:packages/bindings-changed`。
+3. **下行控制（`human-only` + `plugin_ui`）**：工作台经 `window.ginkoPlugin.invoke`（独立 `plugin_ui` 身份且强校 `isPackageStarted`）切会话打开后台页；计划操作与受控探测（`run_now | pause | resume | update_plan | sync_bindings | invoke_action`）经 `rpa_companion_control` 转发伴生。

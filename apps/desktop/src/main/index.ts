@@ -299,6 +299,28 @@ async function bootstrap(): Promise<void> {
   next.systemIntegration = installSystemIntegration(ctx)
   const initialLaunchArgv = [...process.argv, ...pendingLaunchUrls.splice(0)]
   next.systemIntegration.handleLaunchArgv(initialLaunchArgv)
+  if (SELF_TEST_COMPILED_IN && !app.isPackaged && process.env.GINKO_E2E_HUMAN_BRIDGE_FILE?.trim()) {
+    const bridgeFile = process.env.GINKO_E2E_HUMAN_BRIDGE_FILE.trim()
+    const { startE2eHumanBridge } = await import('../adapters/electron/e2e-human-bridge')
+    const bridge = await startE2eHumanBridge({
+      descriptorFilePath: bridgeFile,
+      invokeHuman: (capabilityId, payload) => {
+        const winId = windowManager.focusedWindowId() ?? windowManager.windows.keys().next().value ?? 'main'
+        return invokeHumanCapability(menuHost, capabilityId, payload, winId, 'chrome')
+      },
+      getSnapshot: () => {
+        const winId = windowManager.focusedWindowId() ?? windowManager.windows.keys().next().value
+        return winId === undefined ? null : windowManager.snapshotFor(winId)
+      },
+      getMcpHttpUrl: () => core.paths.mcpHttpUrl ?? '',
+    })
+    ctx.effect(
+      () => () => {
+        void bridge.close()
+      },
+      'e2e.humanBridge',
+    )
+  }
   if (benchEnabled) {
     console.error(`[bench] readyMs=${Date.now() - processStartedAt}`)
     // 就绪后重置直方图，专测稳态主线程事件循环 p99 延迟（不含启动期一次性同步编译）

@@ -552,9 +552,12 @@ function runBuildRegistry(flags, multiFlags = {}) {
   const includeRuntimes = includePluginAssets && flags['no-runtimes'] !== 'true'
   const pluginsRoot = flags['plugins-dir'] ? resolve(flags['plugins-dir']) : resolve(srcRoot, '..', 'plugins')
   const keyPath = flags.key ? resolve(flags.key) : undefined
-  const keyPem = keyPath !== undefined ? readFileSync(keyPath, 'utf8') : process.env['GINKO_PKG_SIGNING_KEY']
+  const keyPem =
+    keyPath !== undefined
+      ? readFileSync(keyPath, 'utf8')
+      : (process.env['GINKO_STORE_SIGNING_KEY'] ?? process.env['GINKO_PKG_SIGNING_KEY'])
   if (!keyPem) {
-    throw new Error('缺少签名私钥：请传入 --key <private.pem> 或设置环境变量 GINKO_PKG_SIGNING_KEY')
+    throw new Error('缺少商店签名私钥：请传入 --key <private.pem> 或设置环境变量 GINKO_STORE_SIGNING_KEY')
   }
   const keyId = flags['key-id'] ?? 'ginko-official-2026'
   const seq = Number.parseInt(flags.seq ?? '1', 10)
@@ -724,14 +727,46 @@ function runBuildRegistry(flags, multiFlags = {}) {
   )
 }
 
+function loadVerifyPublicKeyResolver(flags) {
+  if (flags['pub-ring']) {
+    const raw = JSON.parse(readFileSync(resolve(flags['pub-ring']), 'utf8'))
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      throw new Error(`--pub-ring 必须是 JSON 对象（keyId -> SPKI PEM）：${flags['pub-ring']}`)
+    }
+    const keys = new Map()
+    for (const [keyId, pem] of Object.entries(raw)) {
+      if (typeof pem !== 'string' || pem.trim() === '') {
+        throw new Error(`--pub-ring 中 ${keyId} 缺少有效 PEM`)
+      }
+      keys.set(keyId, createPublicKey(pem))
+    }
+    return (keyId, label) => {
+      const key = typeof keyId === 'string' ? keys.get(keyId) : undefined
+      if (!key) throw new Error(`${label} 使用了公钥环中未注册的 keyId：${String(keyId)}`)
+      return key
+    }
+  }
+  if (!flags.pub) {
+    throw new Error('缺少验签公钥：请传入 --pub <public.pem> 或 --pub-ring <trust-roots.json>')
+  }
+  const singleKey = createPublicKey(readFileSync(resolve(flags.pub), 'utf8'))
+  return () => singleKey
+}
+
 function runVerifyRegistry(flags) {
   const dir = resolve(flags.dir ?? join(ROOT, 'dist-registry/v1'))
-  const pubPem = readFileSync(resolve(flags.pub), 'utf8')
-  const pubKey = createPublicKey(pubPem)
+  const resolvePubKey = loadVerifyPublicKeyResolver(flags)
 
   const catalogBytes = readFileSync(join(dir, 'catalog.json'))
   const catalogSig = JSON.parse(readFileSync(join(dir, 'catalog.json.sig'), 'utf8'))
-  if (!verify(null, catalogBytes, pubKey, Buffer.from(catalogSig.signature, 'base64'))) {
+  if (
+    !verify(
+      null,
+      catalogBytes,
+      resolvePubKey(catalogSig.keyId, 'catalog.json'),
+      Buffer.from(catalogSig.signature, 'base64'),
+    )
+  ) {
     throw new Error('catalog.json Ed25519 签名校验失败')
   }
   const catalog = JSON.parse(catalogBytes.toString('utf8'))
@@ -788,7 +823,14 @@ function runVerifyRegistry(flags) {
       if (meta.id !== pkg.id || meta.version !== ver.version) {
         throw new Error(`${pkg.id}@${ver.version} meta.json 身份不匹配（${meta.id}@${meta.version}）`)
       }
-      if (!verify(null, canonicalReleaseMetaPayload(meta), pubKey, Buffer.from(meta.signature, 'base64'))) {
+      if (
+        !verify(
+          null,
+          canonicalReleaseMetaPayload(meta),
+          resolvePubKey(meta.keyId, `${pkg.id}@${ver.version}.meta.json`),
+          Buffer.from(meta.signature, 'base64'),
+        )
+      ) {
         throw new Error(`${pkg.id}@${ver.version} meta.json Ed25519 签名校验失败`)
       }
       const archive = readFileSync(join(dir, ver.artifactUrl))
@@ -802,6 +844,57 @@ function runVerifyRegistry(flags) {
   console.log(
     `pkg-tool verify-registry: ok（seq=${catalog.seq}，已验签 ${verifiedVersions} 个版本，showcase=${verifiedShowcases}，revoked=${catalog.revoked?.length ?? 0}）`,
   )
+}
+
+function inferReleaseAssetMeta(fileName) {
+  const lower = fileName.toLowerCase()
+  const platform = lower.endsWith('.dmg')
+    ? 'darwin'
+    : lower.endsWith('.exe')
+      ? 'win32'
+      : lower.endsWith('.appimage') || lower.endsWith('.deb')
+        ? 'linux'
+        : undefined
+  const arch =
+    lower.includes('arm64') || lower.includes('aarch64')
+      ? 'arm64'
+      : lower.includes('x64') || lower.includes('amd64') || lower.includes('x86_64')
+        ? 'x64'
+        : platform === 'win32'
+          ? 'x64'
+          : undefined
+  return { platform, arch }
+}
+
+function collectReleaseAssetsFromDir(dirPath, baseUrl) {
+  const absDir = resolve(dirPath)
+  const cleanBase = String(baseUrl ?? '')
+    .trim()
+    .replace(/\/+$/, '')
+  if (cleanBase === '') {
+    throw new Error('--from-dir 需要配合 --base-url <https://...> 生成资产下载链接')
+  }
+  const exts = ['.appimage', '.deb', '.dmg', '.exe']
+  const files = readdirSync(absDir, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && exts.some((ext) => entry.name.toLowerCase().endsWith(ext)))
+    .map((entry) => entry.name)
+    .sort()
+  if (files.length === 0) {
+    throw new Error(`--from-dir 目录中未找到任何客户端安装包（.AppImage/.deb/.dmg/.exe）：${absDir}`)
+  }
+  return files.map((file) => {
+    const abs = join(absDir, file)
+    const content = readFileSync(abs)
+    const { platform, arch } = inferReleaseAssetMeta(file)
+    return {
+      file,
+      ...(platform !== undefined ? { platform } : {}),
+      ...(arch !== undefined ? { arch } : {}),
+      size: content.length,
+      sha256: createHash('sha256').update(content).digest('hex'),
+      url: `${cleanBase}/${encodeURIComponent(file)}`,
+    }
+  })
 }
 
 function runSignRelease(flags) {
@@ -822,11 +915,14 @@ function runSignRelease(flags) {
   }
   const releaseUrl = parsedUrl.toString()
   const keyPath = flags.key ? resolve(flags.key) : undefined
-  const keyPem = keyPath !== undefined ? readFileSync(keyPath, 'utf8') : process.env['GINKO_PKG_SIGNING_KEY']
+  const keyPem =
+    keyPath !== undefined
+      ? readFileSync(keyPath, 'utf8')
+      : (process.env['GINKO_RELEASE_SIGNING_KEY'] ?? process.env['GINKO_PKG_SIGNING_KEY'])
   if (!keyPem) {
-    throw new Error('缺少签名私钥：请传入 --key <private.pem> 或设置环境变量 GINKO_PKG_SIGNING_KEY')
+    throw new Error('缺少发版签名私钥：请传入 --key <private.pem> 或设置环境变量 GINKO_RELEASE_SIGNING_KEY')
   }
-  const keyId = (flags['key-id'] ?? 'ginko-official-2026').trim()
+  const keyId = (flags['key-id'] ?? 'ginko-release-2026').trim()
   const publishedAt = (flags['published-at'] ?? new Date().toISOString()).trim()
   const rawNotes = flags['notes-file']
     ? readFileSync(resolve(flags['notes-file']), 'utf8')
@@ -834,7 +930,11 @@ function runSignRelease(flags) {
       ? flags.notes
       : ''
   const notes = rawNotes.trim() !== '' ? rawNotes.trim().slice(0, 4_000) : undefined
-  const assets = flags['assets-json'] ? JSON.parse(readFileSync(resolve(flags['assets-json']), 'utf8')) : undefined
+  const assets = flags['from-dir']
+    ? collectReleaseAssetsFromDir(flags['from-dir'], flags['base-url'])
+    : flags['assets-json']
+      ? JSON.parse(readFileSync(resolve(flags['assets-json']), 'utf8'))
+      : undefined
   if (assets !== undefined && !Array.isArray(assets)) {
     throw new Error('--assets-json 内容必须是 JSON 数组')
   }
@@ -865,8 +965,7 @@ function runSignRelease(flags) {
 
 function runVerifyRelease(flags) {
   const file = resolve(flags.file ?? join(ROOT, 'dist-registry/releases/latest.json'))
-  const pubPem = readFileSync(resolve(flags.pub), 'utf8')
-  const pubKey = createPublicKey(pubPem)
+  const resolvePubKey = loadVerifyPublicKeyResolver(flags)
   const body = JSON.parse(readFileSync(file, 'utf8'))
   const latestVersion = String(body.latestVersion ?? '')
     .trim()
@@ -891,7 +990,7 @@ function runVerifyRelease(flags) {
       ...(notes !== undefined ? { notes } : {}),
       ...(canonicalAssets !== undefined && canonicalAssets.length > 0 ? { assets: canonicalAssets } : {}),
     }),
-    pubKey,
+    resolvePubKey(sig.keyId, 'latest.json'),
     Buffer.from(sig.signature, 'base64'),
   )
   if (!ok) throw new Error('latest.json Ed25519 签名校验失败')

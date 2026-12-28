@@ -85,8 +85,8 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      - name: 构建跨仓协议契约（@ginko/desktop-contracts）
-        run: node scripts/build-contracts.mjs
+      - name: 构建跨仓插件契约（@ginko/plugin-sdk）
+        run: node scripts/build-plugin-sdk.mjs
 
       - name: 全量静态与单测门禁
         run: pnpm run check
@@ -217,6 +217,11 @@ jobs:
       - name: 构建契约与桌面产物
         run: pnpm run build
 
+      - name: 跨平台启动冒烟校验（macOS / Windows）
+        if: matrix.id != 'linux-x64'
+        shell: bash
+        run: node apps/desktop/scripts/smoke-boot.mjs
+
       - name: 打包 Linux (${{ matrix.arch }}, AppImage + deb)
         if: matrix.id == 'linux-x64'
         shell: bash
@@ -276,6 +281,11 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+
       - name: 下载全平台安装包
         uses: actions/download-artifact@v7
         with:
@@ -306,6 +316,32 @@ jobs:
           LC_ALL=C sha256sum "${appimages[@]}" "${debs[@]}" "${dmgs[@]}" "${setups[@]}" "${portables[@]}" > SHA256SUMS.txt
           (( $(wc -l < SHA256SUMS.txt) == 6 )) || { echo "预期 SHA256SUMS.txt 含 6 条摘要记录" >&2; exit 1; }
           cat SHA256SUMS.txt
+
+      - name: 生成并 Ed25519 签名客户端更新清单 latest.json（开源底座独立发版）
+        if: env.HAS_RELEASE_KEY == 'true'
+        shell: bash
+        env:
+          HAS_RELEASE_KEY: ${{ secrets.GINKO_RELEASE_SIGNING_KEY != '' }}
+          GINKO_RELEASE_SIGNING_KEY: ${{ secrets.GINKO_RELEASE_SIGNING_KEY }}
+          GINKO_RELEASE_KEY_ID: ${{ secrets.GINKO_RELEASE_KEY_ID || 'ginko-release-2026' }}
+          GINKO_RELEASE_PUBLIC_KEY: ${{ secrets.GINKO_RELEASE_PUBLIC_KEY }}
+          RELEASE_VERSION: ${{ needs.verify.outputs.version }}
+          RELEASE_TAG: ${{ needs.verify.outputs.tag }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          node scripts/pkg-tool.mjs sign-release \
+            --version "$RELEASE_VERSION" \
+            --release-url "https://github.com/${GH_REPO}/releases/tag/${RELEASE_TAG}" \
+            --from-dir release-artifacts \
+            --base-url "https://github.com/${GH_REPO}/releases/download/${RELEASE_TAG}" \
+            --key-id "$GINKO_RELEASE_KEY_ID" \
+            --out release-artifacts/latest.json
+          if [[ -n "${GINKO_RELEASE_PUBLIC_KEY:-}" ]]; then
+            printf '%s\n' "$GINKO_RELEASE_PUBLIC_KEY" > /tmp/ginko-release-pub.pem
+            node scripts/pkg-tool.mjs verify-release --file release-artifacts/latest.json --pub /tmp/ginko-release-pub.pem
+            rm -f /tmp/ginko-release-pub.pem
+          fi
 
       - name: 创建或更新 GitHub Release
         shell: bash
