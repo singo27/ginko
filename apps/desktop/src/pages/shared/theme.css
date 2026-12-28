@@ -1,7 +1,7 @@
 /*
- * 内置网页共享纯中性双主题 Token（对齐 decisions/0056 与 shell/styles.css `card` 底面）。
+ * 内置网页共享通用双主题 Token（与 shell/styles/tokens.css `card` 底面与语义阶梯严格对齐）。
  * 内置网页跑在零特权 WebContentsView 中，跟随 nativeTheme 的 prefers-color-scheme 自动切换，
- * 与 52px 地址栏无缝融卡，消除色温割裂。
+ * 与 52px 地址栏无缝融卡，消除色温与次级文本色值割裂。
  */
 *,
 *::before,
@@ -16,14 +16,15 @@
   --bg: #1c1f26;
   --well: #15181f;
   --well-hover: #1a1e27;
-  --border: rgba(255, 255, 255, 0.09);
-  --border-strong: rgba(255, 255, 255, 0.16);
+  --border: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.15);
   --fg: #f2f4f8;
-  --secondary: #a5adbc;
-  --muted: #788192;
+  --secondary: #adb5c4;
+  --muted: #8791a4;
   --accent: #5b9bff;
   --warning: #f5b74f;
   --danger: #ff6b81;
+  --success: #4fd18b;
   --shadow-popover: 0 10px 28px rgba(0, 0, 0, 0.46), 0 2px 8px rgba(0, 0, 0, 0.3);
   --font-sans:
     -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Segoe UI Variable Text', 'Segoe UI',
@@ -34,16 +35,17 @@
 @media (prefers-color-scheme: light) {
   :root {
     --bg: #ffffff;
-    --well: #eef2f7;
-    --well-hover: #e5ebf3;
-    --border: rgba(15, 23, 42, 0.09);
-    --border-strong: rgba(15, 23, 42, 0.16);
+    --well: #edf1f7;
+    --well-hover: #e4eaf3;
+    --border: rgba(15, 23, 42, 0.08);
+    --border-strong: rgba(15, 23, 42, 0.15);
     --fg: #161922;
-    --secondary: #525b6c;
-    --muted: #727c8e;
-    --accent: #007aff;
+    --secondary: #434c5d;
+    --muted: #5f687a;
+    --accent: #0071ed;
     --warning: #e9a23b;
     --danger: #e5484d;
+    --success: #16a34a;
     --shadow-popover: 0 8px 24px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.06);
   }
 }

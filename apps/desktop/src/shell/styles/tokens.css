@@ -1,6 +1,11 @@
-/* ── 设计基础 Token（macOS 原生毛玻璃材质 + 纯中性双主题 + 悬浮圆角主卡片 + html 16px 全整数标尺）──
- * 物理空间语义面：canvas（macOS 原生毛玻璃薄纱 / Win·Linux 中性实底）/ control（克制毛玻璃控件）/ card（高清晰悬浮主卡片）/ well（轻内凹输入槽）。
- * 默认深色中性毛玻璃，.theme-light 切换浅色中性毛玻璃；10 色身份色板仍经 :root + .identity-* 注入。
+/* ── 通用语义主题底子（Universal Themeable Token Foundation）──────────────────
+ * 两层主题架构（为后续自定义主题与预设主题预留极简覆写面）：
+ *   Tier 1 — 主题槽位（Theme Slots）：表面阶梯（canvas / card / settings-rail / settings-canvas / settings-card / well / surface-deep）、
+ *            结构细线（border-subtle / border-strong）、文本阶梯（text-primary / secondary / muted）、
+ *            主强调色（accent）与语义状态色（danger / warning / success）。未来自定义主题仅需覆写这组槽位。
+ *   Tier 2 — 派生与材质变量（Derived & Material）：毛玻璃光学层、柔和阴影、侧栏激活态与开关底轨，
+ *            均经 color-mix(in oklab, ...) 或轻量变量派生，确保任意主题下对比度与层次自动一致。
+ * 默认深色中性石墨毛玻璃，.theme-light 切换浅色冰川毛玻璃；10 色身份色板与系统标尺保持主题无关。
  */
 @theme {
   --font-sans:
@@ -22,26 +27,27 @@
   --text-xl: 20px;
   --text-xl--line-height: 28px;
 
-  /* 4 档圆角（主卡片 12 / 输入壳与浮层 10 / 列表与按钮 8 / 微型控件 6） */
+  /* 4 档圆角（主卡片与分组卡 12 / 输入壳与浮层 10 / 列表项与按钮 8 / 微型控件 6） */
   --radius-card: 12px;
   --radius-well: 10px;
   --radius-item: 8px;
   --radius-sm: 6px;
 
-  /* 深色 Mac 熏黑液态玻璃色板（默认） */
+  /* ── Tier 1：深色中性石墨主题槽位（默认） ─────────────────────────────── */
   --color-canvas: #12141a;
   --color-control: rgba(255, 255, 255, 0.055);
   --color-control-hover: rgba(255, 255, 255, 0.1);
   --color-control-active: rgba(255, 255, 255, 0.145);
   --color-card: #1c1f26;
+  --color-settings-rail: #14171d;
   --color-settings-canvas: #161920;
-  --color-settings-card: #20242d;
+  --color-settings-card: #1e222b;
   --color-well: #15181f;
   --color-well-hover: #1a1e27;
   /* 镜像覆盖层等需要比 canvas 更深的暗底（取代字面量色值）。 */
   --color-surface-deep: #090b0f;
-  --color-border-subtle: rgba(255, 255, 255, 0.09);
-  --color-border-strong: rgba(255, 255, 255, 0.16);
+  --color-border-subtle: rgba(255, 255, 255, 0.08);
+  --color-border-strong: rgba(255, 255, 255, 0.15);
   --color-text-primary: #f2f4f8;
   --color-text-secondary: #adb5c4;
   --color-text-muted: #8791a4;
@@ -52,7 +58,7 @@
   --color-success: #4fd18b;
 }
 
-/* 10 色身份色板、液态玻璃光学变量与浮层阴影挂在 :root，防止被 Tailwind v4 按静态类名摇树剔除 */
+/* 10 色身份色板、液态玻璃光学变量、中性交互态与浮层阴影挂在 :root，防止被 Tailwind v4 按静态类名摇树剔除 */
 :root {
   color-scheme: dark;
   accent-color: var(--color-accent);
@@ -73,6 +79,12 @@
   --sidebar-duration: 220ms;
   --sidebar-ease: cubic-bezier(0.22, 1, 0.36, 1);
 
+  /* Tier 2：中性导航态与控件底轨（按主题深浅克制派生，避免强调色泛滥） */
+  --color-rail-hover: rgba(255, 255, 255, 0.05);
+  --color-rail-active: rgba(255, 255, 255, 0.095);
+  --color-switch-track: rgba(255, 255, 255, 0.16);
+  --color-switch-track-hover: rgba(255, 255, 255, 0.22);
+
   /* macOS 原生毛玻璃中性纱层（默认低透 64% 纱层）与克制边缘（跨视图浮层走高不透明纯色磨砂底，去渐变） */
   --vibrancy-veil: 64%;
   --glass-blur: blur(12px) saturate(120%);
@@ -82,12 +94,13 @@
   --glass-rim-subtle: inset 0 0.5px 0 rgba(255, 255, 255, 0.08);
   --overlay-surface: rgba(28, 32, 41, 0.96);
 
+  /* 细线优先（Hairline-First）轻量阴影阶梯 */
   --shadow-card: 0 10px 28px rgba(0, 0, 0, 0.44), 0 2px 8px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  --shadow-settings-card:
-    0 1px 2px rgba(0, 0, 0, 0.24), 0 4px 14px rgba(0, 0, 0, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.045);
+  --shadow-settings-card: 0 1px 2px rgba(0, 0, 0, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.035);
+  --shadow-floating-close: 0 1px 3px rgba(0, 0, 0, 0.32), inset 0 0.5px 0 rgba(255, 255, 255, 0.08);
   --shadow-glass-item: 0 4px 12px rgba(0, 0, 0, 0.28), 0 1px 2px rgba(0, 0, 0, 0.2);
-  --shadow-well-inset: inset 0 1px 2px rgba(0, 0, 0, 0.34), 0 1px 0 rgba(255, 255, 255, 0.04);
-  --shadow-btn: 0 1px 2px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --shadow-well-inset: inset 0 1px 2px rgba(0, 0, 0, 0.3), 0 1px 0 rgba(255, 255, 255, 0.04);
+  --shadow-btn: 0 1px 2px rgba(0, 0, 0, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.06);
   --overlay-backdrop-bg: rgba(7, 9, 14, 0.52);
   --shadow-popover: 0 10px 28px rgba(0, 0, 0, 0.46), 0 2px 8px rgba(0, 0, 0, 0.3);
   --shadow-floating: 0 14px 36px rgba(0, 0, 0, 0.52), 0 3px 10px rgba(0, 0, 0, 0.32);
@@ -103,7 +116,7 @@
   color-scheme: light;
 }
 
-/* 浅色 Mac 冰川液态玻璃主题（柔光银蓝玻璃底托起晶莹白卡，与浅底电商后台无缝融合） */
+/* ── Tier 1：浅色冰川玻璃主题槽位（柔和银蓝底面 + 静谧白卡 + AA 对比度强调蓝） ── */
 .theme-light {
   color-scheme: light;
   accent-color: var(--color-accent);
@@ -113,21 +126,28 @@
   --color-control-hover: rgba(255, 255, 255, 0.78);
   --color-control-active: rgba(255, 255, 255, 0.92);
   --color-card: #ffffff;
-  --color-settings-canvas: #f4f6fa;
+  --color-settings-rail: #f3f4f6;
+  --color-settings-canvas: #f9fafb;
   --color-settings-card: #ffffff;
   --color-well: #edf1f7;
   --color-well-hover: #e4eaf3;
   --color-surface-deep: #12141a;
-  --color-border-subtle: rgba(15, 23, 42, 0.09);
-  --color-border-strong: rgba(15, 23, 42, 0.16);
+  --color-border-subtle: rgba(15, 23, 42, 0.08);
+  --color-border-strong: rgba(15, 23, 42, 0.15);
   --color-text-primary: #161922;
   --color-text-secondary: #434c5d;
   --color-text-muted: #5f687a;
-  --color-accent: #007aff;
+  /* 相对 #007aff 微调至 #0071ed，确保白字主按钮满足 WCAG AA (≥ 4.5:1) */
+  --color-accent: #0071ed;
   --color-danger: #e5484d;
   --color-warning: #e9a23b;
   --color-warning-ink: #b45309;
   --color-success: #16a34a;
+
+  --color-rail-hover: rgba(15, 23, 42, 0.045);
+  --color-rail-active: rgba(15, 23, 42, 0.075);
+  --color-switch-track: rgba(15, 23, 42, 0.16);
+  --color-switch-track-hover: rgba(15, 23, 42, 0.22);
 
   --vibrancy-veil: 66%;
   --glass-surface: rgba(255, 255, 255, 0.78);
@@ -138,10 +158,11 @@
 
   --shadow-card:
     0 8px 24px rgba(15, 23, 42, 0.08), 0 1px 4px rgba(15, 23, 42, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.92);
-  --shadow-settings-card: 0 1px 2px rgba(15, 23, 42, 0.035), 0 4px 12px rgba(15, 23, 42, 0.025);
+  --shadow-settings-card: 0 1px 2px rgba(15, 23, 42, 0.03);
+  --shadow-floating-close: 0 1px 3px rgba(15, 23, 42, 0.08), 0 1px 2px rgba(15, 23, 42, 0.04);
   --shadow-glass-item: 0 3px 10px rgba(15, 23, 42, 0.08), 0 1px 2px rgba(15, 23, 42, 0.04);
-  --shadow-well-inset: inset 0 1px 2px rgba(15, 23, 42, 0.06), 0 1px 0 rgba(255, 255, 255, 0.85);
-  --shadow-btn: 0 1px 2px rgba(15, 23, 42, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --shadow-well-inset: inset 0 1px 2px rgba(15, 23, 42, 0.055), 0 1px 0 rgba(255, 255, 255, 0.85);
+  --shadow-btn: 0 1px 2px rgba(15, 23, 42, 0.045), inset 0 1px 0 rgba(255, 255, 255, 0.9);
   --overlay-backdrop-bg: rgba(15, 23, 42, 0.22);
   --shadow-popover: 0 8px 24px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.06);
   --shadow-floating: 0 12px 32px rgba(15, 23, 42, 0.14), 0 2px 8px rgba(15, 23, 42, 0.07);

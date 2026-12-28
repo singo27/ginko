@@ -1,25 +1,82 @@
-/* ── 设置工作区组件族（212px 通高侧导 + 沉底画布 + 悬浮白卡 + 统一头体语法）── */
+/* ── 设置工作区组件族（224px 静谧侧导 + 搜索过滤 + 居中阅读列 + 细线分组卡）── */
 @layer components {
   .shell-settings-rail {
-    background: color-mix(in oklab, var(--color-settings-canvas) 55%, var(--color-card));
+    background: var(--color-settings-rail);
   }
 
   .shell-settings-canvas {
     background: var(--color-settings-canvas);
   }
 
-  .shell-settings-nav-divider {
-    height: 1px;
-    margin: 7px 10px;
-    background: color-mix(in oklab, var(--color-border-subtle) 65%, transparent);
+  /* 侧导顶部「搜索设置」输入框（圆角胶囊槽，兼容深浅双主题） */
+  .shell-settings-search-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+  }
+  .shell-settings-search-icon {
+    position: absolute;
+    left: 10px;
+    color: var(--color-text-muted);
+    pointer-events: none;
+  }
+  .shell-settings-search {
+    width: 100%;
+    height: 34px;
+    padding: 0 28px 0 32px;
+    border-radius: var(--radius-well);
+    border: 1px solid var(--color-border-subtle);
+    background: var(--color-card);
+    font-size: var(--text-xs);
+    color: var(--color-text-primary);
+    outline: none;
+    transition:
+      border-color 120ms ease,
+      background-color 120ms ease,
+      box-shadow 120ms ease;
+  }
+  .shell-settings-search::placeholder {
+    color: var(--color-text-muted);
+  }
+  .shell-settings-search:hover:not(:focus) {
+    border-color: var(--color-border-strong);
+  }
+  .shell-settings-search:focus {
+    border-color: var(--color-accent);
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-accent) 16%, transparent);
+  }
+  .shell-settings-search-clear {
+    position: absolute;
+    right: 6px;
+    display: inline-flex;
+    width: 20px;
+    height: 20px;
+    align-items: center;
+    justify-content: center;
+    border-radius: 9999px;
+    color: var(--color-text-muted);
+    transition:
+      background-color 120ms ease,
+      color 120ms ease;
+  }
+  .shell-settings-search-clear:hover {
+    background: var(--color-rail-active);
+    color: var(--color-text-primary);
+  }
+
+  /* 侧导分组采用留白间距区分，取消高频横线噪音 */
+  .shell-settings-nav-groups {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
   }
 
   .shell-settings-nav-item {
     position: relative;
     display: flex;
     align-items: center;
-    gap: 8px;
-    height: 32px;
+    gap: 10px;
+    height: 34px;
     padding: 0 10px;
     border-radius: var(--radius-item);
     border: 1px solid transparent;
@@ -32,21 +89,96 @@
       color 120ms ease;
   }
   .shell-settings-nav-item:hover {
-    background: color-mix(in oklab, var(--color-well) 72%, transparent);
+    background: var(--color-rail-hover);
     color: var(--color-text-primary);
   }
   .shell-settings-nav-item.active {
-    background: color-mix(in oklab, var(--color-accent) 11%, var(--color-card));
+    background: var(--color-rail-active);
     color: var(--color-text-primary);
     font-weight: 600;
   }
+  .shell-settings-nav-icon {
+    color: var(--color-text-secondary);
+    transition: color 120ms ease;
+  }
+  .shell-settings-nav-item:hover .shell-settings-nav-icon,
   .shell-settings-nav-item.active .shell-settings-nav-icon {
-    color: var(--color-accent);
+    color: var(--color-text-primary);
   }
   .shell-settings-nav-item .shell-badge {
     height: 18px;
     padding: 0 6px;
   }
+
+  .shell-settings-search-empty {
+    padding: 18px 10px;
+    text-align: center;
+    font-size: var(--text-2xs);
+    color: var(--color-text-muted);
+  }
+
+  /* 全 13 栏同坐标右上悬浮圆形关闭按钮（32×32） */
+  .shell-settings-close-btn {
+    position: absolute;
+    top: 14px;
+    right: 18px;
+    z-index: 30;
+    display: inline-flex;
+    width: 32px;
+    height: 32px;
+    align-items: center;
+    justify-content: center;
+    border-radius: 9999px;
+    border: 1px solid var(--color-border-subtle);
+    background: var(--color-card);
+    color: var(--color-text-secondary);
+    box-shadow: var(--shadow-floating-close);
+    transition:
+      border-color 120ms ease,
+      background-color 120ms ease,
+      color 120ms ease,
+      box-shadow 120ms ease;
+  }
+  .shell-settings-close-btn:hover {
+    border-color: var(--color-border-strong);
+    background: var(--color-settings-card);
+    color: var(--color-text-primary);
+  }
+
+  /* 卡片类设置分栏：居中 680px 净宽阅读列（752 - 36*2） */
+  .shell-settings-column {
+    display: flex;
+    width: 100%;
+    max-width: 752px;
+    margin: 0 auto;
+    flex-direction: column;
+    gap: 22px;
+    padding: 32px 36px 40px;
+  }
+
+  /* 卡片类设置无顶栏轻标题行（承载 20px 主标题 + 可选身份作用域与收件箱） */
+  .shell-settings-page-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 28px;
+  }
+
+  /* 全宽数据工作区分栏（历史 / 书签 / 密码 / 下载 / 动作记录 / 诊断日志）轻页头 */
+  .shell-settings-workspace-header {
+    display: flex;
+    height: 60px;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 0 64px 0 24px;
+    border-bottom: 1px solid var(--color-border-subtle);
+    background: var(--color-card);
+  }
+
   .shell-settings-nav-item:focus-visible,
   .shell-theme-card:focus-visible,
   .shell-choice-card:focus-visible,
@@ -59,7 +191,7 @@
     outline-offset: 1px;
   }
 
-  /* 设置页分组容器与外部轻量分组标题（统一 4px 栅格，减少单行卡片重复顶栏噪音） */
+  /* 设置页分组容器与外部静谧分组标题（4px 栅格，减少单行卡片重复顶栏噪音） */
   .shell-settings-group {
     display: flex;
     flex-direction: column;
@@ -71,7 +203,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 10px;
-    padding: 0 4px;
+    padding: 0 2px;
   }
   .shell-settings-section-title + .shell-settings-card {
     margin-top: 8px;
@@ -83,13 +215,13 @@
   .shell-settings-group-title {
     font-size: var(--text-xs);
     line-height: var(--text-xs--line-height);
-    font-weight: 600;
-    color: var(--color-text-secondary);
+    font-weight: 500;
+    color: var(--color-text-muted);
   }
 
   .shell-settings-card {
     border-radius: var(--radius-card);
-    border: 1px solid color-mix(in oklab, var(--color-border-subtle) 85%, transparent);
+    border: 1px solid var(--color-border-subtle);
     background: var(--color-settings-card);
     box-shadow: var(--shadow-settings-card);
     overflow: hidden;
@@ -103,9 +235,9 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    min-height: 44px;
-    padding: 10px 16px;
-    border-bottom: 1px solid color-mix(in oklab, var(--color-border-subtle) 75%, transparent);
+    min-height: 46px;
+    padding: 12px 18px;
+    border-bottom: 1px solid var(--color-border-subtle);
     background: transparent;
   }
   .shell-settings-card-header:last-child {
@@ -113,7 +245,7 @@
   }
 
   .shell-settings-card-body {
-    padding: 16px;
+    padding: 16px 18px;
   }
 
   .shell-settings-row {
@@ -121,8 +253,8 @@
     align-items: center;
     justify-content: space-between;
     gap: 16px;
-    padding: 12px 16px;
-    border-top: 1px solid color-mix(in oklab, var(--color-border-subtle) 75%, transparent);
+    padding: 14px 18px;
+    border-top: 1px solid var(--color-border-subtle);
   }
   .shell-settings-row:first-child {
     border-top: 0;
@@ -135,13 +267,13 @@
 
   /* 卡片内联展开子面板（新增代理 / 订阅源编辑 / 权限面板 / 技能同步 / 迁移日志） */
   .shell-settings-subpanel {
-    padding: 14px 16px;
-    border-top: 1px solid color-mix(in oklab, var(--color-border-subtle) 75%, transparent);
-    background: color-mix(in oklab, var(--color-well) 45%, var(--color-settings-card));
+    padding: 14px 18px;
+    border-top: 1px solid var(--color-border-subtle);
+    background: color-mix(in oklab, var(--color-well) 42%, var(--color-settings-card));
   }
   .shell-settings-subpanel-top {
     border-top: 0;
-    border-bottom: 1px solid color-mix(in oklab, var(--color-border-subtle) 75%, transparent);
+    border-bottom: 1px solid var(--color-border-subtle);
   }
 
   /* 统一排版阶梯（标签 14px / 单行简短提示 12px / 等宽数值 12px） */
@@ -153,7 +285,7 @@
   }
 
   .shell-settings-hint {
-    margin-top: 2px;
+    margin-top: 3px;
     font-size: var(--text-2xs);
     line-height: var(--text-2xs--line-height);
     color: var(--color-text-muted);
@@ -188,7 +320,7 @@
     color: var(--color-text-secondary);
   }
   .shell-badge-muted {
-    background: var(--color-well);
+    background: var(--color-rail-active);
     color: var(--color-text-muted);
   }
   .shell-badge-accent {
@@ -243,7 +375,7 @@
     color: var(--color-text-primary);
   }
   .shell-filter-chip.active {
-    background: color-mix(in oklab, var(--color-accent) 15%, transparent);
+    background: color-mix(in oklab, var(--color-accent) 14%, transparent);
     color: var(--color-accent);
     font-weight: 600;
   }
@@ -268,10 +400,10 @@
     align-items: center;
     justify-content: space-between;
     gap: 10px;
-    padding: 10px 14px;
-    border-radius: var(--radius-item);
+    padding: 12px 16px;
+    border-radius: var(--radius-card);
     border: 1px solid var(--color-border-subtle);
-    background: color-mix(in oklab, var(--color-well) 65%, var(--color-settings-card));
+    background: color-mix(in oklab, var(--color-well) 60%, var(--color-settings-card));
     font-size: var(--text-xs);
     color: var(--color-text-secondary);
   }
@@ -281,10 +413,10 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    padding: 10px 14px;
-    border-radius: var(--radius-item);
-    border: 1px solid color-mix(in oklab, var(--color-warning) 38%, var(--color-border-subtle));
-    background: color-mix(in oklab, var(--color-warning) 10%, var(--color-settings-card));
+    padding: 12px 16px;
+    border-radius: var(--radius-card);
+    border: 1px solid color-mix(in oklab, var(--color-warning) 36%, var(--color-border-subtle));
+    background: color-mix(in oklab, var(--color-warning) 9%, var(--color-settings-card));
     font-size: var(--text-xs);
     color: var(--color-text-primary);
   }
@@ -305,8 +437,8 @@
   }
 
   .shell-settings-notice {
-    padding: 10px 16px;
-    border-top: 1px solid color-mix(in oklab, var(--color-border-subtle) 75%, transparent);
+    padding: 12px 18px;
+    border-top: 1px solid var(--color-border-subtle);
     background: color-mix(in oklab, var(--color-well) 45%, var(--color-settings-card));
     font-size: var(--text-xs);
     color: var(--color-text-secondary);
@@ -326,7 +458,7 @@
     align-items: center;
     justify-content: center;
     gap: 6px;
-    padding: 32px 24px;
+    padding: 36px 24px;
     text-align: center;
   }
   .shell-settings-empty-compact {
@@ -384,7 +516,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    padding: 8px 12px;
+    padding: 9px 12px;
     text-align: left;
     font-size: var(--text-xs);
     font-weight: 500;
@@ -398,7 +530,7 @@
     color: var(--color-text-primary);
   }
   .shell-settings-accordion-body {
-    border-top: 1px solid color-mix(in oklab, var(--color-border-subtle) 75%, transparent);
+    border-top: 1px solid var(--color-border-subtle);
     background: color-mix(in oklab, var(--color-well) 38%, var(--color-card));
     padding: 12px;
   }
@@ -410,7 +542,7 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 8px;
-    padding: 10px 16px;
+    padding: 10px 24px;
     border-bottom: 1px solid var(--color-border-subtle);
     background: var(--color-card);
   }
@@ -422,16 +554,16 @@
     display: flex;
     align-items: center;
     gap: 12px;
-    padding: 8px 16px;
+    padding: 8px 24px;
     border-bottom: 1px solid var(--color-border-subtle);
-    background: color-mix(in oklab, var(--color-well) 90%, var(--color-card));
+    background: color-mix(in oklab, var(--color-settings-canvas) 92%, var(--color-card));
     font-size: var(--text-2xs);
     font-weight: 600;
     color: var(--color-text-muted);
   }
 
   .shell-log-detail {
-    padding: 12px 16px;
+    padding: 12px 24px;
     border-top: 1px solid var(--color-border-subtle);
     background: color-mix(in oklab, var(--color-well) 45%, var(--color-card));
     font-size: var(--text-2xs);
@@ -454,8 +586,8 @@
     display: flex;
     align-items: flex-start;
     gap: 12px;
-    padding: 12px 16px;
-    border-top: 1px solid color-mix(in oklab, var(--color-border-subtle) 75%, transparent);
+    padding: 14px 18px;
+    border-top: 1px solid var(--color-border-subtle);
     cursor: pointer;
     transition: background-color 120ms ease;
   }
@@ -463,7 +595,7 @@
     border-top: 0;
   }
   .shell-radio-option:hover:not(.is-disabled) {
-    background: color-mix(in oklab, var(--color-well) 50%, transparent);
+    background: color-mix(in oklab, var(--color-well) 48%, transparent);
   }
   .shell-radio-option.active {
     background: color-mix(in oklab, var(--color-accent) 6%, var(--color-settings-card));
@@ -512,23 +644,23 @@
   .shell-scope-badge {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
-    height: 22px;
-    padding: 0 8px;
+    gap: 6px;
+    height: 24px;
+    padding: 0 9px;
     border-radius: 999px;
     border: 1px solid var(--color-border-subtle);
-    background: var(--color-well);
+    background: var(--color-card);
     font-size: var(--text-2xs);
     font-weight: 500;
     color: var(--color-text-secondary);
   }
   .shell-scope-badge-identity {
-    border-color: color-mix(in oklab, var(--identity-color) 42%, var(--color-border-subtle));
-    background: color-mix(in oklab, var(--identity-color) 12%, var(--color-card));
+    border-color: color-mix(in oklab, var(--identity-color) 38%, var(--color-border-subtle));
+    background: color-mix(in oklab, var(--identity-color) 10%, var(--color-card));
     color: var(--color-text-primary);
   }
 
-  /* 分段胶囊选择器（Mac 轻内凹轨道 + 悬浮高光滑块）。 */
+  /* 分段胶囊选择器（轻内凹轨道 + 悬浮高光滑块）。 */
   .shell-segmented {
     display: inline-flex;
     align-items: center;
@@ -564,7 +696,7 @@
     font-weight: 600;
   }
 
-  /* 原生感拨杆开关（内部包裹 sr-only checkbox，保留无障碍与键盘空格触发）。 */
+  /* 原生 macOS 感拨杆开关（38×22 胶囊轨道 + 18×18 纯白圆滑块，保留无障碍与键盘空格触发）。 */
   .shell-switch {
     position: relative;
     display: inline-flex;
@@ -574,55 +706,59 @@
   }
   .shell-switch-track {
     position: relative;
-    width: 36px;
-    height: 20px;
+    width: 38px;
+    height: 22px;
     border-radius: 999px;
-    border: 1px solid color-mix(in oklab, var(--color-border-strong) 90%, transparent);
-    background: var(--color-well);
+    border: 1px solid transparent;
+    background: var(--color-switch-track);
     transition:
-      background-color 0.15s ease,
-      border-color 0.15s ease;
+      background-color 150ms ease,
+      border-color 150ms ease;
+  }
+  .shell-switch:hover .shell-switch-track:not(.checked) {
+    background: var(--color-switch-track-hover);
   }
   .shell-switch-track.checked {
     background: var(--color-accent);
-    border-color: var(--color-accent);
   }
   .shell-switch-thumb {
     position: absolute;
     top: 2px;
     left: 2px;
-    width: 14px;
-    height: 14px;
+    width: 16px;
+    height: 16px;
     border-radius: 999px;
     background: #ffffff;
     box-shadow: 0 1px 2.5px rgba(0, 0, 0, 0.24);
-    transition: transform 0.15s ease;
+    transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
   }
   .shell-switch-track.checked .shell-switch-thumb {
     transform: translateX(16px);
   }
 
-  /* 三态主题视觉预览卡（纯中性深浅石墨微缩窗口草图）。 */
+  /* 三态主题视觉预览卡（纯中性深浅石墨微缩窗口草图，对齐 Option A/B 居中质感）。 */
   .shell-theme-card {
     display: flex;
     flex-direction: column;
     gap: 8px;
-    padding: 10px 12px;
+    padding: 10px;
     border-radius: var(--radius-item);
     border: 1px solid var(--color-border-subtle);
-    background: var(--color-card);
+    background: var(--color-settings-canvas);
     text-align: left;
     transition:
-      border-color 0.14s ease,
-      background-color 0.14s ease;
+      border-color 140ms ease,
+      background-color 140ms ease,
+      box-shadow 140ms ease;
   }
   .shell-theme-card:hover {
     border-color: var(--color-border-strong);
-    background: var(--color-well);
+    background: var(--color-card);
   }
   .shell-theme-card.active {
     border-color: var(--color-accent);
-    background: color-mix(in oklab, var(--color-accent) 8%, var(--color-card));
+    box-shadow: 0 0 0 1px var(--color-accent);
+    background: color-mix(in oklab, var(--color-accent) 6%, var(--color-settings-card));
   }
 
   .shell-theme-check {
@@ -634,7 +770,7 @@
     justify-content: center;
     border-radius: 999px;
     border: 1px solid var(--color-border-strong);
-    background: var(--color-well);
+    background: var(--color-card);
     font-size: var(--text-2xs);
     line-height: 1;
     color: transparent;
@@ -651,7 +787,7 @@
 
   .shell-theme-preview {
     position: relative;
-    height: 52px;
+    height: 54px;
     width: 100%;
     border-radius: var(--radius-sm);
     border: 1px solid var(--color-border-subtle);
@@ -666,44 +802,44 @@
     border-bottom: 1px solid rgba(255, 255, 255, 0.08);
   }
   .shell-theme-preview-dark .shell-theme-preview-side {
-    background: transparent;
+    background: #14171d;
     border-right: 1px solid rgba(255, 255, 255, 0.08);
   }
   .shell-theme-preview-dark .shell-theme-preview-card {
-    background: #1c1f26;
-    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: #1e222b;
+    border: 1px solid rgba(255, 255, 255, 0.12);
   }
 
   .shell-theme-preview-light {
-    background: #e6ebf2;
-    border-color: rgba(15, 23, 42, 0.14);
+    background: #f9fafb;
+    border-color: rgba(15, 23, 42, 0.12);
   }
   .shell-theme-preview-light .shell-theme-preview-top {
     background: transparent;
     border-bottom: 1px solid rgba(15, 23, 42, 0.08);
   }
   .shell-theme-preview-light .shell-theme-preview-side {
-    background: transparent;
+    background: #f3f4f6;
     border-right: 1px solid rgba(15, 23, 42, 0.08);
   }
   .shell-theme-preview-light .shell-theme-preview-card {
     background: #ffffff;
-    border: 1px solid rgba(15, 23, 42, 0.1);
+    border: 1px solid rgba(15, 23, 42, 0.09);
   }
 
   .shell-theme-preview-system {
-    background: linear-gradient(90deg, #12141a 0%, #12141a 50%, #e6ebf2 50%, #e6ebf2 100%);
+    background: linear-gradient(90deg, #12141a 0%, #12141a 50%, #f9fafb 50%, #f9fafb 100%);
     border-color: var(--color-border-strong);
   }
   .shell-theme-preview-system .shell-theme-preview-top {
-    background: linear-gradient(90deg, #12141a 0%, #12141a 50%, #e6ebf2 50%, #e6ebf2 100%);
+    background: linear-gradient(90deg, #12141a 0%, #12141a 50%, #f9fafb 50%, #f9fafb 100%);
     border-bottom: 1px solid var(--color-border-subtle);
   }
   .shell-theme-preview-system .shell-theme-preview-side {
-    background: #12141a;
+    background: #14171d;
     border-right: 1px solid rgba(255, 255, 255, 0.12);
   }
   .shell-theme-preview-system .shell-theme-preview-card {
-    background: linear-gradient(90deg, #1c1f26 0%, #1c1f26 42%, #ffffff 42%, #ffffff 100%);
+    background: linear-gradient(90deg, #1e222b 0%, #1e222b 42%, #ffffff 42%, #ffffff 100%);
   }
 }

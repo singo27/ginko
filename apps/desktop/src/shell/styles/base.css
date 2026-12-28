@@ -133,7 +133,9 @@ textarea {
   .shell-collapse-btn:focus-visible,
   .shell-session-action-btn:focus-visible,
   .shell-notice-close:focus-visible,
-  .shell-notice-more:focus-visible {
+  .shell-notice-more:focus-visible,
+  .shell-settings-close-btn:focus-visible,
+  .shell-settings-search:focus-visible {
     outline: 2px solid color-mix(in oklab, var(--color-accent) 65%, transparent);
     outline-offset: 1px;
   }
@@ -355,13 +357,13 @@ textarea {
   .shell-settings-card .shell-field-sm,
   .shell-settings-card .shell-field-xs {
     background: var(--color-card);
-    border-color: color-mix(in oklab, var(--color-border-strong) 82%, transparent);
+    border-color: var(--color-border-strong);
     box-shadow: var(--shadow-btn);
   }
   .shell-settings-card .shell-field:hover:not(:focus):not(:disabled),
   .shell-settings-card .shell-field-sm:hover:not(:focus):not(:disabled),
   .shell-settings-card .shell-field-xs:hover:not(:focus):not(:disabled) {
-    border-color: var(--color-border-strong);
+    border-color: color-mix(in oklab, var(--color-text-muted) 45%, var(--color-border-strong));
   }
 
   .shell-btn,
@@ -525,6 +527,8 @@ textarea {
   @media (forced-colors: active) {
     .shell-main-card,
     .shell-modal,
+    .shell-settings-modal,
+    .shell-settings-close-btn,
     .shell-popover-card,
     .shell-floating-find,
     .shell-floating-panel {
@@ -532,7 +536,8 @@ textarea {
     }
     .shell-tab.active,
     .shell-session-row.active,
-    .shell-platform-row.active {
+    .shell-platform-row.active,
+    .shell-settings-nav-item.active {
       border: 1px solid Highlight;
     }
     .shell-identity-dot,

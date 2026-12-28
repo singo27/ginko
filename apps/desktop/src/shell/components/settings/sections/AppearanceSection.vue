@@ -119,8 +119,9 @@
 
     <section class="shell-settings-card">
       <div class="shell-settings-row">
-        <div class="min-w-0 flex-1">
-          <span class="shell-settings-label">显示书签栏</span>
+        <div class="min-w-0 flex-1 pr-3">
+          <div class="shell-settings-label">显示书签栏</div>
+          <div class="shell-settings-hint">可使用快捷键快速切换</div>
         </div>
         <label class="shell-switch" title="切换书签栏（Cmd/Ctrl+Shift+B）">
           <input

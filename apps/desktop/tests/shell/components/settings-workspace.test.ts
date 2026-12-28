@@ -114,4 +114,42 @@ describe('SettingsWorkspace.vue 作用域标签一致性', () => {
 
     wrapper.unmount()
   })
+
+  it('支持侧栏「搜索设置」按关键词实时过滤、清空与无匹配提示，并保留卡片页居中列结构', async () => {
+    const store = useShellStore()
+    store.applyProjection(makeChromeProjection('bookmarks', 1))
+
+    const wrapper = mount(SettingsWorkspace, {
+      props: { sectionOverride: 'appearance' },
+      global: {
+        plugins: [env.pinia],
+        stubs: {
+          AppearanceSection: true,
+          InboxCapsule: true,
+        },
+      },
+    })
+    await nextTick()
+
+    expect(wrapper.find('.shell-settings-column').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="settings-close"]').classes()).toContain('shell-settings-close-btn')
+
+    const input = wrapper.find('[data-testid="settings-search-input"]')
+    await input.setValue('毛玻璃')
+    await nextTick()
+
+    expect(wrapper.find('[data-testid="settings-tab-appearance"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="settings-tab-about"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="settings-search-clear"]').exists()).toBe(true)
+
+    await input.setValue('不存在的设置关键词')
+    await nextTick()
+    expect(wrapper.find('[data-testid="settings-search-empty"]').exists()).toBe(true)
+
+    await wrapper.find('[data-testid="settings-search-clear"]').trigger('click')
+    await nextTick()
+    expect(wrapper.find('[data-testid="settings-tab-about"]').exists()).toBe(true)
+
+    wrapper.unmount()
+  })
 })
