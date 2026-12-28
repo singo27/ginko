@@ -1,6 +1,6 @@
 {
   "name": "@ginko/desktop-contracts",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "private": true,
   "license": "MPL-2.0",
   "description": "Ginko 桌面端内部共享契约：壳层窗口/浮层/几何/投影/探针/IPC 协议（内部私有包，严禁跨仓发布；外部插件只依赖 @ginko/plugin-sdk）。",
