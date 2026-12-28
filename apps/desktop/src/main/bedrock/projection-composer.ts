@@ -280,6 +280,7 @@ export class ProjectionComposer implements ProjectionComposerService {
     for (const item of snapshot.window.downloads) {
       if (item.state === 'progressing') activeDownloadCount += 1
     }
+    const hasSettingsSurface = surfaces.some((surface) => surface.content.key === 'settings')
     state.revisions.overlay += 1
     return {
       viewKind: 'overlay',
@@ -314,6 +315,7 @@ export class ProjectionComposer implements ProjectionComposerService {
       agentTabs: snapshot.window.agentTabs,
       mirroringTabId: snapshot.window.mirroringTabId,
       find: snapshot.window.find,
+      ...(hasSettingsSurface ? { snapshot } : {}),
     }
   }
 

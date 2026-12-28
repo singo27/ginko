@@ -310,6 +310,12 @@ export function applySnapshotState(state: ShellStoreState, snapshot: ShellSnapsh
     ) as unknown as SurfaceSpec[]
     if (ui.surfaces !== nextSurfaces) ui.surfaces = nextSurfaces
   }
+  const settingsSurface = ui.surfaces.find((surface) => surface.content.key === 'settings')
+  if (settingsSurface !== undefined && settingsSurface.content.key === 'settings') {
+    if (ui.settingsSection !== settingsSurface.content.props.section) {
+      ui.settingsSection = settingsSurface.content.props.section
+    }
+  }
   const incomingDecisions = shared.window.decisions ?? []
   if (incomingDecisions.length > 0 || state.decisions.length > 0) {
     const nextDecisions = shareKeyedList(
@@ -370,6 +376,21 @@ export function applyProjectionState(state: ShellStoreState, projection: WindowP
         (item) => String(item['surfaceId'] ?? ''),
       ) as unknown as SurfaceSpec[]
       if (ui.surfaces !== nextSurfaces) ui.surfaces = nextSurfaces
+    }
+    if (projection.snapshot !== undefined) {
+      const shared = shareSnapshot(state.snapshot, projection.snapshot)
+      state.snapshot = shared
+      if (ui.themePreference !== shared.app.preferences.themePreference) {
+        ui.themePreference = shared.app.preferences.themePreference
+      }
+    } else if (state.snapshot !== null) {
+      state.snapshot = null
+    }
+    const settingsSurface = ui.surfaces.find((surface) => surface.content.key === 'settings')
+    if (settingsSurface !== undefined && settingsSurface.content.key === 'settings') {
+      if (ui.settingsSection !== settingsSurface.content.props.section) {
+        ui.settingsSection = settingsSurface.content.props.section
+      }
     }
     state.notices = projection.notices
     if (!sameRect(state.noticeRect, projection.noticeRect)) state.noticeRect = projection.noticeRect

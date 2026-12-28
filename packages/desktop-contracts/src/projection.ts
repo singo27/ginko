@@ -83,6 +83,11 @@ export type OverlayProjection = {
   mirroringTabId: string | null
   /** 当前页内查找态：供 Layer 4 悬浮查找胶囊实时显示匹配计数。 */
   find: FindStateView
+  /**
+   * 仅当 Layer 4 `settings` 设置弹窗打开时按需随帧附带的完整壳层快照，
+   * 供弹窗内 13 个分栏响应式读取偏好 / MCP / 插件 / 技能 / 下载等状态；关闭后不附带。
+   */
+  snapshot?: ShellSnapshot
 }
 
 export type WindowProjection = ChromeProjection | OverlayProjection

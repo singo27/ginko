@@ -98,7 +98,7 @@ describe('SettingsWorkspace.vue 作用域标签一致性', () => {
     })
     await nextTick()
 
-    expect(wrapper.text()).toContain('个人数据')
+    expect(wrapper.find('[role="group"][aria-label="个人数据"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="bookmarks-global-hint"]').text()).toContain('全局共享 + 当前身份隔离')
     expect(wrapper.find('[data-testid="settings-scope-badge"]').text()).toContain('全局 + 运营主号')
 

@@ -2,41 +2,36 @@
 <template>
   <div data-testid="passwords-workspace" class="flex min-h-0 flex-1 flex-col bg-card">
     <!-- 顶部操作栏 -->
-    <div class="flex shrink-0 flex-wrap items-center gap-2 border-b border-border-subtle bg-card px-4 py-2 text-xs">
-      <div class="inline-flex items-center rounded-[7px] border border-border-subtle bg-well p-0.5">
+    <div class="shell-workspace-toolbar text-xs">
+      <div class="shell-segmented" role="tablist" aria-label="密码作用域筛选">
         <button
           v-for="tab in scopeTabs"
           :key="tab.value"
           type="button"
+          role="tab"
+          :aria-selected="scopeFilter === tab.value"
           :data-testid="`passwords-scope-${tab.value}`"
-          :class="
-            cn(
-              'h-6 rounded-[5px] px-2.5 text-2xs font-medium transition-colors',
-              scopeFilter === tab.value
-                ? 'bg-card text-text-primary shadow-sm'
-                : 'text-text-secondary hover:text-text-primary',
-            )
-          "
+          :class="cn('shell-segmented-item', scopeFilter === tab.value && 'active')"
           @click="setScopeFilter(tab.value)"
         >
           {{ tab.label }}
         </button>
       </div>
 
-      <span class="text-2xs text-text-muted tabular-nums">共 {{ items.length }} 条</span>
+      <span class="shell-badge shell-badge-muted">共 {{ items.length }} 条</span>
       <span class="flex-1" />
 
       <input
         v-model="query"
         data-testid="passwords-search-input"
-        class="shell-field !mb-0 !h-7 !w-48"
+        class="shell-field shell-field-sm !mb-0 !w-44"
         placeholder="搜索网站或账号"
         @input="onQueryInput"
       />
       <button
         type="button"
         data-testid="passwords-import-direct"
-        class="shell-btn !h-7"
+        class="shell-btn shell-btn-sm shrink-0"
         :disabled="importing || !available"
         @click="importFromChrome('direct')"
       >
@@ -45,7 +40,7 @@
       <button
         type="button"
         data-testid="passwords-import-csv"
-        class="shell-btn !h-7"
+        class="shell-btn shell-btn-sm shrink-0"
         :disabled="importing || !available"
         @click="importFromChrome('csv')"
       >
@@ -54,7 +49,7 @@
       <button
         type="button"
         data-testid="passwords-add-button"
-        class="shell-btn-primary !h-7"
+        class="shell-btn-primary shell-btn-sm shrink-0"
         :disabled="!available"
         @click="openCreateForm"
       >

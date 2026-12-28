@@ -14,6 +14,30 @@ import type { PackageInstallPreview } from './packages'
 
 export type { DecisionAction, DecisionView }
 
+/** 设置页分栏闭集（viewMode 与 Layer 4 `settings` 模态弹窗共用）。 */
+export const SETTINGS_SECTIONS = [
+  'packages',
+  'pairing',
+  'identities',
+  'appearance',
+  'downloads',
+  'history',
+  'bookmarks',
+  'passwords',
+  'records',
+  'migration',
+  'diagnostics',
+  'system',
+  'about',
+] as const
+
+export type SettingsSectionView = (typeof SETTINGS_SECTIONS)[number]
+
+/** 设置页分栏白名单校验。 */
+export function isSettingsSectionView(value: unknown): value is SettingsSectionView {
+  return typeof value === 'string' && (SETTINGS_SECTIONS as readonly string[]).includes(value)
+}
+
 /** 原生平面（由底向上）：chrome → page → shield → float → modal → notice；os 无视图。 */
 export type SurfacePlane = 'chrome' | 'float' | 'modal' | 'notice' | 'os'
 
@@ -158,6 +182,11 @@ export type PackageInstallProps = {
   preview?: PackageInstallPreview
 }
 
+/** 固定宽高设置中心模态弹窗参数（Layer 4 `settings`）。 */
+export type SettingsDialogProps = {
+  section: SettingsSectionView
+}
+
 /**
  * 内容键 → 强类型 props 映射表（唯一真源）。
  * `undefined` 表示该浮层不接受外部 props。
@@ -170,6 +199,7 @@ export type SurfaceContentPropsMap = {
   omnibox: OmniboxDropdownProps
   inbox: undefined
   find: undefined
+  settings: SettingsDialogProps
   'identity-switcher': undefined
   'identity-editor': IdentityEditorProps
   'identity-exposure': IdentityExposureProps
@@ -242,6 +272,7 @@ export const SURFACE_CONTENT_MAP = {
   omnibox: { recipe: 'floating-panel', component: 'OmniboxDropdownDialog' },
   inbox: { recipe: 'floating-panel', component: 'InboxDialog' },
   find: { recipe: 'floating-panel', component: 'FindFloating' },
+  settings: { recipe: 'modal', component: 'SettingsDialog' },
   'identity-switcher': { recipe: 'modal', component: 'IdentitySwitcher' },
   'identity-editor': { recipe: 'modal', component: 'IdentityEditor' },
   'identity-exposure': { recipe: 'modal', component: 'IdentityExposureDialog' },

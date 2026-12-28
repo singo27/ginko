@@ -25,7 +25,7 @@ import {
   revokeGrant,
 } from './grants'
 import { buildMcpHttpStatus, clearMcpRuntimeFile, setMcpHttpPort, syncMcpRuntimeFile } from './http-port'
-import { createPairing, deletePairing, listPairings, revokePairing } from './pairing'
+import { cleanupLegacyCompanionPairings, createPairing, deletePairing, listPairings, revokePairing } from './pairing'
 import { applyRouterSkillSync, buildGinkoOverview, getPkgSkill, getRouterSkillSyncStatus, SkillCatalog } from './skills'
 
 export const CONTROL_MCP_CAPABILITIES = [
@@ -178,6 +178,7 @@ export const controlMcpPlugin: Plugin = {
   inject: ['core', 'capabilities', 'sessionHost', 'windowManager', 'writeGateSource', 'projection'],
   provide: ['mcpServer'],
   async apply(ctx: Context) {
+    cleanupLegacyCompanionPairings(ctx)
     const recentActivityAt = new Map<string, number>()
     const skillCatalog = new SkillCatalog()
     const shouldStartMcp =

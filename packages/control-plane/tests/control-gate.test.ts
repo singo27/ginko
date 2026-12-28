@@ -557,7 +557,7 @@ describe('ControlGate Phase 0+1', () => {
     if (!extraView.ok) expect(extraView.error.code).toBe('INVALID_INPUT')
   })
 
-  it('overlay 可列出代理配置，创建配置仍 GRANT_DENIED', async () => {
+  it('overlay 承载设置中心弹窗后可读写代理配置，调用主壳专属能力（如 session_reorder）仍 GRANT_DENIED', async () => {
     const { gate, audit } = setup()
     const listed = await gate.execute({
       caller: { kind: 'human', windowId: WINDOW, viewKind: 'overlay' },
@@ -571,27 +571,34 @@ describe('ControlGate Phase 0+1', () => {
       capabilityId: 'proxy_profile_create',
       rawInput: { name: '住宅', protocol: 'http', host: '127.0.0.1', port: 7890 },
     })
-    expect(created.ok).toBe(false)
-    if (created.ok) throw new Error('unreachable')
-    expect(created.error.code).toBe('GRANT_DENIED')
-    expect(created.error.message).toContain('overlay')
+    expect(created.ok).toBe(true)
+
+    const reordered = await gate.execute({
+      caller: { kind: 'human', windowId: WINDOW, viewKind: 'overlay' },
+      capabilityId: 'session_reorder',
+      rawInput: { sessionIds: ['ses_1'] },
+    })
+    expect(reordered.ok).toBe(false)
+    if (reordered.ok) throw new Error('unreachable')
+    expect(reordered.error.code).toBe('GRANT_DENIED')
+    expect(reordered.error.message).toContain('overlay')
     expect(
-      audit.readAll().some((line) => line.capability === 'proxy_profile_create' && line.resultCode === 'GRANT_DENIED'),
+      audit.readAll().some((line) => line.capability === 'session_reorder' && line.resultCode === 'GRANT_DENIED'),
     ).toBe(true)
   })
 
-  it('overlay 视图调用非白名单能力（如 password_remove）返回 GRANT_DENIED 并写拒绝审计', async () => {
+  it('overlay 视图调用非白名单能力（如 tab_reorder）返回 GRANT_DENIED 并写拒绝审计', async () => {
     const { gate, audit } = setup()
     const result = await gate.execute({
       caller: { kind: 'human', windowId: WINDOW, viewKind: 'overlay' },
-      capabilityId: 'password_remove',
-      rawInput: { credentialId: 'pwd_1' },
+      capabilityId: 'tab_reorder',
+      rawInput: { tabId: 'tab_1', toIndex: 0 },
     })
     expect(result.ok).toBe(false)
     if (result.ok) throw new Error('unreachable')
     expect(result.error.code).toBe('GRANT_DENIED')
     const lines = audit.readAll()
-    expect(lines.some((line) => line.capability === 'password_remove' && line.resultCode === 'GRANT_DENIED')).toBe(true)
+    expect(lines.some((line) => line.capability === 'tab_reorder' && line.resultCode === 'GRANT_DENIED')).toBe(true)
   })
 
   it('session_create 把 clientId / windowId 传给 bridge；MCP 不带窗口', async () => {

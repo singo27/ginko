@@ -17,7 +17,13 @@ registerShellComposableReset(() => {
 export type GrantScopeBadge = {
   kindLabel: string
   detail: string
+  /** 完整作用域文本（用于 hover tooltip，保留协议与全部站点）。 */
+  fullDetail: string
   danger: boolean
+}
+
+function formatOriginDisplay(origin: string): string {
+  return origin.replace(/^https?:\/\//i, '').replace(/\/+$/, '')
 }
 
 export function describeGrantScope(
@@ -26,25 +32,31 @@ export function describeGrantScope(
 ): GrantScopeBadge {
   if (grant.allSessions === true) {
     const excludedCount = grant.excludeSessions?.length ?? 0
+    const detail = excludedCount > 0 ? `全部身份（排除 ${excludedCount} 个）` : '全部身份 · 全站'
     return {
       kindLabel: '全浏览器',
-      detail: excludedCount > 0 ? `全部身份（已排除 ${excludedCount} 个隐私身份）` : '全部身份 · 全站',
+      detail,
+      fullDetail: detail,
       danger: true,
     }
   }
   const sessionNames = grant.sessions.map((id) => sessionNameById.get(id) ?? id)
   const sessionLabel = sessionNames.length > 0 ? sessionNames.join('、') : '未绑定身份'
   if (grant.origins === 'all') {
+    const detail = `${sessionLabel} · 全站`
     return {
       kindLabel: '单身份',
-      detail: `${sessionLabel} · 全站`,
+      detail,
+      fullDetail: detail,
       danger: false,
     }
   }
   if (grant.origins.length > 0) {
+    const hosts = grant.origins.map(formatOriginDisplay)
     return {
-      kindLabel: '单站点',
-      detail: `${sessionLabel} · ${grant.origins.join('、')}`,
+      kindLabel: grant.origins.length === 1 ? '单站点' : `多站点 (${grant.origins.length})`,
+      detail: `${sessionLabel} · ${hosts.join('、')}`,
+      fullDetail: `${sessionLabel} · ${grant.origins.join('、')}`,
       danger: false,
     }
   }
@@ -52,12 +64,14 @@ export function describeGrantScope(
     return {
       kindLabel: '全局只读',
       detail: '全局共享书签',
+      fullDetail: '全局共享书签',
       danger: false,
     }
   }
   return {
     kindLabel: '自定义',
     detail: sessionLabel,
+    fullDetail: sessionLabel,
     danger: false,
   }
 }
@@ -66,7 +80,7 @@ export function describeGrantDepth(grant: AdminGrantView): string {
   const hasOperate = grant.capabilities.some(
     (cap) => cap === 'page_act' || cap === 'tab_open' || cap === 'page_navigate',
   )
-  if (hasOperate) return '操作（看 + 动）'
+  if (hasOperate) return '操作'
   if (
     grant.capabilities.some(
       (cap) =>
@@ -78,7 +92,7 @@ export function describeGrantDepth(grant: AdminGrantView): string {
         cap.endsWith('_health'),
     )
   ) {
-    return '只读（看）'
+    return '只读'
   }
   return `单项（${grant.capabilities.slice(0, 2).join('、')}${grant.capabilities.length > 2 ? '…' : ''}）`
 }
@@ -125,7 +139,7 @@ export function useGrants() {
     const result = await store.invoke('grant_admin_create', input)
     if (result === null) return null
     await loadGrants()
-    store.pushNotice('info', '已添加 Agent 权限并即时生效')
+    store.pushNotice('info', '已添加权限')
     return result.grant
   }
 
@@ -133,7 +147,7 @@ export function useGrants() {
     const result = await store.invoke('grant_admin_revoke', { grantId })
     if (result === null) return false
     await loadGrants()
-    store.pushNotice('info', '已撤销该条权限')
+    store.pushNotice('info', '已撤销权限')
     return true
   }
 

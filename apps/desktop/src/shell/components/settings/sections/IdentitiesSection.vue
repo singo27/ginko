@@ -1,22 +1,22 @@
 <!-- 分栏：身份与网络（网络与代理 / 浏览器标识 / 身份管理 / 当前身份隐私与权限 / 系统默认浏览器）。 -->
 <template>
   <!-- 1. 网络与标识 -->
-  <div>
+  <div class="shell-settings-group">
     <div class="shell-settings-section-title">
-      <h2 class="text-xs font-semibold text-text-secondary">网络与标识</h2>
+      <h2 class="shell-settings-group-title">网络与标识</h2>
     </div>
 
     <section class="shell-settings-card" data-testid="proxy-pool">
       <div class="shell-settings-row flex-wrap">
         <div class="min-w-[160px] flex-1">
-          <div class="text-sm font-medium text-text-primary">默认出口</div>
-          <p class="mt-0.5 text-2xs text-text-muted">未单独指定代理的身份将默认使用此网络出口</p>
+          <div class="shell-settings-label">默认出口</div>
+          <p class="shell-settings-hint">未单独配置的身份默认使用</p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
           <select
             v-model="softwareMode"
             data-testid="software-proxy-mode"
-            class="shell-field !mb-0 !h-[32px] w-[152px] !text-xs"
+            class="shell-field shell-field-sm w-[152px]"
             @change="saveSoftware"
           >
             <option value="system">跟随系统</option>
@@ -27,7 +27,7 @@
             v-if="softwareMode === 'profile'"
             v-model="softwareProfileId"
             data-testid="software-proxy-profile"
-            class="shell-field !mb-0 !h-[32px] min-w-[180px] !text-xs"
+            class="shell-field shell-field-sm w-auto min-w-[180px]"
             @change="saveSoftware"
           >
             <option value="" disabled>选择配置</option>
@@ -40,12 +40,10 @@
 
       <div class="shell-settings-row" data-testid="browser-identity-card">
         <div class="min-w-0 max-w-[540px] flex-1 pr-3">
-          <div class="text-sm font-medium text-text-primary">隐藏 Ginko 浏览器标识</div>
-          <p class="mt-0.5 text-2xs text-text-muted">
-            移除默认 User-Agent 中的 Ginko 客户端标识，仅保留标准 Chromium（不影响单身份自定义 UA）
-          </p>
+          <div class="shell-settings-label">隐藏 Ginko 浏览器标识</div>
+          <p class="shell-settings-hint">默认 User-Agent 中不携带 Ginko 标识</p>
         </div>
-        <label class="shell-switch" title="隐藏默认 User-Agent 中的 Ginko 客户端标识">
+        <label class="shell-switch" title="隐藏默认 User-Agent 中的 Ginko 标识">
           <input
             type="checkbox"
             class="sr-only"
@@ -61,18 +59,15 @@
 
       <div class="shell-settings-row">
         <div class="flex min-w-0 flex-1 items-center gap-2">
-          <span class="text-sm font-medium text-text-primary">代理配置池</span>
-          <span
-            v-if="profiles.length > 0"
-            class="rounded-full bg-well px-2 py-0.5 text-2xs tabular-nums text-text-muted"
-          >
+          <span class="shell-settings-label">代理配置池</span>
+          <span v-if="profiles.length > 0" class="shell-badge shell-badge-muted">
             {{ profiles.length }}
           </span>
-          <span v-else class="text-2xs text-text-muted">暂无已保存配置</span>
+          <span v-else class="text-2xs text-text-muted">暂无配置</span>
         </div>
         <button
           type="button"
-          class="shell-btn !h-[28px] shrink-0 !px-2.5 text-2xs"
+          class="shell-btn shell-btn-sm shrink-0"
           data-testid="proxy-profile-toggle-form"
           @click="showProxyForm = !showProxyForm"
         >
@@ -85,104 +80,81 @@
           <div class="grid w-full grid-cols-1 gap-2 sm:grid-cols-12">
             <input
               v-model="editName"
-              class="shell-field !mb-0 !h-[30px] !text-xs sm:col-span-4"
+              class="shell-field shell-field-sm sm:col-span-4"
               maxlength="64"
               placeholder="配置名"
             />
-            <input
-              v-model="editEndpoint"
-              class="shell-field !mb-0 !h-[30px] !text-xs sm:col-span-4"
-              placeholder="host:port"
-            />
+            <input v-model="editEndpoint" class="shell-field shell-field-sm sm:col-span-4" placeholder="host:port" />
             <input
               v-model="editUsername"
-              class="shell-field !mb-0 !h-[30px] !text-xs sm:col-span-2"
+              class="shell-field shell-field-sm sm:col-span-2"
               autocomplete="off"
               placeholder="用户名"
             />
             <input
               v-model="editPassword"
-              class="shell-field !mb-0 !h-[30px] !text-xs sm:col-span-2"
+              class="shell-field shell-field-sm sm:col-span-2"
               type="password"
               autocomplete="new-password"
               placeholder="新密码"
             />
           </div>
           <div class="flex w-full items-center justify-end gap-2">
-            <button
-              type="button"
-              class="shell-btn !h-[28px] !px-2.5 text-2xs"
-              @click="editClearCredential = !editClearCredential"
-            >
+            <button type="button" class="shell-btn shell-btn-sm" @click="editClearCredential = !editClearCredential">
               {{ editClearCredential ? '将清除账密' : '清除账密' }}
             </button>
-            <button type="button" class="shell-btn !h-[28px] !px-2.5 text-2xs" @click="cancelEdit">取消</button>
-            <button type="button" class="shell-btn-primary !h-[28px] !px-3 text-2xs" @click="saveEdit">保存</button>
+            <button type="button" class="shell-btn shell-btn-sm" @click="cancelEdit">取消</button>
+            <button type="button" class="shell-btn-primary shell-btn-sm" @click="saveEdit">保存</button>
           </div>
         </template>
         <template v-else>
           <div class="min-w-0 flex-1">
-            <div class="truncate text-sm font-medium text-text-primary">{{ profile.name }}</div>
-            <div class="mt-0.5 flex flex-wrap items-center gap-1.5 font-mono text-2xs text-text-muted">
-              <span>{{ profile.protocol }}://{{ profile.host }}:{{ profile.port }}</span>
-              <span
-                v-if="profile.hasCredential"
-                class="rounded bg-well px-1.5 py-0.5 font-sans font-medium text-text-secondary"
-              >
-                已存账密
-              </span>
+            <div class="shell-settings-label truncate">{{ profile.name }}</div>
+            <div class="mt-0.5 flex flex-wrap items-center gap-1.5">
+              <span class="shell-settings-mono">{{ profile.protocol }}://{{ profile.host }}:{{ profile.port }}</span>
+              <span v-if="profile.hasCredential" class="shell-badge shell-badge-neutral">已存账密</span>
             </div>
           </div>
           <div class="flex shrink-0 items-center gap-1.5">
-            <button type="button" class="shell-btn !h-[28px] !px-2.5 text-2xs" @click="beginEdit(profile)">编辑</button>
-            <button
-              type="button"
-              class="shell-btn-danger !h-[28px] !px-2.5 text-2xs"
-              @click="removeProfile(profile.id)"
-            >
-              删除
-            </button>
+            <button type="button" class="shell-btn shell-btn-sm" @click="beginEdit(profile)">编辑</button>
+            <button type="button" class="shell-btn-danger shell-btn-sm" @click="removeProfile(profile.id)">删除</button>
           </div>
         </template>
       </div>
 
-      <div v-if="showProxyForm" class="border-t border-border-subtle/75 bg-well/35 px-4.5 py-3.5">
+      <div v-if="showProxyForm" class="shell-settings-subpanel">
         <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-12">
           <input
             v-model="draft.name"
-            class="shell-field !mb-0 !h-[32px] !text-xs sm:col-span-4"
+            class="shell-field shell-field-sm sm:col-span-4"
             maxlength="64"
-            placeholder="配置名（如 香港节点）"
+            placeholder="配置名（如香港节点）"
           />
-          <select v-model="draft.protocol" class="shell-field !mb-0 !h-[32px] !text-xs sm:col-span-2">
+          <select v-model="draft.protocol" class="shell-field shell-field-sm sm:col-span-2">
             <option value="http">HTTP</option>
             <option value="https">HTTPS</option>
             <option value="socks5">SOCKS5</option>
           </select>
-          <input
-            v-model="draft.host"
-            class="shell-field !mb-0 !h-[32px] !text-xs sm:col-span-4"
-            placeholder="主机地址"
-          />
-          <input v-model="draft.port" class="shell-field !mb-0 !h-[32px] !text-xs sm:col-span-2" placeholder="端口" />
+          <input v-model="draft.host" class="shell-field shell-field-sm sm:col-span-4" placeholder="主机地址" />
+          <input v-model="draft.port" class="shell-field shell-field-sm sm:col-span-2" placeholder="端口" />
           <input
             v-model="draft.username"
-            class="shell-field !mb-0 !h-[32px] !text-xs sm:col-span-4"
+            class="shell-field shell-field-sm sm:col-span-4"
             autocomplete="off"
             placeholder="用户名（可选）"
           />
           <input
             v-model="draft.password"
-            class="shell-field !mb-0 !h-[32px] !text-xs sm:col-span-4"
+            class="shell-field shell-field-sm sm:col-span-4"
             type="password"
             autocomplete="new-password"
             placeholder="密码（可选）"
           />
           <div class="flex items-center justify-end gap-2 sm:col-span-4">
-            <button type="button" class="shell-btn !h-[32px] !px-3 text-xs" @click="showProxyForm = false">取消</button>
+            <button type="button" class="shell-btn shell-btn-sm" @click="showProxyForm = false">取消</button>
             <button
               type="button"
-              class="shell-btn-primary !h-[32px] shrink-0 !px-3.5 text-xs"
+              class="shell-btn-primary shell-btn-sm shrink-0"
               data-testid="proxy-profile-create"
               @click="submitNewProxy"
             >
@@ -195,15 +167,15 @@
   </div>
 
   <!-- 2. 身份 -->
-  <div>
+  <div class="shell-settings-group">
     <div class="shell-settings-section-title">
       <div class="flex items-center gap-2">
-        <h2 class="text-xs font-semibold text-text-secondary">身份</h2>
-        <span class="rounded-full bg-well px-2 py-0.5 text-2xs tabular-nums text-text-muted">
+        <h2 class="shell-settings-group-title">身份</h2>
+        <span class="shell-badge shell-badge-muted">
           {{ sessions.length }}
         </span>
       </div>
-      <button type="button" class="shell-btn-primary !h-[30px] shrink-0" @click="openIdentityEditor('create')">
+      <button type="button" class="shell-btn-primary shell-btn-sm shrink-0" @click="openIdentityEditor('create')">
         + 新建身份
       </button>
     </div>
@@ -232,45 +204,28 @@
           <span :class="cn('shell-identity-dot h-2.5 w-2.5 shrink-0 rounded-full', identityClass(session.color))" />
           <div class="min-w-0 flex-1">
             <div class="flex flex-wrap items-center gap-2">
-              <span class="truncate text-sm font-medium text-text-primary">{{ session.name }}</span>
-              <span
-                v-if="session.pinned"
-                class="rounded bg-well px-1.5 py-0.5 text-2xs font-medium text-text-secondary"
-              >
-                已固定
-              </span>
+              <span class="shell-settings-label truncate">{{ session.name }}</span>
+              <span v-if="session.pinned" class="shell-badge shell-badge-neutral">已固定</span>
               <span
                 v-if="session.id === activeSession?.id"
-                :class="cn('shell-scope-badge shell-scope-badge-identity !h-[20px]', identityClass(session.color))"
+                :class="cn('shell-scope-badge shell-scope-badge-identity', identityClass(session.color))"
               >
                 当前
               </span>
               <span
                 v-if="session.health === 'expired' || session.health === 'challenge'"
                 :class="
-                  cn(
-                    'rounded px-1.5 py-0.5 text-2xs font-medium',
-                    healthClass(session.health),
-                    session.health === 'challenge' ? 'bg-danger/15' : 'bg-warning/15',
-                  )
+                  cn('shell-badge', session.health === 'challenge' ? 'shell-badge-danger' : 'shell-badge-warning')
                 "
               >
                 {{ healthLabel(session.health) }}
               </span>
-              <span
-                v-if="session.proxyBlocked"
-                class="rounded bg-danger/15 px-1.5 py-0.5 text-2xs font-medium text-danger"
-              >
-                代理阻断
-              </span>
-              <span
-                v-if="session.pendingCount > 0"
-                class="rounded-full bg-warning px-1.5 py-0.5 text-2xs leading-none font-semibold tabular-nums text-card"
-              >
+              <span v-if="session.proxyBlocked" class="shell-badge shell-badge-danger">代理阻断</span>
+              <span v-if="session.pendingCount > 0" class="shell-badge shell-badge-solid-warning">
                 {{ session.pendingCount }}
               </span>
             </div>
-            <div class="mt-0.5 flex flex-wrap items-center gap-1.5 text-2xs text-text-muted">
+            <div class="shell-settings-hint flex flex-wrap items-center gap-1.5">
               <template
                 v-if="identitySubtitle(session.accountHint, session.platform, store.installedPackages) !== '未标注'"
               >
@@ -289,7 +244,7 @@
         <div class="flex shrink-0 items-center gap-1.5">
           <button
             type="button"
-            :class="cn('shell-btn !h-[28px] !w-[28px] !px-0', session.pinned && '!border-accent/50 !text-accent')"
+            :class="cn(session.pinned ? 'shell-btn-accent' : 'shell-btn', 'shell-btn-icon')"
             data-testid="identity-pin-toggle"
             :title="session.pinned ? '取消固定' : '固定到顶部'"
             :aria-label="session.pinned ? '取消固定' : '固定到顶部'"
@@ -316,26 +271,24 @@
           </button>
           <button
             type="button"
-            class="shell-btn !h-[28px] !px-2.5 text-2xs"
+            class="shell-btn shell-btn-sm"
             data-testid="identity-inspect-exposure"
             @click="openIdentityExposure(session.id)"
           >
             暴露面
           </button>
-          <button type="button" class="shell-btn !h-[28px] !px-2.5 text-2xs" @click="openSessionEditor(session)">
-            编辑
-          </button>
+          <button type="button" class="shell-btn shell-btn-sm" @click="openSessionEditor(session)">编辑</button>
           <button
             v-if="session.id !== activeSession?.id"
             type="button"
-            class="shell-btn !h-[28px] !border-accent/50 !px-2.5 text-2xs !text-accent"
+            class="shell-btn-accent shell-btn-sm"
             @click="selectSession(session.id)"
           >
             切换
           </button>
           <button
             type="button"
-            class="shell-btn !h-[28px] !w-[28px] !px-0"
+            class="shell-btn shell-btn-icon"
             data-testid="identity-more-menu"
             title="更多操作（上移 / 下移 / 新窗口 / 删除）"
             aria-label="更多操作"
@@ -353,9 +306,9 @@
   </div>
 
   <!-- 3. 当前身份数据与权限 -->
-  <div>
+  <div class="shell-settings-group">
     <div class="shell-settings-section-title">
-      <h2 class="text-xs font-semibold text-text-secondary">当前身份数据与权限</h2>
+      <h2 class="shell-settings-group-title">当前身份数据与权限</h2>
       <span
         v-if="activeSession !== null"
         :class="cn('shell-scope-badge shell-scope-badge-identity', identityClass(activeSession.color))"
@@ -368,14 +321,14 @@
     <section class="shell-settings-card">
       <div class="shell-settings-row flex-wrap">
         <div class="min-w-[160px] flex-1">
-          <div class="text-sm font-medium text-text-primary">清除站点数据</div>
-          <p class="mt-0.5 text-2xs text-text-muted">按站点地址清理当前身份的 Cookie 与本地缓存</p>
+          <div class="shell-settings-label">清除站点数据</div>
+          <p class="shell-settings-hint">清理该站点的 Cookie 与缓存</p>
         </div>
         <div class="flex w-full items-center gap-2 sm:w-auto sm:min-w-[320px]">
           <input
             v-model="siteDataOrigin"
             data-testid="site-data-origin"
-            class="shell-field !mb-0 !h-[32px] flex-1 !text-xs"
+            class="shell-field shell-field-sm flex-1"
             placeholder="https://app.example.com"
             spellcheck="false"
             @input="resetClearConfirm"
@@ -383,7 +336,7 @@
           />
           <button
             type="button"
-            class="shell-btn-danger !h-[32px] shrink-0"
+            class="shell-btn-danger shell-btn-sm shrink-0"
             data-testid="clear-site-data"
             @click="clearSiteData"
           >
@@ -392,10 +345,10 @@
         </div>
       </div>
 
-      <div class="shell-settings-row flex-col !items-stretch gap-2.5" data-testid="site-permissions">
+      <div class="shell-settings-row shell-settings-row-stack" data-testid="site-permissions">
         <div class="flex items-center justify-between gap-2">
-          <div class="text-sm font-medium text-text-primary">站点设备权限</div>
-          <span v-if="grants.length === 0" class="text-2xs text-text-muted">暂无已允许的站点权限</span>
+          <div class="shell-settings-label">站点设备权限</div>
+          <span v-if="grants.length === 0" class="text-2xs text-text-muted">暂无已授权站点</span>
         </div>
 
         <div v-if="grants.length > 0" class="flex flex-col divide-y divide-border-subtle/75">
@@ -404,15 +357,11 @@
             :key="grant.origin"
             class="flex flex-wrap items-center justify-between gap-2 py-2 first:pt-0 last:pb-0"
           >
-            <span class="min-w-[180px] flex-1 truncate font-mono text-xs text-text-primary" :title="grant.origin">
+            <span class="shell-settings-mono min-w-[180px] flex-1 truncate text-text-primary" :title="grant.origin">
               {{ grant.origin }}
             </span>
             <div class="flex flex-wrap items-center gap-1.5">
-              <span
-                v-for="permission in grant.permissions"
-                :key="permission"
-                class="inline-flex items-center gap-1.5 rounded-md border border-border-subtle bg-well px-2 py-0.5 text-2xs text-text-primary"
-              >
+              <span v-for="permission in grant.permissions" :key="permission" class="shell-badge shell-badge-neutral">
                 <span>{{ devicePermissionLabel(permission) }}</span>
                 <button
                   type="button"
@@ -425,7 +374,7 @@
               </span>
               <button
                 type="button"
-                class="ml-1 text-2xs text-text-muted hover:text-danger"
+                class="shell-btn-ghost shell-btn-xs hover:text-danger"
                 @click="revoke(grant.origin)"
               >
                 全部撤销
@@ -438,30 +387,20 @@
   </div>
 
   <!-- 4. 系统集成 -->
-  <div>
+  <div class="shell-settings-group">
     <div class="shell-settings-section-title">
-      <h2 class="text-xs font-semibold text-text-secondary">系统集成</h2>
+      <h2 class="shell-settings-group-title">系统集成</h2>
     </div>
 
     <section class="shell-settings-card">
       <div class="shell-settings-row">
-        <div class="min-w-0 flex-1 pr-3">
-          <div class="flex items-center gap-2">
-            <span class="text-sm font-medium text-text-primary">默认浏览器</span>
-            <span
-              :class="
-                cn(
-                  'rounded-full px-2 py-0.5 text-2xs font-medium',
-                  isDefaultBrowser ? 'bg-success/15 text-success' : 'bg-well text-text-muted',
-                )
-              "
-            >
-              {{ isDefaultBrowser ? '已设为默认' : '未设为默认' }}
-            </span>
-          </div>
-          <p class="mt-0.5 text-2xs text-text-muted">使用 Ginko 打开外部应用中的网页链接</p>
+        <div class="flex min-w-0 flex-1 items-center gap-2 pr-3">
+          <span class="shell-settings-label">默认浏览器</span>
+          <span :class="cn('shell-badge', isDefaultBrowser ? 'shell-badge-success' : 'shell-badge-muted')">
+            {{ isDefaultBrowser ? '已设为默认' : '未设为默认' }}
+          </span>
         </div>
-        <button type="button" class="shell-btn !h-[30px] shrink-0" @click="setDefaultBrowser(!isDefaultBrowser)">
+        <button type="button" class="shell-btn shell-btn-sm shrink-0" @click="setDefaultBrowser(!isDefaultBrowser)">
           {{ isDefaultBrowser ? '取消默认' : '设为默认' }}
         </button>
       </div>
@@ -473,7 +412,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { devicePermissionLabel, type SessionSummary } from '@ginko/desktop-contracts'
 import { cn } from '../../../cn'
-import { computeSessionDropPlan, healthClass, healthLabel, identityClass } from '../../../identity'
+import { computeSessionDropPlan, healthLabel, identityClass } from '../../../identity'
 import { onImeSafeEnter } from '../../../ime'
 import { identitySubtitle, proxyModeLabel } from '../../../labels'
 import { useIdentities } from '../../../composables/useIdentities'

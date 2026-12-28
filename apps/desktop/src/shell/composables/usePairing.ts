@@ -209,6 +209,17 @@ export function usePairing() {
     await loadPairings()
   }
 
+  async function deleteRevokedPairings(clientIds: readonly string[]): Promise<number> {
+    let deleted = 0
+    for (const clientId of clientIds) {
+      const result = await store.invoke('pairing_delete', { clientId })
+      if (result !== null) deleted += 1
+    }
+    await loadPairings()
+    if (deleted > 0) store.pushNotice('info', `已清空 ${deleted} 条已吊销凭据`)
+    return deleted
+  }
+
   async function updateMcpHttpPort(port: number): Promise<boolean> {
     const result = await store.invoke('mcp_setHttpPort', { port })
     if (result === null) return false
@@ -299,6 +310,7 @@ export function usePairing() {
     createPairing,
     revokePairing,
     deletePairing,
+    deleteRevokedPairings,
     updateMcpHttpPort,
     copyAiSetupPrompt,
     copyPairingConfig,

@@ -42,8 +42,25 @@ export async function setViewMode(
       throw new GinkoError('INVALID_INPUT', `非法插件子路由：${String(mode.panel)}`)
     }
   }
-  if (mode.kind === 'settings' && !isSettingsSection(mode.section)) {
-    throw new GinkoError('INVALID_INPUT', `未知设置分栏：${String(mode.section)}`)
+  if (mode.kind === 'settings') {
+    if (!isSettingsSection(mode.section)) {
+      throw new GinkoError('INVALID_INPUT', `未知设置分栏：${String(mode.section)}`)
+    }
+    if (viewportBridgeTimers !== undefined) clearViewportBridgeTimer(viewportBridgeTimers, windowId)
+    state.viewportBridging = false
+    for (const surface of windows.surfaces.list(windowId)) {
+      if (surface.band === 'float' || surface.band === 'inline') {
+        windows.surfaces.close(windowId, surface.surfaceId)
+      }
+    }
+    windows.surfaces.open?.(windowId, {
+      band: 'modal',
+      content: { key: 'settings', props: { section: mode.section } },
+      dismissal: { esc: true, outside: 'close', closeButton: true },
+    })
+    windows.applyPlan(windowId)
+    windows.broadcast(windowId)
+    return { ok: true }
   }
   if (viewportBridgeTimers !== undefined) clearViewportBridgeTimer(viewportBridgeTimers, windowId)
   state.viewportBridging = false
@@ -55,11 +72,12 @@ export async function setViewMode(
   } else {
     setBaseFocus(state, state.host?.shieldTab ? 'shield' : 'page')
   }
-  if (mode.kind !== 'browse') {
-    for (const surface of windows.surfaces.list(windowId)) {
-      if (surface.band === 'float' || surface.band === 'inline') {
-        windows.surfaces.close(windowId, surface.surfaceId)
-      }
+  for (const surface of windows.surfaces.list(windowId)) {
+    if (
+      (mode.kind !== 'browse' && (surface.band === 'float' || surface.band === 'inline')) ||
+      surface.content.key === 'settings'
+    ) {
+      windows.surfaces.close(windowId, surface.surfaceId)
     }
   }
   windows.applyPlan(windowId)

@@ -48,9 +48,8 @@
               :key="`pkg-${workspaceResetKey}`"
             />
           </KeepAlive>
-          <SettingsWorkspace v-if="ui.rightView === 'settings'" :key="`settings-${workspaceResetKey}`" />
           <BrowserWorkspace
-            v-else-if="ui.rightView !== 'package' || activePackage === null"
+            v-if="ui.rightView !== 'package' || activePackage === null"
             :key="`browser-${workspaceResetKey}`"
           />
         </template>
@@ -76,7 +75,6 @@ import ErrorBoundaryFallback from './components/layout/ErrorBoundaryFallback.vue
 import Sidebar from './components/layout/Sidebar.vue'
 import TopBar from './components/layout/TopBar.vue'
 import PackageWorkspace from './components/package/PackageWorkspace.vue'
-import SettingsWorkspace from './components/settings/SettingsWorkspace.vue'
 
 const store = useShellStore()
 const ui = computed(() => store.ui)

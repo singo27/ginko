@@ -120,6 +120,7 @@ const OVERLAY_SHELL_UI_OPS = [
   'bookmark_showMenu',
   'history_showMenu',
   'download_showMenu',
+  'password_showMenu',
 ] as const satisfies readonly ShellUiCommandName[]
 
 export const SHELL_UI_VIEW_ALLOWLIST: Record<ViewKind, ReadonlySet<string> | 'all'> = {

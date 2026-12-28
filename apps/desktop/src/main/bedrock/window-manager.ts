@@ -230,7 +230,14 @@ export class WindowManager implements WindowManagerService {
     if (state === undefined) return
     if (command.type === 'focus-address-bar') setBaseFocus(state, 'chrome')
     broadcastOps.sendToView(this, state, 'chrome', { t: 'command', command })
-    if (command.type === 'history-reload') {
+    if (
+      command.type === 'history-reload' ||
+      command.type === 'bookmarks-manager-action' ||
+      command.type === 'bookmarks-manager-create' ||
+      command.type === 'bookmarks-manager-tree' ||
+      command.type === 'passwords-manager-action' ||
+      command.type === 'open-package-install'
+    ) {
       broadcastOps.sendToView(this, state, 'overlay', { t: 'command', command })
     }
   }

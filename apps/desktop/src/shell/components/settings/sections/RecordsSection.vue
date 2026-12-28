@@ -1,35 +1,41 @@
 <!-- 分栏：动作记录（只追加安全审计时间线：beforeSeq 分页 + callId 配对折叠 + 手风琴详情 + traceId 跳转）。 -->
 <template>
   <section class="flex min-h-0 flex-1 flex-col bg-card" data-testid="timeline-panel">
-    <div
-      class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border-subtle bg-card px-5 py-3"
-    >
-      <div class="flex items-center gap-2">
-        <h2 class="text-sm font-semibold text-text-primary">动作记录</h2>
-        <span class="rounded-full bg-well px-2 py-0.5 text-2xs tabular-nums text-text-muted">
-          {{ displayCount }}{{ timelineHasMore ? '+' : '' }}
-        </span>
-      </div>
+    <div class="shell-workspace-toolbar">
+      <span class="shell-badge shell-badge-muted"> 共 {{ displayCount }}{{ timelineHasMore ? '+' : '' }} 条 </span>
+      <span class="flex-1" />
       <div class="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          data-testid="timeline-mode-toggle"
-          class="shell-btn !h-[30px]"
-          @click="rawMode = !rawMode"
-        >
-          {{ rawMode ? '合并调用' : '原始双阶段' }}
-        </button>
+        <div class="shell-segmented" role="radiogroup" aria-label="视图模式" data-testid="timeline-mode-toggle">
+          <button
+            type="button"
+            role="radio"
+            :aria-checked="!rawMode"
+            :class="cn('shell-segmented-item', !rawMode && 'active')"
+            @click="rawMode = false"
+          >
+            合并视图
+          </button>
+          <button
+            type="button"
+            role="radio"
+            :aria-checked="rawMode"
+            :class="cn('shell-segmented-item', rawMode && 'active')"
+            @click="rawMode = true"
+          >
+            原始日志
+          </button>
+        </div>
         <select
           v-model="timelineFilterTier"
           aria-label="按能力档位筛选动作记录"
-          class="shell-field !mb-0 !h-[30px] !w-36 !text-xs"
+          class="shell-field shell-field-xs w-36"
           @change="onFilterChange"
         >
           <option v-for="option in tierOptions" :key="option.value" :value="option.value">
             {{ option.label }}
           </option>
         </select>
-        <button type="button" class="shell-btn !h-[30px]" :disabled="timelineLoading" @click="loadTimeline()">
+        <button type="button" class="shell-btn shell-btn-sm" :disabled="timelineLoading" @click="loadTimeline()">
           {{ timelineLoading ? '加载中…' : '刷新' }}
         </button>
       </div>
@@ -37,15 +43,13 @@
 
     <div ref="scrollRef" class="min-h-0 flex-1 overflow-y-auto">
       <template v-if="!rawMode && pairedTimeline.length > 0">
-        <div
-          class="sticky top-0 z-10 flex min-w-[640px] items-center gap-3 border-b border-border-subtle bg-well/90 px-4.5 py-2 text-2xs font-semibold text-text-muted"
-        >
-          <span class="w-[128px] shrink-0">时间</span>
-          <span class="w-[74px] shrink-0">档位</span>
+        <div class="shell-table-head">
+          <span class="w-[112px] shrink-0">时间</span>
+          <span class="w-[68px] shrink-0">档位</span>
           <span class="min-w-0 flex-1">能力名称</span>
-          <span class="w-[136px] shrink-0">调用主体</span>
-          <span class="w-[64px] shrink-0 text-right">耗时</span>
-          <span class="w-[96px] shrink-0 text-right">结果</span>
+          <span class="w-[116px] shrink-0">调用主体</span>
+          <span class="w-[56px] shrink-0 text-right">耗时</span>
+          <span class="w-[88px] shrink-0 text-right">结果</span>
         </div>
 
         <div
@@ -61,43 +65,39 @@
         >
           <button
             type="button"
-            class="flex w-full min-w-[640px] items-center gap-3 px-4.5 py-2.5 text-left hover:bg-well/45"
+            class="flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-well/45"
             @click="toggleExpand(row.key)"
           >
-            <span class="w-[128px] shrink-0 font-mono text-2xs tabular-nums text-text-muted">
+            <span class="shell-settings-mono w-[112px] shrink-0 text-text-muted">
               {{ formatTime(row.ts).slice(5) }}
             </span>
-            <span class="w-[74px] shrink-0">
-              <span class="inline-block rounded bg-well px-1.5 py-0.5 text-2xs font-medium text-text-secondary">
+            <span class="w-[68px] shrink-0">
+              <span class="shell-badge shell-badge-neutral shell-badge-code">
                 {{ tierLabel(row.tier) }}
               </span>
             </span>
             <span class="min-w-0 flex-1 truncate font-mono text-xs text-text-primary" :title="row.capability">
               {{ row.capability }}
             </span>
-            <span class="w-[136px] shrink-0 truncate text-2xs text-text-secondary" :title="row.clientId">
+            <span class="w-[116px] shrink-0 truncate text-2xs text-text-secondary" :title="row.clientId">
               {{ row.clientId }}
             </span>
-            <span class="w-[64px] shrink-0 text-right font-mono text-2xs tabular-nums text-text-muted">
+            <span class="shell-settings-mono w-[56px] shrink-0 text-right text-text-muted">
               {{ row.durationMs !== null ? `${row.durationMs}ms` : '—' }}
             </span>
             <span
               :class="
                 cn(
-                  'w-[96px] shrink-0 truncate text-right font-mono text-2xs font-medium',
+                  'w-[88px] shrink-0 truncate text-right font-mono text-2xs font-medium',
                   row.pendingOrOrphan ? 'text-warning-ink' : resultStateClass(row.resultState),
                 )
               "
             >
-              {{ row.pendingOrOrphan ? '未结清' : (row.resultCode ?? row.resultState) }}
+              {{ row.pendingOrOrphan ? '进行中' : (row.resultCode ?? row.resultState) }}
             </span>
           </button>
 
-          <div
-            v-if="expandedKeys.has(row.key)"
-            data-testid="timeline-detail"
-            class="space-y-2 border-t border-border-subtle bg-well/40 px-4.5 py-3 text-2xs"
-          >
+          <div v-if="expandedKeys.has(row.key)" data-testid="timeline-detail" class="shell-log-detail space-y-2">
             <div class="flex flex-wrap items-center gap-2 text-text-muted">
               <span>auditId: <code class="font-mono text-text-primary">{{ row.auditId }}</code></span>
               <span>seq: <code class="font-mono text-text-primary">{{ row.auditSeq }}</code></span>
@@ -109,7 +109,7 @@
                 v-if="row.traceId"
                 type="button"
                 data-testid="timeline-jump-trace"
-                class="rounded bg-accent/15 px-1.5 py-0.5 font-mono text-accent hover:underline"
+                class="shell-badge shell-badge-accent shell-badge-code hover:underline"
                 @click.stop="jumpToDiagnosticsTrace(row.traceId)"
               >
                 traceId: {{ row.traceId }} →
@@ -127,14 +127,12 @@
       </template>
 
       <template v-else-if="rawMode && filteredTimeline.length > 0">
-        <div
-          class="sticky top-0 z-10 flex min-w-[600px] items-center gap-3 border-b border-border-subtle bg-well/90 px-4.5 py-2 text-2xs font-semibold text-text-muted"
-        >
-          <span class="w-[128px] shrink-0">时间</span>
-          <span class="w-[74px] shrink-0">档位</span>
+        <div class="shell-table-head">
+          <span class="w-[112px] shrink-0">时间</span>
+          <span class="w-[68px] shrink-0">档位</span>
           <span class="min-w-0 flex-1">能力名称</span>
-          <span class="w-[136px] shrink-0">调用主体</span>
-          <span class="w-[96px] shrink-0 text-right">阶段 / 结果</span>
+          <span class="w-[116px] shrink-0">调用主体</span>
+          <span class="w-[88px] shrink-0 text-right">阶段 / 结果</span>
         </div>
 
         <div
@@ -145,27 +143,27 @@
         >
           <button
             type="button"
-            class="flex w-full min-w-[600px] items-center gap-3 px-4.5 py-2.5 text-left hover:bg-well/45"
+            class="flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-well/45"
             @click="toggleExpand(line.auditId)"
           >
-            <span class="w-[128px] shrink-0 font-mono text-2xs tabular-nums text-text-muted">
+            <span class="shell-settings-mono w-[112px] shrink-0 text-text-muted">
               {{ formatTime(line.ts).slice(5) }}
             </span>
-            <span class="w-[74px] shrink-0">
-              <span class="inline-block rounded bg-well px-1.5 py-0.5 text-2xs font-medium text-text-secondary">
+            <span class="w-[68px] shrink-0">
+              <span class="shell-badge shell-badge-neutral shell-badge-code">
                 {{ tierLabel(line.tier) }}
               </span>
             </span>
             <span class="min-w-0 flex-1 truncate font-mono text-xs text-text-primary" :title="line.capability">
               {{ line.capability }}
             </span>
-            <span class="w-[136px] shrink-0 truncate text-2xs text-text-secondary" :title="line.clientId">
+            <span class="w-[116px] shrink-0 truncate text-2xs text-text-secondary" :title="line.clientId">
               {{ line.clientId }}
             </span>
             <span
               :class="
                 cn(
-                  'w-[96px] shrink-0 truncate text-right font-mono text-2xs font-medium',
+                  'w-[88px] shrink-0 truncate text-right font-mono text-2xs font-medium',
                   line.phase === 'intent' ? 'text-warning-ink' : resultStateClass(line.resultState),
                 )
               "
@@ -173,11 +171,7 @@
               {{ line.resultCode ?? line.phase }}
             </span>
           </button>
-          <div
-            v-if="expandedKeys.has(line.auditId)"
-            data-testid="timeline-detail"
-            class="space-y-2 border-t border-border-subtle bg-well/40 px-4.5 py-3 text-2xs"
-          >
+          <div v-if="expandedKeys.has(line.auditId)" data-testid="timeline-detail" class="shell-log-detail space-y-2">
             <div class="flex flex-wrap items-center gap-2 text-text-muted">
               <span>auditId: <code class="font-mono text-text-primary">{{ line.auditId }}</code></span>
               <span>seq: <code class="font-mono text-text-primary">{{ line.auditSeq }}</code></span>
@@ -185,7 +179,8 @@
               <button
                 v-if="line.traceId"
                 type="button"
-                class="rounded bg-accent/15 px-1.5 py-0.5 font-mono text-accent hover:underline"
+                data-testid="timeline-jump-trace"
+                class="shell-badge shell-badge-accent shell-badge-code hover:underline"
                 @click.stop="jumpToDiagnosticsTrace(line.traceId)"
               >
                 traceId: {{ line.traceId }} →
@@ -198,7 +193,9 @@
         </div>
       </template>
 
-      <p v-else-if="!timelineLoading" class="px-4.5 py-10 text-center text-xs text-text-muted">暂无记录</p>
+      <div v-else-if="!timelineLoading" class="shell-settings-empty">
+        <span class="text-xs text-text-muted">暂无记录</span>
+      </div>
 
       <div ref="sentinelRef" class="py-3 text-center text-2xs">
         <button v-if="timelineLoadError" type="button" class="text-danger hover:underline" @click="loadMoreTimeline">
@@ -213,7 +210,7 @@
         >
           {{ timelineLoading ? '加载中…' : '加载更早记录' }}
         </button>
-        <span v-else-if="filteredTimeline.length > 0" class="text-text-muted">已显示全部动作记录</span>
+        <span v-else-if="filteredTimeline.length > 0" class="text-text-muted">已全部加载</span>
       </div>
     </div>
   </section>

@@ -2,22 +2,15 @@
 <template>
   <section class="flex min-h-0 flex-1 flex-col bg-card" data-testid="diagnostics-panel">
     <!-- 固定顶栏：精简运行环境摘要 + 筛选控制 -->
-    <div class="shrink-0 space-y-2 border-b border-border-subtle bg-card px-5 py-3">
+    <div class="shell-workspace-toolbar flex-col items-stretch gap-2">
       <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
         <div class="flex flex-wrap items-center gap-2">
           <span class="text-sm font-semibold text-text-primary">{{ appName }} v{{ appVersion }}</span>
-          <span class="rounded bg-well px-2 py-0.5 text-2xs text-text-secondary">
+          <span class="shell-badge shell-badge-neutral">
             {{ platformSystemLabel(platform) }}
           </span>
-          <span
-            :class="
-              cn(
-                'rounded px-2 py-0.5 text-2xs font-medium',
-                lastRunClean ? 'bg-success/15 text-success' : 'bg-warning/15 text-warning-ink',
-              )
-            "
-          >
-            {{ lastRunClean ? '上次正常退出' : '上次非正常退出（已恢复标签）' }}
+          <span :class="cn('shell-badge', lastRunClean ? 'shell-badge-success' : 'shell-badge-warning')">
+            {{ lastRunClean ? '上次正常退出' : '上次异常退出' }}
           </span>
         </div>
 
@@ -25,7 +18,7 @@
           <button
             v-if="updateStatus?.available && updateStatus.releaseUrl !== ''"
             type="button"
-            class="shell-btn !h-[30px] text-xs text-accent"
+            class="shell-btn shell-btn-sm shell-btn-accent shrink-0"
             data-testid="diagnostic-open-release"
             @click="openReleaseUrl"
           >
@@ -33,9 +26,9 @@
           </button>
           <button
             type="button"
-            class="shell-btn !h-[30px] shrink-0"
+            class="shell-btn shell-btn-sm shrink-0"
             data-testid="diagnostic-check-update"
-            title="按需检查客户端版本更新（零后台静默遥测）"
+            title="检查客户端更新"
             :disabled="busy || checkingUpdate"
             @click="checkClientUpdate"
           >
@@ -43,9 +36,9 @@
           </button>
           <button
             type="button"
-            class="shell-btn-primary !h-[30px] shrink-0"
+            class="shell-btn-primary shell-btn-sm shrink-0"
             data-testid="diagnostic-export"
-            title="导出脱敏诊断包（不含书签、历史与网页正文）"
+            title="导出脱敏诊断包"
             :disabled="busy"
             @click="exportPackage"
           >
@@ -59,7 +52,7 @@
           v-model="level"
           aria-label="日志级别"
           data-testid="diagnostic-level"
-          class="shell-field !mb-0 !h-[30px] !w-28 !text-xs"
+          class="shell-field shell-field-xs w-28"
           @change="refresh()"
         >
           <option value="">全部级别</option>
@@ -69,7 +62,7 @@
           v-model="subsystem"
           aria-label="子系统"
           data-testid="diagnostic-subsystem"
-          class="shell-field !mb-0 !h-[30px] !w-40 !text-xs"
+          class="shell-field shell-field-xs w-40"
           @change="refresh()"
         >
           <option value="">全部子系统</option>
@@ -79,7 +72,7 @@
           v-model="traceId"
           aria-label="追踪号"
           data-testid="diagnostic-trace"
-          class="shell-field !mb-0 !h-[30px] min-w-[160px] flex-1 !text-xs"
+          class="shell-field shell-field-xs min-w-[160px] flex-1"
           placeholder="traceId"
           spellcheck="false"
           @keydown.enter="onImeSafeEnter($event, () => void refresh())"
@@ -88,14 +81,14 @@
           v-model="keyword"
           aria-label="关键词"
           data-testid="diagnostic-keyword"
-          class="shell-field !mb-0 !h-[30px] min-w-[140px] flex-1 !text-xs"
-          placeholder="关键词（event / msg）"
+          class="shell-field shell-field-xs min-w-[140px] flex-1"
+          placeholder="搜索关键词"
           spellcheck="false"
           @keydown.enter="onImeSafeEnter($event, () => void refresh())"
         />
         <button
           type="button"
-          class="shell-btn !h-[30px]"
+          class="shell-btn shell-btn-sm shrink-0"
           data-testid="diagnostic-refresh"
           :disabled="busy"
           @click="refresh()"
@@ -120,11 +113,11 @@
         >
           <button
             type="button"
-            class="flex w-full items-center gap-2 px-4.5 py-2 text-left"
+            class="flex w-full items-center gap-2 px-4 py-2 text-left"
             @click="toggleExpand(rowKey(record, index))"
           >
             <span class="shrink-0 tabular-nums text-text-muted">{{ formatClock(record.ts) }}</span>
-            <span :class="cn('shrink-0 rounded px-1.5 py-0.5 font-semibold', levelBadgeClass(record.level))">
+            <span :class="cn('shell-badge shell-badge-code shrink-0', levelBadgeClass(record.level))">
               {{ record.level }}
             </span>
             <span class="shrink-0 text-accent">{{ record.subsystem }}</span>
@@ -132,36 +125,34 @@
             <span class="shrink-0 font-medium text-text-primary">{{ record.event }}</span>
             <span class="shrink-0 text-text-muted">—</span>
             <span class="min-w-0 flex-1 truncate text-text-secondary">{{ record.msg }}</span>
-            <span v-if="hasDetail(record)" class="shrink-0 rounded bg-card px-1.5 py-0.5 text-2xs text-text-muted">
-              详情
-            </span>
+            <span v-if="hasDetail(record)" class="shell-badge shell-badge-muted shrink-0">详情</span>
           </button>
 
           <div
             v-if="expandedKeys.has(rowKey(record, index))"
             data-testid="diagnostic-detail"
-            class="space-y-2 border-t border-border-subtle bg-card px-4.5 py-3 text-2xs"
+            class="shell-log-detail space-y-2 text-2xs"
           >
             <div class="flex flex-wrap items-center gap-2">
               <button
                 v-if="record.traceId"
                 type="button"
-                class="rounded bg-accent/15 px-1.5 py-0.5 text-accent hover:underline"
+                class="shell-badge shell-badge-code shell-badge-accent hover:underline"
                 @click.stop="filterByTrace(record.traceId)"
               >
                 traceId: {{ record.traceId }}
               </button>
-              <span v-if="record.callId" class="rounded bg-well px-1.5 py-0.5 text-text-secondary">
+              <span v-if="record.callId" class="shell-badge shell-badge-code shell-badge-neutral">
                 callId: {{ record.callId }}
               </span>
-              <span v-if="record.sessionId" class="rounded bg-well px-1.5 py-0.5 text-text-secondary">
+              <span v-if="record.sessionId" class="shell-badge shell-badge-code shell-badge-neutral">
                 sessionId: {{ record.sessionId }}
               </span>
-              <span v-if="record.windowId" class="rounded bg-well px-1.5 py-0.5 text-text-secondary">
+              <span v-if="record.windowId" class="shell-badge shell-badge-code shell-badge-neutral">
                 windowId: {{ record.windowId }}
               </span>
               <span class="flex-1" />
-              <button type="button" class="shell-btn !h-6 !text-2xs" @click.stop="copyDetail(record)">
+              <button type="button" class="shell-btn shell-btn-xs" @click.stop="copyDetail(record)">
                 {{ copiedKey === rowKey(record, index) ? '已复制' : '复制详情' }}
               </button>
             </div>
@@ -180,7 +171,9 @@
         </li>
       </ul>
 
-      <p v-else-if="!busy" class="px-4.5 py-10 text-center font-sans text-xs text-text-muted">暂无匹配日志</p>
+      <div v-else-if="!busy" class="shell-settings-empty font-sans">
+        <p class="text-xs text-text-muted">暂无匹配日志</p>
+      </div>
 
       <div ref="sentinelRef" class="py-3 text-center font-sans text-2xs">
         <button v-if="loadError" type="button" class="text-danger hover:underline" @click="retryLoad">
@@ -195,7 +188,7 @@
         >
           {{ busy ? '加载中…' : '加载更早日志' }}
         </button>
-        <span v-else-if="records.length > 0" class="text-text-muted">已显示全部匹配日志</span>
+        <span v-else-if="records.length > 0" class="text-text-muted">已全部加载</span>
       </div>
     </div>
   </section>
@@ -270,10 +263,10 @@ function formatErr(err: LogErrorSummary): string {
 }
 
 function levelBadgeClass(itemLevel: LogLevel): string {
-  if (itemLevel === 'fatal' || itemLevel === 'error') return 'bg-danger/15 text-danger'
-  if (itemLevel === 'warn') return 'bg-warning/15 text-warning-ink'
-  if (itemLevel === 'info') return 'bg-accent/15 text-accent'
-  return 'bg-well text-text-muted'
+  if (itemLevel === 'fatal' || itemLevel === 'error') return 'shell-badge-danger'
+  if (itemLevel === 'warn') return 'shell-badge-warning'
+  if (itemLevel === 'info') return 'shell-badge-accent'
+  return 'shell-badge-muted'
 }
 
 function toggleExpand(key: string): void {
@@ -293,7 +286,7 @@ async function copyDetail(record: LogRecord): Promise<void> {
       copiedKey.value = null
     }, 1500)
   } catch {
-    message.value = '复制失败，请手动选中文本复制'
+    message.value = '复制失败'
   }
 }
 
@@ -332,7 +325,7 @@ async function refresh(options: { append?: boolean } = {}): Promise<void> {
     if (seq !== querySeq) return
     if (result === null) {
       loadError.value = true
-      message.value = '查询失败（详见提示）'
+      message.value = '查询失败'
       return
     }
     records.value = append ? [...records.value, ...result.records] : result.records
@@ -364,7 +357,7 @@ async function exportPackage(): Promise<void> {
   try {
     const result = await store.invoke('diagnostic_export', {})
     if (result === null) {
-      message.value = '导出失败（详见提示）'
+      message.value = '导出失败'
       return
     }
     message.value = result.ok ? `已导出：${result.path ?? ''}` : '已取消导出'
@@ -414,6 +407,7 @@ async function checkClientUpdate(): Promise<void> {
 function openReleaseUrl(): void {
   const url = updateStatus.value?.releaseUrl ?? ''
   if (!/^https?:\/\//i.test(url)) return
+  void store.closeSettings()
   void store.invoke('tab_open', { url, activate: true })
 }
 

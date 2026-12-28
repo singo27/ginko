@@ -22,6 +22,7 @@ import PackageInstallDialog from './components/dialogs/PackageInstallDialog.vue'
 import PasswordAutofillDialog from './components/dialogs/PasswordAutofillDialog.vue'
 import PasswordSaveDialog from './components/dialogs/PasswordSaveDialog.vue'
 import PermissionsDialog from './components/dialogs/PermissionsDialog.vue'
+import SettingsDialog from './components/dialogs/SettingsDialog.vue'
 import ToolbarItemMenuDialog from './components/dialogs/ToolbarItemMenuDialog.vue'
 import UnknownSurface from './components/overlay/UnknownSurface.vue'
 
@@ -33,6 +34,7 @@ export const SURFACE_COMPONENTS = {
   omnibox: OmniboxDropdownDialog,
   inbox: InboxDialog,
   find: FindFloating,
+  settings: SettingsDialog,
   'identity-switcher': IdentitySwitcher,
   'identity-editor': IdentityEditor,
   'identity-exposure': IdentityExposureDialog,

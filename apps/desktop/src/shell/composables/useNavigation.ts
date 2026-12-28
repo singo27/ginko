@@ -108,6 +108,7 @@ export function useNavigation() {
       void store.invoke('tab_open', { url, activate: false })
       return
     }
+    void store.closeSettings()
     if (store.ui.rightView !== 'session') {
       void store.selectSessionView()
     }

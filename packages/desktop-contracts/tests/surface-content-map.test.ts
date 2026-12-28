@@ -22,6 +22,7 @@ describe('SurfaceContentMap', () => {
       'omnibox',
       'inbox',
       'find',
+      'settings',
       'identity-switcher',
       'identity-editor',
       'identity-exposure',

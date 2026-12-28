@@ -212,29 +212,8 @@ export type ShellPreferences = {
   spellcheck?: boolean
 }
 
-/** 设置页分栏闭集（viewMode 的一部分，main 持有）。 */
-export const SETTINGS_SECTIONS = [
-  'packages',
-  'pairing',
-  'identities',
-  'appearance',
-  'downloads',
-  'history',
-  'bookmarks',
-  'passwords',
-  'records',
-  'migration',
-  'diagnostics',
-  'system',
-  'about',
-] as const
-
-export type SettingsSectionView = (typeof SETTINGS_SECTIONS)[number]
-
-/** 设置页分栏白名单校验。 */
-export function isSettingsSectionView(value: unknown): value is SettingsSectionView {
-  return typeof value === 'string' && (SETTINGS_SECTIONS as readonly string[]).includes(value)
-}
+import { SETTINGS_SECTIONS, isSettingsSectionView, type SettingsSectionView } from './surface'
+export { SETTINGS_SECTIONS, isSettingsSectionView, type SettingsSectionView }
 
 /**
  * 插件工作台默认首屏面板标识与安全子路由规则（`docs/design/01-browser/window-and-surface.md` §3）：

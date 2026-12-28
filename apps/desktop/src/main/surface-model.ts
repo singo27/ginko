@@ -8,6 +8,7 @@
 import { GinkoError, newId, type Clock } from '@ginko/browser-core'
 import {
   SURFACE_DEFAULT_FLOAT_SIZE,
+  isSettingsSectionView,
   isSurfaceContentKey,
   type DipDelta,
   type OmniboxDropdownProps,
@@ -59,6 +60,13 @@ function normalizeSurfaceContent(raw: SurfaceRequest['content']): SurfaceContent
       throw new GinkoError('INVALID_INPUT', `浮层 ${key} 缺少合法 props 对象`)
     }
     return props as Record<string, unknown>
+  }
+  if (key === 'settings') {
+    const obj = asRecord()
+    if (!isSettingsSectionView(obj['section'])) {
+      throw new GinkoError('INVALID_INPUT', `settings 缺少合法 props.section：${String(obj['section'])}`)
+    }
+    return { key, props: { section: obj['section'] } }
   }
   if (key === 'identity-editor') {
     const obj = asRecord()
@@ -322,6 +330,15 @@ export class SurfaceManager {
       openedAt: now,
     }
     const stack = this.stacks.get(windowId) ?? []
+    if (surface.band === 'modal' && surface.content.key === 'settings') {
+      const existing = stack.find((item) => item.band === 'modal' && item.content.key === 'settings')
+      if (existing !== undefined) {
+        existing.content = surface.content
+        existing.dismissal = surface.dismissal
+        this.onChanged(windowId)
+        return existing
+      }
+    }
     let kept = [...stack]
     let replaced: SurfaceSpec[] = []
     if ((surface.band === 'modal' || surface.band === 'critical') && surface.decisionId === undefined) {

@@ -68,6 +68,29 @@
     background: var(--overlay-backdrop-bg);
   }
 
+  /* 固定宽高居中设置中心弹窗（1200 × 820，小窗口 94vw × 90vh 自动贴边） */
+  .shell-settings-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--overlay-backdrop-bg);
+  }
+
+  .shell-settings-modal {
+    width: min(1200px, 94vw);
+    height: min(820px, 90vh);
+    border-radius: var(--radius-card);
+    border: 1px solid var(--color-border-strong);
+    background: var(--color-card);
+    box-shadow: var(--shadow-modal), var(--glass-rim);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
   .shell-modal {
     border-radius: var(--radius-card);
     border: 1px solid var(--color-border-strong);

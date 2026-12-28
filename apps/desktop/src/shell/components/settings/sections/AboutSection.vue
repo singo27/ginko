@@ -1,8 +1,8 @@
-<!-- 分栏：关于（软件信息、版本与运行环境、留白的检查更新入口）。 -->
+<!-- 分栏：关于（软件信息、版本与运行环境、检查更新入口）。 -->
 <template>
   <!-- 1. 软件信息与检查更新 -->
   <section class="shell-settings-card" data-testid="about-overview-card">
-    <div class="flex flex-wrap items-center justify-between gap-4 p-5">
+    <div class="shell-settings-card-body flex flex-wrap items-center justify-between gap-4">
       <div class="flex min-w-0 items-center gap-4">
         <div
           class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-border-subtle bg-well text-text-primary"
@@ -46,38 +46,35 @@
         <div class="min-w-0">
           <div class="flex flex-wrap items-center gap-2">
             <span class="text-lg font-semibold text-text-primary">{{ appName }}</span>
-            <span
-              data-testid="about-version"
-              class="rounded-full border border-border-subtle bg-well px-2.5 py-0.5 font-mono text-xs font-medium text-text-secondary tabular-nums"
-            >
+            <span data-testid="about-version" class="shell-badge shell-badge-neutral shell-badge-code">
               v{{ appVersion }}
             </span>
           </div>
-          <p class="mt-1 text-xs text-text-secondary">多身份桌面浏览器</p>
+          <p class="shell-settings-hint">多身份桌面浏览器</p>
         </div>
       </div>
 
-      <button type="button" class="shell-btn !h-[30px] shrink-0" data-testid="about-copy-info" @click="copyVersionInfo">
+      <button
+        type="button"
+        class="shell-btn shell-btn-sm shrink-0"
+        data-testid="about-copy-info"
+        @click="copyVersionInfo"
+      >
         {{ copied ? '已复制' : '复制版本信息' }}
       </button>
     </div>
 
     <div class="shell-settings-row flex-wrap" data-testid="about-update-row">
       <div class="min-w-[180px] flex-1">
-        <div class="text-sm font-medium text-text-primary">软件更新</div>
-        <p
-          class="mt-0.5 text-xs text-text-secondary"
-          role="status"
-          aria-live="polite"
-          data-testid="about-update-status"
-        >
+        <div class="shell-settings-label">软件更新</div>
+        <p class="shell-settings-hint" role="status" aria-live="polite" data-testid="about-update-status">
           {{ updateStatusText }}
         </p>
       </div>
 
       <button
         type="button"
-        class="shell-btn !h-[30px] shrink-0"
+        class="shell-btn shell-btn-sm shrink-0"
         data-testid="about-check-update"
         :disabled="checkingUpdate"
         @click="checkForUpdates"
@@ -88,16 +85,18 @@
   </section>
 
   <!-- 2. 版本与运行环境 -->
-  <section class="shell-settings-card" data-testid="about-details-card">
-    <div class="shell-settings-card-header">
-      <h2 class="text-sm font-semibold text-text-primary">版本与运行环境</h2>
+  <div class="shell-settings-group">
+    <div class="shell-settings-section-title">
+      <h2 class="shell-settings-group-title">版本与运行环境</h2>
     </div>
 
-    <div v-for="row in runtimeRows" :key="row.label" class="shell-settings-row">
-      <span class="text-sm font-medium text-text-primary">{{ row.label }}</span>
-      <span class="font-mono text-xs text-text-secondary tabular-nums">{{ row.value }}</span>
-    </div>
-  </section>
+    <section class="shell-settings-card" data-testid="about-details-card">
+      <div v-for="row in runtimeRows" :key="row.label" class="shell-settings-row">
+        <span class="shell-settings-label">{{ row.label }}</span>
+        <span class="shell-settings-mono">{{ row.value }}</span>
+      </div>
+    </section>
+  </div>
 </template>
 
 <script setup lang="ts">
@@ -118,7 +117,7 @@ const updateStatus = ref<'idle' | 'unconfigured'>('idle')
 let copyTimer: ReturnType<typeof setTimeout> | null = null
 
 const updateStatusText = computed(() =>
-  updateStatus.value === 'unconfigured' ? '检查更新方式暂未配置' : `当前版本 v${appVersion.value}`,
+  updateStatus.value === 'unconfigured' ? '暂未配置更新源' : `当前版本 v${appVersion.value}`,
 )
 
 const runtimeRows = computed(() => {

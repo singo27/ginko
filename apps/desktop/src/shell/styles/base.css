@@ -120,9 +120,13 @@ textarea {
   .shell-btn:focus-visible,
   .shell-btn-primary:focus-visible,
   .shell-btn-danger:focus-visible,
+  .shell-btn-accent:focus-visible,
+  .shell-btn-warning:focus-visible,
   .shell-btn-ghost:focus-visible,
   .shell-nav-btn:focus-visible,
   .shell-field:focus-visible,
+  .shell-field-sm:focus-visible,
+  .shell-field-xs:focus-visible,
   .shell-tab:focus-visible,
   .shell-menu-item:focus-visible,
   .shell-settings-pill:focus-visible,
@@ -305,7 +309,9 @@ textarea {
     color: var(--color-text-muted);
   }
 
-  .shell-field {
+  .shell-field,
+  .shell-field-sm,
+  .shell-field-xs {
     width: 100%;
     height: 34px;
     margin-bottom: 12px;
@@ -321,26 +327,48 @@ textarea {
       background-color 120ms ease,
       box-shadow 120ms ease;
   }
-  .shell-field::placeholder {
+  .shell-field-sm {
+    height: 30px;
+    margin-bottom: 0;
+    padding: 0 10px;
+    font-size: var(--text-xs);
+  }
+  .shell-field-xs {
+    height: 28px;
+    margin-bottom: 0;
+    padding: 0 8px;
+    font-size: var(--text-xs);
+  }
+  .shell-field::placeholder,
+  .shell-field-sm::placeholder,
+  .shell-field-xs::placeholder {
     color: var(--color-text-muted);
   }
-  .shell-field:focus {
+  .shell-field:focus,
+  .shell-field-sm:focus,
+  .shell-field-xs:focus {
     background: var(--color-card);
     border-color: var(--color-accent);
     box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-accent) 16%, transparent);
   }
-  .shell-settings-card .shell-field {
+  .shell-settings-card .shell-field,
+  .shell-settings-card .shell-field-sm,
+  .shell-settings-card .shell-field-xs {
     background: var(--color-card);
     border-color: color-mix(in oklab, var(--color-border-strong) 82%, transparent);
     box-shadow: var(--shadow-btn);
   }
-  .shell-settings-card .shell-field:hover:not(:focus):not(:disabled) {
+  .shell-settings-card .shell-field:hover:not(:focus):not(:disabled),
+  .shell-settings-card .shell-field-sm:hover:not(:focus):not(:disabled),
+  .shell-settings-card .shell-field-xs:hover:not(:focus):not(:disabled) {
     border-color: var(--color-border-strong);
   }
 
   .shell-btn,
   .shell-btn-primary,
-  .shell-btn-danger {
+  .shell-btn-danger,
+  .shell-btn-accent,
+  .shell-btn-warning {
     height: 32px;
     padding: 0 12px;
     border-radius: var(--radius-item);
@@ -375,6 +403,26 @@ textarea {
   .shell-btn-primary:hover:not(:disabled) {
     filter: brightness(0.95);
   }
+  .shell-btn-accent {
+    color: var(--color-accent);
+    border-color: color-mix(in oklab, var(--color-accent) 42%, var(--color-border-subtle));
+    background: var(--color-card);
+    box-shadow: var(--shadow-btn);
+  }
+  .shell-btn-accent:hover:not(:disabled) {
+    background: color-mix(in oklab, var(--color-accent) 10%, var(--color-card));
+    border-color: color-mix(in oklab, var(--color-accent) 62%, transparent);
+  }
+  .shell-btn-warning {
+    color: var(--color-warning-ink);
+    border-color: color-mix(in oklab, var(--color-warning) 44%, var(--color-border-subtle));
+    background: var(--color-card);
+    box-shadow: var(--shadow-btn);
+  }
+  .shell-btn-warning:hover:not(:disabled) {
+    background: color-mix(in oklab, var(--color-warning) 12%, var(--color-card));
+    border-color: color-mix(in oklab, var(--color-warning) 64%, transparent);
+  }
   .shell-btn-danger {
     color: var(--color-danger);
     border-color: color-mix(in oklab, var(--color-danger) 28%, var(--color-border-subtle));
@@ -387,7 +435,9 @@ textarea {
   }
   .shell-btn:disabled,
   .shell-btn-primary:disabled,
-  .shell-btn-danger:disabled {
+  .shell-btn-danger:disabled,
+  .shell-btn-accent:disabled,
+  .shell-btn-warning:disabled {
     opacity: 0.4;
     cursor: default;
   }
@@ -416,6 +466,26 @@ textarea {
   .shell-btn-ghost:disabled {
     opacity: 0.4;
     cursor: default;
+  }
+
+  /* 按钮尺寸修饰符（置于所有按钮意图类之后，免 !important 覆盖） */
+  .shell-btn-sm {
+    height: 28px;
+    padding: 0 10px;
+    font-size: var(--text-xs);
+  }
+  .shell-btn-xs {
+    height: 24px;
+    padding: 0 8px;
+    font-size: var(--text-2xs);
+    gap: 4px;
+  }
+  .shell-btn-icon {
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    gap: 0;
+    flex-shrink: 0;
   }
 
   /* 下载进度条（原生 <progress>，避免组件内联 :style 宽度；0039 三单位域无涉）。 */

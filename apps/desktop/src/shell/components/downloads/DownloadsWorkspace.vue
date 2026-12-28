@@ -1,8 +1,8 @@
 <!-- 下载内容（设置 › 个人数据）：当前身份下载记录（搜索 / 打开 / 显示 / 取消 / 重新下载 / 复制路径 / 清空记录）。 -->
 <template>
   <div data-testid="downloads-workspace" class="flex min-h-0 flex-1 flex-col bg-card">
-    <div class="flex shrink-0 flex-wrap items-center gap-2 border-b border-border-subtle bg-card px-4 py-2 text-xs">
-      <span class="text-2xs text-text-secondary">
+    <div class="shell-workspace-toolbar text-xs">
+      <span class="shell-badge shell-badge-muted">
         {{
           searching
             ? `搜索「${query.trim()}」· 匹配 ${filtered.length} / ${store.downloads.length} 条`
@@ -13,11 +13,11 @@
       <input
         v-model="query"
         data-testid="downloads-search-input"
-        class="shell-field !mb-0 !h-7 !w-56"
+        class="shell-field shell-field-sm !mb-0 !w-56"
         placeholder="搜索文件名、网址或站点"
       />
       <button
-        class="shell-btn-danger !h-7"
+        class="shell-btn-danger shell-btn-sm shrink-0"
         data-testid="downloads-clear"
         :disabled="store.downloads.length === 0"
         title="只清空记录，不删除已下载的文件"

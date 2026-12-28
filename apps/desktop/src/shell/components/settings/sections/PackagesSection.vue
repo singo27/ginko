@@ -1,6 +1,6 @@
 <!-- 分栏：平台包管理、官方多源订阅与插件商店（`decisions/0032`、`0064`、`docs/design/03-packages/packages.md`）。 -->
 <template>
-  <div class="flex flex-col gap-4" data-testid="package-manager">
+  <div class="flex flex-col gap-6" data-testid="package-manager">
     <section class="shell-settings-card">
       <div class="shell-settings-card-header flex-wrap gap-3">
         <div class="flex items-center gap-2.5">
@@ -25,10 +25,7 @@
               @click="switchToStoreTab"
             >
               插件商店
-              <span
-                v-if="storeUpdateCount > 0"
-                class="ml-1 rounded-full bg-warning/20 px-1.5 py-0.5 text-2xs font-semibold text-warning-ink"
-              >
+              <span v-if="storeUpdateCount > 0" class="shell-badge shell-badge-warning ml-1">
                 {{ storeUpdateCount }}
               </span>
             </button>
@@ -39,13 +36,18 @@
           <button
             type="button"
             data-testid="packages-refresh-store"
-            class="shell-btn !h-[28px]"
+            class="shell-btn shell-btn-sm"
             :disabled="storeRefreshing"
             @click="refreshStore(true)"
           >
             {{ storeRefreshing ? '检查中…' : '检查更新' }}
           </button>
-          <button type="button" data-testid="packages-open-web-store" class="shell-btn !h-[28px]" @click="openWebStore">
+          <button
+            type="button"
+            data-testid="packages-open-web-store"
+            class="shell-btn shell-btn-sm"
+            @click="openWebStore"
+          >
             网页版商店 ↗
           </button>
         </div>
@@ -53,15 +55,12 @@
 
       <!-- 页签 1：已安装 -->
       <template v-if="activeTab === 'installed'">
-        <div v-if="installedPackages.length === 0" class="shell-settings-row flex-col items-start gap-2.5 py-6">
-          <p class="text-sm font-medium text-text-primary">尚未安装任何平台包</p>
-          <p class="text-xs text-text-secondary">
-            Ginko 底座默认纯净无内置插件；按需从插件商店安装签名平台包，站点改版时只需独立更新插件。
-          </p>
+        <div v-if="installedPackages.length === 0" class="shell-settings-empty">
+          <p class="shell-settings-label">尚未安装平台包</p>
           <button
             type="button"
             data-testid="packages-go-store"
-            class="shell-btn mt-1 !border-accent !text-accent"
+            class="shell-btn-accent shell-btn-sm mt-1"
             @click="switchToStoreTab"
           >
             浏览插件商店
@@ -77,52 +76,28 @@
             class="shell-settings-row flex-wrap gap-3"
           >
             <div class="flex min-w-0 flex-1 items-center gap-3">
-              <span
-                :class="
-                  cn(
-                    'package-badge flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-xs font-bold',
-                    pkg.badgeClass,
-                  )
-                "
-              >
+              <span :class="cn('shell-item-badge', pkg.badgeClass)">
                 {{ pkg.shortBadge }}
               </span>
               <div class="min-w-0 flex-1">
                 <div class="flex flex-wrap items-center gap-2">
-                  <span class="text-sm font-medium text-text-primary">{{ pkg.name }}</span>
-                  <span class="rounded bg-well px-1.5 py-0.5 font-mono text-2xs text-text-muted">
+                  <span class="shell-settings-label">{{ pkg.name }}</span>
+                  <span class="shell-badge shell-badge-muted shell-badge-code">
                     {{ pkg.version }}
-                  </span>
-                  <span
-                    v-if="pkg.feedId && pkg.feedId !== OFFICIAL_PUBLIC_FEED_ID"
-                    class="rounded-full bg-well px-2 py-0.5 text-2xs text-text-secondary"
-                  >
-                    来源：{{ feedDisplayName(pkg.feedId) }}
                   </span>
                   <span
                     :class="
                       cn(
-                        'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-2xs font-medium',
+                        'shell-badge',
                         packageRuntimeState(pkg.id) === 'running'
-                          ? 'bg-success/15 text-success'
+                          ? 'shell-badge-success'
                           : packageRuntimeState(pkg.id) === 'degraded'
-                            ? 'bg-warning/15 text-warning-ink'
-                            : 'bg-well text-text-muted',
+                            ? 'shell-badge-warning'
+                            : 'shell-badge-muted',
                       )
                     "
                   >
-                    <span
-                      :class="
-                        cn(
-                          'h-1.5 w-1.5 rounded-full',
-                          packageRuntimeState(pkg.id) === 'running'
-                            ? 'bg-success'
-                            : packageRuntimeState(pkg.id) === 'degraded'
-                              ? 'bg-warning'
-                              : 'bg-text-muted',
-                        )
-                      "
-                    />
+                    <span class="shell-badge-dot" />
                     {{
                       packageRuntimeState(pkg.id) === 'running'
                         ? '已启动'
@@ -134,16 +109,19 @@
                   <span
                     v-if="pkg.hasUpdate && pkg.latestCompatibleVersion"
                     data-testid="package-update-badge"
-                    class="rounded-full bg-warning/15 px-2 py-0.5 text-2xs font-medium text-warning-ink"
+                    class="shell-badge shell-badge-warning"
                   >
-                    可升级至 {{ pkg.latestCompatibleVersion }}
+                    可升级 {{ pkg.latestCompatibleVersion }}
                   </span>
                 </div>
-                <p class="mt-0.5 text-xs text-text-secondary">{{ pkg.description }}</p>
+                <p class="shell-settings-hint">{{ pkg.description }}</p>
                 <div
-                  v-if="pkg.author"
+                  v-if="pkg.author || (pkg.feedId && pkg.feedId !== OFFICIAL_PUBLIC_FEED_ID)"
                   class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-2xs text-text-muted"
                 >
+                  <span v-if="pkg.feedId && pkg.feedId !== OFFICIAL_PUBLIC_FEED_ID">
+                    来源：{{ feedDisplayName(pkg.feedId) }}
+                  </span>
                   <span v-if="pkg.author" data-testid="installed-package-author">
                     作者：
                     <a
@@ -195,7 +173,7 @@
                 v-if="pkg.hasUpdate && pkg.latestCompatibleVersion"
                 type="button"
                 :data-testid="`package-upgrade-${pkg.id}`"
-                class="shell-btn !h-[30px] !border-warning !text-warning-ink"
+                class="shell-btn-warning shell-btn-sm"
                 :disabled="pendingPackageId !== null || previewLoading"
                 @click="openInstallPreview(pkg.id, pkg.latestCompatibleVersion)"
               >
@@ -205,9 +183,9 @@
                 v-if="previousLocalVersion(pkg) !== null"
                 type="button"
                 :data-testid="`package-rollback-${pkg.id}`"
-                class="shell-btn !h-[30px]"
+                class="shell-btn shell-btn-sm"
                 :disabled="pendingPackageId !== null"
-                :title="`离线回退至上一本地版本 ${previousLocalVersion(pkg)}`"
+                :title="`回退至本地版本 ${previousLocalVersion(pkg)}`"
                 @click="rollbackPackage(pkg, previousLocalVersion(pkg)!)"
               >
                 回退 {{ previousLocalVersion(pkg) }}
@@ -215,7 +193,7 @@
               <button
                 v-if="isPackageStarted(pkg.id)"
                 type="button"
-                class="shell-btn !h-[30px]"
+                class="shell-btn shell-btn-sm"
                 @click="openPackagePage(pkg.id)"
               >
                 工作台
@@ -223,12 +201,7 @@
               <button
                 type="button"
                 :data-testid="`package-toggle-${pkg.id}`"
-                :class="
-                  cn(
-                    'shell-btn !h-[30px] shrink-0 font-medium',
-                    !isPackageStarted(pkg.id) && '!border-accent !text-accent',
-                  )
-                "
+                :class="cn(isPackageStarted(pkg.id) ? 'shell-btn' : 'shell-btn-accent', 'shell-btn-sm shrink-0')"
                 :disabled="pendingPackageId !== null"
                 @click="togglePackage(pkg)"
               >
@@ -237,7 +210,7 @@
               <button
                 type="button"
                 :data-testid="`package-uninstall-${pkg.id}`"
-                class="shell-btn !h-[30px] text-text-muted hover:!text-danger"
+                class="shell-btn-danger shell-btn-sm"
                 :disabled="pendingPackageId !== null"
                 @click="uninstallPackage(pkg)"
               >
@@ -255,22 +228,15 @@
             v-model="searchQuery"
             type="search"
             data-testid="store-search-input"
-            placeholder="搜索平台包名称、作者、分类或简介…"
-            class="shell-input h-8 min-w-[200px] flex-1"
+            placeholder="搜索名称、作者或简介"
+            class="shell-field shell-field-sm min-w-[200px] flex-1"
           />
           <div class="flex flex-wrap items-center gap-1">
             <button
               v-for="cat in categoryFilters"
               :key="cat.id"
               type="button"
-              :class="
-                cn(
-                  'rounded-md px-2.5 py-1 text-2xs font-medium transition-colors',
-                  selectedCategory === cat.id
-                    ? 'bg-accent/15 text-accent'
-                    : 'bg-well text-text-secondary hover:text-text-primary',
-                )
-              "
+              :class="cn('shell-filter-chip', selectedCategory === cat.id && 'active')"
               @click="selectedCategory = cat.id"
             >
               {{ cat.label }}
@@ -280,17 +246,13 @@
 
         <div
           v-if="packageStore?.status === 'error' && packageStore.errorMessage"
-          class="shell-settings-row text-xs text-danger"
+          class="shell-settings-notice shell-settings-notice-danger"
         >
           {{ packageStore.errorMessage }}
         </div>
 
-        <div v-if="filteredCatalog.length === 0" class="shell-settings-row py-6 text-xs text-text-muted">
-          {{
-            storeRefreshing
-              ? '正在从已启用订阅源拉取并验签目录…'
-              : '暂无匹配的插件，可点击右上角「检查更新」或在下方配置订阅源。'
-          }}
+        <div v-if="filteredCatalog.length === 0" class="shell-settings-empty text-xs text-text-muted">
+          {{ storeRefreshing ? '正在刷新目录…' : '暂无匹配插件' }}
         </div>
 
         <div v-else>
@@ -302,60 +264,47 @@
             class="shell-settings-row flex-wrap gap-3"
           >
             <div class="flex min-w-0 flex-1 items-start gap-3">
-              <span
-                :class="
-                  cn(
-                    'package-badge mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-xs font-bold',
-                    packageAccentBadgeClass(item.display.accent),
-                  )
-                "
-              >
+              <span :class="cn('shell-item-badge mt-0.5', packageAccentBadgeClass(item.display.accent))">
                 {{ item.display.shortBadge }}
               </span>
               <div class="min-w-0 flex-1">
                 <div class="flex flex-wrap items-center gap-2">
-                  <span class="text-sm font-medium text-text-primary">{{ item.display.name }}</span>
-                  <span
-                    v-if="!item.display.comingSoon"
-                    class="rounded bg-well px-1.5 py-0.5 font-mono text-2xs text-text-muted"
-                  >
+                  <span class="shell-settings-label">{{ item.display.name }}</span>
+                  <span v-if="!item.display.comingSoon" class="shell-badge shell-badge-muted shell-badge-code">
                     v{{ item.latest }}
                   </span>
                   <span
                     v-if="isPrivateShowcaseEntry(item)"
                     data-testid="store-showcase-badge"
-                    class="rounded-full bg-accent/15 px-2 py-0.5 text-2xs font-medium text-accent"
+                    class="shell-badge shell-badge-accent"
                   >
                     私有橱窗
                   </span>
                   <span
                     v-else-if="item.access === 'private'"
                     data-testid="store-private-unlocked-badge"
-                    class="rounded-full bg-success/15 px-2 py-0.5 text-2xs font-medium text-success"
+                    class="shell-badge shell-badge-success"
                   >
                     私有源已解锁
                   </span>
                   <span
-                    v-if="item.feedId && item.feedId !== OFFICIAL_PUBLIC_FEED_ID"
-                    class="rounded-full bg-well px-2 py-0.5 text-2xs text-text-secondary"
-                  >
-                    来源：{{ feedDisplayName(item.feedId) }}
-                  </span>
-                  <span
                     v-if="!item.display.comingSoon && !isPrivateShowcaseEntry(item) && findInstalled(item.id)"
-                    class="rounded-full bg-success/15 px-2 py-0.5 text-2xs font-medium text-success"
+                    class="shell-badge shell-badge-success"
                   >
                     已装 {{ findInstalled(item.id)?.activeVersion }}
                   </span>
                 </div>
 
-                <p class="mt-0.5 text-xs text-text-secondary">{{ item.display.description }}</p>
+                <p class="shell-settings-hint">{{ item.display.description }}</p>
 
                 <div
-                  v-if="item.author"
+                  v-if="item.author || (item.feedId && item.feedId !== OFFICIAL_PUBLIC_FEED_ID)"
                   data-testid="store-package-author"
                   class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-2xs text-text-muted"
                 >
+                  <span v-if="item.feedId && item.feedId !== OFFICIAL_PUBLIC_FEED_ID">
+                    来源：{{ feedDisplayName(item.feedId) }}
+                  </span>
                   <span v-if="item.author">
                     作者：
                     <a
@@ -403,11 +352,11 @@
                 <div
                   v-if="isPrivateShowcaseEntry(item)"
                   data-testid="store-showcase-guidance"
-                  class="mt-2 rounded-lg border border-border-subtle bg-well/70 px-2.5 py-2 text-2xs text-text-secondary"
+                  class="shell-settings-banner shell-settings-banner-info mt-2 flex-col items-start gap-0.5 text-2xs text-text-secondary"
                 >
-                  <div>私有分发插件，公开目录不提供直接下载；请在下方「多签名订阅源」配置对应私有源后解锁安装。</div>
-                  <div v-if="contactInfo(item.author?.contact)" class="mt-0.5 text-text-muted">
-                    获取方式 / 联系作者：
+                  <div>需配置私有源后安装</div>
+                  <div v-if="contactInfo(item.author?.contact)" class="text-text-muted">
+                    联系作者：
                     <a
                       v-if="contactInfo(item.author?.contact)?.href && contactInfo(item.author?.contact)?.isHttp"
                       :href="contactInfo(item.author?.contact)!.href!"
@@ -430,11 +379,7 @@
                 </div>
 
                 <div v-if="item.display.portals.length > 0" class="mt-1.5 flex flex-wrap gap-1.5">
-                  <span
-                    v-for="portal in item.display.portals"
-                    :key="portal.url"
-                    class="rounded bg-well px-1.5 py-0.5 text-2xs text-text-muted"
-                  >
+                  <span v-for="portal in item.display.portals" :key="portal.url" class="shell-badge shell-badge-muted">
                     {{ portal.name }}
                   </span>
                 </div>
@@ -446,7 +391,7 @@
                 v-if="item.display.comingSoon"
                 type="button"
                 :data-testid="`store-coming-soon-${item.id}`"
-                class="shell-btn !h-[30px] text-text-muted"
+                class="shell-btn shell-btn-sm"
                 disabled
               >
                 敬请期待
@@ -455,7 +400,7 @@
                 v-else-if="isPrivateShowcaseEntry(item)"
                 type="button"
                 :data-testid="`store-configure-feed-${item.id}`"
-                class="shell-btn !h-[30px] !border-accent !text-accent"
+                class="shell-btn-accent shell-btn-sm"
                 @click="openPrivateFeedSetup"
               >
                 配置私有源
@@ -464,20 +409,20 @@
                 v-else-if="findInstalled(item.id)?.hasUpdate"
                 type="button"
                 :data-testid="`store-upgrade-${item.id}`"
-                class="shell-btn !h-[30px] !border-warning !text-warning-ink"
+                class="shell-btn-warning shell-btn-sm"
                 :disabled="pendingPackageId !== null || previewLoading"
                 @click="openInstallPreview(item.id, findInstalled(item.id)?.latestCompatibleVersion)"
               >
                 升级
               </button>
-              <button v-else-if="findInstalled(item.id)" type="button" class="shell-btn !h-[30px]" disabled>
+              <button v-else-if="findInstalled(item.id)" type="button" class="shell-btn shell-btn-sm" disabled>
                 已是最新
               </button>
               <button
                 v-else
                 type="button"
                 :data-testid="`store-install-${item.id}`"
-                class="shell-btn !h-[30px] !border-accent !text-accent font-medium"
+                class="shell-btn-accent shell-btn-sm"
                 :disabled="pendingPackageId !== null || previewLoading"
                 @click="openInstallPreview(item.id)"
               >

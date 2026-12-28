@@ -1,45 +1,36 @@
 <!-- 设置页卡片：AI 已掌握的技能只读清单 + 双轨本机 Router Skill 显式同步（0032 P1）。 -->
 <template>
-  <section class="shell-settings-card" data-testid="skills-overview-card">
-    <div class="shell-settings-card-header">
+  <div class="shell-settings-group" data-testid="skills-overview-card">
+    <div class="shell-settings-section-title">
       <div class="flex min-w-0 flex-wrap items-center gap-2">
-        <h2 class="text-sm font-semibold text-text-primary">AI 已掌握的技能</h2>
-        <span class="rounded-full bg-well px-2 py-0.5 text-2xs tabular-nums text-text-muted">
-          {{ skills.length }} 项
-        </span>
+        <h2 class="shell-settings-group-title">可用技能</h2>
+        <span class="shell-badge shell-badge-muted shell-badge-code">{{ skills.length }}</span>
       </div>
       <button
         type="button"
-        class="shell-btn !h-[30px] shrink-0"
+        class="shell-btn shell-btn-sm shrink-0"
         data-testid="toggle-router-skill-sync"
         @click="toggleSyncPanel"
       >
-        {{ syncPanelOpen ? '收起目录同步' : '同步到本机 Agent 目录' }}
+        {{ syncPanelOpen ? '收起' : '同步到本机目录' }}
       </button>
     </div>
 
-    <div class="space-y-4 p-4.5">
-      <p class="text-xs text-text-muted">
-        已接入的 AI 会通过 MCP 自动发现这些技能；也可以直接复制下方示例发给你的
-        AI，或在需要时同步一份极薄的本机引导技能。
-      </p>
-
-      <!-- 双轨本机 Router Skill 同步面板（默认收起，点右上角展开并显式确认后才落盘） -->
+    <section class="shell-settings-card">
+      <!-- 本机 Router Skill 同步面板（默认收起，点右上角展开并确认后落盘） -->
       <div
         v-if="syncPanelOpen"
-        class="space-y-3 rounded-lg border border-border-subtle bg-well/40 p-3.5"
+        class="shell-settings-subpanel shell-settings-subpanel-top space-y-3"
         data-testid="router-skill-sync-panel"
       >
         <div class="flex flex-wrap items-start justify-between gap-2">
           <div class="min-w-0 flex-1">
-            <div class="text-xs font-semibold text-text-primary">同步极薄本机引导技能（SKILL.md）</div>
-            <p class="mt-0.5 text-2xs text-text-muted">
-              仅写入一份轻量路由说明，帮助本机 Agent 在需要登录态浏览或插件任务时主动唤醒 Ginko；不会覆写非 Ginko 文件。
-            </p>
+            <div class="text-xs font-semibold text-text-primary">同步引导技能（SKILL.md）</div>
+            <p class="shell-settings-hint">便于本机 Agent 发现并调用 Ginko，不覆盖已有非 Ginko 文件。</p>
           </div>
           <button
             type="button"
-            class="shell-btn-ghost !h-[26px] shrink-0 !px-2 text-2xs"
+            class="shell-btn-ghost shell-btn-xs shrink-0"
             :disabled="loadingTargets || applyingSync"
             data-testid="refresh-router-skill-targets"
             @click="loadSyncTargets(false)"
@@ -48,14 +39,14 @@
           </button>
         </div>
 
-        <div v-if="syncTargets.length > 0" class="space-y-2">
+        <div v-if="syncTargets.length > 0" class="divide-y divide-border-subtle/75">
           <label
             v-for="target in syncTargets"
             :key="target.agentId"
             :class="
               cn(
-                'flex items-start gap-2.5 rounded-lg border border-border-subtle bg-card px-3 py-2.5',
-                target.status === 'conflict' ? 'opacity-75' : 'cursor-pointer',
+                'flex items-start gap-2.5 py-2.5 first:pt-1 last:pb-1',
+                target.status === 'conflict' ? 'opacity-70' : 'cursor-pointer',
               )
             "
             :data-testid="`router-skill-target-${target.agentId}`"
@@ -70,96 +61,82 @@
             <div class="min-w-0 flex-1">
               <div class="flex flex-wrap items-center gap-1.5">
                 <span class="text-xs font-medium text-text-primary">{{ target.label }}</span>
-                <span
-                  :class="
-                    cn(
-                      'rounded px-1.5 py-0.5 text-2xs font-medium',
-                      target.detected ? 'bg-accent/15 text-accent' : 'bg-well text-text-muted',
-                    )
-                  "
-                >
+                <span :class="cn('shell-badge', target.detected ? 'shell-badge-accent' : 'shell-badge-muted')">
                   {{ target.detected ? '已探测' : '未探测' }}
                 </span>
                 <span
                   :class="
                     cn(
-                      'rounded px-1.5 py-0.5 text-2xs font-medium',
+                      'shell-badge',
                       target.status === 'synced'
-                        ? 'bg-success/15 text-success'
+                        ? 'shell-badge-success'
                         : target.status === 'conflict' || target.status === 'outdated'
-                          ? 'bg-warning/15 text-warning-ink'
-                          : 'bg-well text-text-secondary',
+                          ? 'shell-badge-warning'
+                          : 'shell-badge-neutral',
                     )
                   "
                 >
                   {{ targetStatusLabel(target.status) }}
                 </span>
               </div>
-              <div class="mt-1 truncate font-mono text-2xs text-text-muted" :title="target.targetPath">
+              <div class="shell-settings-mono mt-0.5 truncate" :title="target.targetPath">
                 {{ target.targetPath }}
               </div>
-              <p v-if="target.status === 'conflict'" class="mt-1 text-2xs text-warning-ink">
-                路径已存在非 Ginko 文件，已自动保护跳过
-              </p>
+              <p v-if="target.status === 'conflict'" class="mt-0.5 text-2xs text-warning-ink">存在同名文件，已跳过</p>
             </div>
           </label>
         </div>
 
         <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
           <span class="text-2xs text-text-muted">
-            已选 {{ selectedAgentIds.length }} 个目录（也可在终端运行
-            <code class="font-mono">ginko skill sync --yes</code>）
+            已选 {{ selectedAgentIds.length }} 项 · CLI：<code class="shell-settings-mono">ginko skill sync --yes</code>
           </span>
           <button
             type="button"
-            class="shell-btn-primary !h-[30px] shrink-0"
+            class="shell-btn-primary shell-btn-sm shrink-0"
             :disabled="selectedAgentIds.length === 0 || applyingSync || loadingTargets"
             data-testid="apply-router-skill-sync"
             @click="applySync"
           >
-            {{ applyingSync ? '写入中…' : '确认写入所选目录' }}
+            {{ applyingSync ? '写入中…' : '写入所选目录' }}
           </button>
         </div>
       </div>
 
-      <!-- 技能分组清单：底座通用技能 + 已启用插件 -->
-      <div v-if="skillGroups.length > 0" class="space-y-4">
+      <!-- 技能分组清单：内置技能 + 已启用插件 -->
+      <template v-if="skillGroups.length > 0">
         <div
-          v-for="group in skillGroups"
+          v-for="(group, groupIdx) in skillGroups"
           :key="group.key"
-          class="space-y-2.5"
           :data-testid="`skill-group-${group.key}`"
+          :class="cn(groupIdx > 0 && 'border-t border-border-subtle/75')"
         >
-          <div class="flex items-center gap-2">
-            <span class="text-xs font-semibold text-text-secondary">{{ group.title }}</span>
-            <span class="rounded-full bg-well px-1.5 py-0.5 text-2xs tabular-nums text-text-muted">
-              {{ group.items.length }}
-            </span>
+          <div class="flex items-center gap-2 border-b border-border-subtle/75 bg-well/40 px-4 py-2">
+            <span class="text-2xs font-semibold text-text-secondary">{{ group.title }}</span>
+            <span class="shell-badge shell-badge-muted shell-badge-code">{{ group.items.length }}</span>
           </div>
 
-          <div class="space-y-2.5">
+          <div>
             <div
               v-for="skill in group.items"
               :key="skill.id"
-              class="space-y-2 rounded-lg border border-border-subtle bg-well/40 px-3.5 py-3"
+              class="shell-settings-row shell-settings-row-stack"
               :data-testid="`skill-item-${skill.id}`"
             >
-              <div class="flex flex-wrap items-baseline justify-between gap-2">
-                <span class="text-xs font-semibold text-text-primary">{{ skill.name }}</span>
-                <span class="font-mono text-2xs text-text-muted">{{ skill.id }}</span>
+              <div class="min-w-0">
+                <div class="flex flex-wrap items-baseline justify-between gap-2">
+                  <span class="shell-settings-label">{{ skill.name }}</span>
+                  <span class="shell-settings-mono text-text-muted">{{ skill.id }}</span>
+                </div>
+                <p class="shell-settings-hint">{{ skill.whenToUse }}</p>
               </div>
-              <p class="text-xs text-text-secondary">{{ skill.whenToUse }}</p>
 
-              <div v-if="skill.samplePrompts.length > 0" class="space-y-1.5 pt-1">
-                <div
-                  v-for="(prompt, idx) in skill.samplePrompts"
-                  :key="`${skill.id}-${idx}`"
-                  class="flex items-center justify-between gap-2 rounded-md border border-border-subtle bg-card px-2.5 py-1.5"
-                >
+              <div v-if="skill.samplePrompts.length > 0" class="flex flex-col gap-1.5">
+                <div v-for="(prompt, idx) in skill.samplePrompts" :key="`${skill.id}-${idx}`" class="shell-code-well">
                   <span class="min-w-0 flex-1 text-xs text-text-primary">{{ prompt }}</span>
                   <button
                     type="button"
-                    class="shell-btn !h-[24px] shrink-0 !px-2 text-2xs"
+                    class="shell-btn shell-btn-xs shrink-0"
                     data-testid="copy-skill-prompt"
                     @click="copyPrompt(prompt)"
                   >
@@ -170,13 +147,11 @@
             </div>
           </div>
         </div>
-      </div>
+      </template>
 
-      <div v-else class="rounded-lg bg-well/40 px-3 py-4 text-center text-xs text-text-muted">
-        当前暂无可展示的技能条目。
-      </div>
-    </div>
-  </section>
+      <div v-else class="shell-settings-empty-compact text-xs text-text-muted">暂无技能</div>
+    </section>
+  </div>
 </template>
 
 <script setup lang="ts">
@@ -229,13 +204,13 @@ const skillGroups = computed<SkillGroup[]>(() => {
 
   const groups: SkillGroup[] = []
   if (builtin.length > 0) {
-    groups.push({ key: 'builtin', title: '底座通用技能', items: builtin })
+    groups.push({ key: 'builtin', title: '内置技能', items: builtin })
   }
   const sortedPkgIds = [...byPackage.keys()].sort((a, b) => a.localeCompare(b))
   for (const pkgId of sortedPkgIds) {
     const items = byPackage.get(pkgId) ?? []
     const label = packageNameById.value.get(pkgId) ?? pkgId
-    groups.push({ key: `pkg-${pkgId}`, title: `${label}插件技能`, items })
+    groups.push({ key: `pkg-${pkgId}`, title: label, items })
   }
   return groups
 })
@@ -301,12 +276,12 @@ async function applySync(): Promise<void> {
     if (failed > 0) {
       store.pushNotice('error', `同步完成：写入 ${written} 项，失败 ${failed} 项`)
     } else if (written > 0) {
-      const extra = conflicts > 0 ? `，保护跳过 ${conflicts} 项` : ''
-      store.pushNotice('info', `已将 Ginko 引导技能写入 ${written} 个目录${extra}`)
+      const extra = conflicts > 0 ? `，跳过 ${conflicts} 项` : ''
+      store.pushNotice('info', `已写入 ${written} 个目录${extra}`)
     } else if (unchanged > 0) {
-      store.pushNotice('info', `所选 ${unchanged} 个目录均已是最新版本`)
+      store.pushNotice('info', `所选 ${unchanged} 个目录已是最新`)
     } else if (conflicts > 0) {
-      store.pushNotice('info', `所选目录存在非 Ginko 文件，已自动保护跳过 ${conflicts} 项`)
+      store.pushNotice('info', `存在同名文件，已跳过 ${conflicts} 项`)
     }
   } finally {
     applyingSync.value = false
@@ -316,9 +291,9 @@ async function applySync(): Promise<void> {
 async function copyPrompt(text: string): Promise<void> {
   try {
     await navigator.clipboard.writeText(text)
-    store.pushNotice('info', '示例指令已复制到剪贴板，直接发给你的 AI 即可')
+    store.pushNotice('info', '已复制')
   } catch {
-    store.pushNotice('error', '复制失败：请手动选择文本复制')
+    store.pushNotice('error', '复制失败')
   }
 }
 </script>

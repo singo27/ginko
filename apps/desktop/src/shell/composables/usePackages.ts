@@ -328,6 +328,7 @@ export function usePackages() {
   async function openExternalUrl(rawUrl: string): Promise<void> {
     const safeUrl = safeExternalHttpUrl(rawUrl)
     if (safeUrl === null) return
+    await store.closeSettings()
     await store.selectSessionView()
     await store.invoke('tab_open', { url: safeUrl, activate: true })
   }
@@ -343,6 +344,10 @@ export function usePackages() {
   }
 
   async function returnToBrowser(): Promise<void> {
+    if (store.ui.surfaces.some((surface) => surface.content.key === 'settings')) {
+      await store.closeSettings()
+      return
+    }
     await store.selectSessionView()
   }
 

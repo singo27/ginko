@@ -1,5 +1,5 @@
 /**
- * 配对：列出 / 创建 / 吊销（吊销时断开 MCP 连接）。
+ * 配对：列出 / 创建 / 吊销（吊销时断开 MCP 连接），以及启动期历史伴生凭据净化。
  */
 import type { Context } from '../../bedrock/api'
 import type { PairingRecord } from '@ginko/browser-core'
@@ -7,13 +7,70 @@ import type { ExternalHarnessKind } from '@ginko/desktop-contracts'
 import { isCompanionPairing } from '@ginko/control-plane'
 import type { McpServerService } from '../../bedrock/api'
 
+const COMPANION_HEARTBEAT_CAPABILITY = 'rpa_companion_reportState'
+
+function hasCompanionHeartbeatGrant(ctx: Context, clientId: string): boolean {
+  const listGrants = ctx.core.store?.listGrants
+  if (typeof listGrants !== 'function') return false
+  for (const grant of listGrants.call(ctx.core.store, clientId)) {
+    try {
+      const caps: unknown = JSON.parse(grant.capabilitiesJson)
+      if (Array.isArray(caps) && caps.includes(COMPANION_HEARTBEAT_CAPABILITY)) return true
+    } catch {
+      // 忽略损坏 JSON
+    }
+  }
+  return false
+}
+
+/** 识别伴生凭据（含 0032 之前以 `generic` 落库但持有伴生专属心跳能力的历史凭据）。 */
+export function isCompanionOrLegacyPairing(ctx: Context, record: PairingRecord): boolean {
+  if (isCompanionPairing(record)) return true
+  return record.harnessKind === 'generic' && hasCompanionHeartbeatGrant(ctx, record.clientId)
+}
+
+/**
+ * 启动期清理孤儿与历史遗留伴生凭据：
+ * 伴生进程每次启动都会签发新令牌，因此启动前已存在于存储中的伴生凭据（含老版本以 `generic` 写入的记录）
+ * 均为前序进程残留；统一吊销其未失效 Grant 并移除凭据行（只追加审计日志保持完整）。
+ */
+export function cleanupLegacyCompanionPairings(ctx: Context): number {
+  let cleaned = 0
+  for (const record of ctx.core.pairing.list()) {
+    if (!isCompanionOrLegacyPairing(ctx, record)) continue
+    if (record.revokedAt === null) {
+      try {
+        ctx.core.pairing.revoke(record.clientId)
+      } catch {
+        // 忽略并发回收
+      }
+      for (const grant of ctx.core.grants.listForClient(record.clientId)) {
+        if (grant.revokedAt === undefined) {
+          try {
+            ctx.core.grants.revoke(grant.id)
+          } catch {
+            // 忽略已撤销 Grant
+          }
+        }
+      }
+    }
+    try {
+      ctx.core.pairing.delete(record.clientId)
+      cleaned += 1
+    } catch {
+      // 存储未实现或已删除
+    }
+  }
+  return cleaned
+}
+
 export async function listPairings(
   ctx: Context,
 ): Promise<{ pairings: import('@ginko/desktop-contracts').PairingSummary[] }> {
   return {
     pairings: ctx.core.pairing
       .list()
-      .filter((record: PairingRecord) => !isCompanionPairing(record))
+      .filter((record: PairingRecord) => !isCompanionOrLegacyPairing(ctx, record))
       .map((record: PairingRecord) => ({
         clientId: record.clientId,
         displayName: record.displayName,

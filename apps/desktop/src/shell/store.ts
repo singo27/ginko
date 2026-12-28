@@ -352,6 +352,9 @@ export const useShellStore = defineStore('shell', {
     async selectSettingsView(section: SettingsSection = 'pairing'): Promise<void> {
       await this.setViewMode({ kind: 'settings', section })
     },
+    async closeSettings(): Promise<void> {
+      await this.closeSurfaceByKey('settings')
+    },
     async openSettingsFromOverlay(section: SettingsSection): Promise<void> {
       await this.closeActiveOverlay()
       await this.selectSettingsView(section)

@@ -351,14 +351,11 @@
         <button
           data-testid="settings-button"
           :class="
-            cn(
-              'shell-settings-pill flex items-center gap-2 rounded-full text-xs font-medium',
-              ui.rightView === 'settings' && 'active',
-            )
+            cn('shell-settings-pill flex items-center gap-2 rounded-full text-xs font-medium', settingsOpen && 'active')
           "
           title="设置（Cmd/Ctrl+,）"
           aria-label="设置"
-          @click="openSettings(ui.settingsSection)"
+          @click="toggleSettings"
         >
           <svg
             class="shrink-0 text-text-secondary"
@@ -412,6 +409,7 @@ import { computeSessionDropPlan, healthLabel, identityClass, sessionShortGlyph }
 import { useIdentities } from '../../composables/useIdentities'
 import { useNavigation } from '../../composables/useNavigation'
 import { usePackages } from '../../composables/usePackages'
+import { hasSurfaceKey } from '../../surfaces'
 import { useShellStore } from '../../store'
 
 const store = useShellStore()
@@ -427,6 +425,15 @@ const {
 } = useIdentities()
 const { startedPackages, openPackagePage } = usePackages()
 const { openSettings } = useNavigation()
+const settingsOpen = computed(() => hasSurfaceKey(ui.value.surfaces, 'settings'))
+
+function toggleSettings(): void {
+  if (settingsOpen.value) {
+    void store.closeSettings()
+    return
+  }
+  void openSettings(ui.value.settingsSection)
+}
 
 const dragSessionId = ref<string | null>(null)
 const dropTarget = ref<{ sessionId: string; edge: 'before' | 'after'; crossGroup: boolean } | null>(null)

@@ -345,8 +345,11 @@ export function restoreWindowContent(
   if (parsed.kind === 'browse') return
   if (parsed.kind === 'settings') {
     if (!isSettingsSection(parsed.section)) return
-    state.viewMode = parsed
-    setBaseFocus(state, 'chrome')
+    wm.surfaces.open(state.host.windowId, {
+      band: 'modal',
+      content: { key: 'settings', props: { section: parsed.section } },
+      dismissal: { esc: true, outside: 'close', closeButton: true },
+    })
     return
   }
   if (parsed.kind === 'workspace') {

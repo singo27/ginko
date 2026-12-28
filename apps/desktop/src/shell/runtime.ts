@@ -100,8 +100,17 @@ export async function bootShell(entryViewKind: ViewKind, rootComponent: Componen
         return
       }
       if (mismatch !== null) return
-      // 双渲染器均可接收其需要的 command（例如 overlay 消费 history-reload 刷新历史气泡）。
-      if (outbound.t === 'command' && viewKind === 'overlay' && outbound.command.type !== 'history-reload') {
+      // 双渲染器均可接收其需要的 command（overlay 消费历史刷新与设置弹窗内的书签/密码/插件安装指令）。
+      if (
+        outbound.t === 'command' &&
+        viewKind === 'overlay' &&
+        outbound.command.type !== 'history-reload' &&
+        outbound.command.type !== 'bookmarks-manager-action' &&
+        outbound.command.type !== 'bookmarks-manager-create' &&
+        outbound.command.type !== 'bookmarks-manager-tree' &&
+        outbound.command.type !== 'passwords-manager-action' &&
+        outbound.command.type !== 'open-package-install'
+      ) {
         return
       }
       store.applyOutbound(outbound)

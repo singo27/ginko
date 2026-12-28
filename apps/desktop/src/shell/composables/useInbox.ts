@@ -79,6 +79,9 @@ export function useInbox() {
   }
 
   async function openInbox(): Promise<void> {
+    if (store.ui.surfaces.some((surface) => surface.content.key === 'settings')) {
+      await store.closeSettings()
+    }
     await store.openPanel('inbox')
     await loadInbox()
   }

@@ -114,31 +114,33 @@ export async function runDownloadsBookmarksIdentitySuite(ctx: Phase1SelfTestCont
     assert(settled, '重新下载取消后仍有进行中的记录')
   })
 
-  // 21c. 个人数据分栏：下载内容（settings 分栏 → 列表 → Esc 回浏览）
+  // 21c. 个人数据分栏：下载内容（Layer 4 设置弹窗 → 列表 → Esc 关闭）
   await record('personal.downloads-page', async () => {
     await invokeOk('ui_setViewMode', { mode: { kind: 'settings', section: 'downloads' } })
     const shown = await waitFor(async () =>
       Boolean(
-        await exec(
-          `Boolean(document.querySelector('[data-testid="settings-page"]') && document.querySelector('[data-testid="downloads-workspace"]'))`,
+        await execOverlay(
+          `Boolean(document.querySelector('[data-testid="settings-dialog"]') && document.querySelector('[data-testid="settings-page"]') && document.querySelector('[data-testid="downloads-workspace"]'))`,
         ),
       ),
     )
-    assert(shown, '下载内容设置分栏未渲染')
-    const pageText = (await exec(
+    assert(shown, '下载内容设置弹窗未渲染')
+    const pageText = (await execOverlay(
       `document.querySelector('[data-testid="downloads-workspace"]')?.innerText ?? ''`,
     )) as string
     assert(pageText.includes('ginko-e2e-download.txt'), `下载分栏未列出已下载文件：${pageText}`)
-    await exec(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`)
-    const back = await waitFor(() => snapshot().window.viewMode.kind === 'browse')
-    assert(back, `Esc 后未回到浏览态：${JSON.stringify(snapshot().window.viewMode)}`)
+    await execOverlay(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`)
+    const closed = await waitFor(() =>
+      snapshot().window.surfaces.every((surface) => surface.content.key !== 'settings'),
+    )
+    assert(closed, `Esc 后未关闭设置弹窗：${JSON.stringify(snapshot().window.surfaces)}`)
     const barBack = await waitFor(async () =>
       Boolean(await exec(`Boolean(document.querySelector('[data-testid="address-bookmarks-button"]'))`)),
     )
     assert(barBack, 'Esc 后壳层未回到浏览器（地址栏缺失）')
   })
 
-  // 21d. 个人数据分栏：浏览历史（搜索框 + 关键词过滤 → Esc 回浏览）
+  // 21d. 个人数据分栏：浏览历史（搜索框 + 关键词过滤 → Esc 关闭）
   await record('personal.history-page', async () => {
     const sessionId = snapshot().window.activeSessionId
     assert(typeof sessionId === 'string', '没有活跃身份')
@@ -151,13 +153,13 @@ export async function runDownloadsBookmarksIdentitySuite(ctx: Phase1SelfTestCont
     await invokeOk('ui_setViewMode', { mode: { kind: 'settings', section: 'history' } })
     const shown = await waitFor(async () =>
       Boolean(
-        await exec(
+        await execOverlay(
           `Boolean(document.querySelector('[data-testid="settings-page"]') && document.querySelector('[data-testid="history-workspace"]') && document.querySelector('[data-testid="history-search-input"]'))`,
         ),
       ),
     )
     assert(shown, '浏览历史设置分栏或搜索框未渲染')
-    await exec(`(() => {
+    await execOverlay(`(() => {
       const input = document.querySelector('[data-testid="history-search-input"]');
       const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
       setter.call(input, ${JSON.stringify(keyword)});
@@ -165,23 +167,25 @@ export async function runDownloadsBookmarksIdentitySuite(ctx: Phase1SelfTestCont
     })()`)
     // 去抖后列表应只剩命中关键词的条目（历史搜索是 url/title 子串匹配）。
     const filtered = await waitFor(async () => {
-      const result = (await exec(`(() => {
+      const result = (await execOverlay(`(() => {
         const rows = [...document.querySelectorAll('[data-testid="history-row"]')].map((row) => row.innerText);
         return { count: rows.length, allMatch: rows.every((text) => text.includes(${JSON.stringify(keyword)})) };
       })()`)) as { count: number; allMatch: boolean }
       return result.count > 0 && result.allMatch
     })
     assert(filtered, `历史搜索未按关键词「${keyword}」过滤出条目`)
-    await exec(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`)
-    const back = await waitFor(() => snapshot().window.viewMode.kind === 'browse')
-    assert(back, `Esc 后未回到浏览态：${JSON.stringify(snapshot().window.viewMode)}`)
+    await execOverlay(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`)
+    const closed = await waitFor(() =>
+      snapshot().window.surfaces.every((surface) => surface.content.key !== 'settings'),
+    )
+    assert(closed, `Esc 后未关闭设置弹窗：${JSON.stringify(snapshot().window.surfaces)}`)
     const barBack = await waitFor(async () =>
       Boolean(await exec(`Boolean(document.querySelector('[data-testid="address-bookmarks-button"]'))`)),
     )
     assert(barBack, 'Esc 后壳层未回到浏览器（地址栏缺失）')
   })
 
-  // 21e. 下载气泡页脚「查看全部下载」→ 设置分栏（气泡消失 + Esc 回浏览）
+  // 21e. 下载气泡页脚「查看全部下载」→ 设置弹窗（气泡消失 + Esc 关闭）
   await record('personal.popover-to-page', async () => {
     await exec(`document.querySelector('[data-testid="address-downloads-button"]')?.click()`)
     const popoverShown = await waitFor(async () =>
@@ -191,7 +195,7 @@ export async function runDownloadsBookmarksIdentitySuite(ctx: Phase1SelfTestCont
     await execOverlay(`document.querySelector('[data-testid="downloads-open-page"]')?.click()`)
     const pageShown = await waitFor(async () =>
       Boolean(
-        await exec(
+        await execOverlay(
           `Boolean(document.querySelector('[data-testid="settings-page"]') && document.querySelector('[data-testid="downloads-workspace"]'))`,
         ),
       ),
@@ -201,9 +205,11 @@ export async function runDownloadsBookmarksIdentitySuite(ctx: Phase1SelfTestCont
       snapshot().window.surfaces.every((surface) => surface.content.key !== 'popover:downloads'),
     )
     assert(popoverGone, '打开设置分栏后下载气泡未关闭')
-    await exec(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`)
-    const back = await waitFor(() => snapshot().window.viewMode.kind === 'browse')
-    assert(back, `Esc 后未回到浏览态：${JSON.stringify(snapshot().window.viewMode)}`)
+    await execOverlay(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`)
+    const closed = await waitFor(() =>
+      snapshot().window.surfaces.every((surface) => surface.content.key !== 'settings'),
+    )
+    assert(closed, `Esc 后未关闭设置弹窗：${JSON.stringify(snapshot().window.surfaces)}`)
     const barBack = await waitFor(async () =>
       Boolean(await exec(`Boolean(document.querySelector('[data-testid="address-bookmarks-button"]'))`)),
     )
@@ -326,17 +332,21 @@ export async function runDownloadsBookmarksIdentitySuite(ctx: Phase1SelfTestCont
     await invokeOk('ui_setViewMode', { mode: { kind: 'settings', section: 'bookmarks' } })
     const managerShown = await waitFor(async () =>
       Boolean(
-        await exec(
+        await execOverlay(
           `Boolean(document.querySelector('[data-testid="settings-page"]') && document.querySelector('[data-testid="bookmarks-workspace"]'))`,
         ),
       ),
     )
     assert(managerShown, '书签管理器设置分栏未渲染')
-    const managerText = (await exec(
+    const managerText = (await execOverlay(
       `document.querySelector('[data-testid="bookmarks-workspace"]')?.innerText ?? ''`,
     )) as string
     assert(managerText.includes('后台'), '书签管理器未渲染书签树内容')
-    await exec(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`)
+    await execOverlay(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`)
+    const closedBookmarks = await waitFor(() =>
+      snapshot().window.surfaces.every((surface) => surface.content.key !== 'settings'),
+    )
+    assert(closedBookmarks, '书签管理器返回后未关闭设置弹窗')
     const backToBrowse = await waitFor(async () =>
       Boolean(await exec(`Boolean(document.querySelector('[data-testid="address-input"]'))`)),
     )
