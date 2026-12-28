@@ -213,7 +213,7 @@ describe('proxy vault', () => {
     } as never)) as { profile: { id: string; hasCredential: boolean } }
     expect(created.profile.hasCredential).toBe(true)
     const rules = loopbacks.getProxyRules(created.profile.id)
-    expect(rules).toMatch(/^socks5:\/\/127\.0\.0\.1:\d+$/)
+    expect(rules).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/)
     expect(rules).not.toContain(CANARY)
     expect(JSON.stringify(audits)).not.toContain(CANARY)
     await handlers.get('proxy_profile_delete')?.({ profileId: created.profile.id } as never)

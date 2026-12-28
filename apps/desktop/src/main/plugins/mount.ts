@@ -17,7 +17,6 @@ import { historyPlugin, HISTORY_CAPABILITIES } from './history'
 import { packagesPlugin, PACKAGES_CAPABILITIES } from './packages'
 import { permissionsPlugin, PERMISSIONS_CAPABILITIES } from './permissions'
 import { preferencesPlugin, PREFERENCES_CAPABILITIES } from './preferences'
-import { selfTestPlugin, SELF_TEST_CAPABILITIES } from './self-test'
 import { sessionsPlugin, SESSIONS_CAPABILITIES } from './sessions'
 import { startPagePlugin, START_PAGE_CAPABILITIES } from './start-page'
 import { tabLendingPlugin, TAB_LENDING_CAPABILITIES } from './tab-lending'
@@ -60,12 +59,8 @@ export const BUILTIN_PLUGINS: readonly BuiltinPluginEntry[] = [
   { id: 'diagnostics', plugin: diagnosticsPlugin, required: false, ownedCapabilities: DIAGNOSTICS_CAPABILITIES },
 ]
 
-export const SELF_TEST_PLUGIN_ENTRY: BuiltinPluginEntry = {
-  id: 'self-test',
-  plugin: selfTestPlugin,
-  required: true,
-  ownedCapabilities: SELF_TEST_CAPABILITIES,
-}
+declare const __GINKO_SELF_TEST_BUILD__: boolean | undefined
+const SELF_TEST_COMPILED_IN = typeof __GINKO_SELF_TEST_BUILD__ !== 'undefined' ? __GINKO_SELF_TEST_BUILD__ : true
 
 export type MountedPluginRecord = {
   entry: BuiltinPluginEntry
@@ -98,10 +93,16 @@ export async function mountHostPlugins(
   rootCtx: Context,
   options: MountHostPluginsOptions = {},
 ): Promise<HostPluginsHandle> {
-  const entries = [
-    ...(options.entries ?? BUILTIN_PLUGINS),
-    ...(options.enableSelfTest === true ? [SELF_TEST_PLUGIN_ENTRY] : []),
-  ]
+  const entries: BuiltinPluginEntry[] = [...(options.entries ?? BUILTIN_PLUGINS)]
+  if (SELF_TEST_COMPILED_IN && options.enableSelfTest === true) {
+    const { selfTestPlugin, SELF_TEST_CAPABILITIES } = await import('./self-test')
+    entries.push({
+      id: 'self-test',
+      plugin: selfTestPlugin,
+      required: true,
+      ownedCapabilities: SELF_TEST_CAPABILITIES,
+    })
+  }
   const mounted: MountedPluginRecord[] = []
   const hostFiber = await rootCtx.plugin({
     name: 'host-plugins',

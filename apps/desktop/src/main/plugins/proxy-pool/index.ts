@@ -15,31 +15,78 @@ export const PROXY_POOL_CAPABILITIES: readonly CommandName[] = [
   'proxy_profile_delete',
 ]
 
+const WORKER_CRASH_BACKOFF_MS: readonly number[] = [200, 1_000, 3_000, 10_000]
+const MAX_CONSECUTIVE_WORKER_CRASHES = 5
+const WORKER_CRASH_RESET_WINDOW_MS = 60_000
+
 export const proxyPoolPlugin: Plugin = {
   name: 'proxy-pool',
   inject: ['core', 'capabilities', 'proxyResolver', 'windowManager', 'sessionHost'],
   apply(ctx: Context) {
     const vault = createProxyCredentialVault()
+    let disposed = false
+    let crashTimer: ReturnType<typeof setTimeout> | null = null
+    let consecutiveCrashes = 0
+    let lastCrashAt = 0
+
+    const clearCrashTimer = (): void => {
+      if (crashTimer !== null) {
+        clearTimeout(crashTimer)
+        crashTimer = null
+      }
+    }
+
     const loopbacks = createProxyLoopbackManager(vault, {
       onWorkerCrash: (profileIds, reason) => {
-        ctx.core.onWarning('SOCKS5 loopback 工作线程异常退出，正在自动重建并重挂会话代理', {
+        if (disposed) return
+        const now = ctx.core.clock.now()
+        if (lastCrashAt > 0 && now - lastCrashAt > WORKER_CRASH_RESET_WINDOW_MS) {
+          consecutiveCrashes = 0
+        }
+        lastCrashAt = now
+        consecutiveCrashes += 1
+        if (consecutiveCrashes > MAX_CONSECUTIVE_WORKER_CRASHES) {
+          clearCrashTimer()
+          ctx.core.onWarning('SOCKS5 loopback 工作线程连续崩溃已达熔断上限，停止自动重启（受影响会话已阻断）', {
+            profileIds,
+            reason,
+            consecutiveCrashes,
+          })
+          ctx.emit('ginko:proxy/profiles-changed')
+          return
+        }
+        const delayMs =
+          WORKER_CRASH_BACKOFF_MS[Math.min(consecutiveCrashes - 1, WORKER_CRASH_BACKOFF_MS.length - 1)] ?? 10_000
+        ctx.core.onWarning('SOCKS5 loopback 工作线程异常退出，将按退避策略重建并重挂会话代理', {
           profileIds,
           reason,
+          attempt: consecutiveCrashes,
+          delayMs,
         })
-        void loopbacks
-          .warmup(ctx.core.store)
-          .catch(() => undefined)
-          .finally(() => {
-            ctx.emit('ginko:proxy/profiles-changed')
-          })
+        if (crashTimer !== null) return
+        crashTimer = setTimeout(() => {
+          crashTimer = null
+          if (disposed) return
+          void loopbacks
+            .warmup(ctx.core.store)
+            .catch(() => undefined)
+            .finally(() => {
+              if (!disposed) ctx.emit('ginko:proxy/profiles-changed')
+            })
+        }, delayMs)
+        crashTimer.unref?.()
       },
     })
     bindProxyProfileCommands(ctx, vault, loopbacks)
     ctx.on('ginko:app/before-quit', () => {
+      disposed = true
+      clearCrashTimer()
       void loopbacks.closeAll()
     })
     ctx.effect(
       () => () => {
+        disposed = true
+        clearCrashTimer()
         vault.clearAll()
         return loopbacks.closeAll()
       },
@@ -47,7 +94,9 @@ export const proxyPoolPlugin: Plugin = {
     )
     return (async () => {
       await vault.warmup(ctx.core.store)
+      if (disposed) return
       await loopbacks.warmup(ctx.core.store)
+      if (disposed) return
       ctx.proxyResolver.useProvider({
         resolve: (session) =>
           resolveEffectiveProxy(
@@ -57,7 +106,14 @@ export const proxyPoolPlugin: Plugin = {
             (profileId) => loopbacks.getProxyRules(profileId),
           ),
         lookupProxyCredential: (session, host, port) =>
-          lookupSessionProxyCredential(ctx.core.store, session, host, port, (profileId) => vault.getCached(profileId)),
+          lookupSessionProxyCredential(
+            ctx.core.store,
+            session,
+            host,
+            port,
+            (profileId) => vault.getCached(profileId),
+            (profileId) => loopbacks.getLoopbackEndpoint(profileId),
+          ),
         onDidChange: (listener) => ctx.on('ginko:proxy/profiles-changed', listener),
       })
     })()

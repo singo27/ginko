@@ -159,7 +159,7 @@ export const COMPANION_COLLECT_CAPABILITIES: readonly string[] = Object.freeze([
   'rpa_companion_reportState',
 ])
 
-/** M1 可用的两套默认模板能力集（写类 / 采集 / 数据模板分别属 M2 / M3）。 */
+/** M1 可用的两套默认模板能力集（整会话/不限站点）。 */
 export const GRANT_TEMPLATES: Readonly<Record<GrantTemplateId, { label: string; capabilities: readonly string[] }>> =
   Object.freeze({
     readonly: {
@@ -211,6 +211,20 @@ export const GRANT_TEMPLATES: Readonly<Record<GrantTemplateId, { label: string; 
       ],
     },
   })
+
+/** 单站点模板能力集（`origins !== 'all'` 时强制使用）：剔除整会话无过滤个人元数据（书签/历史/下载）。 */
+export const GRANT_SITE_TEMPLATES: Readonly<
+  Record<GrantTemplateId, { label: string; capabilities: readonly string[] }>
+> = Object.freeze({
+  readonly: {
+    label: '单站点只读分析',
+    capabilities: ADMIN_SITE_GRANT_PRESET_CAPABILITIES.readonly,
+  },
+  autobrowse: {
+    label: '单站点全自动浏览',
+    capabilities: ADMIN_SITE_GRANT_PRESET_CAPABILITIES.operate,
+  },
+})
 
 export type CreateGrantFromTemplateInput = {
   clientId: string
@@ -297,9 +311,9 @@ export class GrantService {
     }
   }
 
-  /** 按默认模板创建 Grant（配对向导「初始授权」）。 */
+  /** 按默认模板创建 Grant（配对向导「初始授权」；限定非 `'all'` 站点时自动剔除整会话书签/历史/下载）。 */
   createFromTemplate(input: CreateGrantFromTemplateInput): Grant {
-    const template = GRANT_TEMPLATES[input.template]
+    const template = input.origins === 'all' ? GRANT_TEMPLATES[input.template] : GRANT_SITE_TEMPLATES[input.template]
     if (template === undefined) {
       throw new GinkoError('INVALID_INPUT', `未知授权模板：${String(input.template)}`)
     }
@@ -445,7 +459,7 @@ export class GrantService {
     return record === null ? null : this.deserializeCached(record)
   }
 
-  /** `grant_request` 获批后按申请的能力与作用域落地 Grant。 */
+  /** `grant_request` 获批后按申请的能力与作用域落地 Grant（支持通用 `GrantConstraints`）。 */
   createFromRequest(input: {
     clientId: string
     capabilities: string[]
@@ -455,6 +469,8 @@ export class GrantService {
     entities?: readonly string[]
     /** `grant_request` 里人批准过的全局共享只读域；缺省 false。 */
     global?: boolean
+    /** 可选：域无关授权约束（rate / timeWindows / confirmEach）。 */
+    constraints?: GrantConstraints
     expiresAt: number | null
   }): Grant {
     if (input.capabilities.length === 0) {
@@ -474,6 +490,7 @@ export class GrantService {
         ...(input.global === true ? { global: true } : {}),
       },
       capabilities: [...input.capabilities],
+      ...(input.constraints !== undefined ? { constraints: input.constraints } : {}),
       expiresAt: input.expiresAt,
       source: 'card',
     })
@@ -697,7 +714,11 @@ export function deserializeGrant(record: GrantRecord): Grant {
     const capabilities = [
       ...new Set(rawCapabilities.map((cap) => (typeof cap === 'string' ? normalizeCapabilityId(cap) : cap))),
     ]
-    const constraints = JSON.parse(record.constraintsJson) as GrantConstraints
+    const rawConstraints = JSON.parse(record.constraintsJson) as unknown
+    const constraints: GrantConstraints =
+      rawConstraints !== null && typeof rawConstraints === 'object' && !Array.isArray(rawConstraints)
+        ? (rawConstraints as GrantConstraints)
+        : {}
     const grant: Grant = {
       id: record.id,
       clientId: record.clientId,

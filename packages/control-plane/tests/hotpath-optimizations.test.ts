@@ -276,23 +276,28 @@ describe('control-plane hot-path optimizations & cryptographic equivalence', () 
       return { method: method.toUpperCase(), origin: url.origin, path, bodyHash, resourceType: 'fetch' }
     }
 
-    const edgeUrls = [
-      'https://a.com/{a}',
-      'https://a.com/a^b',
-      'https://a.com/a|b',
-      'https://a.com/a%7Bb',
-      'https://a.com/x/%2e%2e/admin',
+    const queryEdgeUrls = [
       'https://a.com/p?a=b=c',
       'https://a.com/p?x=1&a=b=c',
-      'https://a.com/a;b',
-      'https://a.com/a%2fb',
       'https://trade.example.com/api/v1/submit/?z=9&a=2&a=1&empty#frag',
     ]
-    for (const u of edgeUrls) {
+    for (const u of queryEdgeUrls) {
       expect(
         normalizeRequest({ requestId: 'r', method: 'post', url: u, resourceType: 'fetch', postData: 'x' }),
       ).toEqual(referenceNormalize(u, 'post', 'x'))
     }
+    // 路径规避规范化（P0-11）：解码 %2e%2e、剥离矩阵参数 ;b、对编码斜杠 %2f 标记 fail-closed
+    expect(
+      normalizeRequest({ requestId: 'r', method: 'post', url: 'https://a.com/x/%2e%2e/admin', resourceType: 'fetch' })
+        ?.path,
+    ).toBe('/admin')
+    expect(
+      normalizeRequest({ requestId: 'r', method: 'post', url: 'https://a.com/a;b', resourceType: 'fetch' })?.path,
+    ).toBe('/a')
+    expect(
+      normalizeRequest({ requestId: 'r', method: 'post', url: 'https://a.com/a%2fb', resourceType: 'fetch' })
+        ?.pathNormalizationUnsafe,
+    ).toBe(true)
 
     const urls = [
       'https://trade.example.com/api/v1/submit/',

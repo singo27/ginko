@@ -62,7 +62,7 @@ export function listExposedGrantCapabilities(ctx: Context, clientId?: string): C
   return {
     capabilities: ctx.core.registry
       .listExposedCapabilities()
-      .filter((capability) => !(isExternalClient && capability.companionOnly))
+      .filter((capability) => !(isExternalClient && (capability.companionOnly || capability.mcpHidden === true)))
       .map((capability) => ({
         id: capability.id,
         tier: capability.tier,
@@ -199,6 +199,7 @@ export async function createAdminGrant(
     ...(input.origin !== undefined ? { origin: input.origin } : {}),
     ...(input.allowSubdomains === true ? { allowSubdomains: true } : {}),
     ...(input.excludeSessions !== undefined ? { excludeSessions: input.excludeSessions } : {}),
+    ...(input.constraints !== undefined ? { constraints: input.constraints } : {}),
     ttl: input.ttl,
   })
   ctx.core.onAudit({

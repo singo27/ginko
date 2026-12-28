@@ -242,6 +242,9 @@ export function bindPageNavWait(ctx: Context): void {
   const host = ctx.sessionHost
   ctx.capabilities.bind('page_navigate', async (input, invocation) => {
     const action = input.action ?? 'goto'
+    if (action !== 'goto' && input.url !== undefined) {
+      throw new GinkoError('INVALID_INPUT', `page_navigate(action=${action}) 禁止传入 url`)
+    }
     const found = host.findTab(input.tabId)
     if (found === null) throw new GinkoError('NOT_FOUND', `标签不存在：${input.tabId}`)
 

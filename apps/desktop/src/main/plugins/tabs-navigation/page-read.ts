@@ -29,6 +29,24 @@ function sensitiveRectsMatch(before: readonly MaskRect[], after: readonly MaskRe
   return true
 }
 
+function mergeSensitiveRectsUnion(before: readonly MaskRect[], after: readonly MaskRect[]): MaskRect[] {
+  const out: MaskRect[] = []
+  for (let i = 0; i < before.length; i += 1) {
+    const a = before[i]!
+    const b = after[i]
+    if (b === undefined) {
+      out.push(a)
+      continue
+    }
+    const minX = Math.min(a.x, b.x)
+    const minY = Math.min(a.y, b.y)
+    const maxX = Math.max(a.x + a.width, b.x + b.width)
+    const maxY = Math.max(a.y + a.height, b.y + b.height)
+    out.push({ x: minX, y: minY, width: Math.max(0, maxX - minX), height: Math.max(0, maxY - minY) })
+  }
+  return out
+}
+
 function maskSensitiveRectsFallback(
   image: NativeImage,
   rects: readonly MaskRect[],
@@ -220,6 +238,13 @@ export function bindPageRead(ctx: Context): void {
         })
       }
       if (maskSensitive) {
+        const zoomAfter = typeof webContents.getZoomFactor === 'function' ? webContents.getZoomFactor() : 1
+        if (Math.abs(zoomAfter - zoomFactor) > 1e-4) {
+          if (attempt < maxCaptureAttempts) continue
+          throw new GinkoError('SCREENSHOT_UNAVAILABLE', '截图期间页面缩放倍率发生变化，拒绝返回可能未对齐遮罩的图像', {
+            reason: 'zoom_changed_during_capture',
+          })
+        }
         let postRects: Array<{ x: number; y: number; width: number; height: number }>
         try {
           const post = await host.tabGuard.probe.sensitiveRects(webContents)
@@ -236,6 +261,7 @@ export function bindPageRead(ctx: Context): void {
             reason: 'sensitive_rects_shifted',
           })
         }
+        sensitiveRects = mergeSensitiveRectsUnion(sensitiveRects, postRects)
       }
       image = captured
       break

@@ -74,6 +74,16 @@ export function bindSurfaces(ctx: Context): void {
     const state = windows.requireWindow(invocation.windowId)
     const scale = state.uiScale
     const size: Size = input.intrinsicSize
+    if (
+      size === null ||
+      size === undefined ||
+      !Number.isFinite(size.width) ||
+      !Number.isFinite(size.height) ||
+      size.width < 0 ||
+      size.height < 0
+    ) {
+      throw new GinkoError('INVALID_INPUT', '浮层尺寸必须为非负有限数值')
+    }
     windows.surfaces.reportMetricsQuiet(invocation.windowId, input.surfaceId, {
       width: Math.round(size.width * scale),
       height: Math.round(size.height * scale),
@@ -84,6 +94,9 @@ export function bindSurfaces(ctx: Context): void {
   ctx.shellUi.handle('ui_moveSurface', async (input, invocation) => {
     windows.requireWindow(invocation.windowId)
     const delta: PointDelta = input.delta
+    if (delta === null || delta === undefined || !Number.isFinite(delta.x) || !Number.isFinite(delta.y)) {
+      throw new GinkoError('INVALID_INPUT', '浮层拖拽位移必须为有限数值')
+    }
     windows.surfaces.moveQuiet(invocation.windowId, input.surfaceId, delta)
     windows.broadcastOverlaySurfaces(invocation.windowId)
     return { ok: true }
@@ -103,6 +116,20 @@ export function bindSurfaces(ctx: Context): void {
   })
   ctx.shellUi.handle('omnibox_sync', async (input, invocation) => {
     const state = windows.requireWindow(invocation.windowId)
+    if (
+      input.origin === null ||
+      input.origin === undefined ||
+      input.size === null ||
+      input.size === undefined ||
+      !Number.isFinite(input.origin.x) ||
+      !Number.isFinite(input.origin.y) ||
+      !Number.isFinite(input.size.width) ||
+      !Number.isFinite(input.size.height) ||
+      input.size.width < 0 ||
+      input.size.height < 0
+    ) {
+      throw new GinkoError('INVALID_INPUT', 'omnibox 几何参数包含非有限或非法数值')
+    }
     const scale = state.uiScale
     const { surface, closedDisjoint } = windows.surfaces.upsertOmniboxQuiet(invocation.windowId, {
       origin: { x: Math.round(input.origin.x * scale), y: Math.round(input.origin.y * scale) },

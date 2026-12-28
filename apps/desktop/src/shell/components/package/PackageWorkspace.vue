@@ -45,21 +45,17 @@ function measure(): ViewportRect | null {
   return { x: rect.x, y: rect.y, width: rect.width, height: rect.height }
 }
 
-function currentScaleEpoch(): number | undefined {
+/** 仅信任主进程在 `setZoomFactor` 后注入的 `window.__ginkoScaleEpoch`（严禁混用同步投影的 `snapshot.window.scaleEpoch` 以防竞态）。 */
+function currentScaleEpoch(): number {
   const winEpoch = (window as Window & { __ginkoScaleEpoch?: unknown }).__ginkoScaleEpoch
-  const snapEpoch = store.snapshot?.window.scaleEpoch
-  const a = typeof winEpoch === 'number' && Number.isFinite(winEpoch) ? Math.trunc(winEpoch) : -1
-  const b = typeof snapEpoch === 'number' && Number.isFinite(snapEpoch) ? Math.trunc(snapEpoch) : -1
-  const max = Math.max(a, b)
-  return max >= 0 ? max : undefined
+  return typeof winEpoch === 'number' && Number.isFinite(winEpoch) && winEpoch >= 0 ? Math.trunc(winEpoch) : 0
 }
 
 function report(): void {
   if (!active || store.ui.sidebarBridging) return
   const rect = measure()
   if (rect === null) return
-  const scaleEpoch = currentScaleEpoch()
-  void store.shellUi('layout_reportViewport', { rect, ...(scaleEpoch !== undefined ? { scaleEpoch } : {}) })
+  void store.shellUi('layout_reportViewport', { rect, scaleEpoch: currentScaleEpoch() })
 }
 
 function scheduleReport(): void {

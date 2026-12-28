@@ -524,6 +524,12 @@ export type GrantAdminScopeKind = 'site' | 'session' | 'all_sessions'
 export type GrantAdminDepth = 'readonly' | 'operate'
 export type GrantAdminTtl = 'today' | '30d' | 'forever'
 
+export type GrantConstraintsInput = {
+  rate?: { maxCalls: number; windowSeconds: number }
+  timeWindows?: Array<{ startHHMM: string; endHHMM: string; tz: string }>
+  confirmEach?: boolean
+}
+
 export type AdminGrantView = {
   grantId: string
   clientId: string
@@ -1148,6 +1154,26 @@ export type CommandMap = {
     input: { scope?: BookmarkScope; sessionId?: string; format?: 'flat' | 'tree' }
     output: BookmarkListOutput & { tree?: BookmarkTreeOutput }
   }
+  bookmark_manage: {
+    input: {
+      action: 'add' | 'update' | 'move' | 'remove' | 'createFolder'
+      scope?: BookmarkScope
+      sessionId?: string
+      bookmarkId?: string
+      title?: string
+      url?: string
+      folder?: string
+      parentId?: string
+      root?: 'toolbar' | 'other'
+      position?: number
+      targetScope?: BookmarkScope
+      targetSessionId?: string
+    }
+    output:
+      | { action: 'add'; bookmark: BookmarkSummary }
+      | { action: 'createFolder' | 'update' | 'move'; node: BookmarkNodeView }
+      | { action: 'remove'; ok: true }
+  }
   bookmark_tree: { input: { scope?: BookmarkScope; sessionId?: string }; output: BookmarkTreeOutput }
   bookmark_createFolder: {
     input: { scope?: BookmarkScope; sessionId?: string; parentId?: string; root: 'toolbar' | 'other'; title: string }
@@ -1380,6 +1406,7 @@ export type CommandMap = {
       allowSubdomains?: boolean
       excludeSessions?: string[]
       ttl: GrantAdminTtl
+      constraints?: GrantConstraintsInput
     }
     output: { grant: AdminGrantView }
   }

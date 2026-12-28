@@ -4,9 +4,11 @@
 import { parentPort } from 'node:worker_threads'
 import {
   closeSocks5LoopbackServer,
+  generateSocks5LocalAuth,
   sameSocks5Upstream,
   startSocks5LoopbackServer,
   type LiveSocks5Server,
+  type Socks5LocalAuth,
   type Socks5Upstream,
 } from './socks5-protocol.ts'
 
@@ -23,19 +25,21 @@ type CloseAllMsg = { id: number; type: 'closeAll' }
 type WorkerMsg = EnsureMsg | CloseMsg | CloseAllMsg
 
 const live = new Map<string, LiveSocks5Server>()
+/** 每次启动 worker 生成高熵本机回环随机凭据，重启 worker 自动轮换。 */
+const workerLocalAuth: Socks5LocalAuth = generateSocks5LocalAuth()
 
-async function handleEnsure(msg: EnsureMsg): Promise<{ localPort: number }> {
+async function handleEnsure(msg: EnsureMsg): Promise<{ localPort: number; localAuth: Socks5LocalAuth }> {
   const existing = live.get(msg.profileId)
   if (existing !== undefined && existing.server.listening && sameSocks5Upstream(existing.upstream, msg.upstream)) {
-    return { localPort: existing.localPort }
+    return { localPort: existing.localPort, localAuth: existing.localAuth }
   }
   if (existing !== undefined) {
     live.delete(msg.profileId)
     await closeSocks5LoopbackServer(existing)
   }
-  const created = await startSocks5LoopbackServer(msg.upstream, msg.poolSize, msg.poolTtlMs)
+  const created = await startSocks5LoopbackServer(msg.upstream, msg.poolSize, msg.poolTtlMs, workerLocalAuth)
   live.set(msg.profileId, created)
-  return { localPort: created.localPort }
+  return { localPort: created.localPort, localAuth: created.localAuth }
 }
 
 const port = parentPort

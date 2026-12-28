@@ -12,6 +12,7 @@ import {
 } from '@ginko/desktop-contracts'
 import { invalidatePluginUiRootCache } from '../../../adapters/electron/plugin-protocol'
 import { STARTED_PACKAGES_SETTING_KEY, type PluginObject } from '../../bedrock/api'
+import { logRecord } from '../../diagnostics'
 import {
   CompanionHost,
   resolveDefaultCompanionSearchRoots,
@@ -86,6 +87,8 @@ export const packagesPlugin: PluginObject<PackagesPluginConfig | undefined> = {
 
     const companionHost = new CompanionHost({
       userDataDir: ctx.core.paths.userDataDir,
+      isPackaged: ctx.core.isPackaged !== false,
+      getRunningPackage: (packageId) => runtime.getRunning(packageId),
       ...(config?.companion?.companionSearchRoots === undefined
         ? {
             getCompanionSearchRoots: () =>
@@ -127,6 +130,18 @@ export const packagesPlugin: PluginObject<PackagesPluginConfig | undefined> = {
       },
       onChanged: () => !pluginDisposed && ctx.windowManager.broadcastAll(),
       onWarning: (message, details) => !pluginDisposed && ctx.core.onWarning(message, details),
+      onDiagnosticLog: (event, message, data) => {
+        if (pluginDisposed) return
+        ctx.core.logger?.write(
+          logRecord({
+            level: 'warn',
+            subsystem: 'app.boot',
+            event,
+            msg: message,
+            data,
+          }),
+        )
+      },
       ...config?.companion,
     })
 
@@ -188,6 +203,7 @@ export const packagesPlugin: PluginObject<PackagesPluginConfig | undefined> = {
       installedPackages = await scanInstalledPackages(packagesRoot(ctx), {
         ...(catalog === undefined ? {} : { catalog }),
         appVersion: ctx.core.appVersion,
+        isPackaged: ctx.core.isPackaged !== false,
       })
       return installedPackages
     }
@@ -286,6 +302,11 @@ export const packagesPlugin: PluginObject<PackagesPluginConfig | undefined> = {
     ctx.capabilities.bind('pkg_stop', async (input) => {
       const id = assertValidPackageId(input.packageId)
       companionHost.assertNoActiveTasksForPackage(id, '停止')
+      const extendsHost =
+        runtime.getRunning(id)?.manifest.extendsPackage ?? installedPackages.find((p) => p.id === id)?.extendsPackage
+      if (extendsHost !== undefined && getStartedPackageIds().includes(extendsHost)) {
+        companionHost.assertNoActiveTasksForPackage(extendsHost, '停止扩展包')
+      }
       await runtime.stop(id)
       const current = getStartedPackageIds()
       if (current.includes(id)) {
@@ -377,19 +398,26 @@ export const packagesPlugin: PluginObject<PackagesPluginConfig | undefined> = {
       const id = assertValidPackageId(input.packageId)
       const extendsHost =
         runtime.getRunning(id)?.manifest.extendsPackage ?? installedPackages.find((p) => p.id === id)?.extendsPackage
+      const currentBefore = getStartedPackageIds()
+      if (extendsHost !== undefined && currentBefore.includes(id) && currentBefore.includes(extendsHost)) {
+        companionHost.assertNoActiveTasksForPackage(extendsHost, '卸载扩展包')
+      }
       await store!.uninstall(id)
       const current = getStartedPackageIds()
       const next = normalizeStartedPackageIds(current.filter((startedId) => startedId !== id))
-      if (current.includes(id)) {
+      const wasStarted = current.includes(id)
+      if (wasStarted) {
         ctx.core.store.setSetting(STARTED_PACKAGES_SETTING_KEY, next, ctx.core.clock.now())
-        ctx.emit('ginko:packages/changed', next)
         detachStoppedWorkspaceViews(id, next)
       }
       reloadUiViewsForPackage(id)
       await refreshInstalled()
       companionHost.refreshDiscovered()
-      if (extendsHost !== undefined && next.includes(extendsHost)) {
+      if (wasStarted && extendsHost !== undefined && next.includes(extendsHost)) {
         await companionHost.reloadPackage(extendsHost, true)
+      }
+      if (wasStarted) {
+        ctx.emit('ginko:packages/changed', next)
       }
       ctx.core.onAudit({ type: 'package_uninstalled', packageId: id })
       ctx.windowManager.broadcastAll()

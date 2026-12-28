@@ -54,6 +54,23 @@ import { captureViewSnapshot } from './window-host-snapshot'
 export { readSandboxFlag }
 export type { PlanTraceEntry, ShellEntry, ShieldStatePayload, WindowGeometry, WindowHostOptions }
 
+export type WindowHostSandboxFlags = { chrome: boolean; overlay: boolean; shield: boolean | null }
+
+export type WindowHostInspector = {
+  sandboxFlags(): WindowHostSandboxFlags
+  lifecycleTrace(): readonly WindowLifecycle[]
+  planTrace(): readonly PlanTraceEntry[]
+  setFocusState(focused: boolean): void
+}
+
+const windowHostInspectors = new WeakMap<object, WindowHostInspector>()
+
+/** 自测/诊断只读观察适配器（不侵入 `WindowHost` 生产类公共接口）。 */
+export function getWindowHostInspector(host: object | null | undefined): WindowHostInspector | null {
+  if (host === null || host === undefined) return null
+  return windowHostInspectors.get(host) ?? null
+}
+
 const DEFAULT_CRASH_BACKOFF_MS: readonly number[] = [500, 1_500, 4_000, 10_000, 30_000]
 const DEFAULT_CRASH_STABLE_RESET_MS = 60_000
 
@@ -273,8 +290,20 @@ export class WindowHost {
       if (this.closed) return
       if (options.onCloseRequested?.(this.windowId) === true) event.preventDefault()
     })
+    windowHostInspectors.set(this, {
+      sandboxFlags: () => ({
+        chrome: this.isSandboxed(this.shellView) === true,
+        overlay: this.isSandboxed(this.overlayView) === true,
+        shield: this.shield.activeView === null ? null : this.isSandboxed(this.shield.activeView) === true,
+      }),
+      lifecycleTrace: () => this.lifecycleTrace,
+      planTrace: () => this.planTrace,
+      setFocusState: (focused) => this.noteFocusState(focused),
+    })
+
     this.window.on('closed', () => {
       this.closed = true
+      windowHostInspectors.delete(this)
       this.clearCrashTimers()
       this.unwirePageInput()
       void this.devtools.detach()
@@ -438,14 +467,6 @@ export class WindowHost {
     return this.generation[viewKind]
   }
 
-  sandboxFlagsForTest(): { chrome: boolean; overlay: boolean; shield: boolean | null } {
-    return {
-      chrome: this.isSandboxed(this.shellView) === true,
-      overlay: this.isSandboxed(this.overlayView) === true,
-      shield: this.shield.activeView === null ? null : this.isSandboxed(this.shield.activeView) === true,
-    }
-  }
-
   get pageWebContents(): Electron.WebContents | null {
     return this.pageView?.webContents ?? null
   }
@@ -506,11 +527,6 @@ export class WindowHost {
     return true
   }
 
-  /** 自测：确定性地模拟窗口聚焦态（真实 focus/blur 在 headless 下不稳定）。 */
-  noteFocusStateForTest(focused: boolean): void {
-    this.noteFocusState(focused)
-  }
-
   private revealNow(): void {
     if (this.closed || this.revealedOnce) return
     this.revealedOnce = true
@@ -528,14 +544,6 @@ export class WindowHost {
     this.lastLifecycle = next
     this.lifecycleTrace.push(next)
     if (this.lifecycleTrace.length > 16) this.lifecycleTrace.shift()
-  }
-
-  lifecycleTraceForTest(): readonly WindowLifecycle[] {
-    return this.lifecycleTrace
-  }
-
-  planTraceForTest(): readonly PlanTraceEntry[] {
-    return this.planTrace
   }
 
   applyTheme(theme: EffectiveTheme): void {

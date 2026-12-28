@@ -46,6 +46,7 @@ let observer: ResizeObserver | null = null
 let raf = 0
 let dragRaf = 0
 let dragPendingSize: number | null = null
+let dragLastSentSize: number | null = null
 let cleanupDrag: (() => void) | null = null
 
 const uiScale = computed(() => {
@@ -75,12 +76,13 @@ const splitHandleStyle = computed(() => {
   return { bottom: `${offsetCss}px`, height: `${gapCss}px` }
 })
 
-function flushSplitResize(): void {
+function flushSplitResize(commit = false): void {
   dragRaf = 0
-  if (dragPendingSize === null) return
-  const next = dragPendingSize
+  const next = dragPendingSize ?? (commit ? dragLastSentSize : null)
   dragPendingSize = null
-  void store.invoke('devtools_toggle', { action: 'resize', sizePx: next })
+  if (next === null) return
+  dragLastSentSize = commit ? null : next
+  void store.shellUi('devtools_resize', { sizePx: next, ...(commit ? { commit: true } : {}) })
 }
 
 function startSplitDrag(event: PointerEvent): void {
@@ -88,6 +90,7 @@ function startSplitDrag(event: PointerEvent): void {
   const el = root.value
   if (dt === null || el === null) return
   cleanupDrag?.()
+  dragLastSentSize = null
   const dock = dt.dock
   const handle = event.currentTarget instanceof HTMLElement ? event.currentTarget : null
   const pointerId = event.pointerId
@@ -105,7 +108,7 @@ function startSplitDrag(event: PointerEvent): void {
         : rect.bottom - moveEvent.clientY - DEVTOOLS_SPLIT_GAP_PX / (2 * scale)
     const minDip = dock === 'bottom' ? DEVTOOLS_MIN_BOTTOM_PX : DEVTOOLS_MIN_RIGHT_PX
     dragPendingSize = Math.max(minDip, Math.min(DEVTOOLS_MAX_SIZE_PX, Math.round(rawCss * scale)))
-    if (dragRaf === 0) dragRaf = requestAnimationFrame(flushSplitResize)
+    if (dragRaf === 0) dragRaf = requestAnimationFrame(() => flushSplitResize(false))
   }
   const finish = () => {
     cleanupDrag = null
@@ -120,8 +123,9 @@ function startSplitDrag(event: PointerEvent): void {
     }
     if (dragRaf !== 0) {
       cancelAnimationFrame(dragRaf)
-      flushSplitResize()
+      dragRaf = 0
     }
+    flushSplitResize(true)
   }
   cleanupDrag = finish
   window.addEventListener('pointermove', onMove)
@@ -137,21 +141,17 @@ function measure(): ViewportRect | null {
   return { x: rect.x, y: rect.y, width: rect.width, height: rect.height }
 }
 
-function currentScaleEpoch(): number | undefined {
+/** 仅信任主进程在 `setZoomFactor` 后注入的 `window.__ginkoScaleEpoch`（严禁混用同步投影的 `snapshot.window.scaleEpoch` 以防竞态）。 */
+function currentScaleEpoch(): number {
   const winEpoch = (window as Window & { __ginkoScaleEpoch?: unknown }).__ginkoScaleEpoch
-  const snapEpoch = store.snapshot?.window.scaleEpoch
-  const a = typeof winEpoch === 'number' && Number.isFinite(winEpoch) ? Math.trunc(winEpoch) : -1
-  const b = typeof snapEpoch === 'number' && Number.isFinite(snapEpoch) ? Math.trunc(snapEpoch) : -1
-  const max = Math.max(a, b)
-  return max >= 0 ? max : undefined
+  return typeof winEpoch === 'number' && Number.isFinite(winEpoch) && winEpoch >= 0 ? Math.trunc(winEpoch) : 0
 }
 
 function report(): void {
   if (store.ui.sidebarBridging) return
   const rect = measure()
   if (rect === null) return
-  const scaleEpoch = currentScaleEpoch()
-  void store.shellUi('layout_reportViewport', { rect, ...(scaleEpoch !== undefined ? { scaleEpoch } : {}) })
+  void store.shellUi('layout_reportViewport', { rect, scaleEpoch: currentScaleEpoch() })
 }
 
 function scheduleReport(): void {

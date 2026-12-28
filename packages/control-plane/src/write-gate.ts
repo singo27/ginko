@@ -45,10 +45,12 @@ export type EndpointDeclLike = {
   origin: string
   pathTemplate: string
   effect: string
+  wsPolicy?: WriteGateWsPolicy
   gate?: {
     capability?: string
     requiresWatch?: boolean
     presence?: string
+    wsPolicy?: WriteGateWsPolicy
   }
 }
 
@@ -59,6 +61,8 @@ export type NormalizedRequest = {
   /** sha256(字节长度前缀 + 原始 body + 规范化 query)。 */
   bodyHash: string
   resourceType: string
+  /** 路径存在畸形 `%XX` / 双重或多重编码 / 编码斜杠 / 反斜杠 / NUL 字符时置 true，命中受保护 origin 时强制 fail-closed。 */
+  pathNormalizationUnsafe?: boolean
 }
 
 export type GateRequestDetails = {
@@ -72,14 +76,14 @@ export type GateRequestDetails = {
 export type WriteGatePass = {
   readonly passId: string
   readonly confirmationId: string
+  readonly clientId: string
   readonly sessionId: string
-  readonly tabId?: string
+  readonly tabId: string
   readonly capability: string
   readonly method: string
   readonly origin: string
   readonly path: string
-  readonly bodyHash?: string
-  readonly strictBodyHash?: boolean
+  readonly bodyHash: string
   readonly expiresAt: number
 }
 
@@ -113,12 +117,67 @@ function normalizeUpperMethod(method: string): string {
   }
 }
 
-function normalizePathNoTrailingSlash(rawPath: string): string {
+const MAX_PATH_DECODE_ROUNDS = 3
+
+function collapseAndResolvePath(rawPath: string): string {
   const trimmed = rawPath.trim()
   if (trimmed === '' || trimmed === '/') return '/'
   const prefixed = trimmed.startsWith('/') ? trimmed : `/${trimmed}`
-  const stripped = prefixed.replace(/\/+$/, '')
-  return stripped === '' ? '/' : stripped
+  const segments = prefixed.replace(/\/{2,}/g, '/').split('/')
+  const resolved: string[] = []
+  for (const rawSeg of segments) {
+    if (rawSeg === '' || rawSeg === '.') continue
+    // 剥离 Spring/Tomcat 矩阵参数（如 `/price;jsessionid=abc`），防止通过矩阵后缀绕过精确路径匹配
+    const semi = rawSeg.indexOf(';')
+    const seg = semi >= 0 ? rawSeg.slice(0, semi) : rawSeg
+    if (seg === '' || seg === '.') continue
+    if (seg === '..') {
+      resolved.pop()
+      continue
+    }
+    resolved.push(seg)
+  }
+  return resolved.length === 0 ? '/' : `/${resolved.join('/')}`
+}
+
+function normalizePathNoTrailingSlash(rawPath: string): string {
+  return collapseAndResolvePath(rawPath)
+}
+
+/**
+ * 写闸门请求路径严格规范化（防双斜杠 `//`、点段 `/./`/`/../`、矩阵参数 `;`、单/双重 `%XX` 编码绕过）：
+ * - 循环解码 `%XX`（最多 3 轮）并折叠重复斜杠与点段；
+ * - 发现畸形 `%XX`、`%00`/NUL、反斜杠 `\`/`%5c`、编码斜杠 `%2f` 或超深多层编码时标 `unsafe: true` 供规则匹配 fail-closed。
+ */
+export function normalizeWriteGateRequestPath(rawPathname: string): { path: string; unsafe: boolean } {
+  let current = rawPathname
+  let unsafe = false
+  if (current.includes('\0') || current.includes('\\') || /%00|%2f|%5c/i.test(current)) {
+    unsafe = true
+  }
+  for (let round = 0; round < MAX_PATH_DECODE_ROUNDS; round += 1) {
+    if (!current.includes('%')) break
+    let decoded: string
+    try {
+      decoded = decodeURIComponent(current)
+    } catch {
+      unsafe = true
+      break
+    }
+    if (decoded === current) break
+    if (decoded.includes('\0') || decoded.includes('\\')) unsafe = true
+    current = decoded
+    if (round >= 1) {
+      // 双重及以上编码属于规避特征，既继续规范化匹配又置 unsafe 以防混淆逃逸
+      unsafe = true
+    }
+  }
+  if (/%[0-9a-f]{2}/i.test(current)) {
+    // 超过 MAX_PATH_DECODE_ROUNDS 仍有剩余百分号编码（深度嵌套编码）
+    unsafe = true
+  }
+  const normalized = collapseAndResolvePath(current.replace(/\\/g, '/'))
+  return { path: normalized, unsafe }
 }
 
 function compilePathPattern(pattern: string): RegExp {
@@ -193,6 +252,9 @@ export function writeGateRulesFromEndpoints(
         ? endpoint.gate.capability.trim()
         : `endpoint:${packageId}.${endpoint.id}`
     const requiresWatch = endpoint.gate?.requiresWatch === true || endpoint.gate?.presence === 'watch'
+    const rawWsPolicy = endpoint.gate?.wsPolicy ?? endpoint.wsPolicy
+    const wsPolicy: WriteGateWsPolicy | undefined =
+      rawWsPolicy === 'allow' || rawWsPolicy === 'confirm' || rawWsPolicy === 'deny' ? rawWsPolicy : undefined
     rules.push({
       capability,
       endpointId: endpoint.id,
@@ -200,6 +262,7 @@ export function writeGateRulesFromEndpoints(
       methods: [method],
       originPatterns: [endpoint.origin],
       pathPatterns: [endpoint.pathTemplate],
+      ...(wsPolicy !== undefined ? { wsPolicy } : {}),
       ...(requiresWatch ? { requiresWatch: true } : {}),
     })
   }
@@ -215,8 +278,7 @@ export function normalizeRequest(details: GateRequestDetails): NormalizedRequest
     return null
   }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return null
-  const stripped = url.pathname.replace(/\/+$/, '')
-  const path = stripped === '' ? '/' : stripped
+  const { path, unsafe } = normalizeWriteGateRequestPath(url.pathname)
   const origin = url.origin.toLowerCase()
   let query = ''
   if (url.search !== '' && url.search !== '?') {
@@ -236,6 +298,7 @@ export function normalizeRequest(details: GateRequestDetails): NormalizedRequest
     path,
     bodyHash,
     resourceType: details.resourceType,
+    ...(unsafe ? { pathNormalizationUnsafe: true } : {}),
   }
 }
 
@@ -362,6 +425,7 @@ export function matchWriteGateRule(
     const compiled = getCompiledGateRule(rule)
     if (!compiled.methods.has(method)) continue
     if (!originMatchesCompiled(compiled, normalizedOrigin)) continue
+    if (normalized.pathNormalizationUnsafe === true) return rule
     if (!pathMatchesCompiled(compiled, normalized.path)) continue
     return rule
   }
@@ -386,74 +450,97 @@ export function matchWriteGateWebSocketRule(rules: readonly WriteGateRule[], raw
   }
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null
   const normalizedOrigin = parsed.origin.toLowerCase()
-  const path = normalizePathNoTrailingSlash(parsed.pathname)
+  const { path, unsafe } = normalizeWriteGateRequestPath(parsed.pathname)
 
   for (let i = 0; i < rules.length; i += 1) {
     const rule = rules[i]!
     if (rule.wsPolicy !== 'deny' && rule.wsPolicy !== 'confirm') continue
     const compiled = getCompiledGateRule(rule)
     if (!originMatchesCompiled(compiled, normalizedOrigin)) continue
+    if (unsafe) return rule
     if (!pathMatchesCompiled(compiled, path)) continue
     return rule
   }
   return null
 }
 
+export type WriteGatePassQuery = {
+  clientId: string
+  sessionId: string
+  tabId: string
+  capability: string
+  method: string
+  origin: string
+  path: string
+  bodyHash: string
+  now?: number
+}
+
 /**
  * 一次性写端点放行凭证表（配合快速取消型 `session.webRequest` WriteGate）：
  * - 用户批准确认卡后发放短时一次性 pass；
- * - 客户端/页面重试同 `(sessionId, capability, method, origin, path)` 写请求时原子消费；
- * - 标签收回/关闭或超时自动吊销，禁止重复复用。
+ * - 放行强制精确绑定 `(clientId, sessionId, tabId, capability, method, origin, path, bodyHash)`，
+ *   禁止可选关闭 `bodyHash` 或跨标签/跨客户端借票绕过；
+ * - 支持 `peek` + `consumeById` 两段式消费，确保先抢占 `EntityWriteLock` 成功后再核销凭证，锁冲突不误毁票据。
  */
 export class WriteGatePassRegistry {
   private readonly passes = new Map<string, WriteGatePass>()
 
   issue(input: Omit<WriteGatePass, 'passId'>): WriteGatePass {
+    if (input.clientId.trim() === '' || input.tabId.trim() === '') {
+      throw new GinkoError('INVALID_INPUT', 'WriteGatePass 必须绑定非空 clientId 与 tabId')
+    }
     const pass: WriteGatePass = {
       passId: `wgpass_${randomBytes(12).toString('hex')}`,
       confirmationId: input.confirmationId,
+      clientId: input.clientId,
       sessionId: input.sessionId,
-      ...(input.tabId !== undefined ? { tabId: input.tabId } : {}),
+      tabId: input.tabId,
       capability: input.capability,
       method: normalizeUpperMethod(input.method),
       origin: input.origin.toLowerCase(),
       path: normalizePathNoTrailingSlash(input.path),
-      ...(input.bodyHash !== undefined ? { bodyHash: input.bodyHash } : {}),
-      ...(input.strictBodyHash === true ? { strictBodyHash: true } : {}),
+      bodyHash: input.bodyHash,
       expiresAt: input.expiresAt,
     }
     this.passes.set(pass.passId, pass)
     return pass
   }
 
-  consume(query: {
-    sessionId: string
-    capability: string
-    method: string
-    origin: string
-    path: string
-    bodyHash?: string
-    now?: number
-  }): WriteGatePass | null {
+  peek(query: WriteGatePassQuery): WriteGatePass | null {
     const now = query.now ?? Date.now()
     this.sweep(now)
     const method = normalizeUpperMethod(query.method)
     const origin = query.origin.toLowerCase()
     const path = normalizePathNoTrailingSlash(query.path)
 
-    for (const [passId, pass] of this.passes.entries()) {
+    for (const pass of this.passes.values()) {
+      if (pass.clientId !== query.clientId) continue
       if (pass.sessionId !== query.sessionId) continue
+      if (pass.tabId !== query.tabId) continue
       if (pass.capability !== query.capability) continue
       if (pass.method !== method) continue
       if (pass.origin !== origin) continue
       if (pass.path !== path) continue
-      if (pass.strictBodyHash === true && pass.bodyHash !== undefined && pass.bodyHash !== query.bodyHash) {
-        continue
-      }
-      this.passes.delete(passId)
+      if (pass.bodyHash !== query.bodyHash) continue
       return pass
     }
     return null
+  }
+
+  consumeById(passId: string, now: number = Date.now()): WriteGatePass | null {
+    this.sweep(now)
+    const pass = this.passes.get(passId)
+    if (pass === undefined) return null
+    this.passes.delete(passId)
+    return pass
+  }
+
+  consume(query: WriteGatePassQuery): WriteGatePass | null {
+    const found = this.peek(query)
+    if (found === null) return null
+    this.passes.delete(found.passId)
+    return found
   }
 
   revokeForTab(tabId: string): number {

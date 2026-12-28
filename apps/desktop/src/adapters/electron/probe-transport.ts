@@ -363,6 +363,7 @@ export class ProbeTransport {
     ipcMain.removeListener(PROBE_RESPONSE_CHANNEL, this.listener)
     for (const [id, request] of this.pending) {
       clearTimeout(request.timer)
+      request.cleanup?.()
       request.reject(new GinkoError('STAGE_UNAVAILABLE', '探针桥已关闭'))
       this.pending.delete(id)
     }

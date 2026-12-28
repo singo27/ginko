@@ -103,18 +103,25 @@ export function listSessionsOf(
 }
 
 /**
- * 统一判定会话当前写端点闸门保护态与生效规则数（0063）。
- * 注：当前 `writeGateSource` 仅持有全局规则集合（现阶段主要是夹具规则），
- * 凡已绑定实体且存在任意规则即报 `active`；后续多平台包挂载独立 `endpoints.yaml` 时
- * 只需在此单点按会话绑定平台 / 包过滤规则。
+ * 统一判定会话当前写端点闸门保护态与生效规则数（0063）：
+ * 若会话声明了 `boundPackageId`，按对应平台包规则（及夹具规则）精确计数，避免其他包的规则误标 `active`。
  */
 export function getWriteGateStatusOf(host: SessionHostService, ctx: Context, sessionId: string): SessionWriteGateInfo {
   try {
     if (!host.sessions.isBound(sessionId)) return { status: 'unprotected', ruleCount: 0 }
-    const ruleCount = ctx.writeGateSource.getRules().length
+    const session = host.sessions.get(sessionId)
+    const allRules = ctx.writeGateSource.getRules()
+    const matchingRules =
+      session.boundPackageId !== undefined && session.boundPackageId !== ''
+        ? allRules.filter(
+            (rule) =>
+              rule.capability.startsWith(`endpoint:${session.boundPackageId}.`) ||
+              rule.capability.startsWith('endpoint:fixture.'),
+          )
+        : allRules
     return {
-      status: ruleCount > 0 ? 'active' : 'entity_bound_no_endpoints',
-      ruleCount,
+      status: matchingRules.length > 0 ? 'active' : 'entity_bound_no_endpoints',
+      ruleCount: matchingRules.length,
     }
   } catch {
     return { status: 'unprotected', ruleCount: 0 }
@@ -202,15 +209,60 @@ export async function openHumanTabInSessionOf(
   return tab.tabId
 }
 
+type ControlledOwnerCache = {
+  /** 本进程内曾存在受控/借出标签的会话污染表：防止关标签/收回后滞留 Service Worker 逃逸写闸门。 */
+  taintedSessions: Map<string, { lastClientId: string; lastTabId: string }>
+  /** 近期已观测到的受控 webContentsId 归属（覆盖标签刚关闭时 sendBeacon / keepalive 在途请求）。 */
+  recentWebContents: Map<number, { sessionId: string; tabId: string; clientId: string; seenAt: number }>
+}
+
+const CONTROLLED_OWNER_CACHE = new WeakMap<SessionHostService, ControlledOwnerCache>()
+const RECENT_CONTROLLED_WC_TTL_MS = 5 * 60 * 1_000
+const MAX_RECENT_CONTROLLED_WC = 512
+
+function ownerCacheOf(host: SessionHostService): ControlledOwnerCache {
+  let cache = CONTROLLED_OWNER_CACHE.get(host)
+  if (cache === undefined) {
+    cache = { taintedSessions: new Map(), recentWebContents: new Map() }
+    CONTROLLED_OWNER_CACHE.set(host, cache)
+  }
+  return cache
+}
+
+function recordControlledObservation(
+  host: SessionHostService,
+  sessionId: string,
+  tabId: string,
+  clientId: string,
+  webContentsId?: number,
+): void {
+  const cache = ownerCacheOf(host)
+  cache.taintedSessions.set(sessionId, { lastClientId: clientId, lastTabId: tabId })
+  if (typeof webContentsId === 'number' && webContentsId > 0) {
+    if (cache.recentWebContents.size >= MAX_RECENT_CONTROLLED_WC && !cache.recentWebContents.has(webContentsId)) {
+      const oldest = cache.recentWebContents.keys().next().value
+      if (oldest !== undefined) cache.recentWebContents.delete(oldest)
+    }
+    cache.recentWebContents.set(webContentsId, { sessionId, tabId, clientId, seenAt: Date.now() })
+  }
+}
+
 export function isControlledWebContentsOf(host: SessionHostService, webContentsId: number): boolean {
   for (const runtime of host.sessionRuntime.allRuntimes()) {
     for (const entry of runtime.entries.values()) {
       const target = entry.view?.webContents ?? entry.osrWindow?.webContents
       if (target === undefined || target.id !== webContentsId) continue
-      if (entry.owner !== 'human') return true
+      if (entry.owner !== 'human') {
+        recordControlledObservation(host, entry.sessionId, entry.tabId, entry.owner.clientId, webContentsId)
+        return true
+      }
       if (!host.tabs.has(entry.tabId)) return false
       const lend = host.tabs.get(entry.tabId).lend
-      return lend !== undefined && (lend.status === 'active' || lend.status === 'reclaiming')
+      if (lend !== undefined && (lend.status === 'active' || lend.status === 'reclaiming')) {
+        recordControlledObservation(host, entry.sessionId, entry.tabId, lend.clientId, webContentsId)
+        return true
+      }
+      return false
     }
   }
   return false
@@ -218,8 +270,12 @@ export function isControlledWebContentsOf(host: SessionHostService, webContentsI
 
 /**
  * 识别 `session.webRequest.onBeforeRequest` 的请求是否归属受控标签、借出标签或受控会话内的 Worker / Service Worker。
- * - 若有合法 `webContentsId > 0`：精确匹配对应标签；未借出人标签返回 `null`；
- * - 若无 `webContentsId`（或 `< 0`，即 Worker / SharedWorker / Service Worker）：只要该会话内存在任一受控或活跃借出标签即按受控拦截。
+ * - 若有合法 `webContentsId > 0`：精确匹配对应标签（未借出人标签返回 `null`）；若标签刚关闭但 `webContentsId`
+ *   近期属于受控标签（`sendBeacon`/`keepalive` 逃逸场景），仍按受控拦截；
+ * - 若无 `webContentsId`（或 `<= 0`，即 Worker / SharedWorker / Service Worker）：
+ *   1) 单一活跃受控客户端 → 归属该客户端；
+ *   2) 多客户端并存 → 返回 `worker:ambiguous`（fail-closed，无法借用单一客户端的 WriteGatePass）；
+ *   3) 0 活跃受控标签但该会话曾被受控/借出标签污染 → 返回 `worker:<lastTabId>` fail-closed（防滞留 SW 关标签后逃逸）。
  */
 export function findControlledRequestOwnerOf(
   host: SessionHostService,
@@ -228,6 +284,7 @@ export function findControlledRequestOwnerOf(
 ): { tabId: string; clientId: string; isWorker: boolean } | null {
   const runtime = host.sessionRuntime.get(sessionId)
   const runtimes = runtime !== null ? [runtime] : [...host.sessionRuntime.allRuntimes()]
+  const cache = ownerCacheOf(host)
 
   const controlledClientForEntry = (entry: { tabId: string; owner: 'human' | { clientId: string } }): string | null => {
     if (entry.owner !== 'human') return entry.owner.clientId
@@ -245,20 +302,51 @@ export function findControlledRequestOwnerOf(
         const target = entry.view?.webContents ?? entry.osrWindow?.webContents
         if (target === undefined || target.id !== webContentsId) continue
         const clientId = controlledClientForEntry(entry)
-        return clientId !== null ? { tabId: entry.tabId, clientId, isWorker: false } : null
+        if (clientId !== null) {
+          recordControlledObservation(host, entry.sessionId, entry.tabId, clientId, webContentsId)
+          return { tabId: entry.tabId, clientId, isWorker: false }
+        }
+        cache.recentWebContents.delete(webContentsId)
+        return null
       }
+    }
+    const recent = cache.recentWebContents.get(webContentsId)
+    if (recent !== undefined && recent.sessionId === sessionId) {
+      if (Date.now() - recent.seenAt <= RECENT_CONTROLLED_WC_TTL_MS) {
+        return { tabId: recent.tabId, clientId: recent.clientId, isWorker: false }
+      }
+      cache.recentWebContents.delete(webContentsId)
     }
     return null
   }
 
-  // Worker / Service Worker（无绑定 webContentsId）：按会话内活跃受控标签兜底归属
+  // Worker / Service Worker（无绑定 webContentsId）
   if (runtime !== null) {
+    const activeOwners: Array<{ tabId: string; clientId: string }> = []
+    const distinctClients = new Set<string>()
     for (const entry of runtime.entries.values()) {
       const clientId = controlledClientForEntry(entry)
       if (clientId !== null) {
-        return { tabId: entry.tabId, clientId, isWorker: true }
+        const wcId = (entry.view?.webContents ?? entry.osrWindow?.webContents)?.id
+        recordControlledObservation(host, sessionId, entry.tabId, clientId, wcId)
+        activeOwners.push({ tabId: entry.tabId, clientId })
+        distinctClients.add(clientId)
       }
     }
+    if (distinctClients.size === 1) {
+      const first = activeOwners[0]!
+      return { tabId: first.tabId, clientId: first.clientId, isWorker: true }
+    }
+    if (distinctClients.size > 1) {
+      // 多受控客户端共存于同一会话：SW 归属歧义，返回隔离身份确保无法冒领任一客户端的 WriteGatePass
+      return { tabId: 'worker:ambiguous', clientId: 'worker:ambiguous', isWorker: true }
+    }
+  }
+
+  // 0 活跃受控标签，但该会话本进程内曾被受控/借出标签污染：滞留 Service Worker 仍须 fail-closed 拦截
+  const taint = cache.taintedSessions.get(sessionId)
+  if (taint !== undefined) {
+    return { tabId: `worker:${taint.lastTabId}`, clientId: taint.lastClientId, isWorker: true }
   }
   return null
 }

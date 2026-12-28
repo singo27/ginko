@@ -16,6 +16,10 @@ import type { DecisionState } from '@ginko/desktop-contracts'
 import { MIGRATIONS } from '@ginko/browser-core'
 import type {
   AppSettingRecord,
+  ApprovalCategory,
+  ApprovalListFilter,
+  ApprovalRecord,
+  ApprovalStatus,
   BookmarkMoveTarget,
   BookmarkNode,
   BookmarkRecord,
@@ -370,6 +374,33 @@ export class SqliteBrowserStore implements BrowserStore {
   listGrantsForValidation(): GrantRecord[] {
     return controlDecisions.listGrantsForValidation(this.core)
   }
+  insertApproval(record: ApprovalRecord): void {
+    controlDecisions.insertApproval(this.core, record)
+  }
+  getApproval(id: string): ApprovalRecord | null {
+    return controlDecisions.getApproval(this.core, id)
+  }
+  listPendingApprovals(filter?: { category?: ApprovalCategory; clientId?: string }): ApprovalRecord[] {
+    return controlDecisions.listPendingApprovals(this.core, filter)
+  }
+  listApprovals(filter?: ApprovalListFilter): ApprovalRecord[] {
+    return controlDecisions.listApprovals(this.core, filter)
+  }
+  updateApproval(record: ApprovalRecord): void {
+    controlDecisions.updateApproval(this.core, record)
+  }
+  transitionApprovalStatus(record: ApprovalRecord, expectedStatus: ApprovalStatus): boolean {
+    return controlDecisions.transitionApprovalStatus(this.core, record, expectedStatus)
+  }
+  listConsumingApprovals(category?: ApprovalCategory): ApprovalRecord[] {
+    return controlDecisions.listConsumingApprovals(this.core, category)
+  }
+  expireApprovals(now: number, filter?: { category?: ApprovalCategory; statuses?: readonly ApprovalStatus[] }): number {
+    return controlDecisions.expireApprovals(this.core, now, filter)
+  }
+  pruneTerminalApprovals(category: ApprovalCategory, maxTerminalRecords: number): number {
+    return controlDecisions.pruneTerminalApprovals(this.core, category, maxTerminalRecords)
+  }
   insertConfirmation(record: ConfirmationRecord): void {
     controlDecisions.insertConfirmation(this.core, record)
   }
@@ -384,6 +415,9 @@ export class SqliteBrowserStore implements BrowserStore {
   }
   transitionConfirmationStatus(record: ConfirmationRecord, expectedStatus: ConfirmationRecord['status']): boolean {
     return controlDecisions.transitionConfirmationStatus(this.core, record, expectedStatus)
+  }
+  listConsumingConfirmations(): ConfirmationRecord[] {
+    return controlDecisions.listConsumingConfirmations(this.core)
   }
   expireConfirmations(now: number): number {
     return controlDecisions.expireConfirmations(this.core, now)

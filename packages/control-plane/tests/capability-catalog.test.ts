@@ -11,9 +11,9 @@ import { M1_CAPABILITY_SPECS } from '../src/capability-catalog'
 import { ALL_CAPABILITY_SCHEMAS, assertAllCapabilitySchemas } from '../src/tool-schemas'
 
 describe('能力静态目录与审计字段', () => {
-  it('底座目录精确 160 条且不含任何静态 data.* 能力（移除 pkg_draft/pkg_trial，rpa_companion_syncBindings 收归 human-only）', () => {
+  it('底座目录精确 161 条且不含任何静态 data.* 能力（含 bookmark_manage，移除 pkg_draft/pkg_trial，rpa_companion_syncBindings 收归 human-only）', () => {
     const specs: readonly CapabilitySpec[] = M1_CAPABILITY_SPECS
-    expect(specs).toHaveLength(160)
+    expect(specs).toHaveLength(161)
     expect(specs.filter((spec) => spec.id.startsWith('data.'))).toEqual([])
     expect(specs.find((spec) => spec.id === 'confirmation_execute')).toMatchObject({
       id: 'confirmation_execute',

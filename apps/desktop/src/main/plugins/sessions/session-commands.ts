@@ -249,7 +249,7 @@ export function bindSessionCommands(ctx: Context): void {
         click: () =>
           ctx.core.runHuman(
             'ui_openSurface',
-            { band: 'modal', content: { key: 'identity-editor', props: { mode: 'edit', sessionId } } },
+            { surface: { band: 'modal', content: { key: 'identity-editor', props: { mode: 'edit', sessionId } } } },
             windowId,
           ),
       },

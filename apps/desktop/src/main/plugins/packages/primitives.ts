@@ -109,6 +109,7 @@ export type MainWorldFetchArgs = {
   readonly transport: 'fetch' | 'xhr'
   readonly method: string
   readonly url: string
+  readonly expectedOrigin: string
   readonly headers: Readonly<Record<string, string>>
   readonly body?: unknown
   readonly csrfHeader?: string
@@ -136,6 +137,9 @@ export type MainWorldFetchRawResult = {
  * - xhr 通道在 `onprogress` 检查 `event.loaded > req.maxBytes` 时立即 `xhr.abort()`。
  */
 export const MAIN_WORLD_SIGNED_FETCH_FN = `async function(req) {
+  if (req.expectedOrigin && window.location.origin !== req.expectedOrigin) {
+    return { ok: false, status: 0, finalUrl: String(window.location.href || ''), bytes: 0, error: 'origin_mismatch' }
+  }
   const headers = Object.assign({ accept: 'application/json, text/plain, */*' }, req.headers || {})
   if (req.csrfHeader && req.csrfToken) {
     headers[req.csrfHeader] = req.csrfToken
@@ -147,13 +151,20 @@ export const MAIN_WORLD_SIGNED_FETCH_FN = `async function(req) {
     headers['content-type'] = 'application/json;charset=UTF-8'
   }
 
+  function bytesToBase64(u8) {
+    let bin = ''
+    for (let i = 0; i < u8.length; i += 1) bin += String.fromCharCode(u8[i])
+    return btoa(bin)
+  }
+
   function encodeZipOrText(u8, status, ok, finalUrl, contentType) {
     const bytes = u8.byteLength
     const isZip = req.responseKind !== 'json' && u8.length >= 2 && u8[0] === 0x50 && u8[1] === 0x4b
     if (isZip) {
-      let bin = ''
-      for (let i = 0; i < u8.length; i += 1) bin += String.fromCharCode(u8[i])
-      return { ok, status, finalUrl, contentType, bytes, isZip: true, base64: btoa(bin) }
+      return { ok, status, finalUrl, contentType, bytes, isZip: true, base64: bytesToBase64(u8) }
+    }
+    if (req.responseKind === 'base64') {
+      return { ok, status, finalUrl, contentType, bytes, base64: bytesToBase64(u8) }
     }
     const text = new TextDecoder('utf-8').decode(u8)
     return { ok, status, finalUrl, contentType, bytes, text }
@@ -316,6 +327,39 @@ export async function runMainWorldFetchTransient(
 // ── 1. platform_signedFetch ────────────────────────────────────────────────
 
 const PLACEHOLDER_RE = /\{([A-Za-z0-9_]+)\}/g
+const COMPILED_RESPONSE_SCHEMAS = new WeakMap<Record<string, unknown>, (value: unknown) => void>()
+
+function getCompiledResponseSchemaValidator(schema: Record<string, unknown>): (value: unknown) => void {
+  let validator = COMPILED_RESPONSE_SCHEMAS.get(schema)
+  if (validator === undefined) {
+    validator = compileJsonSchema(schema)
+    COMPILED_RESPONSE_SCHEMAS.set(schema, validator)
+  }
+  return validator
+}
+
+function assertTabSameOriginForSignedFetch(currentUrl: string | undefined, expectedOrigin: string): void {
+  if (typeof currentUrl !== 'string' || currentUrl.trim() === '') {
+    throw new GinkoError(
+      'GRANT_DENIED',
+      `目标标签当前站点未知，拒绝在未确认同源状态下执行 platform_signedFetch（期望 ${expectedOrigin}）`,
+      { tabOrigin: '', endpointOrigin: expectedOrigin },
+    )
+  }
+  let tabOrigin = ''
+  try {
+    tabOrigin = new URL(currentUrl).origin
+  } catch {
+    tabOrigin = ''
+  }
+  if (tabOrigin !== expectedOrigin) {
+    throw new GinkoError(
+      'GRANT_DENIED',
+      `目标标签当前站点（${tabOrigin || 'unknown'}）与声明端点站点（${expectedOrigin}）不同源，拒绝执行 platform_signedFetch`,
+      { tabOrigin, endpointOrigin: expectedOrigin },
+    )
+  }
+}
 
 export type SignedFetchCaller = PrimitiveCaller
 
@@ -420,34 +464,25 @@ export async function executeSignedFetch(
     throw new GinkoError('GRANT_DENIED', `端点 origin 不在包白名单内：${url.origin}`)
   }
 
-  // 同源校验：目标标签当前所在页面 origin 必须严格等于目标端点 origin（防止在异源页上错发 CSRF / 带 Cookie 跨源请求）
-  if (tab.currentUrl !== undefined) {
-    let tabOrigin = ''
-    try {
-      tabOrigin = new URL(tab.currentUrl).origin
-    } catch {
-      tabOrigin = ''
-    }
-    if (tabOrigin !== url.origin) {
-      throw new GinkoError(
-        'GRANT_DENIED',
-        `目标标签当前站点（${tabOrigin || 'unknown'}）与声明端点站点（${url.origin}）不同源，拒绝执行 platform_signedFetch`,
-        { tabOrigin, endpointOrigin: url.origin },
-      )
-    }
-  }
+  // 同源校验（fail-closed）：目标标签当前所在页面 origin 必须存在且严格等于目标端点 origin（防止在未知/异源页上错发 CSRF / 跨源请求）
+  assertTabSameOriginForSignedFetch(tab.currentUrl, url.origin)
 
   let csrfToken: string | undefined
   let csrfHeader: string | undefined
   if (endpoint.csrf !== undefined && endpoint.csrf.source === 'cookie') {
     csrfToken = await deps.readCsrfCookie(tab.sessionId, url.origin, endpoint.csrf)
     csrfHeader = endpoint.csrf.header ?? 'x-csrftoken'
+    // 读取 Cookie 异步返回后再次复核当前标签同源，缩小导航竞态窗口后再向主世界传递 CSRF Token
+    const latestTab = deps.resolveTab(input.tabId)
+    if (latestTab === null) throw new GinkoError('NOT_FOUND', `找不到标签：${input.tabId}`)
+    assertTabSameOriginForSignedFetch(latestTab.currentUrl, url.origin)
   }
 
   const raw = await deps.runInMainWorld(tab.tabId, {
     transport: endpoint.transport ?? 'fetch',
     method: endpoint.method,
     url: url.toString(),
+    expectedOrigin: url.origin,
     headers: endpoint.headers ?? {},
     ...(input.body === undefined ? {} : { body: input.body }),
     ...(csrfHeader !== undefined && csrfToken !== undefined && csrfToken !== '' ? { csrfHeader, csrfToken } : {}),
@@ -456,6 +491,12 @@ export async function executeSignedFetch(
     responseKind: endpoint.response.kind,
   })
 
+  if (raw.error === 'origin_mismatch') {
+    throw new GinkoError('GRANT_DENIED', `目标标签在签名请求执行前发生跨源导航，已拒绝执行 platform_signedFetch`, {
+      endpointOrigin: url.origin,
+      finalUrl: raw.finalUrl ?? '',
+    })
+  }
   if (raw.error === 'max_bytes_exceeded' || raw.bytes > endpoint.response.maxBytes) {
     throw new GinkoError(
       'EVIDENCE_REJECTED',
@@ -504,17 +545,23 @@ export async function executeSignedFetch(
     }
   }
 
-  const rawText = raw.text ?? (typeof raw.base64 === 'string' ? Buffer.from(raw.base64, 'base64').toString('utf8') : '')
-  let parsedData: unknown = rawText
-  if (endpoint.response.kind === 'json') {
-    try {
-      parsedData = JSON.parse(rawText)
-    } catch {
-      throw new GinkoError('EVIDENCE_REJECTED', `端点 ${endpoint.id} 声明返回 json 但响应无法解析`)
+  let parsedData: unknown
+  if (endpoint.response.kind === 'base64') {
+    parsedData = typeof raw.base64 === 'string' ? raw.base64 : Buffer.from(raw.text ?? '', 'utf8').toString('base64')
+  } else {
+    const rawText =
+      raw.text ?? (typeof raw.base64 === 'string' ? Buffer.from(raw.base64, 'base64').toString('utf8') : '')
+    parsedData = rawText
+    if (endpoint.response.kind === 'json') {
+      try {
+        parsedData = JSON.parse(rawText)
+      } catch {
+        throw new GinkoError('EVIDENCE_REJECTED', `端点 ${endpoint.id} 声明返回 json 但响应无法解析`)
+      }
     }
   }
 
-  // 恢复 I27：对声明了 response.schema 且 HTTP 2xx 的响应真实执行预编译 JSON Schema 校验
+  // 恢复 I27：对声明了 response.schema 且 HTTP 2xx 的响应真实执行预编译（缓存）JSON Schema 校验
   if (endpoint.response.schema !== undefined && raw.status >= 200 && raw.status < 300) {
     const responseSchema = loaded.declarations.schemas.get(endpoint.response.schema)
     if (responseSchema === undefined) {
@@ -524,7 +571,7 @@ export async function executeSignedFetch(
       )
     }
     try {
-      compileJsonSchema(responseSchema)(parsedData)
+      getCompiledResponseSchemaValidator(responseSchema)(parsedData)
     } catch (error) {
       throw new GinkoError(
         'EVIDENCE_REJECTED',
@@ -653,6 +700,9 @@ export function assertAllowedDownloadUrl(rawUrl: string, allowedHosts: ReadonlyS
   }
   if (parsed.protocol !== 'https:') {
     throw new GinkoError('EVIDENCE_REJECTED', `仅允许 https 下载，已拒绝协议：${parsed.protocol}`)
+  }
+  if (parsed.port !== '' && parsed.port !== '443') {
+    throw new GinkoError('EVIDENCE_REJECTED', `仅允许默认 443 端口下载，已拒绝非标准端口：${parsed.port}`)
   }
   if (parsed.username !== '' || parsed.password !== '') {
     throw new GinkoError('EVIDENCE_REJECTED', '下载 URL 禁止携带 userinfo 凭据')
@@ -835,7 +885,11 @@ export async function executeDownloadFile(
         if (hop === DOWNLOAD_MAX_REDIRECT_HOPS) {
           throw new GinkoError('EVIDENCE_REJECTED', `下载重定向超过上限（${DOWNLOAD_MAX_REDIRECT_HOPS} 跳）`)
         }
-        currentUrl = new URL(location, parsed).toString()
+        try {
+          currentUrl = new URL(location, parsed).toString()
+        } catch {
+          throw new GinkoError('EVIDENCE_REJECTED', '下载重定向 Location URL 不可解析')
+        }
         continue
       }
 
@@ -853,8 +907,25 @@ export async function executeDownloadFile(
       const fileName = safeDownloadFilename(input.suggestedFilename, input.expectedSourceId, mime)
       const artifactPath = join(runDir, fileName)
 
-      const { bytes, sha256 } = await writeResponseWithLimit(resp, artifactPath, maxBytes)
-      return { artifactPath, sha256, bytes, mime, finalHost: parsed.hostname.toLowerCase() }
+      let written: { bytes: number; sha256: string }
+      try {
+        written = await writeResponseWithLimit(resp, artifactPath, maxBytes)
+      } catch (error) {
+        if (timedOut) {
+          throw new GinkoError('WAIT_TIMEOUT', `受控下载流式读取超时（>${timeoutMs}ms）：${parsed.hostname}`, {
+            host: parsed.hostname,
+            timeoutMs,
+          })
+        }
+        throw error
+      }
+      return {
+        artifactPath,
+        sha256: written.sha256,
+        bytes: written.bytes,
+        mime,
+        finalHost: parsed.hostname.toLowerCase(),
+      }
     }
     throw new GinkoError('EVIDENCE_REJECTED', `下载重定向超过上限（${DOWNLOAD_MAX_REDIRECT_HOPS} 跳）`)
   } finally {
@@ -1006,18 +1077,27 @@ function extractIdentityFromJson(
 ): PlatformIdentityProbeOutput['identity'] | undefined {
   if (!isRecord(raw)) return undefined
   const nested = isRecord(raw['data']) ? raw['data'] : raw
-  const shopId = readStringField(nested, ['shop_id', 'shopId'])
-  const shopName = readStringField(nested, ['shop_name', 'shopName'])
+  const entityId = readStringField(nested, ['entity_id', 'entityId'])
+  const entityName = readStringField(nested, ['entity_name', 'entityName'])
   const accountId = readStringField(nested, ['account_id', 'accountId', ...extraFields])
   const accountName = readStringField(nested, ['account_name', 'accountName'])
+  const subAccountId = readStringField(nested, ['sub_account_id', 'subAccountId'])
+  const subAccountName = readStringField(nested, ['sub_account_name', 'subAccountName'])
+  // 兼容别名（支持下游过渡期清单声明）
+  const shopId = readStringField(nested, ['shop_id', 'shopId'])
+  const shopName = readStringField(nested, ['shop_name', 'shopName'])
   const advertiserId = readStringField(nested, ['advertiser_id', 'advertiserId', ...extraFields])
   const advertiserName = readStringField(nested, ['advertiser_name', 'advertiserName'])
 
   const identity: NonNullable<PlatformIdentityProbeOutput['identity']> = {
-    ...(shopId === undefined ? {} : { shopId }),
-    ...(shopName === undefined ? {} : { shopName }),
+    ...(entityId === undefined ? {} : { entityId }),
+    ...(entityName === undefined ? {} : { entityName }),
     ...(accountId === undefined ? {} : { accountId }),
     ...(accountName === undefined ? {} : { accountName }),
+    ...(subAccountId === undefined ? {} : { subAccountId }),
+    ...(subAccountName === undefined ? {} : { subAccountName }),
+    ...(shopId === undefined ? {} : { shopId }),
+    ...(shopName === undefined ? {} : { shopName }),
     ...(advertiserId === undefined ? {} : { advertiserId }),
     ...(advertiserName === undefined ? {} : { advertiserName }),
   }
@@ -1051,7 +1131,7 @@ function inferReadIdentityEndpointId(loaded: LoadedPackage, href: string): strin
       ep.method === 'GET' &&
       ep.origin === tabOrigin &&
       ep.response.kind === 'json' &&
-      /(?:^|\.)(?:account_info|identity|shop_info)$/i.test(ep.id)
+      /(?:^|\.)(?:account_info|identity|entity_info|profile)$/i.test(ep.id)
     ) {
       return ep.id
     }

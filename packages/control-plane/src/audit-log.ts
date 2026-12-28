@@ -1,13 +1,14 @@
 /**
- * 只追加审计时间线（两阶段 + 哈希链 + 串行异步持久化 + 断电 EOF 截断隔离 + 媒体轮转）。
+ * 只追加审计时间线（两阶段 + 哈希链 + 单一串行异步持久化 + 断电 EOF 截断隔离 + 媒体轮转）。
  *
  * 权威出处：`docs/design/02-control/control-plane.md` §7、`docs/design/invariants.md` I19、
  * `docs/design/02-control/security.md` S7。
  *
  * 铁律：
  * - 使用标准 `node:crypto` SHA-256（彻底移除手写查表）；
- * - 异步 `appendIntentAsync` 经单一串行队列落盘，写入/fdatasync 异常时回滚磁盘截断并保持链头不分叉；
- * - 断电导致的 EOF 截断尾行自动隔离至 `quarantine-*.corrupt` 并向链尾追加显式恢复标记行；
+ * - 零主线程 `fsyncSync`：所有落盘耐久性均经单一串行异步 `fdatasync` 队列完成；
+ * - 写入/`fdatasync` 异常时尝试截断回滚；若回滚失败则 fail-closed 锁链并触发 `onChainBroken` 告警；
+ * - 断电导致的 EOF 截断尾行自动隔离至 `quarantine-*.corrupt` 并向链尾追加显式恢复标记行（跨月首行截断自动承接上月链头，篡改完整行一律 fail-closed）；
  * - `rotate()` 按保留天数清理 `audit/media` 过期媒体（`mediaPurged`）。
  */
 import { createHash } from 'node:crypto'
@@ -18,7 +19,6 @@ import {
   fdatasync,
   fstatSync,
   ftruncateSync,
-  fsyncSync,
   lstatSync,
   mkdirSync,
   openSync,
@@ -102,6 +102,7 @@ export type AuditWriter = {
   ensureDir(path: string): void
   appendLine(filePath: string, line: string, options?: { sync?: boolean }): void
   appendLinesDurably?(filePath: string, lines: readonly string[]): Promise<void>
+  flush?(): Promise<void>
   readFile(filePath: string): string
   readTailLines?(filePath: string, maxLines: number): string[]
   readdir(dir: string): string[]
@@ -159,12 +160,27 @@ function readFileTailMappedLines<T>(filePath: string, maxLines: number, map: (ra
   }
 }
 
+function tagRollbackFailed(error: unknown): Error {
+  const err = error instanceof Error ? error : new Error(String(error))
+  ;(err as Error & { truncateRollbackFailed?: boolean }).truncateRollbackFailed = true
+  return err
+}
+
+function hasTruncateRollbackFailed(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    (error as { truncateRollbackFailed?: unknown }).truncateRollbackFailed === true
+  )
+}
+
 function nodeWriter(): AuditWriter {
   let activePath: string | null = null
   let activeFd: number | null = null
   let dirtyUnfsynced = false
   let writeGen = 0
   let fsyncTimer: NodeJS.Timeout | null = null
+  let durableChain: Promise<void> = Promise.resolve()
   const inFlightSyncByFd = new Map<number, number>()
   const deferredCloseFds = new Set<number>()
 
@@ -188,18 +204,58 @@ function nodeWriter(): AuditWriter {
     }
   }
 
+  const enqueueAsyncFdatasync = (fd: number, targetGen: number, rollbackPreSize?: number): Promise<void> => {
+    inFlightSyncByFd.set(fd, (inFlightSyncByFd.get(fd) ?? 0) + 1)
+    const run = (): Promise<void> =>
+      new Promise<void>((resolve, reject) => {
+        fdatasync(fd, (error) => {
+          const nextCount = (inFlightSyncByFd.get(fd) ?? 1) - 1
+          if (nextCount <= 0) {
+            inFlightSyncByFd.delete(fd)
+            if (deferredCloseFds.has(fd)) closeFdSafely(fd)
+          } else {
+            inFlightSyncByFd.set(fd, nextCount)
+          }
+          if (error !== null) {
+            if (rollbackPreSize !== undefined && activeFd === fd && writeGen === targetGen) {
+              try {
+                ftruncateSync(fd, rollbackPreSize)
+                resetBrokenActive()
+                reject(error)
+              } catch {
+                resetBrokenActive()
+                reject(tagRollbackFailed(error))
+              }
+              return
+            }
+            if (activeFd === fd) resetBrokenActive()
+            reject(error)
+            return
+          }
+          if (activeFd === fd && writeGen === targetGen) {
+            dirtyUnfsynced = false
+          }
+          resolve()
+        })
+      })
+    const step = durableChain.then(run, run)
+    durableChain = step.catch(() => undefined)
+    return step
+  }
+
   const flushAndCloseActive = (): void => {
     clearFsyncTimer()
     if (activeFd !== null) {
       const fd = activeFd
+      const needsSync = dirtyUnfsynced
+      const targetGen = writeGen
       activeFd = null
       activePath = null
-      try {
-        if (dirtyUnfsynced || (inFlightSyncByFd.get(fd) ?? 0) > 0) fsyncSync(fd)
-      } catch {
-        // 关闭兜底时忽略
-      } finally {
-        dirtyUnfsynced = false
+      dirtyUnfsynced = false
+      if (needsSync) {
+        deferredCloseFds.add(fd)
+        void enqueueAsyncFdatasync(fd, targetGen).catch(() => undefined)
+      } else {
         closeFdSafely(fd)
       }
     }
@@ -229,20 +285,7 @@ function nodeWriter(): AuditWriter {
       fsyncTimer = null
       const fd = activeFd
       if (fd === null || !dirtyUnfsynced) return
-      const targetGen = writeGen
-      inFlightSyncByFd.set(fd, (inFlightSyncByFd.get(fd) ?? 0) + 1)
-      fdatasync(fd, (err) => {
-        const nextCount = (inFlightSyncByFd.get(fd) ?? 1) - 1
-        if (nextCount <= 0) {
-          inFlightSyncByFd.delete(fd)
-          if (deferredCloseFds.has(fd)) closeFdSafely(fd)
-        } else {
-          inFlightSyncByFd.set(fd, nextCount)
-        }
-        if (err === null && activeFd === fd && writeGen === targetGen) {
-          dirtyUnfsynced = false
-        }
-      })
+      void enqueueAsyncFdatasync(fd, writeGen).catch(() => undefined)
     }, ASYNC_FSYNC_COALESCE_MS)
     fsyncTimer.unref?.()
   }
@@ -257,22 +300,22 @@ function nodeWriter(): AuditWriter {
       try {
         writeSync(fd, line)
         writeGen += 1
+        dirtyUnfsynced = true
         if (options?.sync !== false) {
           clearFsyncTimer()
-          fsyncSync(fd)
-          dirtyUnfsynced = false
+          void enqueueAsyncFdatasync(fd, writeGen).catch(() => undefined)
         } else {
-          dirtyUnfsynced = true
           scheduleCoalescedFsync()
         }
       } catch (error) {
+        let rollbackFailed = false
         try {
           ftruncateSync(fd, preSize)
         } catch {
-          // 忽略截断回滚异常
+          rollbackFailed = true
         }
         resetBrokenActive()
-        throw error
+        throw rollbackFailed ? tagRollbackFailed(error) : error
       }
     },
     appendLinesDurably(filePath, lines) {
@@ -283,46 +326,27 @@ function nodeWriter(): AuditWriter {
       try {
         writeSync(fd, payload)
         writeGen += 1
+        dirtyUnfsynced = true
       } catch (error) {
+        let rollbackFailed = false
         try {
           ftruncateSync(fd, preSize)
         } catch {
-          // 忽略截断回滚异常
+          rollbackFailed = true
         }
         resetBrokenActive()
-        throw error
+        throw rollbackFailed ? tagRollbackFailed(error) : error
       }
-      const syncGen = writeGen
       clearFsyncTimer()
-      inFlightSyncByFd.set(fd, (inFlightSyncByFd.get(fd) ?? 0) + 1)
-      return new Promise<void>((resolve, reject) => {
-        fdatasync(fd, (error) => {
-          const nextCount = (inFlightSyncByFd.get(fd) ?? 1) - 1
-          if (nextCount <= 0) {
-            inFlightSyncByFd.delete(fd)
-            if (deferredCloseFds.has(fd)) closeFdSafely(fd)
-          } else {
-            inFlightSyncByFd.set(fd, nextCount)
-          }
-          if (error !== null) {
-            // 若期间无新写入追加到同一 fd，回滚截断未落盘字节，防止磁盘与内存链分叉
-            if (activeFd === fd && writeGen === syncGen) {
-              try {
-                ftruncateSync(fd, preSize)
-              } catch {
-                // 忽略截断回滚异常
-              }
-              resetBrokenActive()
-            } else if (activeFd === fd) {
-              resetBrokenActive()
-            }
-            reject(error)
-            return
-          }
-          if (activeFd === fd && writeGen === syncGen) dirtyUnfsynced = false
-          resolve()
-        })
-      })
+      return enqueueAsyncFdatasync(fd, writeGen, preSize)
+    },
+    async flush() {
+      clearFsyncTimer()
+      if (activeFd !== null && dirtyUnfsynced) {
+        await enqueueAsyncFdatasync(activeFd, writeGen)
+      } else {
+        await durableChain
+      }
     },
     readFile(path) {
       return readFileSync(path, 'utf8')
@@ -500,6 +524,8 @@ export type AuditLogOptions = {
   writer?: AuditWriter
   installId?: string
   idGenerator?: (now: number) => string
+  /** 审计链回滚失败或不可恢复落盘异常时的熔断回调（用于触发 ControlGate.recordResultUnknown）。 */
+  onChainBroken?: (info: { reason: string; cause: string }) => void
 }
 
 export type AuditRotateResult = {
@@ -515,6 +541,7 @@ export class AuditLog {
   private readonly usingDefaultFsWriter: boolean
   private readonly installId?: string
   private readonly idGenerator: (now: number) => string
+  private readonly onChainBroken?: (info: { reason: string; cause: string }) => void
   private seq = 0
   private headHash = GENESIS_HASH
   private lastFile: string | null = null
@@ -534,6 +561,7 @@ export class AuditLog {
   private intentFlushActive = false
   private intentFlushTail: Promise<void> = Promise.resolve()
   private closed = false
+  private chainBrokenError: GinkoError | null = null
   private inFlightIntentSyncs = 0
   private deferredListenerLines: AuditLine[] = []
 
@@ -544,10 +572,24 @@ export class AuditLog {
     this.usingDefaultFsWriter = options.writer === undefined
     this.writer = options.writer ?? nodeWriter()
     if (options.installId !== undefined) this.installId = options.installId
+    if (options.onChainBroken !== undefined) this.onChainBroken = options.onChainBroken
     this.idGenerator = options.idGenerator ?? ((now) => newId('aud', now))
     this.writer.ensureDir(this.dir)
     this.writer.ensureDir(this.mediaDir)
     this.recoverChainHead()
+  }
+
+  get isChainBroken(): boolean {
+    return this.chainBrokenError !== null
+  }
+
+  async flush(): Promise<void> {
+    while (this.intentFlushScheduled || this.pendingIntentBatch.length > 0) {
+      await Promise.resolve()
+      await this.intentFlushTail
+    }
+    await this.intentFlushTail
+    await this.writer.flush?.()
   }
 
   get directory(): string {
@@ -574,6 +616,9 @@ export class AuditLog {
   appendIntentAsync(input: AuditRecordInput): Promise<AuditLine> {
     if (this.closed) {
       return Promise.reject(this.closedError('intent'))
+    }
+    if (this.chainBrokenError !== null) {
+      return Promise.reject(this.chainBrokenError)
     }
     if (typeof this.writer.appendLinesDurably !== 'function') {
       try {
@@ -887,12 +932,44 @@ export class AuditLog {
       .sort()
   }
 
+  private parseAndVerifyLine(raw: string): AuditLine | null {
+    try {
+      const parsed = JSON.parse(raw) as Partial<AuditLine>
+      if (typeof parsed.auditSeq !== 'number' || typeof parsed.hash !== 'string') return null
+      const { hash, ...rest } = parsed as AuditLine
+      if (hashOf(rest) !== hash) return null
+      return parsed as AuditLine
+    } catch {
+      return null
+    }
+  }
+
+  private readLastValidLineFromFiles(
+    files: readonly string[],
+  ): { line: AuditLine; file: string } | 'empty' | 'corrupt' {
+    for (let index = files.length - 1; index >= 0; index -= 1) {
+      const file = files[index]!
+      const filePath = join(this.dir, file)
+      const tail = readFileTailLines(filePath, 1)
+      const lastRaw = tail[tail.length - 1]
+      if (lastRaw === undefined) continue
+      const verified = this.parseAndVerifyLine(lastRaw)
+      if (verified === null) return 'corrupt'
+      return { line: verified, file }
+    }
+    return 'empty'
+  }
+
   /**
    * 断电 EOF 截断尾行隔离恢复：仅当最新审计文件末尾出现未写完的半截 JSON 行时，
    * 将截断残片隔离到 `quarantine-<file>-<ts>.corrupt`，将文件截断回上一条合法完整行，
-   * 并追加显式恢复审计标记（`event.audit_eof_recovered`）；若非 EOF 残行或前序行损坏则仍 fail-closed。
+   * 并追加显式恢复审计标记（`event.audit_eof_recovered`）；若为新月度文件首行截断，
+   * 则向上回溯前序月度文件的真实链头（绝不归零 seq/GENESIS_HASH）；若前序行损坏或尾行系篡改则 fail-closed。
    */
-  private tryQuarantineTornEof(file: string): { seq: number; hash: string; quarantinedBytes: number } | null {
+  private tryQuarantineTornEof(
+    file: string,
+    previousFiles: readonly string[],
+  ): { seq: number; hash: string; quarantinedBytes: number } | null {
     if (!this.usingDefaultFsWriter) return null
     const filePath = join(this.dir, file)
     const rawBuf = readFileSync(filePath)
@@ -903,21 +980,31 @@ export class AuditLog {
     while (lines.length > 0 && lines[lines.length - 1] === '') lines.pop()
     if (lines.length === 0) return null
 
-    // 只允许修复末尾 1 行（断电截断写入 EOF 特征）；若前序行已损坏则不误吞，fail-closed
-    lines.pop()
+    // 只允许修复末尾 1 行（断电截断写入 EOF 特征）；若尾行是完整合法 JSON 则属于哈希篡改而非 EOF 截断，必须 fail-closed
+    const tornTail = lines.pop()!
+    try {
+      const parsedTail = JSON.parse(tornTail)
+      if (parsedTail !== null && typeof parsedTail === 'object') return null
+    } catch {
+      // 确认为半截 JSON 截断尾行，允许隔离
+    }
+
     let validText = ''
     let recoveredSeq = 0
     let recoveredHash = GENESIS_HASH
     if (lines.length > 0) {
       const prevRaw = lines[lines.length - 1]!.trim()
-      try {
-        const parsedPrev = JSON.parse(prevRaw) as Partial<AuditLine>
-        if (typeof parsedPrev.auditSeq !== 'number' || typeof parsedPrev.hash !== 'string') return null
-        recoveredSeq = parsedPrev.auditSeq
-        recoveredHash = parsedPrev.hash
-        validText = `${lines.join('\n')}\n`
-      } catch {
-        return null
+      const parsedPrev = this.parseAndVerifyLine(prevRaw)
+      if (parsedPrev === null) return null
+      recoveredSeq = parsedPrev.auditSeq
+      recoveredHash = parsedPrev.hash
+      validText = `${lines.join('\n')}\n`
+    } else if (previousFiles.length > 0) {
+      const prevMonth = this.readLastValidLineFromFiles(previousFiles)
+      if (prevMonth === 'corrupt') return null
+      if (prevMonth !== 'empty') {
+        recoveredSeq = prevMonth.line.auditSeq
+        recoveredHash = prevMonth.line.hash
       }
     }
 
@@ -947,23 +1034,17 @@ export class AuditLog {
         lastRaw = lines[lines.length - 1]
       }
       if (lastRaw === undefined) continue
+      let parsed: Partial<AuditLine>
       try {
-        const last = JSON.parse(lastRaw) as AuditLine
-        if (typeof last.auditSeq !== 'number' || typeof last.hash !== 'string') {
-          throw new Error('missing_seq_or_hash')
-        }
-        this.seq = last.auditSeq
-        this.headHash = last.hash
-        this.lastFile = file
-        return
+        parsed = JSON.parse(lastRaw) as Partial<AuditLine>
       } catch {
         // 仅对最新一个非空文件尝试 EOF 截断隔离；历史月度文件损坏直接 fail-closed
         if (index === files.length - 1) {
-          const recovered = this.tryQuarantineTornEof(file)
+          const recovered = this.tryQuarantineTornEof(file, files.slice(0, index))
           if (recovered !== null) {
             this.seq = recovered.seq
             this.headHash = recovered.hash
-            this.lastFile = recovered.seq > 0 ? file : null
+            this.lastFile = file
             this.appendEvent({
               clientId: 'system',
               capability: 'event.audit_eof_recovered',
@@ -983,6 +1064,23 @@ export class AuditLog {
           file,
         })
       }
+      if (typeof parsed.auditSeq !== 'number' || typeof parsed.hash !== 'string') {
+        throw new GinkoError('STAGE_UNAVAILABLE', '审计文件损坏，无法恢复链头', {
+          reason: 'audit_corrupt',
+          file,
+        })
+      }
+      const { hash, ...rest } = parsed as AuditLine
+      if (hashOf(rest) !== hash) {
+        throw new GinkoError('STAGE_UNAVAILABLE', '审计尾行哈希校验失败（疑似篡改），拒绝恢复链头', {
+          reason: 'audit_corrupt',
+          file,
+        })
+      }
+      this.seq = parsed.auditSeq
+      this.headHash = hash
+      this.lastFile = file
+      return
     }
     this.recentComplete = true
   }
@@ -1112,6 +1210,22 @@ export class AuditLog {
     return { file, line, serialized: `${JSON.stringify(line)}\n` }
   }
 
+  private lockChainBroken(reason: string, cause: string): GinkoError {
+    if (this.chainBrokenError === null) {
+      this.chainBrokenError = new GinkoError(
+        'STAGE_UNAVAILABLE',
+        '审计链写入或截断回滚失败，已锁定拒绝后续写入以防哈希链分叉',
+        { reason, cause },
+      )
+      try {
+        this.onChainBroken?.({ reason, cause })
+      } catch {
+        // 回调失败不影响 fail-closed 锁链
+      }
+    }
+    return this.chainBrokenError
+  }
+
   private closedError(phase: AuditPhase): GinkoError {
     return new GinkoError('STAGE_UNAVAILABLE', '审计日志已关闭（已拒绝执行 / 需标记 result_unknown）', {
       reason: 'audit_closed',
@@ -1217,6 +1331,10 @@ export class AuditLog {
         entry.reject(this.closedError('intent'))
         return
       }
+      if (this.chainBrokenError !== null) {
+        entry.reject(this.chainBrokenError)
+        return
+      }
       const candidate = `audit-${auditMonthKey(entry.ts)}.jsonl`
       const targetFile = this.lastFile !== null && candidate < this.lastFile ? this.lastFile : candidate
       const prevSeq = this.seq
@@ -1237,6 +1355,11 @@ export class AuditLog {
         this.headHash = built.line.hash
         this.lastFile = targetFile
       } catch (error) {
+        const cause = error instanceof Error ? error.message : String(error)
+        if (hasTruncateRollbackFailed(error)) {
+          entry.reject(this.lockChainBroken('audit_rollback_failed', cause))
+          return
+        }
         this.seq = prevSeq
         this.headHash = prevHash
         this.lastFile = prevFile
@@ -1244,7 +1367,7 @@ export class AuditLog {
           new GinkoError('STAGE_UNAVAILABLE', '审计写入失败（已拒绝执行 / 需标记 result_unknown）', {
             reason: 'audit_write_failed',
             phase: 'intent',
-            cause: error instanceof Error ? error.message : String(error),
+            cause,
           }),
         )
         return
@@ -1254,11 +1377,26 @@ export class AuditLog {
         await pendingSync
       } catch (error) {
         this.inFlightIntentSyncs -= 1
+        const cause = error instanceof Error ? error.message : String(error)
+        if (hasTruncateRollbackFailed(error)) {
+          this.recentBuf = []
+          this.recentStart = 0
+          this.recentComplete = false
+          this.flushDeferredListeners()
+          entry.reject(this.lockChainBroken('audit_rollback_failed', cause))
+          return
+        }
         // 若挂起期间未发生交错同步写入，回滚链头至失败前状态（与 nodeWriter 的 ftruncate 回滚严格一致，杜绝链分叉）
         if (this.seq === nextSeq) {
           this.seq = prevSeq
           this.headHash = prevHash
           this.lastFile = prevFile
+        } else {
+          try {
+            this.onChainBroken?.({ reason: 'audit_fdatasync_failed_with_interleaved_write', cause })
+          } catch {
+            // 回调失败不影响拒错返回
+          }
         }
         this.recentBuf = []
         this.recentStart = 0
@@ -1268,7 +1406,7 @@ export class AuditLog {
           new GinkoError('STAGE_UNAVAILABLE', '审计写入失败（已拒绝执行 / 需标记 result_unknown）', {
             reason: 'audit_write_failed',
             phase: 'intent',
-            cause: error instanceof Error ? error.message : String(error),
+            cause,
           }),
         )
         return
@@ -1308,6 +1446,12 @@ export class AuditLog {
         }
         return
       }
+      if (this.chainBrokenError !== null) {
+        for (let i = groupIdx; i < rawGroups.length; i += 1) {
+          for (const entry of rawGroups[i]!.entries) entry.reject(this.chainBrokenError)
+        }
+        return
+      }
       const group = rawGroups[groupIdx]!
       const targetFile = this.lastFile !== null && group.file < this.lastFile ? this.lastFile : group.file
       const prevSeq = this.seq
@@ -1338,14 +1482,19 @@ export class AuditLog {
         this.headHash = lastItem.line.hash
         this.lastFile = targetFile
       } catch (error) {
-        this.seq = prevSeq
-        this.headHash = prevHash
-        this.lastFile = prevFile
-        const wrapped = new GinkoError('STAGE_UNAVAILABLE', '审计写入失败（已拒绝执行 / 需标记 result_unknown）', {
-          reason: 'audit_write_failed',
-          phase: 'intent',
-          cause: error instanceof Error ? error.message : String(error),
-        })
+        const cause = error instanceof Error ? error.message : String(error)
+        const wrapped = hasTruncateRollbackFailed(error)
+          ? this.lockChainBroken('audit_rollback_failed', cause)
+          : new GinkoError('STAGE_UNAVAILABLE', '审计写入失败（已拒绝执行 / 需标记 result_unknown）', {
+              reason: 'audit_write_failed',
+              phase: 'intent',
+              cause,
+            })
+        if (!hasTruncateRollbackFailed(error)) {
+          this.seq = prevSeq
+          this.headHash = prevHash
+          this.lastFile = prevFile
+        }
         for (let i = groupIdx; i < rawGroups.length; i += 1) {
           for (const entry of rawGroups[i]!.entries) entry.reject(wrapped)
         }
@@ -1356,20 +1505,32 @@ export class AuditLog {
         await pendingSync
       } catch (error) {
         this.inFlightIntentSyncs -= 1
-        if (this.seq === lastItem.line.auditSeq) {
-          this.seq = prevSeq
-          this.headHash = prevHash
-          this.lastFile = prevFile
+        const cause = error instanceof Error ? error.message : String(error)
+        let wrapped: GinkoError
+        if (hasTruncateRollbackFailed(error)) {
+          wrapped = this.lockChainBroken('audit_rollback_failed', cause)
+        } else {
+          if (this.seq === lastItem.line.auditSeq) {
+            this.seq = prevSeq
+            this.headHash = prevHash
+            this.lastFile = prevFile
+          } else {
+            try {
+              this.onChainBroken?.({ reason: 'audit_fdatasync_failed_with_interleaved_write', cause })
+            } catch {
+              // 回调失败不影响拒错返回
+            }
+          }
+          wrapped = new GinkoError('STAGE_UNAVAILABLE', '审计写入失败（已拒绝执行 / 需标记 result_unknown）', {
+            reason: 'audit_write_failed',
+            phase: 'intent',
+            cause,
+          })
         }
         this.recentBuf = []
         this.recentStart = 0
         this.recentComplete = false
         this.flushDeferredListeners()
-        const wrapped = new GinkoError('STAGE_UNAVAILABLE', '审计写入失败（已拒绝执行 / 需标记 result_unknown）', {
-          reason: 'audit_write_failed',
-          phase: 'intent',
-          cause: error instanceof Error ? error.message : String(error),
-        })
         for (let i = groupIdx; i < rawGroups.length; i += 1) {
           for (const entry of rawGroups[i]!.entries) entry.reject(wrapped)
         }
@@ -1395,6 +1556,9 @@ export class AuditLog {
     if (this.closed) {
       throw this.closedError(options.phase)
     }
+    if (this.chainBrokenError !== null) {
+      throw this.chainBrokenError
+    }
     const seq = this.seq + 1
     const { file, line, serialized } = this.buildLine(options, seq, this.headHash)
     try {
@@ -1402,10 +1566,14 @@ export class AuditLog {
         sync: options.phase === 'intent',
       })
     } catch (error) {
+      const cause = error instanceof Error ? error.message : String(error)
+      if (hasTruncateRollbackFailed(error)) {
+        throw this.lockChainBroken('audit_rollback_failed', cause)
+      }
       throw new GinkoError('STAGE_UNAVAILABLE', '审计写入失败（已拒绝执行 / 需标记 result_unknown）', {
         reason: 'audit_write_failed',
         phase: options.phase,
-        cause: error instanceof Error ? error.message : String(error),
+        cause,
       })
     }
     this.seq = seq

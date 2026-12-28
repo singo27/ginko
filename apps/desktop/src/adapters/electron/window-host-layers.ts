@@ -1,6 +1,7 @@
 /**
  * `WindowHost` 视图几何 diff、缩放、圆角与沙箱探测纯辅助。
  */
+import * as electron from 'electron'
 import type { WebContentsView } from 'electron'
 import type { ViewportRect } from '@ginko/desktop-contracts'
 
@@ -12,7 +13,17 @@ export type AppliedViewState = {
   visible: boolean
 }
 
+function isElectronAppPackaged(): boolean {
+  try {
+    if (!('app' in electron)) return false
+    return (electron as { app?: { isPackaged?: boolean } }).app?.isPackaged === true
+  } catch {
+    return false
+  }
+}
+
 export function isSilentTestWindowMode(): boolean {
+  if (isElectronAppPackaged()) return false
   return process.env.GINKO_SELF_TEST === '1' || process.env.GINKO_BENCH === '1'
 }
 

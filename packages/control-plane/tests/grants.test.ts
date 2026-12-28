@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import { MemoryBrowserStore } from '@ginko/browser-core'
 import { ManualClock } from '@ginko/browser-core'
-import { endOfLocalDay, GrantService, GRANT_TEMPLATES } from '../src/grants'
+import { endOfLocalDay, GrantService, GRANT_SITE_TEMPLATES, GRANT_TEMPLATES } from '../src/grants'
 import { GRANT_TEMPLATE_TTL_DAYS } from '@ginko/browser-core'
 import { GinkoError } from '@ginko/browser-core'
 
@@ -30,7 +30,17 @@ describe('GrantService：模板与卡片授权', () => {
     expect(grant.presence).toBe('none')
     expect(grant.constraints).toEqual({})
     expect(grant.expiresAt).toBe(clock.now() + GRANT_TEMPLATE_TTL_DAYS * DAY_MS)
-    expect(grant.capabilities).toEqual([...GRANT_TEMPLATES.readonly.capabilities])
+    expect(grant.capabilities).toEqual([...GRANT_SITE_TEMPLATES.readonly.capabilities])
+    expect(grant.capabilities).not.toContain('history_search')
+    expect(grant.capabilities).not.toContain('bookmark_list')
+    expect(grant.capabilities).not.toContain('download_list')
+    const allOriginsGrant = grants.createFromTemplate({
+      clientId: 'harness:one-all',
+      template: 'readonly',
+      sessions: ['ses_aaaaaaaaaaaaaaaaaaaaaaaaaa'],
+      origins: 'all',
+    })
+    expect(allOriginsGrant.capabilities).toEqual([...GRANT_TEMPLATES.readonly.capabilities])
     expect(grant.scope.sessions).toEqual(['ses_aaaaaaaaaaaaaaaaaaaaaaaaaa'])
     const listed = grants.listForClient('harness:one')
     expect(listed).toHaveLength(1)

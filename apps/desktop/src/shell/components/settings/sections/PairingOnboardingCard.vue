@@ -47,24 +47,37 @@
 
       <!-- 已生成态：第 2~4 步 复制给 AI + 实时自检 + 可选快速授权 + 折叠兜底 -->
       <template v-else>
-        <!-- 第 2 步：一键复制给 AI -->
+        <!-- 第 2 步：独立复制一次性令牌 + 一键复制无令牌验证指令 -->
         <div>
           <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
             <div>
-              <div class="text-xs font-semibold text-text-primary">第 1 步：复制下方指令发给你的 AI</div>
+              <div class="text-xs font-semibold text-text-primary">
+                第 1 步：复制一次性令牌并在本机接入，再发验证指令给 AI
+              </div>
               <p class="mt-0.5 text-2xs text-text-muted">
-                令牌仅显示一次，仅作用于本机 127.0.0.1 回环地址，可随时在本页吊销。
+                为防凭据泄漏，下方指令不含明文令牌：先复制一次性令牌执行 <code>ginko mcp setup</code>，再把验证指令发给
+                AI（令牌仅显示一次，仅作用于本机 127.0.0.1，可随时吊销）。
               </p>
             </div>
-            <button
-              type="button"
-              class="shell-btn-primary !h-[30px] shrink-0"
-              :disabled="!mcpHttpEnabled"
-              data-testid="copy-ai-setup-prompt"
-              @click="copyAiSetupPrompt"
-            >
-              一键复制给 AI
-            </button>
+            <div class="flex shrink-0 items-center gap-2">
+              <button
+                type="button"
+                class="shell-btn !h-[30px] shrink-0"
+                data-testid="copy-onboarding-token"
+                @click="copyPairingToken"
+              >
+                复制一次性令牌
+              </button>
+              <button
+                type="button"
+                class="shell-btn-primary !h-[30px] shrink-0"
+                :disabled="!mcpHttpEnabled"
+                data-testid="copy-ai-setup-prompt"
+                @click="copyAiSetupPrompt"
+              >
+                一键复制验证指令
+              </button>
+            </div>
           </div>
           <pre
             v-if="mcpHttpEnabled"

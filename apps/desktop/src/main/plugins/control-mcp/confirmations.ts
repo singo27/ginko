@@ -51,12 +51,16 @@ export async function approveConfirmation(
       approved = ctx.writeGateSource.approveCard(confirmationId)
     } catch (error) {
       if (error instanceof GinkoError && error.code === 'PRESENCE_REQUIRED') {
-        ctx.core.store?.updateConfirmation?.({ ...record, status: 'pending', resolvedAt: null })
+        // 严格 CAS 回退 approved_once -> pending，避免覆盖并发状态变迁
+        ctx.core.store?.transitionConfirmationStatus?.(
+          { ...record, status: 'pending', resolvedAt: null },
+          'approved_once',
+        )
       }
       throw error
     }
     if (!approved) {
-      // CDP 断连 / 挂起请求消失导致核销失败：禁止滞留在 approved_once 或返回 ok: true（CP-C11）。
+      // 挂起请求消失导致核销失败：禁止滞留在 approved_once 或返回 ok: true（CP-C11）。
       ctx.core.confirmations.supersede(confirmationId, { skipAudit: true })
       appendConfirmationResolution(
         ctx.core.auditLog,
@@ -71,7 +75,7 @@ export async function approveConfirmation(
     appendConfirmationResolution(
       ctx.core.auditLog,
       record,
-      { resultCode: 'OK', resultState: 'succeeded' },
+      { resultCode: 'OK', resultState: 'pass_issued' },
       getCurrentCause(),
     )
   } else if (record !== null && (record.capability === 'grant_request' || approveResult.status === 'approved_grant')) {
@@ -164,6 +168,12 @@ export async function executeConfirmation(
   }
 
   if (record.status === 'approved_grant') {
+    if (record.expiresAt <= ctx.core.clock.now()) {
+      ctx.core.confirmations.consumeGrantContinuation(confirmationId)
+      throw new GinkoError('CONFIRMATION_EXPIRED', '该确认卡的续跑上下文已过期，请直接调用原工具', {
+        confirmationId,
+      })
+    }
     if (record.capability === 'grant_request') {
       return {
         ok: true,

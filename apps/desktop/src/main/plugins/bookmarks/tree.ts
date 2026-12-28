@@ -254,6 +254,65 @@ async function exportHtml(
   return { ok: true, path: target.filePath }
 }
 
+export function createBookmarkFolder(
+  ctx: Context,
+  notify: BookmarkNotify,
+  input: CommandInput<'bookmark_createFolder'>,
+) {
+  const target = resolveBookmarkTarget(ctx, input)
+  const sessionId = target.scope === 'global' ? null : target.sessionId
+  const node = ctx.core.store.createBookmarkFolder({
+    scope: target.scope,
+    sessionId,
+    parentId: input.parentId ?? '',
+    root: input.root,
+    kind: 'folder',
+    title: input.title,
+  })
+  notify(sessionId)
+  return { node: toView(node) }
+}
+
+export function updateBookmarkNode(ctx: Context, notify: BookmarkNotify, input: CommandInput<'bookmark_update'>) {
+  if (input.url !== undefined) {
+    if (!isAllowedNavigationUrl(input.url)) throw new GinkoError('INVALID_INPUT', '书签 URL 只允许 http(s)')
+    if (input.url.length > MAX_PAGE_URL_CHARS) {
+      throw new GinkoError('INVALID_INPUT', `书签 URL 不能超过 ${MAX_PAGE_URL_CHARS} 字符`)
+    }
+  }
+  const patch = {
+    ...(input.title !== undefined ? { title: input.title } : {}),
+    ...(input.url !== undefined ? { url: input.url } : {}),
+  }
+  const node = ctx.core.store.updateBookmarkNode(input.bookmarkId, patch, ctx.core.clock.now())
+  notify(node.sessionId)
+  return { node: toView(node) }
+}
+
+export function moveBookmarkNode(ctx: Context, notify: BookmarkNotify, input: CommandInput<'bookmark_move'>) {
+  const before = ctx.core.store.getBookmarkNode(input.bookmarkId)
+  const node = ctx.core.store.moveBookmarkNode(
+    input.bookmarkId,
+    {
+      parentId: input.parentId,
+      root: input.root,
+      ...(input.position !== undefined ? { position: input.position } : {}),
+      ...(input.targetScope !== undefined ? { scope: input.targetScope } : {}),
+      ...(input.targetScope === 'global'
+        ? { sessionId: null }
+        : input.targetSessionId !== undefined
+          ? { sessionId: input.targetSessionId }
+          : {}),
+    },
+    ctx.core.clock.now(),
+  )
+  if (before !== null && (before.scope !== node.scope || before.sessionId !== node.sessionId)) {
+    notify(before.sessionId)
+  }
+  notify(node.sessionId)
+  return { node: toView(node) }
+}
+
 export function bindBookmarkTree(ctx: Context, notify: BookmarkNotify): void {
   ctx.capabilities.bind('bookmark_tree', (input, inv) => {
     const target = resolveBookmarkTarget(ctx, input)
@@ -273,58 +332,9 @@ export function bindBookmarkTree(ctx: Context, notify: BookmarkNotify): void {
         : {}),
     }
   })
-  ctx.capabilities.bind('bookmark_createFolder', (input) => {
-    const target = resolveBookmarkTarget(ctx, input)
-    const sessionId = target.scope === 'global' ? null : target.sessionId
-    const node = ctx.core.store.createBookmarkFolder({
-      scope: target.scope,
-      sessionId,
-      parentId: input.parentId ?? '',
-      root: input.root,
-      kind: 'folder',
-      title: input.title,
-    })
-    notify(sessionId)
-    return { node: toView(node) }
-  })
-  ctx.capabilities.bind('bookmark_update', (input) => {
-    if (input.url !== undefined) {
-      if (!isAllowedNavigationUrl(input.url)) throw new GinkoError('INVALID_INPUT', '书签 URL 只允许 http(s)')
-      if (input.url.length > MAX_PAGE_URL_CHARS) {
-        throw new GinkoError('INVALID_INPUT', `书签 URL 不能超过 ${MAX_PAGE_URL_CHARS} 字符`)
-      }
-    }
-    const patch = {
-      ...(input.title !== undefined ? { title: input.title } : {}),
-      ...(input.url !== undefined ? { url: input.url } : {}),
-    }
-    const node = ctx.core.store.updateBookmarkNode(input.bookmarkId, patch, ctx.core.clock.now())
-    notify(node.sessionId)
-    return { node: toView(node) }
-  })
-  ctx.capabilities.bind('bookmark_move', (input) => {
-    const before = ctx.core.store.getBookmarkNode(input.bookmarkId)
-    const node = ctx.core.store.moveBookmarkNode(
-      input.bookmarkId,
-      {
-        parentId: input.parentId,
-        root: input.root,
-        ...(input.position !== undefined ? { position: input.position } : {}),
-        ...(input.targetScope !== undefined ? { scope: input.targetScope } : {}),
-        ...(input.targetScope === 'global'
-          ? { sessionId: null }
-          : input.targetSessionId !== undefined
-            ? { sessionId: input.targetSessionId }
-            : {}),
-      },
-      ctx.core.clock.now(),
-    )
-    if (before !== null && (before.scope !== node.scope || before.sessionId !== node.sessionId)) {
-      notify(before.sessionId)
-    }
-    notify(node.sessionId)
-    return { node: toView(node) }
-  })
+  ctx.capabilities.bind('bookmark_createFolder', (input) => createBookmarkFolder(ctx, notify, input))
+  ctx.capabilities.bind('bookmark_update', (input) => updateBookmarkNode(ctx, notify, input))
+  ctx.capabilities.bind('bookmark_move', (input) => moveBookmarkNode(ctx, notify, input))
   ctx.capabilities.bind('bookmark_exportHtml', (input, inv) => exportHtml(ctx, inv.windowId, input))
   ctx.shellUi.handle('bookmark_openFolderMenu', (input, inv) => showFolderMenu(ctx, inv.windowId, input))
 }

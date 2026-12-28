@@ -16,7 +16,7 @@
  */
 
 /** 当前 schema 版本（每次结构变更 +1，并在 `MIGRATIONS` 中登记）。 */
-export const SCHEMA_VERSION = 11
+export const SCHEMA_VERSION = 12
 
 /** 连接级 PRAGMA（每次打开数据库后执行；不是 schema 的一部分）。 */
 export const PRAGMA_STATEMENTS: readonly string[] = [
@@ -485,6 +485,179 @@ export const MIGRATIONS: readonly SchemaMigration[] = [
       'CREATE INDEX IF NOT EXISTS idx_decisions_created_desc ON decisions(created_at DESC, decision_id ASC)',
       'CREATE INDEX IF NOT EXISTS idx_decisions_expires ON decisions(state, expires_at ASC)',
     ],
+  },
+  {
+    version: 12,
+    // v12：合并 confirmations 与 decisions 为唯一 SQLite 审批表 `approvals`（v0.6.0 L2 单一落库审批引擎）。
+    statements: [
+      `CREATE TABLE IF NOT EXISTS approvals (
+        id TEXT PRIMARY KEY,
+        category TEXT NOT NULL CHECK (category IN ('confirmation', 'decision')),
+        kind TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN (
+          'pending', 'approved_once', 'consuming', 'consumed',
+          'approved_grant', 'resolved', 'rejected', 'cancelled', 'expired', 'superseded'
+        )),
+        client_id TEXT,
+        capability TEXT,
+        tier TEXT,
+        scope_json TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        presentation_json TEXT,
+        audit_json TEXT NOT NULL,
+        cause_json TEXT,
+        resulting_grant_id TEXT,
+        has_continuation INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL,
+        consumed_at INTEGER,
+        resolved_at INTEGER,
+        CHECK (
+          (category = 'confirmation' AND kind IN ('tool_call', 'gate_request') AND status IN (
+            'pending', 'approved_once', 'consuming', 'consumed',
+            'approved_grant', 'rejected', 'expired', 'superseded'
+          ))
+          OR
+          (category = 'decision' AND kind IN ('ui', 'security', 'grant', 'gate') AND status IN (
+            'pending', 'resolved', 'cancelled', 'expired', 'superseded'
+          ))
+        )
+      )`,
+      'CREATE INDEX IF NOT EXISTS idx_approvals_category_status ON approvals(category, status, created_at ASC, id ASC)',
+      'CREATE INDEX IF NOT EXISTS idx_approvals_client_status ON approvals(category, client_id, status)',
+      'CREATE INDEX IF NOT EXISTS idx_approvals_expires ON approvals(category, status, expires_at ASC)',
+      'CREATE INDEX IF NOT EXISTS idx_approvals_category_created ON approvals(category, created_at DESC, id ASC)',
+    ],
+    run(db: unknown) {
+      const handle = db as {
+        exec(sql: string): void
+        prepare(sql: string): {
+          all(...params: unknown[]): Array<Record<string, unknown>>
+          get(...params: unknown[]): Record<string, unknown> | undefined
+          run(...params: unknown[]): unknown
+        }
+      }
+      const hasTable = (name: string): boolean =>
+        handle.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?").get(name) !== undefined
+
+      const insertApproval = handle.prepare(
+        `INSERT OR IGNORE INTO approvals (
+          id, category, kind, status, client_id, capability, tier,
+          scope_json, payload_json, presentation_json, audit_json, cause_json,
+          resulting_grant_id, has_continuation, created_at, expires_at, consumed_at, resolved_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+
+      let expectedConfirmations = 0
+      if (hasTable('confirmations')) {
+        const rows = handle.prepare('SELECT * FROM confirmations').all()
+        expectedConfirmations = rows.length
+        for (const row of rows) {
+          const payloadJson = JSON.stringify({
+            paramsHash: String(row['params_hash'] ?? ''),
+            frozenParamsJson: String(row['frozen_params_json'] ?? '{}'),
+            paramsRedactedJson: String(row['params_redacted_json'] ?? '{}'),
+            sixElementsJson: String(row['six_elements_json'] ?? '{}'),
+          })
+          const auditJson = JSON.stringify({
+            originAuditId: String(row['origin_audit_id'] ?? ''),
+          })
+          insertApproval.run(
+            row['id'],
+            'confirmation',
+            row['mode'],
+            row['status'],
+            row['client_id'],
+            row['capability'],
+            row['tier'],
+            row['target_json'],
+            payloadJson,
+            null,
+            auditJson,
+            null,
+            row['resulting_grant_id'] ?? null,
+            0,
+            row['created_at'],
+            row['expires_at'],
+            row['consumed_at'] ?? null,
+            row['resolved_at'] ?? null,
+          )
+        }
+      }
+
+      let expectedDecisions = 0
+      if (hasTable('decisions')) {
+        const rows = handle.prepare('SELECT * FROM decisions').all()
+        expectedDecisions = rows.length
+        for (const row of rows) {
+          const actions = typeof row['actions_json'] === 'string' ? JSON.parse(row['actions_json']) : []
+          const resolution = typeof row['resolution_json'] === 'string' ? JSON.parse(row['resolution_json']) : undefined
+          const auditMeta = typeof row['audit_meta_json'] === 'string' ? JSON.parse(row['audit_meta_json']) : undefined
+          const payloadObj: Record<string, unknown> = {
+            title: String(row['title'] ?? ''),
+            actions,
+            cancelable: Number(row['cancelable'] ?? 1) !== 0,
+          }
+          if (typeof row['message'] === 'string') payloadObj['message'] = row['message']
+          if (typeof row['detail'] === 'string') payloadObj['detail'] = row['detail']
+          if (typeof row['default_action_id'] === 'string') payloadObj['defaultActionId'] = row['default_action_id']
+          if (row['reason_required'] !== null && row['reason_required'] !== undefined) {
+            payloadObj['reasonRequired'] = Number(row['reason_required']) !== 0
+          }
+          if (resolution !== undefined) payloadObj['resolution'] = resolution
+          if (auditMeta !== undefined) payloadObj['auditMeta'] = auditMeta
+          const capability =
+            auditMeta !== undefined &&
+            typeof auditMeta === 'object' &&
+            auditMeta !== null &&
+            typeof auditMeta.capability === 'string'
+              ? auditMeta.capability
+              : null
+          const tier =
+            auditMeta !== undefined &&
+            typeof auditMeta === 'object' &&
+            auditMeta !== null &&
+            typeof auditMeta.tier === 'string'
+              ? auditMeta.tier
+              : null
+          insertApproval.run(
+            row['decision_id'],
+            'decision',
+            row['kind'],
+            row['state'],
+            null,
+            capability,
+            tier,
+            row['scope_json'],
+            JSON.stringify(payloadObj),
+            row['presentation_json'] ?? null,
+            row['audit_json'],
+            row['cause_json'],
+            null,
+            Number(row['has_continuation'] ?? 0) !== 0 ? 1 : 0,
+            row['created_at'],
+            row['expires_at'],
+            null,
+            row['resolved_at'] ?? null,
+          )
+        }
+      }
+
+      const migratedConfirmations = Number(
+        handle.prepare("SELECT COUNT(*) AS n FROM approvals WHERE category = 'confirmation'").get()?.['n'] ?? 0,
+      )
+      const migratedDecisions = Number(
+        handle.prepare("SELECT COUNT(*) AS n FROM approvals WHERE category = 'decision'").get()?.['n'] ?? 0,
+      )
+      if (migratedConfirmations < expectedConfirmations || migratedDecisions < expectedDecisions) {
+        throw new Error(
+          `approvals v11->v12 迁移行数校验失败：confirmations ${migratedConfirmations}/${expectedConfirmations}, decisions ${migratedDecisions}/${expectedDecisions}`,
+        )
+      }
+
+      handle.exec('DROP TABLE IF EXISTS confirmations')
+      handle.exec('DROP TABLE IF EXISTS decisions')
+    },
   },
 ]
 

@@ -268,9 +268,10 @@ describe('SqliteBrowserStore：schema 迁移与幂等', () => {
       { version: 9, appliedAt: NOW },
       { version: 10, appliedAt: NOW },
       { version: 11, appliedAt: NOW },
+      { version: 12, appliedAt: NOW },
     ])
 
-    // 关键表与索引都已建立（幂等 DDL 全部执行过）
+    // 关键表与索引都已建立（幂等 DDL 全部执行过；v12 起 confirmations 与 decisions 合并为唯一 approvals 表）
     const tables = withRawDb((db) =>
       db
         .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
@@ -280,10 +281,9 @@ describe('SqliteBrowserStore：schema 迁移与幂等', () => {
     expect(tables).toEqual(
       expect.arrayContaining([
         'app_settings',
+        'approvals',
         'bookmark_nodes',
         'bookmarks',
-        'confirmations',
-        'decisions',
         'downloads',
         'grants',
         'history_entries',
@@ -299,6 +299,8 @@ describe('SqliteBrowserStore：schema 迁移与幂等', () => {
         'window_sessions',
       ]),
     )
+    expect(tables).not.toContain('confirmations')
+    expect(tables).not.toContain('decisions')
     expect(store.listSessions()).toEqual([])
   })
 
@@ -317,6 +319,7 @@ describe('SqliteBrowserStore：schema 迁移与幂等', () => {
       { version: 9, appliedAt: 1_000 },
       { version: 10, appliedAt: 1_000 },
       { version: 11, appliedAt: 1_000 },
+      { version: 12, appliedAt: 1_000 },
     ])
     first.close()
 
@@ -338,6 +341,7 @@ describe('SqliteBrowserStore：schema 迁移与幂等', () => {
       { version: 9, appliedAt: 1_000 },
       { version: 10, appliedAt: 1_000 },
       { version: 11, appliedAt: 1_000 },
+      { version: 12, appliedAt: 1_000 },
     ])
     expect(countRows('schema_migrations')).toBe(SCHEMA_VERSION)
   })

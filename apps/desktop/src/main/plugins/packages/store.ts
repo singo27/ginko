@@ -53,6 +53,7 @@ import {
   isPrivateShowcaseEntry,
   loadConfiguredFeeds,
   mergeFeedCatalogs,
+  normalizeFeedUrl,
   orderFeedsForMerge,
   parseStoreCatalog,
   readFeedAuthToken,
@@ -219,6 +220,21 @@ function assertUnpackedMatchesCatalogTarget(
       { packageCode: 'PREVIEW_MANIFEST_MISMATCH' },
     )
   }
+  const expectedKind = entry.kind === 'domain' ? 'platform' : entry.kind
+  if (loaded.manifest.kind !== expectedKind) {
+    throw new GinkoError(
+      'PACKAGE_INVALID',
+      `解包清单类型（kind=${loaded.manifest.kind}）与预览类型（${entry.kind}）不一致`,
+      { packageCode: 'PREVIEW_MANIFEST_MISMATCH' },
+    )
+  }
+  if ((loaded.manifest.compatibility?.minAppVersion ?? undefined) !== (target.minAppVersion ?? undefined)) {
+    throw new GinkoError(
+      'PACKAGE_INVALID',
+      `解包清单兼容性要求（minAppVersion=${loaded.manifest.compatibility?.minAppVersion ?? 'none'}）与预览不一致`,
+      { packageCode: 'PREVIEW_MANIFEST_MISMATCH' },
+    )
+  }
   if (!sameStringSet(loaded.manifest.origins, target.summary.origins)) {
     throw new GinkoError('PACKAGE_INVALID', `解包清单 origins 与预览权限摘要不一致（${entry.id}@${target.version}）`, {
       packageCode: 'PREVIEW_MANIFEST_MISMATCH',
@@ -270,14 +286,19 @@ export class PackageStoreService {
     this.ctx = ctx
     this.runtime = runtime
     this.config = config
-    this.defaultRegistryUrl = trimTrailingSlash(
-      config.registryUrl ?? process.env['GINKO_PACKAGE_REGISTRY_URL'] ?? DEFAULT_PACKAGE_REGISTRY_URL,
+    const isPackaged = this.isPackagedMode()
+    const rawRegistryUrl =
+      config.registryUrl ?? (!isPackaged ? process.env['GINKO_PACKAGE_REGISTRY_URL']?.trim() : undefined)
+    const rawWebStoreUrl =
+      config.webStoreUrl ?? (!isPackaged ? process.env['GINKO_PACKAGE_STORE_WEB_URL']?.trim() : undefined)
+    this.defaultRegistryUrl = normalizeFeedUrl(
+      rawRegistryUrl !== undefined && rawRegistryUrl !== '' ? rawRegistryUrl : DEFAULT_PACKAGE_REGISTRY_URL,
     )
-    this.webStoreUrl = trimTrailingSlash(
-      config.webStoreUrl ?? process.env['GINKO_PACKAGE_STORE_WEB_URL'] ?? DEFAULT_PACKAGE_STORE_WEB_URL,
+    this.webStoreUrl = normalizeFeedUrl(
+      rawWebStoreUrl !== undefined && rawWebStoreUrl !== '' ? rawWebStoreUrl : DEFAULT_PACKAGE_STORE_WEB_URL,
     )
     this.officialTrustRoots = resolvePackageTrustRoots({
-      isPackaged: config.isPackaged ?? true,
+      isPackaged,
       ...(config.trustRoots === undefined ? {} : { configTrustRoots: config.trustRoots }),
     })
     this.fetchImpl = config.fetchImpl ?? ((url, init) => fetch(url, init))
@@ -591,9 +612,10 @@ export class PackageStoreService {
       this.assertFeedOwnershipCompatible(registryBefore, entry.id, feedCtx.feedId)
 
       const previousVersion = activeVersionFor(registryBefore, entry.id)
-      // 安全防降级：upgrade 模式禁止降级或覆写同版本
-      if (options.mode === 'upgrade' && previousVersion !== undefined) {
-        if (compareSemver(target.version, previousVersion) <= 0) {
+      // 安全防降级与活跃任务门禁：已装高版本时无论 install 还是 upgrade 均严禁降级；upgrade 模式亦禁覆写同版本
+      if (previousVersion !== undefined) {
+        const cmp = compareSemver(target.version, previousVersion)
+        if (cmp < 0 || (options.mode === 'upgrade' && cmp === 0)) {
           throw new GinkoError(
             'PACKAGE_INVALID',
             `拒绝升级降级或覆盖同版本：当前 ${previousVersion}，目标 ${target.version}（回退请使用 pkg_rollback）`,
@@ -604,7 +626,15 @@ export class PackageStoreService {
             },
           )
         }
-        this.config.companionHost?.assertNoActiveTasksForPackage(entry.id, '升级')
+        if (cmp !== 0 || options.mode === 'upgrade') {
+          const actionLabel = options.mode === 'upgrade' ? '升级' : '安装'
+          this.config.companionHost?.assertNoActiveTasksForPackage(entry.id, actionLabel)
+          const extendsHost =
+            this.runtime.getRunning(entry.id)?.manifest.extendsPackage ?? target.summary.extendsPackage
+          if (extendsHost !== undefined && this.runtime.getRunning(extendsHost) !== undefined) {
+            this.config.companionHost?.assertNoActiveTasksForPackage(extendsHost, `${actionLabel}扩展包`)
+          }
+        }
       }
 
       const meta = await this.fetchVerifiedMeta(feedCtx, target)
@@ -624,6 +654,18 @@ export class PackageStoreService {
           throw mapStoreError(err)
         })
         assertUnpackedMatchesCatalogTarget(loadedInstalled, entry, target)
+        if (
+          loadedInstalled.manifest.nativeRuntimes !== undefined &&
+          loadedInstalled.manifest.nativeRuntimes.length > 0
+        ) {
+          await ensureNativeRuntimesForPackage({
+            userDataDir: this.ctx.core.paths.userDataDir,
+            loaded: loadedInstalled,
+            registryUrl: feedCtx.registryUrl,
+            fetchImpl: this.fetchImpl,
+            fetchOptions: this.buildFetchOptions(feedCtx),
+          })
+        }
       } else {
         const artifactResp = await fetchWithTimeout(
           this.fetchImpl,
@@ -646,6 +688,16 @@ export class PackageStoreService {
           })
           const loadedStaged = await loadPackageDirectory(stagedPkgDir, meta.dirSha256)
           assertUnpackedMatchesCatalogTarget(loadedStaged, entry, target)
+          // 先完成旁路原生运行时下载与验签，再原子 rename 包目录，避免失败残留半成品目录
+          if (loadedStaged.manifest.nativeRuntimes !== undefined && loadedStaged.manifest.nativeRuntimes.length > 0) {
+            await ensureNativeRuntimesForPackage({
+              userDataDir: this.ctx.core.paths.userDataDir,
+              loaded: loadedStaged,
+              registryUrl: feedCtx.registryUrl,
+              fetchImpl: this.fetchImpl,
+              fetchOptions: this.buildFetchOptions(feedCtx),
+            })
+          }
           await rename(stagedPkgDir, finalDir)
           loadedInstalled = { ...loadedStaged, dir: finalDir }
         } catch (error) {
@@ -653,17 +705,6 @@ export class PackageStoreService {
         } finally {
           await rm(tempDir, { recursive: true, force: true }).catch(() => undefined)
         }
-      }
-
-      // 若声明了旁路原生运行时，由宿主代理下载并验签解包
-      if (loadedInstalled.manifest.nativeRuntimes !== undefined && loadedInstalled.manifest.nativeRuntimes.length > 0) {
-        await ensureNativeRuntimesForPackage({
-          userDataDir: this.ctx.core.paths.userDataDir,
-          loaded: loadedInstalled,
-          registryUrl: feedCtx.registryUrl,
-          fetchImpl: this.fetchImpl,
-          fetchOptions: this.buildFetchOptions(feedCtx),
-        })
       }
 
       const nowIso = new Date(this.ctx.core.clock.now()).toISOString()
@@ -726,10 +767,23 @@ export class PackageStoreService {
       const targetDir = join(root, packageKey)
       if (!existsSync(targetDir)) throw new GinkoError('NOT_FOUND', `本机未保留历史版本：${packageKey}`)
 
-      const expectedHash = registryEntryFor(registry, packageKey)?.hash
-      await loadPackageDirectory(targetDir, expectedHash).catch((err: unknown) => {
+      const regEntry = registryEntryFor(registry, packageKey)
+      const isPackaged = this.isPackagedMode()
+      if (isPackaged && (regEntry === undefined || regEntry.source !== 'official-store')) {
+        throw new GinkoError('PACKAGE_INVALID', `生产打包态禁止回滚至未经官方商店验签的版本：${packageKey}`, {
+          packageCode: 'UNSIGNED_LOCAL_BLOCKED',
+          packageId,
+          version: targetVersion,
+        })
+      }
+      const loadedTarget = await loadPackageDirectory(targetDir, regEntry?.hash).catch((err: unknown) => {
         throw mapStoreError(err)
       })
+      const extendsHost =
+        this.runtime.getRunning(packageId)?.manifest.extendsPackage ?? loadedTarget.manifest.extendsPackage
+      if (extendsHost !== undefined && this.runtime.getRunning(extendsHost) !== undefined) {
+        this.config.companionHost?.assertNoActiveTasksForPackage(extendsHost, '回滚扩展包')
+      }
 
       if (options.isCurrentlyStarted) {
         await startPackageFromDisk(this.ctx, this.runtime, packageId, targetVersion)
@@ -760,6 +814,10 @@ export class PackageStoreService {
         throw new GinkoError('NOT_FOUND', `未安装平台包：${packageId}`)
       }
       this.config.companionHost?.assertNoActiveTasksForPackage(packageId, '卸载')
+      const runningExtHost = this.runtime.getRunning(packageId)?.manifest.extendsPackage
+      if (runningExtHost !== undefined && this.runtime.getRunning(runningExtHost) !== undefined) {
+        this.config.companionHost?.assertNoActiveTasksForPackage(runningExtHost, '卸载扩展包')
+      }
 
       await this.config.companionHost?.stopForPackage(packageId, { remove: true })
       await this.runtime.stop(packageId)
@@ -1058,10 +1116,15 @@ export class PackageStoreService {
     return next.catalog
   }
 
+  private isPackagedMode(): boolean {
+    return this.config.isPackaged ?? this.ctx.core.isPackaged ?? true
+  }
+
   private async scanAndTrackInstalled(root: string, catalog?: StoreCatalog): Promise<InstalledPackageView[]> {
     const installed = await scanInstalledPackages(root, {
       ...(catalog === undefined ? {} : { catalog }),
       appVersion: this.ctx.core.appVersion,
+      isPackaged: this.isPackagedMode(),
     })
     this.installedFeedByPackage.clear()
     for (const pkg of installed) {

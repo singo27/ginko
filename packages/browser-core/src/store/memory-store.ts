@@ -18,6 +18,10 @@ import { flattenBookmarkNodes } from './bookmark-tree'
 import type { DecisionKind, DecisionState } from '@ginko/desktop-contracts'
 import type {
   AppSettingRecord,
+  ApprovalCategory,
+  ApprovalListFilter,
+  ApprovalRecord,
+  ApprovalStatus,
   BookmarkMoveTarget,
   BookmarkNode,
   BookmarkRecord,
@@ -26,6 +30,7 @@ import type {
   BookmarkTarget,
   BrowserStore,
   ConfirmationRecord,
+  ConfirmationStatus,
   DecisionListFilter,
   DownloadRecord,
   GrantRecord,
@@ -282,12 +287,22 @@ type TxFrame = {
   maintenance?: Map<string, MaintenanceStateRecord>
   pairings?: Map<string, PairingRecord>
   grants?: Map<string, GrantRecord>
-  confirmations?: Map<string, ConfirmationRecord>
-  decisions?: Map<string, PersistedDecisionRecord>
+  approvals?: Map<string, ApprovalRecord>
 }
 
 type TableKey = Exclude<keyof TxFrame, 'domainVersions' | 'historySeq'>
 
+const VALID_CONFIRMATION_MODES: ReadonlySet<ConfirmationRecord['mode']> = new Set(['tool_call', 'gate_request'])
+const VALID_CONFIRMATION_STATUSES: ReadonlySet<ConfirmationStatus> = new Set([
+  'pending',
+  'approved_once',
+  'consuming',
+  'consumed',
+  'approved_grant',
+  'rejected',
+  'expired',
+  'superseded',
+])
 const VALID_DECISION_KINDS: ReadonlySet<DecisionKind> = new Set(['ui', 'security', 'grant', 'gate'])
 const VALID_DECISION_STATES: ReadonlySet<DecisionState> = new Set([
   'pending',
@@ -296,6 +311,164 @@ const VALID_DECISION_STATES: ReadonlySet<DecisionState> = new Set([
   'expired',
   'superseded',
 ])
+
+function validateApprovalRecord(record: ApprovalRecord): void {
+  if (record.id.trim() === '') {
+    throw new GinkoError('INVALID_INPUT', 'approval.id 不能为空')
+  }
+  if (record.category === 'confirmation') {
+    if (!VALID_CONFIRMATION_MODES.has(record.kind as ConfirmationRecord['mode'])) {
+      throw new GinkoError('INVALID_INPUT', `未知确认卡类型：${String(record.kind)}`)
+    }
+    if (!VALID_CONFIRMATION_STATUSES.has(record.status as ConfirmationStatus)) {
+      throw new GinkoError('INVALID_INPUT', `未知确认卡状态：${String(record.status)}`)
+    }
+    return
+  }
+  if (record.category === 'decision') {
+    if (!VALID_DECISION_KINDS.has(record.kind as DecisionKind)) {
+      throw new GinkoError('INVALID_INPUT', `未知决定类型：${String(record.kind)}`)
+    }
+    if (!VALID_DECISION_STATES.has(record.status as DecisionState)) {
+      throw new GinkoError('INVALID_INPUT', `未知决定状态：${String(record.status)}`)
+    }
+    return
+  }
+  throw new GinkoError('INVALID_INPUT', `未知审批类别：${String(record.category)}`)
+}
+
+function confirmationToApproval(record: ConfirmationRecord): ApprovalRecord {
+  const approval: ApprovalRecord = {
+    id: record.id,
+    category: 'confirmation',
+    kind: record.mode,
+    status: record.status,
+    clientId: record.clientId,
+    capability: record.capability,
+    tier: record.tier,
+    scopeJson: record.targetJson,
+    payloadJson: JSON.stringify({
+      paramsHash: record.paramsHash,
+      frozenParamsJson: record.frozenParamsJson,
+      paramsRedactedJson: record.paramsRedactedJson,
+      sixElementsJson: record.sixElementsJson,
+    }),
+    presentationJson: null,
+    auditJson: JSON.stringify({ originAuditId: record.originAuditId }),
+    causeJson: null,
+    resultingGrantId: record.resultingGrantId,
+    hasContinuation: false,
+    createdAt: record.createdAt,
+    expiresAt: record.expiresAt,
+    consumedAt: record.consumedAt,
+    resolvedAt: record.resolvedAt,
+  }
+  validateApprovalRecord(approval)
+  return approval
+}
+
+function approvalToConfirmation(record: ApprovalRecord): ConfirmationRecord {
+  const payload = JSON.parse(record.payloadJson) as {
+    paramsHash: string
+    frozenParamsJson: string
+    paramsRedactedJson: string
+    sixElementsJson: string
+  }
+  const audit = JSON.parse(record.auditJson) as { originAuditId: string }
+  return {
+    id: record.id,
+    clientId: record.clientId ?? '',
+    mode: record.kind as ConfirmationRecord['mode'],
+    capability: record.capability ?? '',
+    tier: record.tier ?? '',
+    targetJson: record.scopeJson,
+    paramsHash: payload.paramsHash,
+    frozenParamsJson: payload.frozenParamsJson,
+    paramsRedactedJson: payload.paramsRedactedJson,
+    sixElementsJson: payload.sixElementsJson,
+    status: record.status as ConfirmationStatus,
+    resultingGrantId: record.resultingGrantId,
+    createdAt: record.createdAt,
+    expiresAt: record.expiresAt,
+    consumedAt: record.consumedAt,
+    resolvedAt: record.resolvedAt,
+    originAuditId: audit.originAuditId,
+  }
+}
+
+function decisionToApproval(record: PersistedDecisionRecord): ApprovalRecord {
+  const normalized = normalizePersistedDecision(record)
+  const payloadObj: Record<string, unknown> = {
+    title: normalized.title,
+    actions: normalized.actions,
+    cancelable: normalized.cancelable,
+  }
+  if (normalized.message !== undefined) payloadObj['message'] = normalized.message
+  if (normalized.detail !== undefined) payloadObj['detail'] = normalized.detail
+  if (normalized.defaultActionId !== undefined) payloadObj['defaultActionId'] = normalized.defaultActionId
+  if (normalized.reasonRequired !== undefined) payloadObj['reasonRequired'] = normalized.reasonRequired
+  if (normalized.resolution !== undefined) payloadObj['resolution'] = normalized.resolution
+  if (normalized.auditMeta !== undefined) payloadObj['auditMeta'] = normalized.auditMeta
+  return {
+    id: normalized.decisionId,
+    category: 'decision',
+    kind: normalized.kind,
+    status: normalized.state,
+    clientId: null,
+    capability: normalized.auditMeta?.capability ?? null,
+    tier: normalized.auditMeta?.tier ?? null,
+    scopeJson: JSON.stringify(normalized.scope),
+    payloadJson: JSON.stringify(payloadObj),
+    presentationJson: normalized.presentation === null ? null : JSON.stringify(normalized.presentation),
+    auditJson: JSON.stringify(normalized.audit),
+    causeJson: JSON.stringify(normalized.cause),
+    resultingGrantId: null,
+    hasContinuation: normalized.hasContinuation === true,
+    createdAt: normalized.createdAt,
+    expiresAt: normalized.expiresAt,
+    consumedAt: null,
+    resolvedAt: normalized.resolvedAt ?? null,
+  }
+}
+
+function approvalToDecision(record: ApprovalRecord): PersistedDecisionRecord {
+  const payload = JSON.parse(record.payloadJson) as {
+    title: string
+    message?: string
+    detail?: string
+    actions: PersistedDecisionRecord['actions']
+    defaultActionId?: string
+    reasonRequired?: boolean
+    cancelable: boolean
+    resolution?: PersistedDecisionRecord['resolution']
+    auditMeta?: PersistedDecisionRecord['auditMeta']
+  }
+  return {
+    decisionId: record.id,
+    kind: record.kind as DecisionKind,
+    scope: JSON.parse(record.scopeJson) as PersistedDecisionRecord['scope'],
+    state: record.status as DecisionState,
+    title: payload.title,
+    actions: payload.actions,
+    cancelable: Boolean(payload.cancelable),
+    presentation:
+      record.presentationJson === null
+        ? null
+        : (JSON.parse(record.presentationJson) as PersistedDecisionRecord['presentation']),
+    audit: JSON.parse(record.auditJson) as PersistedDecisionRecord['audit'],
+    cause: JSON.parse(record.causeJson ?? '{}') as PersistedDecisionRecord['cause'],
+    createdAt: record.createdAt,
+    expiresAt: record.expiresAt,
+    ...(payload.message !== undefined ? { message: payload.message } : {}),
+    ...(payload.detail !== undefined ? { detail: payload.detail } : {}),
+    ...(payload.defaultActionId !== undefined ? { defaultActionId: payload.defaultActionId } : {}),
+    ...(payload.reasonRequired !== undefined ? { reasonRequired: Boolean(payload.reasonRequired) } : {}),
+    ...(record.resolvedAt !== null ? { resolvedAt: record.resolvedAt } : {}),
+    ...(payload.resolution !== undefined ? { resolution: payload.resolution } : {}),
+    ...(record.hasContinuation ? { hasContinuation: true } : {}),
+    ...(payload.auditMeta !== undefined ? { auditMeta: payload.auditMeta } : {}),
+  }
+}
 
 function normalizePersistedDecision(record: PersistedDecisionRecord): PersistedDecisionRecord {
   if (record.decisionId.trim() === '') {
@@ -387,8 +560,7 @@ export class MemoryBrowserStore implements BrowserStore {
   private maintenance = new Map<string, MaintenanceStateRecord>()
   private pairings = new Map<string, PairingRecord>()
   private grants = new Map<string, GrantRecord>()
-  private confirmations = new Map<string, ConfirmationRecord>()
-  private decisions = new Map<string, PersistedDecisionRecord>()
+  private approvals = new Map<string, ApprovalRecord>()
   private readonly domainVersions: Record<StoreDomain, number> = {
     settings: 0,
     sessions: 0,
@@ -568,8 +740,7 @@ export class MemoryBrowserStore implements BrowserStore {
       this.grants = frame.grants
       this.invalidateGrantsIndex()
     }
-    if (frame.confirmations !== undefined) this.confirmations = frame.confirmations
-    if (frame.decisions !== undefined) this.decisions = frame.decisions
+    if (frame.approvals !== undefined) this.approvals = frame.approvals
   }
 
   transaction<T>(fn: () => T): T {
@@ -1830,19 +2001,127 @@ export class MemoryBrowserStore implements BrowserStore {
     return this.listGrants()
   }
 
-  // ── 控制面：确认卡 ───────────────────────────────────────────────────────
+  // ── 控制面：统一审批存储（schema v12 `approvals`）────────────────────────
+
+  insertApproval(record: ApprovalRecord): void {
+    validateApprovalRecord(record)
+    if (this.approvals.has(record.id)) {
+      throw new GinkoError('INVALID_INPUT', `审批记录已存在：${record.id}`)
+    }
+    this.willMutate('approvals')
+    this.approvals.set(record.id, { ...record })
+  }
+
+  getApproval(id: string): ApprovalRecord | null {
+    const record = this.approvals.get(id)
+    return record === undefined ? null : { ...record }
+  }
+
+  listPendingApprovals(filter?: { category?: ApprovalCategory; clientId?: string }): ApprovalRecord[] {
+    return [...this.approvals.values()]
+      .filter((record) => {
+        if (filter?.category !== undefined && record.category !== filter.category) return false
+        if (filter?.clientId !== undefined && record.clientId !== filter.clientId) return false
+        return record.category === 'confirmation'
+          ? record.status === 'pending' || record.status === 'approved_once'
+          : record.status === 'pending'
+      })
+      .sort((a, b) => a.createdAt - b.createdAt || compareText(a.id, b.id))
+      .map((record) => ({ ...record }))
+  }
+
+  listApprovals(filter?: ApprovalListFilter): ApprovalRecord[] {
+    const requestedLimit = filter?.limit ?? 200
+    const integerLimit = Number.isFinite(requestedLimit) ? Math.trunc(requestedLimit) : 200
+    const limit = Math.min(Math.max(integerLimit, 1), 1_000)
+    return [...this.approvals.values()]
+      .filter((record) => filter?.category === undefined || record.category === filter.category)
+      .filter((record) => filter?.status === undefined || record.status === filter.status)
+      .filter((record) => filter?.clientId === undefined || record.clientId === filter.clientId)
+      .sort((a, b) => b.createdAt - a.createdAt || compareText(a.id, b.id))
+      .slice(0, limit)
+      .map((record) => ({ ...record }))
+  }
+
+  updateApproval(record: ApprovalRecord): void {
+    validateApprovalRecord(record)
+    if (!this.approvals.has(record.id)) {
+      throw new GinkoError('NOT_FOUND', `审批记录不存在：${record.id}`)
+    }
+    this.willMutate('approvals')
+    this.approvals.set(record.id, { ...record })
+  }
+
+  transitionApprovalStatus(record: ApprovalRecord, expectedStatus: ApprovalStatus): boolean {
+    validateApprovalRecord(record)
+    const current = this.approvals.get(record.id)
+    if (current === undefined || current.category !== record.category || current.status !== expectedStatus) {
+      return false
+    }
+    this.willMutate('approvals')
+    this.approvals.set(record.id, { ...record })
+    return true
+  }
+
+  listConsumingApprovals(category?: ApprovalCategory): ApprovalRecord[] {
+    return [...this.approvals.values()]
+      .filter((record) => record.status === 'consuming' && (category === undefined || record.category === category))
+      .sort((a, b) => a.createdAt - b.createdAt || compareText(a.id, b.id))
+      .map((record) => ({ ...record }))
+  }
+
+  expireApprovals(now: number, filter?: { category?: ApprovalCategory; statuses?: readonly ApprovalStatus[] }): number {
+    const allowed = new Set<ApprovalStatus>(filter?.statuses ?? ['pending', 'approved_once'])
+    let affected = 0
+    for (const [id, record] of this.approvals) {
+      if (filter?.category !== undefined && record.category !== filter.category) continue
+      if (!allowed.has(record.status)) continue
+      if (affected === 0) this.willMutate('approvals')
+      this.approvals.set(id, { ...record, status: 'expired', resolvedAt: now })
+      affected += 1
+    }
+    return affected
+  }
+
+  pruneTerminalApprovals(category: ApprovalCategory, maxTerminalRecords: number): number {
+    const cap = Number.isFinite(maxTerminalRecords) ? Math.max(0, Math.trunc(maxTerminalRecords)) : 0
+    const isTerminal = (record: ApprovalRecord): boolean =>
+      record.category === 'confirmation'
+        ? record.status !== 'pending' && record.status !== 'approved_once' && record.status !== 'consuming'
+        : record.status !== 'pending'
+    const terminals = [...this.approvals.values()]
+      .filter((record) => record.category === category && isTerminal(record))
+      .sort(
+        (a, b) =>
+          (a.resolvedAt ?? a.createdAt) - (b.resolvedAt ?? b.createdAt) ||
+          a.createdAt - b.createdAt ||
+          compareText(a.id, b.id),
+      )
+    const overflow = terminals.length - cap
+    if (overflow <= 0) return 0
+    this.willMutate('approvals')
+    for (let index = 0; index < overflow; index += 1) {
+      const victim = terminals[index]
+      if (victim !== undefined) this.approvals.delete(victim.id)
+    }
+    return overflow
+  }
+
+  // ── 控制面：确认卡（经唯一 `approvals` 投影）──────────────────────────────
 
   insertConfirmation(record: ConfirmationRecord): void {
-    if (this.confirmations.has(record.id)) {
+    const approval = confirmationToApproval(record)
+    if (this.approvals.has(approval.id)) {
       throw new GinkoError('INVALID_INPUT', `确认卡已存在：${record.id}`)
     }
-    this.willMutate('confirmations')
-    this.confirmations.set(record.id, { ...record })
+    this.willMutate('approvals')
+    this.approvals.set(approval.id, approval)
   }
 
   getConfirmation(confirmationId: string): ConfirmationRecord | null {
-    const record = this.confirmations.get(confirmationId)
-    return record ? { ...record } : null
+    const record = this.approvals.get(confirmationId)
+    if (record === undefined || record.category !== 'confirmation') return null
+    return approvalToConfirmation(record)
   }
 
   /**
@@ -1850,30 +2129,29 @@ export class MemoryBrowserStore implements BrowserStore {
    * 不传 `clientId` 返回全部客户端（全局收件箱）。
    */
   listPendingConfirmations(clientId?: string): ConfirmationRecord[] {
-    return [...this.confirmations.values()]
-      .filter(
-        (record) =>
-          (record.status === 'pending' || record.status === 'approved_once') &&
-          (clientId === undefined || record.clientId === clientId),
-      )
-      .sort((a, b) => a.createdAt - b.createdAt || compareText(a.id, b.id))
-      .map((record) => ({ ...record }))
+    return this.listPendingApprovals({
+      category: 'confirmation',
+      ...(clientId !== undefined ? { clientId } : {}),
+    }).map(approvalToConfirmation)
   }
 
   updateConfirmation(record: ConfirmationRecord): void {
-    if (!this.confirmations.has(record.id)) {
+    const current = this.approvals.get(record.id)
+    if (current === undefined || current.category !== 'confirmation') {
       throw new GinkoError('NOT_FOUND', `确认卡不存在：${record.id}`)
     }
-    this.willMutate('confirmations')
-    this.confirmations.set(record.id, { ...record })
+    const approval = confirmationToApproval(record)
+    this.willMutate('approvals')
+    this.approvals.set(approval.id, approval)
   }
 
   transitionConfirmationStatus(record: ConfirmationRecord, expectedStatus: ConfirmationRecord['status']): boolean {
-    const current = this.confirmations.get(record.id)
-    if (current === undefined || current.status !== expectedStatus) return false
-    this.willMutate('confirmations')
-    this.confirmations.set(record.id, { ...record })
-    return true
+    const approval = confirmationToApproval(record)
+    return this.transitionApprovalStatus(approval, expectedStatus)
+  }
+
+  listConsumingConfirmations(): ConfirmationRecord[] {
+    return this.listConsumingApprovals('confirmation').map(approvalToConfirmation)
   }
 
   /**
@@ -1881,80 +2159,63 @@ export class MemoryBrowserStore implements BrowserStore {
    * 返回影响条数；其他状态不动。
    */
   expireConsumingConfirmations(now: number): number {
-    let changed = 0
-    for (const [id, record] of this.confirmations) {
-      if (record.status !== 'consuming') continue
-      if (changed === 0) this.willMutate('confirmations')
-      this.confirmations.set(id, { ...record, status: 'expired', resolvedAt: now })
-      changed += 1
-    }
-    return changed
+    return this.expireApprovals(now, { category: 'confirmation', statuses: ['consuming'] })
   }
 
   expireConfirmations(now: number): number {
-    let affected = 0
-    for (const [id, record] of this.confirmations) {
-      if (record.status === 'pending' || record.status === 'approved_once') {
-        if (affected === 0) this.willMutate('confirmations')
-        this.confirmations.set(id, { ...record, status: 'expired', resolvedAt: now })
-        affected += 1
-      }
-    }
-    return affected
+    return this.expireApprovals(now, { category: 'confirmation', statuses: ['pending', 'approved_once'] })
   }
 
-  // ── 控制面 / 窗口：决定持久化（schema v11）──────────────────────────────
+  // ── 控制面 / 窗口：决定持久化（经唯一 `approvals` 投影）──────────────────
 
   insertDecision(record: PersistedDecisionRecord): void {
-    if (this.decisions.has(record.decisionId)) {
+    if (this.approvals.has(record.decisionId)) {
       throw new GinkoError('INVALID_INPUT', `决定已存在：${record.decisionId}`)
     }
-    const normalized = normalizePersistedDecision(record)
-    this.willMutate('decisions')
-    this.decisions.set(normalized.decisionId, normalized)
+    const approval = decisionToApproval(record)
+    this.willMutate('approvals')
+    this.approvals.set(approval.id, approval)
   }
 
   upsertDecision(record: PersistedDecisionRecord): void {
-    const normalized = normalizePersistedDecision(record)
-    this.willMutate('decisions')
-    this.decisions.set(normalized.decisionId, normalized)
+    const approval = decisionToApproval(record)
+    this.willMutate('approvals')
+    this.approvals.set(approval.id, approval)
   }
 
   updateDecision(record: PersistedDecisionRecord): void {
-    if (!this.decisions.has(record.decisionId)) {
+    const current = this.approvals.get(record.decisionId)
+    if (current === undefined || current.category !== 'decision') {
       throw new GinkoError('NOT_FOUND', `决定不存在：${record.decisionId}`)
     }
-    const normalized = normalizePersistedDecision(record)
-    this.willMutate('decisions')
-    this.decisions.set(normalized.decisionId, normalized)
+    const approval = decisionToApproval(record)
+    this.willMutate('approvals')
+    this.approvals.set(approval.id, approval)
   }
 
   transitionDecisionState(record: PersistedDecisionRecord, expectedState: DecisionState): boolean {
-    const current = this.decisions.get(record.decisionId)
-    if (current === undefined || current.state !== expectedState) return false
-    const normalized = normalizePersistedDecision(record)
-    this.willMutate('decisions')
-    this.decisions.set(normalized.decisionId, normalized)
-    return true
+    const approval = decisionToApproval(record)
+    return this.transitionApprovalStatus(approval, expectedState)
   }
 
   getDecision(decisionId: string): PersistedDecisionRecord | null {
-    const record = this.decisions.get(decisionId)
-    return record === undefined ? null : clone(record)
+    const record = this.approvals.get(decisionId)
+    if (record === undefined || record.category !== 'decision') return null
+    return approvalToDecision(record)
   }
 
   listPendingDecisions(): PersistedDecisionRecord[] {
-    return [...this.decisions.values()]
-      .filter((record) => record.state === 'pending')
-      .sort((a, b) => a.createdAt - b.createdAt || compareText(a.decisionId, b.decisionId))
-      .map((record) => clone(record))
+    return this.listPendingApprovals({ category: 'decision' }).map(approvalToDecision)
   }
 
   listDecisions(filter?: DecisionListFilter): PersistedDecisionRecord[] {
     const requestedLimit = filter?.limit ?? 200
     const integerLimit = Number.isFinite(requestedLimit) ? Math.trunc(requestedLimit) : 200
     const limit = Math.min(Math.max(integerLimit, 1), 1_000)
-    return [...this.decisions.values()]
+    const decisions = [...this.approvals.values()]
+      .filter((record) => record.category === 'decision')
+      .map(approvalToDecision)
+    return decisions
       .filter((record) => filter?.state === undefined || record.state === filter.state)
       .filter((record) => filter?.sessionId === undefined || record.scope.sessionId === filter.sessionId)
       .filter(
@@ -1965,27 +2226,10 @@ export class MemoryBrowserStore implements BrowserStore {
       )
       .sort((a, b) => b.createdAt - a.createdAt || compareText(a.decisionId, b.decisionId))
       .slice(0, limit)
-      .map((record) => clone(record))
   }
 
   pruneTerminalDecisions(maxTerminalRecords: number): number {
-    const cap = Number.isFinite(maxTerminalRecords) ? Math.max(0, Math.trunc(maxTerminalRecords)) : 0
-    const terminals = [...this.decisions.values()]
-      .filter((record) => record.state !== 'pending')
-      .sort(
-        (a, b) =>
-          (a.resolvedAt ?? a.createdAt) - (b.resolvedAt ?? b.createdAt) ||
-          a.createdAt - b.createdAt ||
-          compareText(a.decisionId, b.decisionId),
-      )
-    const overflow = terminals.length - cap
-    if (overflow <= 0) return 0
-    this.willMutate('decisions')
-    for (let index = 0; index < overflow; index += 1) {
-      const victim = terminals[index]
-      if (victim !== undefined) this.decisions.delete(victim.decisionId)
-    }
-    return overflow
+    return this.pruneTerminalApprovals('decision', maxTerminalRecords)
   }
 
   // ── 已保存站点凭据（schema v10）──────────────────────────────────────────

@@ -7,9 +7,22 @@
  * - 全链路 `lstatSync` 检查符号链接，绝不跟随或覆写任何符号链接（即使 `--force` 也拒绝）；
  * - 已同步目录再次写入幂等返回 `unchanged`。
  */
-import { lstatSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import {
+  chmodSync,
+  closeSync,
+  constants as fsConstants,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import {
   buildGinkoRouterSkillMarkdown,
   GINKO_ROUTER_SKILL_MARKER,
@@ -53,13 +66,58 @@ function lstatSafe(filePath: string) {
   }
 }
 
-function hasSymlinkInChain(rootDir: string, targetPath: string): boolean {
-  const chain = [join(rootDir, 'skills'), join(rootDir, 'skills', 'ginko'), targetPath]
-  for (const segment of chain) {
-    const st = lstatSafe(segment)
+function hasSymlinkInChain(baseHomeDir: string, relativeSegments: readonly string[]): boolean {
+  let cursor = baseHomeDir
+  for (const segment of relativeSegments) {
+    cursor = join(cursor, segment)
+    const st = lstatSafe(cursor)
     if (st !== null && st.isSymbolicLink()) return true
   }
   return false
+}
+
+/** 原子安全写入：同目录 `O_EXCL|O_NOFOLLOW` 临时文件 + 落盘前再复核目标非符号链接 + 原子 rename。 */
+export function writeFileAtomicNoFollow(targetPath: string, content: string, mode = 0o644): void {
+  const existing = lstatSafe(targetPath)
+  if (existing !== null && existing.isSymbolicLink()) {
+    throw new Error(`检测到符号链接路径，拒绝写入：${targetPath}`)
+  }
+  const dir = dirname(targetPath)
+  const tmpPath = join(dir, `.${basename(targetPath)}.tmp-${process.pid}-${randomUUID()}`)
+  const openFlags = fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL | (fsConstants.O_NOFOLLOW ?? 0)
+  let fd: number | null = null
+  try {
+    fd = openSync(tmpPath, openFlags, mode)
+    writeFileSync(fd, content, 'utf8')
+    closeSync(fd)
+    fd = null
+    if (process.platform !== 'win32') {
+      try {
+        chmodSync(tmpPath, mode)
+      } catch {
+        // 忽略个别文件系统不支持 chmod
+      }
+    }
+    const targetBeforeRename = lstatSafe(targetPath)
+    if (targetBeforeRename !== null && targetBeforeRename.isSymbolicLink()) {
+      throw new Error(`检测到符号链接路径，拒绝写入：${targetPath}`)
+    }
+    renameSync(tmpPath, targetPath)
+  } catch (error) {
+    if (fd !== null) {
+      try {
+        closeSync(fd)
+      } catch {
+        // ignore
+      }
+    }
+    try {
+      unlinkSync(tmpPath)
+    } catch {
+      // ignore
+    }
+    throw error
+  }
 }
 
 function normalizeNewlines(text: string): string {
@@ -67,11 +125,12 @@ function normalizeNewlines(text: string): string {
 }
 
 function inspectSingleTarget(spec: TargetSpec, baseHomeDir: string, expectedMarkdown: string): RouterSkillTargetStatus {
+  const relativeSegments = [...spec.rootSegments, 'skills', 'ginko', 'SKILL.md']
   const rootDir = join(baseHomeDir, ...spec.rootSegments)
-  const targetPath = join(rootDir, 'skills', 'ginko', 'SKILL.md')
+  const targetPath = join(baseHomeDir, ...relativeSegments)
   const detected = isExistingDirectory(rootDir)
 
-  if (hasSymlinkInChain(rootDir, targetPath)) {
+  if (hasSymlinkInChain(baseHomeDir, relativeSegments)) {
     return {
       agentId: spec.agentId,
       label: spec.label,
@@ -155,9 +214,9 @@ export function syncRouterSkillTargets(
   for (const agentId of uniqueIds) {
     const spec = specById.get(agentId)
     if (spec === undefined) continue
-    const rootDir = join(baseHomeDir, ...spec.rootSegments)
-    const targetPath = join(rootDir, 'skills', 'ginko', 'SKILL.md')
-    if (hasSymlinkInChain(rootDir, targetPath)) {
+    const relativeSegments = [...spec.rootSegments, 'skills', 'ginko', 'SKILL.md']
+    const targetPath = join(baseHomeDir, ...relativeSegments)
+    if (hasSymlinkInChain(baseHomeDir, relativeSegments)) {
       results.push({
         agentId,
         targetPath,
@@ -182,7 +241,16 @@ export function syncRouterSkillTargets(
     }
     try {
       mkdirSync(dirname(current.targetPath), { recursive: true })
-      writeFileSync(current.targetPath, expectedMarkdown, 'utf8')
+      if (hasSymlinkInChain(baseHomeDir, relativeSegments)) {
+        results.push({
+          agentId,
+          targetPath: current.targetPath,
+          outcome: 'error',
+          message: '检测到符号链接路径，出于安全考虑拒绝写入',
+        })
+        continue
+      }
+      writeFileAtomicNoFollow(current.targetPath, expectedMarkdown, 0o644)
       results.push({ agentId, targetPath: current.targetPath, outcome: 'written' })
     } catch (error) {
       results.push({

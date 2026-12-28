@@ -115,6 +115,14 @@ export async function fetchWithTimeout(
   } catch {
     throw new GinkoError('INVALID_INPUT', `订阅源请求 URL 非法：${url}`)
   }
+  const initialAllowedScheme =
+    currentParsed.protocol === 'https:' ||
+    (currentParsed.protocol === 'http:' && isLoopbackHost(currentParsed.hostname))
+  if (!initialAllowedScheme) {
+    throw new GinkoError('PACKAGE_INVALID', `订阅源请求必须使用 https://（仅本机回环允许 http://）：${url}`, {
+      packageCode: 'INSECURE_URL',
+    })
+  }
   const initialOrigin = currentParsed.origin
   let authActive = options.authToken !== undefined && options.authToken.length > 0
 

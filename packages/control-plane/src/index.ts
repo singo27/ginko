@@ -4,6 +4,7 @@
  * 纪律（`docs/decisions/0033`）：**严禁 `import 'electron'` 与 `vue`**；只允许 `node:*` 内置、
  * `@ginko/desktop-contracts` 与 `@ginko/browser-core`。
  */
+export * from './approval-engine'
 export * from './audit-fields'
 export * from './audit-log'
 export * from './capabilities'

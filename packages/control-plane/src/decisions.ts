@@ -24,6 +24,7 @@ import {
   type ResolutionSummary,
 } from '@ginko/desktop-contracts'
 import type { AuditLog, AuditTier } from './audit-log'
+import { ApprovalEngine } from './approval-engine'
 import { getCurrentCause, newRootCause } from './cause'
 
 export type DecisionKernelOptions = {
@@ -271,6 +272,8 @@ export type DecisionServiceOptions = {
   onChanged?: (windowId: string | null) => void
   onResolved?: (resolution: DecisionResolution, record: DecisionRecord) => void
   onAuditError?: (error: unknown) => void
+  /** 审计终态失败（result_unknown）时联动 ControlGate 熔断器。 */
+  onResultUnknown?: (info: { clientId: string; tabId?: string | null; capability: string; reason: string }) => void
 }
 
 export type DecisionBootReconcileResult = {
@@ -292,11 +295,13 @@ export class DecisionService {
   private readonly kernel: DecisionKernel
   private readonly clock: Clock
   private store?: BrowserStore
+  private approvalEngine?: ApprovalEngine
   private reconcilingBoot = false
   private readonly audit?: AuditLog
   private readonly onChanged?: (windowId: string | null) => void
   private readonly onResolved?: (resolution: DecisionResolution, record: DecisionRecord) => void
   private readonly onAuditError?: (error: unknown) => void
+  private onResultUnknown?: DecisionServiceOptions['onResultUnknown']
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>()
   private readonly continuations = new Map<string, (resolution: DecisionResolution) => Promise<void> | void>()
   private readonly auditContext = new Map<
@@ -311,9 +316,17 @@ export class DecisionService {
     if (options.onChanged !== undefined) this.onChanged = options.onChanged
     if (options.onResolved !== undefined) this.onResolved = options.onResolved
     if (options.onAuditError !== undefined) this.onAuditError = options.onAuditError
+    if (options.onResultUnknown !== undefined) this.onResultUnknown = options.onResultUnknown
     if (options.store !== undefined) {
       this.attachStore(options.store)
     }
+  }
+
+  /** 挂载 result_unknown 熔断回调（供容器装配期在 ControlGate 构建后接线）。 */
+  setOnResultUnknown(
+    handler: (info: { clientId: string; tabId?: string | null; capability: string; reason: string }) => void,
+  ): void {
+    this.onResultUnknown = handler
   }
 
   attachStore(store: BrowserStore): DecisionBootReconcileResult {
@@ -321,9 +334,17 @@ export class DecisionService {
       return { rehydrated: 0, expiredOverdue: 0, expiredOrphaned: 0 }
     }
     this.store = store
+    this.approvalEngine = new ApprovalEngine({ store, clock: this.clock })
     let rehydrated = 0
     let expiredOverdue = 0
     let expiredOrphaned = 0
+
+    // 先把挂载前已在内存创建的 pending 决定同步落库，确保后续严格 CAS 命中同一行
+    for (const memPending of this.kernel.listPending()) {
+      if (store.getDecision(memPending.decisionId) === null) {
+        this.persistRecord(memPending)
+      }
+    }
 
     const historical = store
       .listDecisions({ limit: DECISION_TERMINAL_RECORD_LIMIT })
@@ -478,6 +499,19 @@ export class DecisionService {
     this.ensureHydratedIfKnown(decisionId)
     this.expireIfDue(decisionId)
     const before = this.kernel.get(decisionId)
+    if (before === null) throw new GinkoError('NOT_FOUND', `决定不存在：${decisionId}`)
+    if (before.state !== 'pending') {
+      throw new GinkoError(
+        before.state === 'expired' ? 'CONFIRMATION_EXPIRED' : 'CONFIRMATION_ALREADY_CONSUMED',
+        before.state === 'expired' ? '该决定已过期' : '该决定已结束，不能重复消费',
+      )
+    }
+    const action = before.actions.find((item) => item.id === actionId)
+    if (action === undefined) throw new GinkoError('INVALID_INPUT', `未知动作：${actionId}`)
+    if (action.requiresReason === true && (reason === undefined || reason.trim() === '')) {
+      throw new GinkoError('INVALID_INPUT', '该动作必须填写理由')
+    }
+    this.claimTerminalInStoreOrThrow(before, 'resolved', actionId, reason)
     const resolution = this.kernel.resolve(decisionId, actionId, reason)
     this.clearTimer(decisionId)
     this.emitTerminal(before, resolution)
@@ -488,6 +522,17 @@ export class DecisionService {
     this.ensureHydratedIfKnown(decisionId)
     this.expireIfDue(decisionId)
     const before = this.kernel.get(decisionId)
+    if (before === null) throw new GinkoError('NOT_FOUND', `决定不存在：${decisionId}`)
+    if (before.state !== 'pending') {
+      throw new GinkoError(
+        before.state === 'expired' ? 'CONFIRMATION_EXPIRED' : 'CONFIRMATION_ALREADY_CONSUMED',
+        before.state === 'expired' ? '该决定已过期' : '该决定已结束，不能重复消费',
+      )
+    }
+    if (!before.cancelable) {
+      throw new GinkoError('INVALID_INPUT', '该决定必须从动作按钮回答，不能关闭取消')
+    }
+    this.claimTerminalInStoreOrThrow(before, 'cancelled', null, reason ?? 'cancelled')
     const resolution = this.kernel.cancel(decisionId, reason)
     this.clearTimer(decisionId)
     this.emitTerminal(before, resolution)
@@ -497,6 +542,8 @@ export class DecisionService {
   supersede(decisionId: string, reason = 'superseded'): DecisionResolution | null {
     this.ensureHydratedIfKnown(decisionId)
     const before = this.kernel.get(decisionId)
+    if (before === null || before.state !== 'pending') return null
+    if (!this.tryClaimTerminalInStore(before, 'superseded', null, reason)) return null
     const resolution = this.kernel.supersede(decisionId, reason)
     if (resolution === null) return null
     this.clearTimer(decisionId)
@@ -530,6 +577,7 @@ export class DecisionService {
           continue
         }
         const before = this.kernel.get(record.decisionId)
+        if (before === null || !this.tryClaimTerminalInStore(before, 'expired', null, reason)) continue
         const resolution = this.kernel.expire(record.decisionId, reason)
         if (resolution !== null) {
           this.emitTerminal(before, resolution)
@@ -539,12 +587,16 @@ export class DecisionService {
       return resolutions
     }
 
-    const resolutions = this.kernel.expireAll(reason)
-    for (const record of pending) this.clearTimer(record.decisionId)
-    for (let index = 0; index < resolutions.length; index += 1) {
-      const resolution = resolutions[index]
-      const record = pending[index]
-      if (resolution !== undefined) this.emitTerminal(record ?? null, resolution)
+    const resolutions: DecisionResolution[] = []
+    for (const record of pending) {
+      this.clearTimer(record.decisionId)
+      const before = this.kernel.get(record.decisionId)
+      if (before === null || !this.tryClaimTerminalInStore(before, 'expired', null, reason)) continue
+      const resolution = this.kernel.expire(record.decisionId, reason)
+      if (resolution !== null) {
+        this.emitTerminal(before, resolution)
+        resolutions.push(resolution)
+      }
     }
     return resolutions
   }
@@ -608,8 +660,7 @@ export class DecisionService {
     if (stored !== null) this.kernel.hydrate(stripPersistedMeta(stored))
   }
 
-  private persistRecord(record: DecisionRecord, fromPendingCas = false): void {
-    if (this.store === undefined) return
+  private buildPersisted(record: DecisionRecord): PersistedDecisionRecord {
     const ctx = this.auditContext.get(record.decisionId)
     const auditMeta: DecisionAuditMeta | undefined =
       record.state === 'pending' && ctx !== undefined
@@ -620,15 +671,74 @@ export class DecisionService {
             ...(ctx.paramsRedacted !== undefined ? { paramsRedacted: ctx.paramsRedacted } : {}),
           }
         : undefined
-    const persisted: PersistedDecisionRecord = {
+    return {
       ...record,
       ...(record.state === 'pending' && this.continuations.has(record.decisionId) ? { hasContinuation: true } : {}),
       ...(auditMeta !== undefined ? { auditMeta } : {}),
     }
-    if (fromPendingCas) {
-      if (!this.store.transitionDecisionState(persisted, 'pending')) {
-        this.store.upsertDecision(persisted)
-      }
+  }
+
+  private buildTerminalCandidate(
+    before: DecisionRecord,
+    state: Exclude<DecisionState, 'pending'>,
+    actionId: string | null,
+    reason?: string,
+  ): PersistedDecisionRecord {
+    const now = this.clock.now()
+    const resolution: DecisionResolution = {
+      decisionId: before.decisionId,
+      actionId,
+      at: now,
+      ...(reason !== undefined ? { reason } : {}),
+      ...(before.presentation?.windowId !== undefined ? { windowId: before.presentation.windowId } : {}),
+      ...(before.presentation?.surfaceId !== undefined ? { surfaceId: before.presentation.surfaceId } : {}),
+    }
+    return {
+      ...before,
+      state,
+      resolvedAt: now,
+      resolution,
+      presentation: null,
+    }
+  }
+
+  private claimTerminalInStoreOrThrow(
+    before: DecisionRecord,
+    state: Exclude<DecisionState, 'pending'>,
+    actionId: string | null,
+    reason?: string,
+  ): void {
+    if (this.store === undefined || this.approvalEngine === undefined) return
+    const candidate = this.buildTerminalCandidate(before, state, actionId, reason)
+    if (this.approvalEngine.tryTransitionDecision(candidate, 'pending')) return
+    const latest = this.store.getDecision(before.decisionId)
+    if (latest !== null) this.kernel.hydrate(stripPersistedMeta(latest))
+    if (latest?.state === 'expired') {
+      throw new GinkoError('CONFIRMATION_EXPIRED', '该决定已过期')
+    }
+    throw new GinkoError('CONFIRMATION_ALREADY_CONSUMED', '该决定已结束，不能重复消费')
+  }
+
+  private tryClaimTerminalInStore(
+    before: DecisionRecord,
+    state: Exclude<DecisionState, 'pending'>,
+    actionId: string | null,
+    reason?: string,
+  ): boolean {
+    if (this.store === undefined || this.approvalEngine === undefined) return true
+    const candidate = this.buildTerminalCandidate(before, state, actionId, reason)
+    if (this.approvalEngine.tryTransitionDecision(candidate, 'pending')) return true
+    const latest = this.store.getDecision(before.decisionId)
+    if (latest !== null) this.kernel.hydrate(stripPersistedMeta(latest))
+    return false
+  }
+
+  private persistRecord(record: DecisionRecord, terminalMetadataOnly = false): void {
+    if (this.store === undefined) return
+    const persisted = this.buildPersisted(record)
+    if (terminalMetadataOnly) {
+      // 终态已由严格的 SQLite CAS（pending -> terminal）独占赢得；此处仅回写 terminalAuditId 并淘汰超限历史，绝不退化为覆盖 pending 的 upsert。
+      this.store.transitionDecisionState(persisted, record.state)
       this.store.pruneTerminalDecisions(DECISION_TERMINAL_RECORD_LIMIT)
       return
     }
@@ -644,6 +754,8 @@ export class DecisionService {
 
   private finishExpire(decisionId: string, reason: string): void {
     const before = this.kernel.get(decisionId)
+    if (before === null || before.state !== 'pending') return
+    if (!this.tryClaimTerminalInStore(before, 'expired', null, reason)) return
     const resolution = this.kernel.expire(decisionId, reason)
     if (resolution === null) return
     this.clearTimer(decisionId)
@@ -725,7 +837,18 @@ export class DecisionService {
       })
       return intent.auditId
     } catch (error) {
-      this.audit.markResultUnknown(intent.auditId, error instanceof Error ? error.message : String(error))
+      const reason = error instanceof Error ? error.message : String(error)
+      this.audit.markResultUnknown(intent.auditId, reason)
+      try {
+        this.onResultUnknown?.({
+          clientId: '*',
+          tabId: record?.scope.tabId ?? null,
+          capability: `${capability}.confirmed`,
+          reason,
+        })
+      } catch {
+        // 熔断回调异常不影响审计错误上报
+      }
       this.onAuditError?.(error)
       return intent.auditId
     }

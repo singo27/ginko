@@ -97,6 +97,18 @@ const PERSISTED_SECURITY_AUDITS = new Set([
   'evaluate_locked_by_binding',
   'pairing_revoked',
   'permission_revoked',
+  'write_gate_intercepted',
+  'write_gate_approved',
+  'write_gate_denied',
+  'write_gate_pass_consumed',
+  'write_gate_busy_rejected',
+  'write_gate_ws_blocked',
+  'write_gate_watch_required',
+  'write_gate_handler_error',
+  'write_gate_reused',
+  'write_gate_request_completed',
+  'write_gate_lock_reclaimed',
+  'write_gate_lock_expired',
 ])
 
 export function createBedrockContext(deps: CreateBedrockContextDeps): BedrockHandle {
@@ -170,10 +182,19 @@ export function createBedrockContext(deps: CreateBedrockContextDeps): BedrockHan
   const registry = new CapabilityRegistry().loadCatalog(M1_CAPABILITY_SPECS)
   installSeams(ctx, registry)
 
+  let controlGateRef: ControlGate | null = null
   const auditLog = new AuditLog({
     dir: deps.auditDir ?? join(deps.paths.userDataDir, 'audit'),
     clock: deps.clock,
     ...(deps.installId !== undefined ? { installId: deps.installId } : {}),
+    onChainBroken: (info) => {
+      onWarning('审计链写入或截断回滚失败，已触发全局 result_unknown 熔断', info)
+      controlGateRef?.recordResultUnknown({
+        clientId: '*',
+        capability: 'audit_log',
+        reason: `${info.reason}: ${info.cause}`,
+      })
+    },
   })
   auditLogRef = auditLog
   const pairing = new PairingService({ store: deps.store, clock: deps.clock })
@@ -185,7 +206,6 @@ export function createBedrockContext(deps: CreateBedrockContextDeps): BedrockHan
     audit: auditLog,
     ...(deps.hmacKey !== undefined ? { hmacKey: deps.hmacKey } : {}),
   })
-  confirmations.expireAllOnStartup()
   const passwords = deps.passwords ?? new PasswordVault({ store: deps.store, clock: deps.clock })
 
   const sessionHost = new SessionHost(ctx, {
@@ -243,6 +263,18 @@ export function createBedrockContext(deps: CreateBedrockContextDeps): BedrockHan
       lookupDecisionTraceId: (id) => windowManager.decisions.getTraceId(id),
       isTargetWatched: (target) => isTargetActivelyWatched(windowManager, target),
       lookupBoundEntitiesForSession: (sessionId) => boundEntityRefsForSession(deps.store, sessionId),
+      isProtectedSurface: (windowId, surfaceId) => {
+        const surfaces = windowManager.surfaces.list(windowId)
+        const target =
+          surfaceId !== undefined ? surfaces.find((s) => s.surfaceId === surfaceId) : surfaces[surfaces.length - 1]
+        if (target === undefined) return false
+        return target.band === 'critical' || target.decisionId !== undefined
+      },
+      isOwnCompanion: (packageId, companionId) =>
+        companionId === packageId ||
+        companionId.startsWith(`${packageId}:`) ||
+        companionId.startsWith(`${packageId}-`) ||
+        companionId.startsWith(`${packageId}_`),
     },
     isTabLentTo: (clientId, tabId) => sessionHost.isTabLentTo(clientId, tabId),
     onExecuted: ({ windowId, capabilityId, caller }) => {
@@ -276,6 +308,29 @@ export function createBedrockContext(deps: CreateBedrockContextDeps): BedrockHan
       }
     },
   })
+  controlGateRef = controlGate
+  confirmations.setOnResultUnknown((info) => controlGate.recordResultUnknown(info))
+  windowManager.decisions.setOnResultUnknown((info) => controlGate.recordResultUnknown(info))
+  confirmations.expireAllOnStartup()
+
+  // 启动期与周期性执行审计媒体/隔离文件轮转清理（非阻塞）
+  ctx.effect(() => {
+    const runRotate = (): void => {
+      try {
+        auditLog.rotate()
+      } catch {
+        // 媒体轮转失败不影响主链路
+      }
+    }
+    const initTimer = setTimeout(runRotate, 0)
+    initTimer.unref?.()
+    const dailyTimer = setInterval(runRotate, 24 * 60 * 60 * 1000)
+    dailyTimer.unref?.()
+    return () => {
+      clearTimeout(initTimer)
+      clearInterval(dailyTimer)
+    }
+  }, 'audit.rotate')
 
   const invokeHuman = (
     capabilityId: string,
@@ -355,6 +410,11 @@ function isTargetActivelyWatched(
 ): boolean {
   for (const win of windowManager.windows.values()) {
     if (win.hiddenByClose) continue
+    const nativeWin = (win.host as { window?: { isMinimized?: () => boolean; isVisible?: () => boolean } }).window
+    if (nativeWin !== undefined) {
+      if (typeof nativeWin.isMinimized === 'function' && nativeWin.isMinimized()) continue
+      if (typeof nativeWin.isVisible === 'function' && !nativeWin.isVisible()) continue
+    }
     if (target.tabId !== undefined && windowManager.mirroringTabId(win.host.windowId) === target.tabId) {
       return true
     }
@@ -367,22 +427,58 @@ function isTargetActivelyWatched(
   return false
 }
 
-/** S12：反查会话绑定的全部 `entityRef`，供会话级平台写动作与实体共享互斥写锁。 */
+/** S12：反查会话绑定的全部 `entityRef`（双读 `pkg.entityBindings` 与旧 `data.bindings`），供会话级平台写动作与实体共享互斥写锁。 */
 function boundEntityRefsForSession(store: BrowserStore, sessionId: string): string[] {
-  const raw = store.getSetting('pkg.entityBindings')
-  if (!Array.isArray(raw)) return []
   const out: string[] = []
-  for (const item of raw) {
-    if (item === null || typeof item !== 'object' || Array.isArray(item)) continue
-    const rec = item as Record<string, unknown>
-    const entityRef = typeof rec['entityRef'] === 'string' ? rec['entityRef'].trim() : ''
-    if (entityRef === '') continue
-    const primary = typeof rec['primarySessionId'] === 'string' ? rec['primarySessionId'].trim() : ''
-    const sessions = Array.isArray(rec['sessionIds'])
-      ? rec['sessionIds'].filter((s): s is string => typeof s === 'string')
-      : []
-    if (primary === sessionId || sessions.includes(sessionId)) {
-      out.push(entityRef)
+  const pushUnique = (ref: string): void => {
+    const trimmed = ref.trim()
+    if (trimmed !== '' && !out.includes(trimmed)) out.push(trimmed)
+  }
+
+  const raw = store.getSetting('pkg.entityBindings')
+  if (Array.isArray(raw)) {
+    for (const item of raw) {
+      if (item === null || typeof item !== 'object' || Array.isArray(item)) continue
+      const rec = item as Record<string, unknown>
+      const entityRef = typeof rec['entityRef'] === 'string' ? rec['entityRef'].trim() : ''
+      if (entityRef === '') continue
+      const primary = typeof rec['primarySessionId'] === 'string' ? rec['primarySessionId'].trim() : ''
+      const sessions = Array.isArray(rec['sessionIds'])
+        ? rec['sessionIds'].filter((s): s is string => typeof s === 'string')
+        : []
+      if (primary === sessionId || sessions.includes(sessionId)) {
+        pushUnique(entityRef)
+      }
+    }
+  }
+
+  const legacyRaw = store.getSetting('data.bindings')
+  if (Array.isArray(legacyRaw)) {
+    for (const item of legacyRaw) {
+      if (item === null || typeof item !== 'object' || Array.isArray(item)) continue
+      const rec = item as Record<string, unknown>
+      const refCandidate =
+        typeof rec['entityRef'] === 'string'
+          ? rec['entityRef']
+          : typeof rec['shopId'] === 'string'
+            ? rec['shopId']
+            : typeof rec['id'] === 'string'
+              ? rec['id']
+              : ''
+      if (refCandidate.trim() === '') continue
+      const mainSession = typeof rec['sessionId'] === 'string' ? rec['sessionId'].trim() : ''
+      const adAccounts = Array.isArray(rec['adAccounts']) ? rec['adAccounts'] : []
+      const matchesAd = adAccounts.some(
+        (ad) =>
+          ad !== null &&
+          typeof ad === 'object' &&
+          !Array.isArray(ad) &&
+          typeof (ad as Record<string, unknown>)['sessionId'] === 'string' &&
+          ((ad as Record<string, unknown>)['sessionId'] as string).trim() === sessionId,
+      )
+      if (mainSession === sessionId || matchesAd) {
+        pushUnique(refCandidate)
+      }
     }
   }
   return out

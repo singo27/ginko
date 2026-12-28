@@ -1,12 +1,14 @@
 /**
  * 示例插件 `examples/hello-plugin/hello@1.0.0` 与 `scripts/pkg-tool.mjs` 离线 Ed25519 签名打包验签测试。
  */
-import { execFile } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
+import { ALL_CAPABILITY_SCHEMAS, validateAgainstJsonSchema } from '@ginko/control-plane'
 import { Context } from '../../src/main/bedrock/api'
 import { diffPackageManifests } from '@ginko/desktop-contracts'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -278,5 +280,168 @@ origins:
     const discovered = discoverCompanionManifests([join(dest, 'companion')])
     expect(discovered).toHaveLength(1)
     expect(discovered[0]?.entryPath).toBe(join(dest, 'companion/index.cjs'))
+  })
+
+  it('hello@1.0.0 伴生真实运行契约：reportState 通过 Schema 校验、不自调 human-only syncBindings、UI 传 sessionId', async () => {
+    const workDir = await mkdtemp(join(tmpdir(), 'ginko-hello-live-'))
+    tempDirs.push(workDir)
+    const tokenFile = join(workDir, 'token.txt')
+    writeFileSync(tokenFile, 'ginko_pat_hello_test_token', { mode: 0o600 })
+    const controlSecret = 'hello-control-secret-test'
+
+    const calledTools: Array<{ name: string; args: unknown }> = []
+    let reportStateArgs: Record<string, unknown> | null = null
+    let resolveReport!: () => void
+    const reportedPromise = new Promise<void>((resolveFn) => {
+      resolveReport = resolveFn
+    })
+
+    const mcpServer = createServer((req, res) => {
+      const chunks: Buffer[] = []
+      req.on('data', (c: Buffer) => chunks.push(c))
+      req.on('end', () => {
+        const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}') as {
+          id?: number
+          method?: string
+          params?: { name?: string; arguments?: Record<string, unknown> }
+        }
+        if (body.method === 'initialize') {
+          res.writeHead(200, { 'content-type': 'application/json', 'mcp-session-id': 'ses-mcp-1' })
+          res.end(JSON.stringify({ jsonrpc: '2.0', id: body.id, result: { protocolVersion: '2025-03-26' } }))
+          return
+        }
+        if (body.method === 'notifications/initialized') {
+          res.writeHead(202)
+          res.end()
+          return
+        }
+        if (body.method === 'tools/call') {
+          const toolName = String(body.params?.name ?? '')
+          const toolArgs = body.params?.arguments ?? {}
+          calledTools.push({ name: toolName, args: toolArgs })
+          if (toolName === 'rpa_companion_reportState') {
+            // P0-05 关键校验：reportState 入参必须严格满足宿主最新 Schema（绝不含已删除的 entityBindings）
+            validateAgainstJsonSchema(ALL_CAPABILITY_SCHEMAS.rpa_companion_reportState!, toolArgs)
+            reportStateArgs = toolArgs
+            resolveReport()
+          }
+          res.writeHead(200, { 'content-type': 'application/json' })
+          res.end(JSON.stringify({ jsonrpc: '2.0', id: body.id, result: { content: [{ type: 'text', text: '{}' }] } }))
+          return
+        }
+        res.writeHead(404)
+        res.end()
+      })
+    })
+
+    await new Promise<void>((resolveFn) => mcpServer.listen(0, '127.0.0.1', () => resolveFn()))
+    const addr = mcpServer.address()
+    const mcpPort = typeof addr === 'object' && addr ? addr.port : 0
+    const child = spawn(process.execPath, [join(HELLO_100_DIR, 'companion/index.cjs')], {
+      env: {
+        ...process.env,
+        GINKO_MCP_URL: `http://127.0.0.1:${mcpPort}/mcp`,
+        GINKO_COMPANION_TOKEN_FILE: tokenFile,
+        GINKO_COMPANION_CONTROL_SECRET: controlSecret,
+        GINKO_COMPANION_ID: 'hello-companion',
+        GINKO_PACKAGE_ID: 'hello',
+      },
+      stdio: ['ignore', 'ignore', 'pipe'],
+    })
+
+    try {
+      await Promise.race([
+        reportedPromise,
+        new Promise<never>((_r, reject) =>
+          setTimeout(() => reject(new Error('hello companion reportState 超时')), 5000),
+        ),
+      ])
+      expect(reportStateArgs).not.toBeNull()
+      expect('entityBindings' in reportStateArgs!).toBe(false)
+      const controlEndpoint = String(reportStateArgs!['controlEndpoint'])
+      expect(controlEndpoint).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/control$/)
+
+      const pingResp = await fetch(controlEndpoint, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-ginko-control-secret': controlSecret },
+        body: JSON.stringify({ kind: 'tool_invoke', toolId: 'hello_ping', input: { message: 'hi' } }),
+      })
+      expect(await pingResp.json()).toMatchObject({ ok: true, data: { pong: true, echo: 'hi', packageId: 'hello' } })
+
+      const bindResp = await fetch(controlEndpoint, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-ginko-control-secret': controlSecret },
+        body: JSON.stringify({
+          kind: 'tool_invoke',
+          toolId: 'hello_bindEntity',
+          input: { sessionId: 'ses_demo', bindingKey: 'hello.workspace:demo_1' },
+        }),
+      })
+      expect(await bindResp.json()).toMatchObject({
+        ok: true,
+        data: {
+          entityRef: 'hello.workspace:demo_1',
+          sessionId: 'ses_demo',
+          bindingSyncPending: true,
+        },
+      })
+      // 严禁伴生进程自调 human-only rpa_companion_syncBindings
+      expect(calledTools.some((c) => c.name === 'rpa_companion_syncBindings')).toBe(false)
+    } finally {
+      child.kill('SIGTERM')
+      await new Promise<void>((resolveFn) => {
+        child.once('exit', () => resolveFn())
+        setTimeout(() => {
+          try {
+            child.kill('SIGKILL')
+          } catch {}
+          resolveFn()
+        }, 1000)
+      })
+      await new Promise<void>((resolveFn) => mcpServer.close(() => resolveFn()))
+    }
+
+    // 校验示例 UI 传入 sessionId 且标签使用 hello_ping
+    const uiApp = readFileSync(join(HELLO_100_DIR, 'ui/app.js'), 'utf8')
+    const uiHtml = readFileSync(join(HELLO_100_DIR, 'ui/index.html'), 'utf8')
+    expect(uiApp).toContain('sessionId')
+    expect(uiHtml).toContain('hello_ping')
+    expect(uiHtml).not.toContain('hello.ping')
+  })
+
+  it('scripts/check-packages.mjs 接受合法 nativeRuntimes.manifestPath，拒绝已退役 runtimeId 与 .node 扩展', async () => {
+    const checkScript = join(REPO_ROOT, 'scripts/check-packages.mjs')
+    const workDir = await mkdtemp(join(tmpdir(), 'ginko-check-pkgs-'))
+    tempDirs.push(workDir)
+
+    const goodSrc = join(workDir, 'good')
+    mkdirSync(join(goodSrc, 'hub@1.0.0'), { recursive: true })
+    writeFileSync(
+      join(goodSrc, 'hub@1.0.0/package.yaml'),
+      'id: hub\nversion: 1.0.0\nsdk: 1\nkind: platform\ndisplay:\n  name: Hub\n  shortBadge: H\n  accent: indigo\n  description: desc\n  portals: []\norigins: []\nnativeRuntimes:\n  - manifestPath: companion/native-runtime.json\n',
+    )
+    mkdirSync(join(goodSrc, 'ext@1.0.0'), { recursive: true })
+    writeFileSync(
+      join(goodSrc, 'ext@1.0.0/package.yaml'),
+      'id: ext\nversion: 1.0.0\nsdk: 1\nkind: extension\nextendsPackage: hub\nextensionEntry: extension/index.cjs\ndisplay:\n  name: Ext\n  shortBadge: E\n  accent: slate\n  description: desc\n  portals: []\norigins:\n  - https://ext.example.com\n',
+    )
+    const okRes = await execFileAsync(process.execPath, [checkScript, '--src', goodSrc])
+    expect(okRes.stdout).toContain('check-packages: ok')
+
+    const badNodeSrc = join(workDir, 'bad-node')
+    mkdirSync(join(badNodeSrc, 'ext@1.0.0'), { recursive: true })
+    writeFileSync(
+      join(badNodeSrc, 'ext@1.0.0/package.yaml'),
+      'id: ext\nversion: 1.0.0\nsdk: 1\nkind: extension\nextendsPackage: hub\nextensionEntry: extension/addon.node\ndisplay:\n  name: Ext\n  shortBadge: E\n  accent: slate\n  description: desc\n  portals: []\norigins:\n  - https://ext.example.com\n',
+    )
+    await expect(execFileAsync(process.execPath, [checkScript, '--src', badNodeSrc])).rejects.toThrow()
+
+    const badRtSrc = join(workDir, 'bad-rt')
+    mkdirSync(join(badRtSrc, 'hub@1.0.0'), { recursive: true })
+    writeFileSync(
+      join(badRtSrc, 'hub@1.0.0/package.yaml'),
+      'id: hub\nversion: 1.0.0\nsdk: 1\nkind: platform\ndisplay:\n  name: Hub\n  shortBadge: H\n  accent: indigo\n  description: desc\n  portals: []\norigins: []\nnativeRuntimes:\n  - runtimeId: legacy\n    version: 1.0.0\n',
+    )
+    await expect(execFileAsync(process.execPath, [checkScript, '--src', badRtSrc])).rejects.toThrow()
   })
 })

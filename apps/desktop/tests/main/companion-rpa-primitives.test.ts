@@ -23,6 +23,7 @@ import {
   executeDownloadFile,
   executeIdentityProbe,
   executeSignedFetch,
+  MAIN_WORLD_SIGNED_FETCH_FN,
   runMainWorldFetchTransient,
   type MainWorldFetchArgs,
   type MainWorldFetchRawResult,
@@ -134,6 +135,7 @@ describe('platform_signedFetch 安全负例与正例（0026 Phase 1）', () => {
   const ownTab: ResolvedSignedFetchTab = {
     tabId: 'tab_own',
     sessionId: 'ses_1',
+    currentUrl: 'https://compass.portal-alpha.com/home',
     owner: 'client',
     ownerClientId: 'harness:rpa1',
   }
@@ -374,6 +376,7 @@ describe('platform_signedFetch 安全负例与正例（0026 Phase 1）', () => {
         transport: 'fetch',
         method: 'GET',
         url: 'https://compass.portal-alpha.com/test',
+        expectedOrigin: 'https://compass.portal-alpha.com',
         headers: {},
         timeoutMs: 5000,
         maxBytes: 1024,
@@ -381,6 +384,228 @@ describe('platform_signedFetch 安全负例与正例（0026 Phase 1）', () => {
     ).rejects.toThrow('simulated_cdp_crash')
     expect(detachSpy).toHaveBeenCalledTimes(1)
     expect(attached).toBe(false)
+  })
+
+  it('currentUrl 缺失/非法 fail-closed、readCsrfCookie 异步导航竞态拦截，且真实执行 MAIN_WORLD_SIGNED_FETCH_FN 覆盖同源/流式截断/二进制 base64', async () => {
+    const runsRoot = await makeTempDir('ginko-sf-deep-')
+
+    // 1. tab.currentUrl 缺失或非法 → fail-closed GRANT_DENIED
+    for (const badUrl of [undefined, '', 'not-a-valid-url']) {
+      await expect(
+        executeSignedFetch(
+          {
+            getRunningPackage: () => pkg,
+            resolveTab: () => ({
+              tabId: 'tab_own',
+              sessionId: 'ses_1',
+              ...(badUrl === undefined ? {} : { currentUrl: badUrl }),
+              owner: 'client',
+              ownerClientId: 'harness:rpa1',
+            }),
+            readCsrfCookie: async () => '',
+            runInMainWorld: async () => ({ ok: true, status: 200, bytes: 2, text: '{}' }),
+            runsRoot: () => runsRoot,
+          },
+          {
+            tabId: 'tab_own',
+            packageId: 'alpha',
+            endpointId: 'compass.account_info',
+            params: { login_source: 'compass' },
+          },
+          { kind: 'client', clientId: 'harness:rpa1', packageId: 'alpha' },
+        ),
+      ).rejects.toMatchObject({ code: 'GRANT_DENIED' })
+    }
+
+    // 2. readCsrfCookie 期间页面发生跨源导航（TOCTOU）→ 复核拦截且绝不调 runInMainWorld
+    let tabReadCount = 0
+    const mainWorldSpy = vi.fn(async () => ({ ok: true, status: 200, bytes: 2, text: '{}' }))
+    await expect(
+      executeSignedFetch(
+        {
+          getRunningPackage: () => pkg,
+          resolveTab: () => {
+            tabReadCount += 1
+            return {
+              tabId: 'tab_own',
+              sessionId: 'ses_1',
+              currentUrl:
+                tabReadCount === 1 ? 'https://compass.portal-alpha.com/home' : 'https://evil.example.org/phish',
+              owner: 'client',
+              ownerClientId: 'harness:rpa1',
+            }
+          },
+          readCsrfCookie: async () => 'secret-csrf',
+          runInMainWorld: mainWorldSpy,
+          runsRoot: () => runsRoot,
+        },
+        {
+          tabId: 'tab_own',
+          packageId: 'alpha',
+          endpointId: 'compass.account_info',
+          params: { login_source: 'compass' },
+        },
+        { kind: 'client', clientId: 'harness:rpa1', packageId: 'alpha' },
+      ),
+    ).rejects.toMatchObject({ code: 'GRANT_DENIED' })
+    expect(mainWorldSpy).not.toHaveBeenCalled()
+
+    // 3. 真实执行 MAIN_WORLD_SIGNED_FETCH_FN：页内 origin_mismatch 直接返回且零 fetch
+    const runMainWorldScript = (
+      fakeWindow: Record<string, unknown>,
+      req: Record<string, unknown>,
+    ): Promise<MainWorldFetchRawResult> => {
+      const fn = new Function(
+        'window',
+        'AbortController',
+        'TextDecoder',
+        'btoa',
+        `return (${MAIN_WORLD_SIGNED_FETCH_FN})`,
+      )(fakeWindow, AbortController, TextDecoder, (s: string) => Buffer.from(s, 'latin1').toString('base64')) as (
+        arg: Record<string, unknown>,
+      ) => Promise<MainWorldFetchRawResult>
+      return fn(req)
+    }
+
+    const fetchNotCalled = vi.fn()
+    const mismatchRaw = await runMainWorldScript(
+      { location: { origin: 'https://evil.example.org', href: 'https://evil.example.org/pwn' }, fetch: fetchNotCalled },
+      {
+        transport: 'fetch',
+        method: 'GET',
+        url: 'https://compass.portal-alpha.com/api',
+        expectedOrigin: 'https://compass.portal-alpha.com',
+        headers: {},
+        timeoutMs: 5000,
+        maxBytes: 1024,
+        responseKind: 'json',
+      },
+    )
+    expect(mismatchRaw).toMatchObject({ ok: false, error: 'origin_mismatch' })
+    expect(fetchNotCalled).not.toHaveBeenCalled()
+
+    await expect(
+      executeSignedFetch(
+        {
+          getRunningPackage: () => pkg,
+          resolveTab: () => ownTab,
+          readCsrfCookie: async () => '',
+          runInMainWorld: async () => mismatchRaw,
+          runsRoot: () => runsRoot,
+        },
+        {
+          tabId: 'tab_own',
+          packageId: 'alpha',
+          endpointId: 'compass.account_info',
+          params: { login_source: 'compass' },
+        },
+        { kind: 'client', clientId: 'harness:rpa1', packageId: 'alpha' },
+      ),
+    ).rejects.toMatchObject({ code: 'GRANT_DENIED' })
+
+    // 4. 真实执行 MAIN_WORLD_SIGNED_FETCH_FN：流式 getReader() 超 maxBytes 即刻 cancel/abort，不读后续分片
+    let reads = 0
+    let canceled = false
+    let aborted = false
+    const streamRaw = await runMainWorldScript(
+      {
+        location: { origin: 'https://compass.portal-alpha.com', href: 'https://compass.portal-alpha.com/home' },
+        fetch: async (_url: string, init: { signal?: AbortSignal }) => {
+          init.signal?.addEventListener('abort', () => {
+            aborted = true
+          })
+          return {
+            ok: true,
+            status: 200,
+            url: 'https://compass.portal-alpha.com/stream',
+            headers: new Headers({ 'content-type': 'application/octet-stream' }),
+            body: {
+              getReader: () => ({
+                read: async () => {
+                  reads += 1
+                  return { done: false, value: new Uint8Array(64).fill(0x41) }
+                },
+                cancel: async () => {
+                  canceled = true
+                },
+                releaseLock: () => undefined,
+              }),
+            },
+          }
+        },
+      },
+      {
+        transport: 'fetch',
+        method: 'GET',
+        url: 'https://compass.portal-alpha.com/stream',
+        expectedOrigin: 'https://compass.portal-alpha.com',
+        headers: {},
+        timeoutMs: 5000,
+        maxBytes: 100,
+        responseKind: 'text',
+      },
+    )
+    expect(streamRaw).toMatchObject({ ok: false, error: 'max_bytes_exceeded' })
+    expect(reads).toBe(2)
+    expect(canceled).toBe(true)
+    expect(aborted).toBe(true)
+
+    // 5. 真实执行 MAIN_WORLD_SIGNED_FETCH_FN：responseKind === 'base64' 保留非 ZIP 任意二进制（含非 UTF-8 字节）
+    const binaryBytes = new Uint8Array([0xff, 0xfe, 0x00, 0x80, 0x01, 0x7f])
+    const b64Raw = await runMainWorldScript(
+      {
+        location: { origin: 'https://compass.portal-alpha.com', href: 'https://compass.portal-alpha.com/home' },
+        fetch: async () => ({
+          ok: true,
+          status: 200,
+          url: 'https://compass.portal-alpha.com/blob',
+          headers: new Headers({ 'content-type': 'application/octet-stream' }),
+          body: null,
+          arrayBuffer: async () => binaryBytes.buffer.slice(0),
+        }),
+      },
+      {
+        transport: 'fetch',
+        method: 'GET',
+        url: 'https://compass.portal-alpha.com/blob',
+        expectedOrigin: 'https://compass.portal-alpha.com',
+        headers: {},
+        timeoutMs: 5000,
+        maxBytes: 1024,
+        responseKind: 'base64',
+      },
+    )
+    expect(b64Raw.ok).toBe(true)
+    expect(b64Raw.base64).toBe(Buffer.from(binaryBytes).toString('base64'))
+    expect(b64Raw.text).toBeUndefined()
+
+    const binEndpoint: EndpointDecl = {
+      id: 'compass.raw_blob',
+      method: 'GET',
+      origin: 'https://compass.portal-alpha.com',
+      pathTemplate: '/blob',
+      effect: 'read',
+      response: { kind: 'base64', maxBytes: 1024 },
+    }
+    const pkgWithBlob: LoadedPackage = {
+      ...pkg,
+      declarations: {
+        endpoints: new Map([...pkg.declarations!.endpoints, [binEndpoint.id, binEndpoint]]),
+        schemas: pkg.declarations!.schemas,
+      },
+    }
+    const blobRes = await executeSignedFetch(
+      {
+        getRunningPackage: () => pkgWithBlob,
+        resolveTab: () => ownTab,
+        readCsrfCookie: async () => '',
+        runInMainWorld: async () => b64Raw,
+        runsRoot: () => runsRoot,
+      },
+      { tabId: 'tab_own', packageId: 'alpha', endpointId: 'compass.raw_blob' },
+      { kind: 'client', clientId: 'harness:rpa1', packageId: 'alpha' },
+    )
+    expect(Buffer.from(String(blobRes.data), 'base64')).toEqual(Buffer.from(binaryBytes))
   })
 })
 
@@ -394,6 +619,7 @@ describe('platform_downloadFile 逐跳白名单、跨域无 Cookie 与流式上�
     expect(() => assertAllowedDownloadUrl('https://127.0.0.1/a.xlsx', new Set(['127.0.0.1']))).toThrow(/回环|内网/)
     expect(() => assertAllowedDownloadUrl('https://10.0.0.8/a.xlsx', new Set(['10.0.0.8']))).toThrow(/回环|内网/)
     expect(() => assertAllowedDownloadUrl('https://evil.example.com/a.xlsx', allowed)).toThrow(/白名单/)
+    expect(() => assertAllowedDownloadUrl('https://compass.portal-alpha.com:8443/a.xlsx', allowed)).toThrow(/443/)
   })
 
   it('同源走 sessionFetch（带 Cookie），跨域 CDN 走 anonymousFetch（零 Cookie），逐跳验白与超限删除残片', async () => {
@@ -493,6 +719,50 @@ describe('platform_downloadFile 逐跳白名单、跨域无 Cookie 与流式上�
         { kind: 'client', clientId: 'harness:rpa1', packageId: 'alpha' },
       ),
     ).rejects.toMatchObject({ code: 'EVIDENCE_REJECTED' })
+
+    // 6. 重定向 Location 非法 URL → EVIDENCE_REJECTED（不抛裸 TypeError）
+    await expect(
+      executeDownloadFile(
+        {
+          getRunningPackage: () => pkg,
+          sessionFetch: async () => new Response(null, { status: 302, headers: { location: 'http://[::1' } }),
+          anonymousFetch: async () => new Response(payload, { status: 200 }),
+          runsRoot: () => runsRoot,
+        },
+        { sessionId: 'ses_1', packageId: 'alpha', url: 'https://compass.portal-alpha.com/bad-redir' },
+        { kind: 'client', clientId: 'harness:rpa1', packageId: 'alpha' },
+      ),
+    ).rejects.toMatchObject({ code: 'EVIDENCE_REJECTED' })
+
+    // 7. 流式读体超时 → WAIT_TIMEOUT
+    await expect(
+      executeDownloadFile(
+        {
+          getRunningPackage: () => pkg,
+          sessionFetch: async (_sid, _url, init) => {
+            const slowBody = new ReadableStream<Uint8Array>({
+              start(controller) {
+                init.signal?.addEventListener('abort', () => {
+                  controller.error(new DOMException('aborted', 'AbortError'))
+                })
+              },
+            })
+            return {
+              status: 200,
+              ok: true,
+              headers: { get: () => 'application/octet-stream' },
+              body: slowBody,
+              arrayBuffer: async () => new ArrayBuffer(0),
+            }
+          },
+          anonymousFetch: async () => new Response(payload, { status: 200 }),
+          runsRoot: () => runsRoot,
+          timeoutMs: 30,
+        },
+        { sessionId: 'ses_1', packageId: 'alpha', url: 'https://compass.portal-alpha.com/slow.bin' },
+        { kind: 'client', clientId: 'harness:rpa1', packageId: 'alpha' },
+      ),
+    ).rejects.toMatchObject({ code: 'WAIT_TIMEOUT' })
   })
 })
 
@@ -584,6 +854,60 @@ describe('platform_identityProbe fail-closed 探测与零明文 Cookie（0026 Ph
     expect(nonWhitelist.health).toBe('unknown')
     expect(nonWhitelist.href).toBeUndefined()
     expect(nonWhitelist.identity).toBeUndefined()
+
+    // 5. 通用实体字段 entity_id/entity_name/sub_account_id/sub_account_name 提取与 *.entity_info 自动端点推断
+    const genericEndpoint: EndpointDecl = {
+      id: 'portal.entity_info',
+      method: 'GET',
+      origin: 'https://compass.portal-alpha.com',
+      pathTemplate: '/api/entity',
+      effect: 'read',
+      response: { kind: 'json', maxBytes: 16 * 1024 },
+    }
+    const genericPkg: LoadedPackage = {
+      ...pkg,
+      declarations: {
+        endpoints: new Map([[genericEndpoint.id, genericEndpoint]]),
+        schemas: new Map(),
+      },
+    }
+    const invokedEndpoints: string[] = []
+    const genericProbe = await executeIdentityProbe(
+      {
+        getRunningPackage: () => genericPkg,
+        resolveProbeTab: () => ({ tabId: 'tab_own', url: 'https://compass.portal-alpha.com/home' }),
+        hasCsrfCookie: async () => true,
+        invokeSignedFetch: async (req) => {
+          invokedEndpoints.push(req.endpointId)
+          return {
+            status: 200,
+            contentType: 'application/json',
+            finalOrigin: 'https://compass.portal-alpha.com',
+            bytes: 96,
+            untrusted: true,
+            data: {
+              data: {
+                entity_id: 'ent_42',
+                entity_name: '通用工作空间',
+                sub_account_id: 'sub_7',
+                sub_account_name: '子角色',
+              },
+            },
+          }
+        },
+        now: () => 1_700_000_000_003,
+      },
+      { sessionId: 'ses_1', packageId: 'alpha' },
+      { kind: 'client', clientId: 'harness:rpa1', packageId: 'alpha' },
+    )
+    expect(invokedEndpoints).toEqual(['portal.entity_info'])
+    expect(genericProbe.health).toBe('valid')
+    expect(genericProbe.identity).toMatchObject({
+      entityId: 'ent_42',
+      entityName: '通用工作空间',
+      subAccountId: 'sub_7',
+      subAccountName: '子角色',
+    })
   })
 })
 

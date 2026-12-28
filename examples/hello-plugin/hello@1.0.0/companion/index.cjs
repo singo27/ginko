@@ -32,7 +32,7 @@ const DYNAMIC_TOOLS = [
   {
     id: 'hello_bindEntity',
     tier: 'data.write',
-    description: '示例实体会话绑定同步（触发宿主 I21 锁死该浏览器会话的 page_evaluate）',
+    description: '示例实体会话绑定记录（本地记录并返回待前端/人工经 rpa_companion_syncBindings 同步的绑定摘要）',
     targetKind: 'session',
     auditFields: ['sessionId', 'bindingKey'],
     inputSchema: {
@@ -117,9 +117,19 @@ function startControlServer(controlSecret, onBindEntity) {
               return
             }
             onBindEntity(sessionId, entityRef)
-              .then(() => {
+              .then((syncedBindings) => {
                 res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
-                res.end(JSON.stringify({ ok: true, data: { entityRef, sessionId } }))
+                res.end(
+                  JSON.stringify({
+                    ok: true,
+                    data: {
+                      entityRef,
+                      sessionId,
+                      bindingSyncPending: true,
+                      bindings: syncedBindings,
+                    },
+                  }),
+                )
               })
               .catch((err) => {
                 res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
@@ -215,23 +225,17 @@ async function main() {
   }
   const token = readFileSync(tokenFile, 'utf8').trim()
   const bindings = []
-  let mcpRef = null
 
+  // v0.6.0 契约：rpa_companion_syncBindings 已收归 human-only（仅人工/本包 plugin_ui 同步），
+  // 伴生进程绝不自签会话绑定，仅记录本地状态并返回给前端工作台完成宿主同步。
   const control = await startControlServer(controlSecret, async (sessionId, entityRef) => {
     const idx = bindings.findIndex((b) => b.entityRef === entityRef)
     const next = { entityRef, primarySessionId: sessionId, sessionIds: [sessionId] }
     if (idx >= 0) bindings[idx] = next
     else bindings.push(next)
-    if (mcpRef) {
-      await mcpRef.callTool('rpa_companion_syncBindings', {
-        companionId: COMPANION_ID,
-        packageId: PACKAGE_ID,
-        bindings,
-      })
-    }
+    return bindings.slice()
   })
   const mcp = await createMcpClient(mcpUrl, token)
-  mcpRef = mcp
 
   const report = () =>
     mcp
@@ -243,7 +247,6 @@ async function main() {
         controlEndpoint: control.endpoint,
         plans: [],
         tools: DYNAMIC_TOOLS,
-        entityBindings: bindings,
       })
       .catch(() => undefined)
 

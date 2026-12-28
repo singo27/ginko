@@ -38,6 +38,27 @@ export function releaseParkedHumanTab(host: SessionHostService, sessionId: strin
   }
 }
 
+function lockAgentsOnTakeOverAuditFailure(ctx: Context, originAuditId: string, reason: string): void {
+  ctx.core.auditLog.markResultUnknown(originAuditId, reason)
+  if (typeof ctx.core.controlGate?.recordResultUnknown === 'function') {
+    ctx.core.controlGate.recordResultUnknown({
+      clientId: '*',
+      tabId: null,
+      capability: 'tab_takeOver',
+      reason,
+    })
+    return
+  }
+  const targetWin = ctx.windowManager.focusedWindowId?.() ?? ctx.windowManager.listWindowIds?.()[0] ?? null
+  if (targetWin !== null) {
+    ctx.windowManager.notices?.raise?.(targetWin, {
+      severity: 'error',
+      message: '审计落盘失败（tab_takeOver），已放行人类接管并停止客户端自动重试',
+      ttlMs: 0,
+    })
+  }
+}
+
 export async function takeOverTab(
   host: SessionHostService,
   ctx: Context,
@@ -64,19 +85,41 @@ export async function takeOverTab(
   }
   const task = (async (): Promise<{ ok: true; newTabId: string | null }> => {
     const previousClientId = record.owner === 'human' ? '' : record.owner.clientId
-    const directAuditId =
-      getCurrentCause()?.auditId === undefined
-        ? ctx.core.auditLog.appendIntent({
-            clientId: 'human',
-            capability: 'tab_takeOver',
-            tier: 'system',
-            tabId,
-            sessionId: record.sessionId,
-            paramsRedacted: { render: record.render },
-            authBasis: 'human',
-          }).auditId
-        : null
-    // 第一段：同 tick 同步吊销租约、翻转 owner / 摘盾 / 退镜像，绝不先 await（I4 / B5）。
+    const needDirectAudit = getCurrentCause()?.auditId === undefined
+    let directAuditId: string | null = null
+    let auditIntentFailed = false
+
+    const tryWriteTakeOverIntent = async (): Promise<void> => {
+      if (!needDirectAudit || directAuditId !== null || auditIntentFailed) return
+      const intentInput = {
+        clientId: 'human',
+        capability: 'tab_takeOver',
+        tier: 'system' as const,
+        tabId,
+        sessionId: record.sessionId,
+        paramsRedacted: { render: record.render },
+        authBasis: 'human' as const,
+      }
+      try {
+        const intentLine =
+          typeof ctx.core.auditLog.appendIntentAsync === 'function'
+            ? await ctx.core.auditLog.appendIntentAsync(intentInput)
+            : ctx.core.auditLog.appendIntent(intentInput)
+        directAuditId = intentLine.auditId
+      } catch (error) {
+        auditIntentFailed = true
+        const errMsg = error instanceof Error ? error.message : String(error)
+        ctx.core.onWarning('紧急接管审计 intent 落盘失败（已放行人类接管并熔断后续 Agent 调用）', {
+          tabId,
+          render: record.render,
+          error: errMsg,
+        })
+        lockAgentsOnTakeOverAuditFailure(ctx, `takeover_intent_${tabId}`, errMsg)
+      }
+    }
+
+    // 第一段（I4 最高优先级）：先无条件同 tick 同步吊销租约、翻转 owner / 摘盾 / 排空写 / 退镜像 / 归还焦点，
+    // 绝不先 await 也不允许审计写盘故障阻断人类紧急接管。
     let newTabId: string | null = null
     let resultCode = 'OK'
     let resultState: 'succeeded' | 'failed' = 'succeeded'
@@ -118,16 +161,23 @@ export async function takeOverTab(
           host.sessionRuntime.acquireActiveView(record.sessionId, ctx.windowManager.boundHost(showingState))
         }
       }
+      const pendingWait = cdp !== undefined ? host.tabGuard.waitForPendingWrites(cdp) : null
+      pendingWait?.catch(() => undefined)
       ctx.windowManager.broadcastAll()
+      await Promise.resolve()
+      await tryWriteTakeOverIntent()
+
       // 第二段：有界网络结清后卸 CDP；接管 ③ 时在同一同步块成对移除注册表与 OSR 视图。
-      const settled = cdp !== undefined ? await host.tabGuard.waitForPendingWrites(cdp) : true
+      const settled = pendingWait !== null ? await pendingWait : true
       const stuck = stuckSetFor(host)
       if (!settled) {
         resultCode = 'STAGE_UNAVAILABLE'
         resultState = 'failed'
         if (result.convertedToHuman) {
           stuck.add(tabId)
-          ctx.core.onWarning('接管结清挂起写请求超时：保持 CDP 附加并记录 reclaim_stuck', {
+          // 盾牌已摘除、控制权已归还人类：立刻解除 Fetch 拦截放行人类后续正常流量，仅保留旧挂起写追踪。
+          cdp?.releaseHumanTrafficOnStuck?.()
+          ctx.core.onWarning('接管结清挂起写请求超时：已解除 Fetch 拦截放行人类流量并记录 reclaim_stuck', {
             tabId,
             pendingWrites: cdp?.pendingWriteCount ?? 0,
           })
@@ -161,6 +211,7 @@ export async function takeOverTab(
       resultState = 'failed'
       throw error
     } finally {
+      await tryWriteTakeOverIntent()
       if (directAuditId !== null) {
         try {
           ctx.core.auditLog.appendResult({
@@ -174,7 +225,8 @@ export async function takeOverTab(
             resultState,
           })
         } catch (error) {
-          ctx.core.auditLog.markResultUnknown(directAuditId, error instanceof Error ? error.message : String(error))
+          const errMsg = error instanceof Error ? error.message : String(error)
+          lockAgentsOnTakeOverAuditFailure(ctx, directAuditId, errMsg)
         }
       }
     }

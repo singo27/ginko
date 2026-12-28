@@ -131,6 +131,9 @@ export function bindHttpAuth(ctx: Context): void {
       }
     }
   })
+  ctx.on('ginko:proxy/profiles-changed', () => {
+    manager.resetAutoProxyAuth()
+  })
   ctx.on('ginko:window/closed', (windowId) => {
     manager.onWindowClosed(windowId)
   })

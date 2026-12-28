@@ -14,7 +14,6 @@ export const CHROME_LINUX_ITERATIONS = 1
 export const CHROME_KEY_BYTES = 16
 export const CHROME_CBC_IV = Buffer.alloc(16, 0x20)
 const CHROME_130_DOMAIN_HASH_BYTES = 32
-const CHROME_130_META_VERSION = 24
 
 export type DecryptedPasswordEntry = {
   origin: string
@@ -50,20 +49,27 @@ function isValidPasswordUtf8(buf: Buffer): string | null {
   return text
 }
 
+function hasBinaryControlBytes(buf: Buffer): boolean {
+  for (let i = 0; i < buf.length; i += 1) {
+    const byte = buf[i]!
+    if (byte < 0x20 || byte === 0x7f) return true
+  }
+  return false
+}
+
 /**
- * 剥离 Chrome 130+（`meta.version >= 24`）AES-CBC 明文头部附加的 32 字节域名 SHA-256 哈希前缀：
- * - 若已知 `metaVersion >= 24` 且明文长度 >= 32：直接剥离前 32 字节；
+ * 剥离可能存在的 Chrome 130+ 32 字节域名 SHA-256 哈希前缀：
+ * - 严禁仅凭 `meta.version >= 24` 无条件截断（真实 Chrome `Login Data` 的 `meta.version` 长期为 38–42+ 且不带 32 字节前缀，
+ *   盲切会截断或丢弃用户 >= 32 字节的真实长密码）；
  * - 若给定 `domainCandidates` 中任一项的 SHA-256 与前 32 字节精确匹配：剥离前 32 字节；
- * - 若整段含非合法 UTF-8/NUL 而后半段（slice(32)）是合法 UTF-8：剥离前 32 字节。
+ * - 否则若整段是无控制字符的合法 UTF-8 文本：完整保留原文（兼容任意 >= 32 字节真实长密码）；
+ * - 仅当整段含非法 UTF-8 或前 32 字节含二进制控制字节、且后半段 `subarray(32)` 为合法非空 UTF-8 时才剥离前 32 字节。
  */
 export function stripChrome130DomainHashPrefix(
   plain: Buffer,
   options?: { metaVersion?: number; domainCandidates?: readonly string[] },
 ): string | null {
   if (plain.length >= CHROME_130_DOMAIN_HASH_BYTES) {
-    if ((options?.metaVersion ?? 0) >= CHROME_130_META_VERSION) {
-      return isValidPasswordUtf8(plain.subarray(CHROME_130_DOMAIN_HASH_BYTES))
-    }
     const prefix = plain.subarray(0, CHROME_130_DOMAIN_HASH_BYTES)
     const candidates = options?.domainCandidates ?? []
     for (const candidate of candidates) {
@@ -74,8 +80,17 @@ export function stripChrome130DomainHashPrefix(
       }
     }
     const whole = isValidPasswordUtf8(plain)
-    if (whole !== null) return whole
-    return isValidPasswordUtf8(plain.subarray(CHROME_130_DOMAIN_HASH_BYTES))
+    if (whole !== null && !hasBinaryControlBytes(prefix)) {
+      return whole
+    }
+    if (plain.length > CHROME_130_DOMAIN_HASH_BYTES) {
+      const suffix = plain.subarray(CHROME_130_DOMAIN_HASH_BYTES)
+      const stripped = isValidPasswordUtf8(suffix)
+      if (stripped !== null && !hasBinaryControlBytes(suffix)) {
+        return stripped
+      }
+    }
+    return whole
   }
   return isValidPasswordUtf8(plain)
 }

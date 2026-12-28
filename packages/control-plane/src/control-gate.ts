@@ -104,6 +104,10 @@ export type ControlGateLookups = {
   isTargetWatched?: (target: { sessionId?: string; tabId?: string; entityRef?: string }) => boolean
   /** S12：反查会话绑定的全部业务实体引用，供未显式携带 entityRef 的会话级平台写动作共享实体互斥写锁。 */
   lookupBoundEntitiesForSession?: (sessionId: string) => readonly string[]
+  /** 纵深防御：判定目标（或栈顶）浮层是否为受保护的安全/决定浮层，禁止 `plugin_ui` 关闭。 */
+  isProtectedSurface?: (windowId: string, surfaceId?: string) => boolean
+  /** 纵深防御：校验伴生进程 `companionId` 是否归属调用方插件包 `packageId`。 */
+  isOwnCompanion?: (packageId: string, companionId: string) => boolean
 }
 
 /**
@@ -180,11 +184,22 @@ const PLUGIN_UI_OWN_PACKAGE_CAPABILITIES = new Set([
   'rpa_companion_syncBindings',
 ])
 
+function isOwnCompanionDefault(packageId: string, companionId: string): boolean {
+  return (
+    companionId === packageId ||
+    companionId.startsWith(`${packageId}:`) ||
+    companionId.startsWith(`${packageId}-`) ||
+    companionId.startsWith(`${packageId}_`)
+  )
+}
+
 function isCapabilityAllowedForPluginUi(
   packageId: string,
   capabilityId: string,
   isDynamic: boolean,
   rawArgs: NormalizedArgs,
+  windowId: string,
+  lookups: ControlGateLookups,
 ): boolean {
   if (isDynamic) {
     return capabilityId.startsWith(`${packageId}_`) && capabilityId.length > packageId.length + 1
@@ -197,6 +212,26 @@ function isCapabilityAllowedForPluginUi(
     const surface = rawArgs['surface']
     if (!isPlainObject(surface) || !isPlainObject(surface['content'])) return false
     return surface['content']['key'] === 'inbox'
+  }
+  if (capabilityId === 'ui_setViewMode') {
+    const mode = rawArgs['mode']
+    if (!isPlainObject(mode)) return false
+    if (mode['kind'] === 'browse') return true
+    return mode['kind'] === 'workspace' && mode['packageId'] === packageId
+  }
+  if (capabilityId === 'ui_closeSurface') {
+    const surfaceId =
+      typeof rawArgs['surfaceId'] === 'string' && rawArgs['surfaceId'] !== '' ? rawArgs['surfaceId'] : undefined
+    if (lookups.isProtectedSurface?.(windowId, surfaceId) === true) return false
+    return true
+  }
+  if (capabilityId === 'rpa_companion_control') {
+    const companionId = typeof rawArgs['companionId'] === 'string' ? rawArgs['companionId'].trim() : ''
+    if (companionId === '') return false
+    if (lookups.isOwnCompanion !== undefined) {
+      return lookups.isOwnCompanion(packageId, companionId)
+    }
+    return isOwnCompanionDefault(packageId, companionId)
   }
   return true
 }
@@ -374,6 +409,27 @@ export class ControlGate {
     }
   }
 
+  /**
+   * 显式登记 `result_unknown` 熔断（I17）：供接管/收回未决、审计链断裂、启动崩溃恢复等外部入口调用。
+   * - `clientId === '*'` 熔断全部非 human 客户端；
+   * - `clientId === 'human'` 仅触发告警，绝不自锁人类操作；
+   * - `tabId` 省略或 `null` 表示对该 `clientId` 全标签熔断（`${clientId}::*`）。
+   */
+  recordResultUnknown(info: { clientId: string; tabId?: string | null; capability: string; reason: string }): void {
+    const normalizedTabId = info.tabId ?? null
+    if (info.clientId !== 'human') {
+      const blockKey = `${info.clientId}::${normalizedTabId ?? '*'}`
+      this.resultUnknownBlocked.add(blockKey)
+      this.persistResultUnknownBlocks()
+    }
+    this.onAlert?.({
+      clientId: info.clientId,
+      tabId: normalizedTabId,
+      capability: info.capability,
+      reason: info.reason,
+    })
+  }
+
   /** 列出当前处于 result_unknown 熔断的 (clientId, tabId) 列表。 */
   listResultUnknownBlocks(): Array<{ clientId: string; tabId: string | null }> {
     const out: Array<{ clientId: string; tabId: string | null }> = []
@@ -406,6 +462,8 @@ export class ControlGate {
   }
 
   private isResultUnknownBlocked(clientId: string, tabId: string | null): boolean {
+    if (this.resultUnknownBlocked.has('*::*')) return true
+    if (tabId !== null && this.resultUnknownBlocked.has(`*::${tabId}`)) return true
     if (this.resultUnknownBlocked.has(`${clientId}::*`)) return true
     return tabId !== null && this.resultUnknownBlocked.has(`${clientId}::${tabId}`)
   }
@@ -442,7 +500,16 @@ export class ControlGate {
 
     if (input.caller.kind === 'plugin_ui') {
       const pkgId = input.caller.packageId
-      if (!isCapabilityAllowedForPluginUi(pkgId, definition.id, this.registry.isDynamic(definition.id), rawSource)) {
+      if (
+        !isCapabilityAllowedForPluginUi(
+          pkgId,
+          definition.id,
+          this.registry.isDynamic(definition.id),
+          rawSource,
+          input.caller.windowId,
+          this.lookups,
+        )
+      ) {
         const deniedCause = this.newCause()
         return runCapabilityFrame(deniedCause, async () => {
           const intent = await this.audit.appendIntentAsync({
@@ -713,7 +780,11 @@ export class ControlGate {
         (this.isTabLentTo?.(clientId, tabId) ?? false)
       const now = this.clock.now()
       let clientGrants: ReturnType<GrantService['listForClient']> | null = null
-      const requiresOrigin = definition.id.startsWith('page_') || definition.id.startsWith('platform_')
+      const requiresOrigin =
+        definition.id.startsWith('page_') ||
+        definition.id === 'platform_signedFetch' ||
+        definition.id === 'platform_downloadFile' ||
+        (definition.id === 'platform_identityProbe' && resolved.tabId !== undefined)
       const decision =
         input.caller.kind === 'human'
           ? { decision: 'allow' as const, reason: 'human_client' as const, grantId: undefined as string | undefined }
@@ -832,6 +903,7 @@ export class ControlGate {
           setCauseAuditId(intent.auditId)
           const writeGateStatus =
             resolved.sessionId !== undefined ? this.lookups.lookupWriteGateStatus?.(resolved.sessionId) : undefined
+          const blockLongTerm = decision.reason === 'confirm_each' || decision.reason === 'constraint_time_window'
           let created
           try {
             created = this.confirmations.create({
@@ -848,6 +920,7 @@ export class ControlGate {
               ...(precheck !== null ? { precheck } : {}),
               ...(writeGateStatus !== undefined ? { writeGateStatus } : {}),
               ...(watchRequired ? { watchRequired: true } : {}),
+              ...(blockLongTerm ? { blockLongTerm: true } : {}),
             })
           } catch (error) {
             // 建卡失败（CAPACITY / 限速 / SQLite 故障）必须闭合 intent，不留孤儿审计行。
@@ -1051,10 +1124,12 @@ export class ControlGate {
           actualSessionId: actual.sessionId,
         })
       }
-      // 导航类能力（如 page_navigate）携带目标 url：必须校验目标站点 origin，
-      // 不得仅凭导航前 actual.origin 放行单站点 Grant 跳转到未授权站点（CP-C1）。
+      // 导航类能力（如 page_navigate）仅在 goto 动作下以目标 url 为准；
+      // back/forward/reload 忽略任何诱饵 args.url，强制以标签真实当前 actual.origin 鉴权（CP-C1）。
+      const navAction = stringField(args, 'action')
+      const isGotoAction = navAction === undefined || navAction === 'goto'
       const targetOrigin =
-        typeof args.url === 'string'
+        isGotoAction && typeof args.url === 'string'
           ? (originOf(args.url) ?? (args.url.trim() !== '' ? args.url.trim() : 'invalid:'))
           : actual.origin
       return {
@@ -1522,17 +1597,12 @@ export class ControlGate {
       } catch {
         // 审计仍不可写：保留原始失败，下面统一 fail-closed。
       }
-      if (ctx.clientId !== 'human') {
-        const blockKey = `${ctx.clientId}::${ctx.tabId ?? '*'}`
-        this.resultUnknownBlocked.add(blockKey)
-        this.persistResultUnknownBlocks()
-        this.onAlert?.({
-          clientId: ctx.clientId,
-          tabId: ctx.tabId ?? null,
-          capability: ctx.capability,
-          reason: message,
-        })
-      }
+      this.recordResultUnknown({
+        clientId: ctx.clientId,
+        tabId: ctx.tabId ?? null,
+        capability: ctx.capability,
+        reason: message,
+      })
       // I17：result 落盘失败即结果未知——客户端必须收到 STAGE_UNAVAILABLE，禁止按成功返回。
       throw new GinkoError('STAGE_UNAVAILABLE', `审计结果落盘失败，动作结果未知：${message}`, {
         resultUnknown: true,

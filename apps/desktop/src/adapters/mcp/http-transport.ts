@@ -28,6 +28,7 @@ const MAX_IN_FLIGHT_PER_SESSION = 8
 const MAX_JSONRPC_BATCH_SIZE = 32
 const MAX_SSE_STREAMS_PER_SESSION = 2
 const MAX_SSE_STREAMS_TOTAL = 64
+const MAX_SSE_BUFFERED_BYTES = 64 * 1024
 const SSE_HEARTBEAT_INTERVAL_MS = 25_000
 const HTTP_HEADERS_TIMEOUT_MS = 10_000
 const HTTP_REQUEST_TIMEOUT_MS = 30_000
@@ -157,38 +158,68 @@ class BodyTooLargeError extends Error {
   }
 }
 
-async function readBodyText(req: IncomingMessage, maxBytes: number): Promise<string> {
+class RequestAbortedError extends Error {
+  constructor(reason?: unknown) {
+    super(reason instanceof Error ? reason.message : 'request aborted')
+  }
+}
+
+async function readBodyText(req: IncomingMessage, maxBytes: number, signal?: AbortSignal): Promise<string> {
+  if (signal?.aborted) throw new RequestAbortedError(signal.reason)
   return new Promise<string>((resolve, reject) => {
     const chunks: Buffer[] = []
     let total = 0
     let done = false
-    req.on('data', (chunk: Buffer | string) => {
+    const cleanup = () => {
+      req.off('data', onData)
+      req.off('end', onEnd)
+      req.off('error', onError)
+      req.off('aborted', onDisconnect)
+      req.off('close', onDisconnect)
+      signal?.removeEventListener('abort', onAbort)
+    }
+    const onAbort = () => {
+      if (done) return
+      done = true
+      cleanup()
+      req.resume()
+      reject(new RequestAbortedError(signal?.reason))
+    }
+    const onData = (chunk: Buffer | string) => {
       if (done) return
       const buf = typeof chunk === 'string' ? Buffer.from(chunk, 'utf8') : chunk
       total += buf.length
       if (total > maxBytes) {
         done = true
+        cleanup()
         req.resume()
         reject(new BodyTooLargeError(maxBytes))
         return
       }
       chunks.push(buf)
-    })
-    req.on('end', () => {
+    }
+    const onEnd = () => {
       if (done) return
       done = true
+      cleanup()
       resolve(Buffer.concat(chunks).toString('utf8'))
-    })
-    req.on('error', (error) => {
+    }
+    const onError = (error: Error) => {
       if (done) return
       done = true
+      cleanup()
       reject(error)
-    })
+    }
     const onDisconnect = () => {
       if (done || req.complete) return
       done = true
-      reject(new Error('request aborted'))
+      cleanup()
+      reject(new RequestAbortedError('request aborted'))
     }
+    signal?.addEventListener('abort', onAbort, { once: true })
+    req.on('data', onData)
+    req.on('end', onEnd)
+    req.on('error', onError)
     req.on('aborted', onDisconnect)
     req.on('close', onDisconnect)
   })
@@ -275,15 +306,22 @@ export class McpHttpTransport {
     if (this.sseStreams.size === 0) return
     const frame = `event: message\ndata: ${JSON.stringify(notification)}\n\n`
     for (const stream of [...this.sseStreams]) {
-      if (stream.res.writableEnded || stream.res.destroyed) {
-        this.closeSseStream(stream)
-        continue
+      this.writeSseFrame(stream, frame)
+    }
+  }
+
+  private writeSseFrame(stream: SseStreamEntry, frame: string): void {
+    if (stream.res.writableEnded || stream.res.destroyed || stream.res.writableLength > MAX_SSE_BUFFERED_BYTES) {
+      this.closeSseStream(stream, stream.res.writableLength > MAX_SSE_BUFFERED_BYTES)
+      return
+    }
+    try {
+      const ok = stream.res.write(frame)
+      if (!ok && stream.res.writableLength > MAX_SSE_BUFFERED_BYTES) {
+        this.closeSseStream(stream, true)
       }
-      try {
-        stream.res.write(frame)
-      } catch {
-        this.closeSseStream(stream)
-      }
+    } catch {
+      this.closeSseStream(stream, true)
     }
   }
 
@@ -562,11 +600,7 @@ export class McpHttpTransport {
         return
       }
       session.lastUsedAt = Date.now()
-      try {
-        res.write(': keepalive\n\n')
-      } catch {
-        this.closeSseStream(entry)
-      }
+      this.writeSseFrame(entry, ': keepalive\n\n')
     }, SSE_HEARTBEAT_INTERVAL_MS)
     heartbeat.unref?.()
 
@@ -577,12 +611,13 @@ export class McpHttpTransport {
     req.once('close', onDone)
   }
 
-  private closeSseStream(entry: SseStreamEntry): void {
+  private closeSseStream(entry: SseStreamEntry, forceDestroy = false): void {
     if (!this.sseStreams.delete(entry)) return
     clearInterval(entry.heartbeat)
     if (!entry.res.writableEnded && !entry.res.destroyed) {
       try {
-        entry.res.end()
+        if (forceDestroy) entry.res.destroy()
+        else entry.res.end()
       } catch {
         // 忽略已断开响应
       }
@@ -608,6 +643,28 @@ export class McpHttpTransport {
     writeEmpty(res, 204)
   }
 
+  private writeAbortedPostResponse(res: ServerResponse, clientId: string): void {
+    if (res.writableEnded) return
+    const revoked = this.options.pairing.get(clientId)?.revokedAt !== null
+    if (revoked) {
+      writeJson(res, 401, {
+        jsonrpc: '2.0',
+        id: null,
+        error: {
+          code: -32001,
+          message: 'PAIRING_INVALID',
+          data: { code: 'PAIRING_INVALID', message: '令牌未知或已吊销，请在 Ginko 设置中重新生成配对令牌' },
+        },
+      })
+    } else {
+      writeJson(res, 503, {
+        jsonrpc: '2.0',
+        id: null,
+        error: { code: -32000, message: 'MCP 会话已中止' },
+      })
+    }
+  }
+
   private async handlePost(
     req: IncomingMessage,
     res: ServerResponse,
@@ -623,8 +680,9 @@ export class McpHttpTransport {
       return
     }
 
-    // 读请求体前先校验 Mcp-Session-Id 归属与在途并发上限，避免恶意大包耗尽内存与连接槽位
+    // 读请求体前先校验 Mcp-Session-Id 归属并立即占住在途并发槽位，避免并发慢速大包绕过并发上限。
     const requestedSessionId = singleHeader(req.headers['mcp-session-id'])
+    let preReservedSession: HttpSessionRecord | null = null
     if (requestedSessionId !== undefined) {
       const existing = this.sessions.get(requestedSessionId)
       if (existing === undefined) {
@@ -651,6 +709,8 @@ export class McpHttpTransport {
         })
         return
       }
+      preReservedSession = existing
+      preReservedSession.inFlight += 1
     } else if (this.countStatelessInFlightForClient(clientId) >= MAX_IN_FLIGHT_PER_SESSION) {
       writeJson(res, 429, {
         jsonrpc: '2.0',
@@ -660,115 +720,132 @@ export class McpHttpTransport {
       return
     }
 
-    let rawBody: string
-    try {
-      rawBody = await readBodyText(req, this.options.maxBodyBytes)
-    } catch (error) {
-      if (error instanceof BodyTooLargeError) {
-        writeJson(res, 413, {
-          jsonrpc: '2.0',
-          id: null,
-          error: { code: -32600, message: `frame too large（上限 ${this.options.maxBodyBytes} 字节）` },
-        })
-        return
-      }
-      throw error
-    }
-
-    let parsed: unknown
-    try {
-      parsed = JSON.parse(rawBody)
-    } catch {
-      writeJson(res, 400, {
-        jsonrpc: '2.0',
-        id: null,
-        error: { code: -32700, message: 'parse error' },
-      })
-      return
-    }
-
-    const isBatch = Array.isArray(parsed)
-    const rawItems: unknown[] = Array.isArray(parsed) ? (parsed as unknown[]) : [parsed]
-    if (rawItems.length === 0 || !rawItems.every(isRpcObject)) {
-      writeJson(res, 400, {
-        jsonrpc: '2.0',
-        id: null,
-        error: { code: -32600, message: 'invalid JSON-RPC request' },
-      })
-      return
-    }
-    if (isBatch && rawItems.length > MAX_JSONRPC_BATCH_SIZE) {
-      writeJson(res, 400, {
-        jsonrpc: '2.0',
-        id: null,
-        error: { code: -32600, message: `批量请求超过上限（${MAX_JSONRPC_BATCH_SIZE}）` },
-      })
-      return
-    }
-    const requests: readonly JsonRpcRequest[] = rawItems
-
-    const sessionResult = this.resolveSession(req, clientId, displayName, requests)
-    if (!sessionResult.ok) {
-      writeJson(res, sessionResult.statusCode, {
-        jsonrpc: '2.0',
-        id: null,
-        error: { code: -32600, message: sessionResult.message },
-      })
-      return
-    }
-
-    const { session, persistent, sessionIdHeader } = sessionResult
-    if (persistent) {
-      if (session.inFlight >= MAX_IN_FLIGHT_PER_SESSION) {
-        writeJson(res, 429, {
-          jsonrpc: '2.0',
-          id: null,
-          error: { code: -32600, message: `单会话在途调用过多（上限 ${MAX_IN_FLIGHT_PER_SESSION}）` },
-        })
-        return
-      }
-    } else if (this.countStatelessInFlightForClient(clientId) >= MAX_IN_FLIGHT_PER_SESSION) {
-      writeJson(res, 429, {
-        jsonrpc: '2.0',
-        id: null,
-        error: { code: -32600, message: `单客户端无状态在途调用过多（上限 ${MAX_IN_FLIGHT_PER_SESSION}）` },
-      })
-      return
-    }
-
-    this.options.onClientActivity?.(clientId)
-    session.inFlight += 1
     // 每请求独立子 AbortController：单 POST 客户端断开仅中止本次调用，不误杀同持久会话其他在途请求；
-    // 持久会话关闭 / 配对吊销 / 停机则级联中止所有子控制器。
+    // 持久会话关闭 / 配对吊销 / 停机则级联中止所有子控制器（含正在上传的请求体）。
     const reqAbort = new AbortController()
-    const onSessionAbort = () => {
-      reqAbort.abort(session.abortController.signal.reason)
+    const activeEntry: ActiveRequestEntry = {
+      clientId,
+      persistent: preReservedSession !== null,
+      abortController: reqAbort,
     }
-    if (session.abortController.signal.aborted) {
-      reqAbort.abort(session.abortController.signal.reason)
-    } else {
-      session.abortController.signal.addEventListener('abort', onSessionAbort, { once: true })
+    this.activeRequests.add(activeEntry)
+    let boundSession: McpRpcSession | null = preReservedSession
+    let boundPersistent = preReservedSession !== null
+    const sessionAbortRef: { cleanup: (() => void) | null } = { cleanup: null }
+    const clearSessionAbort = () => {
+      sessionAbortRef.cleanup?.()
+      sessionAbortRef.cleanup = null
     }
+    const bindSessionAbort = (target: McpRpcSession) => {
+      clearSessionAbort()
+      const onSessionAbort = () => {
+        reqAbort.abort(target.abortController.signal.reason)
+      }
+      if (target.abortController.signal.aborted) {
+        reqAbort.abort(target.abortController.signal.reason)
+      } else {
+        target.abortController.signal.addEventListener('abort', onSessionAbort, { once: true })
+        sessionAbortRef.cleanup = () => target.abortController.signal.removeEventListener('abort', onSessionAbort)
+      }
+    }
+    if (preReservedSession !== null) bindSessionAbort(preReservedSession)
     const onResponseClose = () => {
       if (!res.writableEnded) {
         reqAbort.abort(new Error('client_disconnected'))
       }
     }
     res.once('close', onResponseClose)
-    const activeEntry: ActiveRequestEntry = { clientId, persistent, abortController: reqAbort }
-    this.activeRequests.add(activeEntry)
-    const rpcSession: McpRpcSession = {
-      clientId: session.clientId,
-      clientDisplayName: session.clientDisplayName,
-      connectionId: session.connectionId,
-      inFlight: session.inFlight,
-      abortController: reqAbort,
-      ...(session.negotiatedProtocolVersion !== undefined
-        ? { negotiatedProtocolVersion: session.negotiatedProtocolVersion }
-        : {}),
-    }
+
+    let session: McpRpcSession | null = null
+    let persistent = false
+    let sessionIdHeader: string | undefined
+    let isBatch = false
     const responses: Array<Record<string, unknown>> = []
     try {
+      let rawBody: string
+      try {
+        rawBody = await readBodyText(req, this.options.maxBodyBytes, reqAbort.signal)
+      } catch (error) {
+        if (error instanceof BodyTooLargeError) {
+          writeJson(res, 413, {
+            jsonrpc: '2.0',
+            id: null,
+            error: { code: -32600, message: `frame too large（上限 ${this.options.maxBodyBytes} 字节）` },
+          })
+          return
+        }
+        if (error instanceof RequestAbortedError || reqAbort.signal.aborted) {
+          this.writeAbortedPostResponse(res, clientId)
+          return
+        }
+        throw error
+      }
+
+      let parsed: unknown
+      try {
+        parsed = JSON.parse(rawBody)
+      } catch {
+        writeJson(res, 400, {
+          jsonrpc: '2.0',
+          id: null,
+          error: { code: -32700, message: 'parse error' },
+        })
+        return
+      }
+
+      isBatch = Array.isArray(parsed)
+      const rawItems: unknown[] = Array.isArray(parsed) ? (parsed as unknown[]) : [parsed]
+      if (rawItems.length === 0 || !rawItems.every(isRpcObject)) {
+        writeJson(res, 400, {
+          jsonrpc: '2.0',
+          id: null,
+          error: { code: -32600, message: 'invalid JSON-RPC request' },
+        })
+        return
+      }
+      if (isBatch && rawItems.length > MAX_JSONRPC_BATCH_SIZE) {
+        writeJson(res, 400, {
+          jsonrpc: '2.0',
+          id: null,
+          error: { code: -32600, message: `批量请求超过上限（${MAX_JSONRPC_BATCH_SIZE}）` },
+        })
+        return
+      }
+      const requests: readonly JsonRpcRequest[] = rawItems
+
+      const sessionResult = this.resolveSession(req, clientId, displayName, requests)
+      if (!sessionResult.ok) {
+        writeJson(res, sessionResult.statusCode, {
+          jsonrpc: '2.0',
+          id: null,
+          error: { code: -32600, message: sessionResult.message },
+        })
+        return
+      }
+
+      session = sessionResult.session
+      persistent = sessionResult.persistent
+      sessionIdHeader = sessionResult.sessionIdHeader
+
+      if (session !== preReservedSession) {
+        session.inFlight += 1
+        boundSession = session
+        boundPersistent = persistent
+        activeEntry.persistent = persistent
+        bindSessionAbort(session)
+      }
+
+      this.options.onClientActivity?.(clientId)
+      const rpcSession: McpRpcSession = {
+        clientId: session.clientId,
+        clientDisplayName: session.clientDisplayName,
+        connectionId: session.connectionId,
+        inFlight: session.inFlight,
+        abortController: reqAbort,
+        ...(session.negotiatedProtocolVersion !== undefined
+          ? { negotiatedProtocolVersion: session.negotiatedProtocolVersion }
+          : {}),
+      }
       for (const rpc of requests) {
         if (reqAbort.signal.aborted) break
         const reply = await this.options.dispatchRpc(rpcSession, rpc)
@@ -779,38 +856,24 @@ export class McpHttpTransport {
       }
     } finally {
       res.off('close', onResponseClose)
-      session.abortController.signal.removeEventListener('abort', onSessionAbort)
+      clearSessionAbort()
       this.activeRequests.delete(activeEntry)
-      session.inFlight -= 1
-      if (persistent) {
-        const persisted = this.sessions.get(session.connectionId)
-        if (persisted !== undefined) persisted.lastUsedAt = Date.now()
+      if (boundSession !== null) {
+        boundSession.inFlight -= 1
+        if (boundPersistent) {
+          const persisted = this.sessions.get(boundSession.connectionId)
+          if (persisted !== undefined) persisted.lastUsedAt = Date.now()
+        }
       }
     }
+
+    if (session === null) return
 
     if (reqAbort.signal.aborted) {
       if (!persistent && this.options.hasTasksForConnection(session.connectionId)) {
         this.options.onSessionClosed?.(session)
       }
-      if (res.writableEnded) return
-      const revoked = this.options.pairing.get(clientId)?.revokedAt !== null
-      if (revoked) {
-        writeJson(res, 401, {
-          jsonrpc: '2.0',
-          id: null,
-          error: {
-            code: -32001,
-            message: 'PAIRING_INVALID',
-            data: { code: 'PAIRING_INVALID', message: '令牌未知或已吊销，请在 Ginko 设置中重新生成配对令牌' },
-          },
-        })
-      } else {
-        writeJson(res, 503, {
-          jsonrpc: '2.0',
-          id: null,
-          error: { code: -32000, message: 'MCP 会话已中止' },
-        })
-      }
+      this.writeAbortedPostResponse(res, clientId)
       return
     }
 

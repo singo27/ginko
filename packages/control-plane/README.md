@@ -2,7 +2,7 @@
 
 ## 1. 职责与依赖红线
 
-实现 Ginko 100% 能力对等与安全边界的纯 TypeScript 控制面：唯一入口 `ControlGate`、168 静态能力目录、50 暴露工具 Schema、配对令牌、Grant 策略、单次 CAS 确认卡、两阶段哈希链审计与 CDP 写端点闸门规则。
+实现 Ginko 100% 能力对等与安全边界的纯 TypeScript 控制面：唯一入口 `ControlGate`、161 静态能力目录、49 暴露工具 Schema、配对令牌、Grant 策略（`tldts` PSL）、唯一 SQLite 审批引擎、串行异步两阶段哈希链审计、`ajv` 预编译校验与 `session.webRequest` 写端点闸门规则。
 
 - **允许依赖**：`@ginko/desktop-contracts`、`@ginko/browser-core`、Node 标准库。
 - **depcruise 硬红线**：**严禁**依赖 `electron`、`vue`、`pinia` 或 `apps/`。
@@ -13,15 +13,15 @@
 | --- | --- |
 | `src/index.ts` | 包统一出口 |
 | `src/control-gate.ts` | `ControlGate`：壳层 / 插件视图 / MCP 共用的唯一调用裁决与两阶段审计入口 |
-| `src/capability-catalog.ts` | `M1_CAPABILITY_SPECS`（168 条能力元数据真源，受 `check:caps` 强校验） |
-| `src/tool-schemas.ts` | `TOOL_INPUT_SCHEMAS`（50 个 MCP 暴露工具输入 Schema 真源，受 `check:caps` 强校验） |
+| `src/capability-catalog.ts` | `M1_CAPABILITY_SPECS`（161 条能力元数据真源，受 `check:caps` 强校验） |
+| `src/tool-schemas.ts` | `TOOL_INPUT_SCHEMAS`（49 个 MCP 暴露工具输入 Schema 真源，受 `check:caps` 强校验） |
 | `src/capabilities.ts` | `CapabilityRegistry`：静态绑定与伴生动态 `<pkg>_*` 工具注册表 |
-| `src/policy.ts` & `src/grants.ts` | `GrantService`：七档策略评估、四层预设、实体锁（I21）与授权管理 |
-| `src/confirmations.ts` & `src/resolution-center.ts` | `ConfirmationService`（6 字段单次 CAS 确认卡）与收件箱决议中心 |
-| `src/audit-log.ts` & `src/audit-fields.ts` | 只追加 JSONL 哈希链两阶段审计（`intent` / `result`）与脱敏字段裁剪 |
-| `src/write-gate.ts` | 写端点闸门规则匹配与高风险请求挂起判定 |
+| `src/policy.ts` & `src/grants.ts` | `GrantService`：七档策略评估、四层预设、`tldts` PSL 公用托管域、实体锁（I21）与授权管理 |
+| `src/approval-engine.ts` & `src/confirmations.ts` & `src/decisions.ts` | 唯一 SQLite 审批引擎（`approvals` 表严格 CAS 状态迁移、确认卡与决定内核统一落库与对账） |
+| `src/audit-log.ts` & `src/audit-fields.ts` | 只追加 JSONL 哈希链两阶段审计（零主线程 `fsyncSync`、EOF 截断隔离、媒体轮转）与脱敏字段裁剪 |
+| `src/write-gate.ts` | `session.webRequest` 写端点闸门规则匹配、路径规范化、一次性放行凭证与实体写锁 |
 | `src/pairing.ts` | `PairingService`（`ginko_pat_*` 令牌签发、标准 `node:crypto` sha256/`timingSafeEqual` 校验与伴生凭据识别） |
-| `src/json-schema.ts` & `src/cause.ts` | 运行时 JSON Schema 校验与因果链路追踪 |
+| `src/json-schema.ts` & `src/cause.ts` | `ajv` 预编译 JSON Schema 强校验（未知关键字 fail-closed）与因果链路追踪 |
 
 > 逐文件顶部摘要与 50 工具归属见 [docs/code-map.md](../../docs/code-map.md) §3 与 §6.4；设计契约见 [control-plane.md](../../docs/design/02-control/control-plane.md) 与 [mcp-protocol.md](../../docs/design/02-control/mcp-protocol.md)。
 

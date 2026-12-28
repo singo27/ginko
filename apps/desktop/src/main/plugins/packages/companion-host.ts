@@ -12,7 +12,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
 import { mkdir, unlink, writeFile } from 'node:fs/promises'
-import { isAbsolute, join, resolve, sep } from 'node:path'
+import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import type { Readable } from 'node:stream'
 import { ERROR_META, GinkoError, type ErrorCode } from '@ginko/browser-core'
 import {
@@ -27,6 +27,7 @@ import {
   DEFAULT_COMPANION_MAX_OLD_SPACE_MB,
   GINKO_PLUGIN_EXTENSIONS_ENV,
   GINKO_PLUGIN_RUNTIME_DIR_ENV,
+  isPureJsExtensionEntry,
   isValidPackageId,
   sanitizeCompanionMeta,
   validateCompanionControlResultData,
@@ -41,8 +42,7 @@ import {
   type PluginExtensionModuleRef,
 } from '@ginko/desktop-contracts'
 import { nativeRuntimeRootForPackage } from './native-runtime'
-import type { LoadedPackage } from './verify-archive'
-import { isRecord } from './verify-archive'
+import { isRecord, parsePackageDirectoryName, type LoadedPackage } from './verify-archive'
 
 export const COMPANION_MAX_RESTARTS = 3
 export const COMPANION_RESTART_BACKOFF_MS: readonly number[] = [1_000, 3_000, 9_000]
@@ -250,14 +250,17 @@ export type DiscoveredCompanion = {
 export function resolveDefaultCompanionSearchRoots(input: {
   userDataDir: string
   packagesRootDir: string
-  installedPackages: ReadonlyArray<{ id: string; activeVersion: string }>
+  installedPackages: ReadonlyArray<{ id: string; activeVersion: string; source?: 'official-store' | 'local' }>
   isPackaged: boolean
   appPath: string
   resourcesPath?: string
 }): string[] {
   const devPluginsDir = !input.isPackaged ? process.env['GINKO_DEV_PLUGINS_DIR']?.trim() : undefined
+  const eligiblePackages = input.isPackaged
+    ? input.installedPackages.filter((pkg) => pkg.source === 'official-store')
+    : input.installedPackages
   return [
-    ...input.installedPackages.map((pkg) => join(input.packagesRootDir, `${pkg.id}@${pkg.activeVersion}`, 'companion')),
+    ...eligiblePackages.map((pkg) => join(input.packagesRootDir, `${pkg.id}@${pkg.activeVersion}`, 'companion')),
     ...(!input.isPackaged
       ? [
           ...(devPluginsDir ? [resolve(devPluginsDir)] : []),
@@ -290,16 +293,34 @@ function parseCompanionManifest(raw: unknown, rootDir: string): DiscoveredCompan
   if (!isValidPackageId(packageId) || version === '' || entry === '' || isAbsolute(entry)) return null
 
   const resolvedRoot = resolve(rootDir)
+  // 若伴生位于 `<id>@<semver>/companion` 目录内，强制校验 companion.json 的 packageId/version 与宿主包目录严格一致，防跨包劫持。
+  if (basename(resolvedRoot) === 'companion') {
+    const parentPkg = parsePackageDirectoryName(basename(dirname(resolvedRoot)))
+    if (parentPkg !== undefined) {
+      if (parentPkg.id !== packageId || parentPkg.version !== version) return null
+    }
+  }
   const entryPath = resolve(resolvedRoot, entry)
   const rootPrefix = resolvedRoot.endsWith(sep) ? resolvedRoot : `${resolvedRoot}${sep}`
   if (!entryPath.startsWith(rootPrefix)) return null
   try {
+    const rootStat = lstatSync(resolvedRoot)
+    if (rootStat.isSymbolicLink() || !rootStat.isDirectory()) return null
     const entryStat = lstatSync(entryPath)
     if (entryStat.isSymbolicLink() || !entryStat.isFile()) return null
     const realRoot = realpathSync(resolvedRoot)
     const realEntry = realpathSync(entryPath)
     const realPrefix = realRoot.endsWith(sep) ? realRoot : `${realRoot}${sep}`
     if (!realEntry.startsWith(realPrefix)) return null
+    if (basename(resolvedRoot) === 'companion') {
+      const parentDir = dirname(resolvedRoot)
+      const parentPkg = parsePackageDirectoryName(basename(parentDir))
+      if (parentPkg !== undefined) {
+        const realParent = realpathSync(parentDir)
+        const parentPrefix = realParent.endsWith(sep) ? realParent : `${realParent}${sep}`
+        if (!realRoot.startsWith(parentPrefix) || !realEntry.startsWith(parentPrefix)) return null
+      }
+    }
   } catch {
     return null
   }
@@ -322,6 +343,8 @@ function tryLoadCompanionDir(dir: string, seenIds: Set<string>, found: Discovere
   const manifestPath = join(dir, 'companion.json')
   if (!existsSync(manifestPath)) return false
   try {
+    const st = lstatSync(manifestPath)
+    if (st.isSymbolicLink() || !st.isFile()) return false
     const parsed = JSON.parse(readFileSync(manifestPath, 'utf8')) as unknown
     const item = parseCompanionManifest(parsed, dir)
     if (item !== null && !seenIds.has(item.manifest.companionId)) {
@@ -366,6 +389,7 @@ export function resolveVerifiedExtensionModules(extensions: readonly LoadedPacka
   for (const loaded of extensions) {
     const entryRel = loaded.manifest.extensionEntry
     if (loaded.manifest.extendsPackage === undefined || entryRel === undefined) continue
+    if (!isPureJsExtensionEntry(entryRel)) continue
     try {
       const realRoot = realpathSync(resolve(loaded.dir))
       const candidate = resolve(realRoot, entryRel)
@@ -754,14 +778,22 @@ export type CompanionChildHandle = {
   once(event: 'error', listener: (error: Error) => void): unknown
 }
 
+export type CompanionSpawnOptions = {
+  readonly cwd: string
+  readonly env: Record<string, string>
+  readonly stdio: ['ignore', 'ignore', 'pipe']
+}
+
 export type CompanionSpawnFn = (
   command: string,
   args: readonly string[],
-  options: { cwd: string; env: Record<string, string>; stdio: ['ignore', 'ignore', 'pipe'] },
+  options: CompanionSpawnOptions,
 ) => CompanionChildHandle
 
 export type CompanionHostOptions = {
   readonly userDataDir: string
+  readonly isPackaged?: boolean
+  readonly getRunningPackage?: (packageId: string) => LoadedPackage | undefined
   readonly companionSearchRoots?: readonly string[]
   readonly getCompanionSearchRoots?: () => readonly string[]
   readonly nodeExecutable?: string
@@ -776,6 +808,7 @@ export type CompanionHostOptions = {
   readonly now?: () => number
   readonly onChanged?: () => void
   readonly onWarning?: (message: string, details?: Record<string, unknown>) => void
+  readonly onDiagnosticLog?: (event: string, message: string, data: Record<string, unknown>) => void
   readonly spawnFn?: CompanionSpawnFn
   readonly fetchFn?: CompanionControlFetchFn
   readonly backoffMs?: readonly number[]
@@ -815,6 +848,7 @@ type ManagedCompanion = {
 export class CompanionHost {
   private readonly managed = new Map<string, ManagedCompanion>()
   private readonly lifecycleLocks = new Map<string, Promise<void>>()
+  private reconcileLock: Promise<void> = Promise.resolve()
   private readonly nowFn: () => number
   private readonly spawnFn: CompanionSpawnFn
   private readonly fetchFn: CompanionControlFetchFn
@@ -839,6 +873,17 @@ export class CompanionHost {
       })
     }
     this.refreshDiscovered()
+  }
+
+  /** 串行化 `reloadPackage` 与 `syncStartedPackages`，消除跨步骤停机-发现-启动竞态。 */
+  private withReconcileLock<T>(work: () => Promise<T>): Promise<T> {
+    const prev = this.reconcileLock
+    const run = prev.then(work, work)
+    this.reconcileLock = run.then(
+      () => undefined,
+      () => undefined,
+    )
+    return run
   }
 
   /** 按 `companionId` 串行化启停/重载生命周期，防止并发竞态产生双进程或野令牌。 */
@@ -939,40 +984,44 @@ export class CompanionHost {
     if (options.remove === true && ids.length > 0 && !this.disposed) this.options.onChanged?.()
   }
 
-  async reloadPackage(packageId: string, isStarted: boolean): Promise<void> {
-    if (this.disposed) return
-    const entries = [...this.managed.values()].filter((e) => e.packageId === packageId)
-    const wasRunning = entries.some((e) => e.processState === 'running' || e.processState === 'starting')
-    for (const entry of entries) await this.stopCompanion(entry.companionId)
-    this.refreshDiscovered()
-    if (!isStarted && !wasRunning) return
-    for (const entry of this.managed.values()) {
-      if (entry.packageId === packageId && entry.discovered !== undefined) await this.ensureStarted(entry.companionId)
-    }
+  reloadPackage(packageId: string, isStarted: boolean): Promise<void> {
+    return this.withReconcileLock(async () => {
+      if (this.disposed) return
+      const entries = [...this.managed.values()].filter((e) => e.packageId === packageId)
+      const wasRunning = entries.some((e) => e.processState === 'running' || e.processState === 'starting')
+      for (const entry of entries) await this.stopCompanion(entry.companionId)
+      this.refreshDiscovered()
+      if (!isStarted && !wasRunning) return
+      for (const entry of this.managed.values()) {
+        if (entry.packageId === packageId && entry.discovered !== undefined) await this.ensureStarted(entry.companionId)
+      }
+    })
   }
 
-  async syncStartedPackages(startedPackageIds: readonly string[]): Promise<void> {
-    if (this.disposed) return
-    this.refreshDiscovered()
-    const allowedSet = new Set(startedPackageIds)
-    for (const entry of this.managed.values()) {
-      if (!allowedSet.has(entry.packageId)) await this.stopCompanion(entry.companionId)
-    }
-    for (const packageId of allowedSet) {
-      const nextExtensionsJson = JSON.stringify(this.options.getExtensionModulesForHost?.(packageId) ?? [])
+  syncStartedPackages(startedPackageIds: readonly string[]): Promise<void> {
+    return this.withReconcileLock(async () => {
+      if (this.disposed) return
+      this.refreshDiscovered()
+      const allowedSet = new Set(startedPackageIds)
       for (const entry of this.managed.values()) {
-        if (entry.packageId !== packageId || entry.discovered === undefined) continue
-        // 若主包依赖的已启动扩展模块集合发生变化，优雅重启以加载最新进程内扩展
-        if (
-          (entry.processState === 'running' || entry.processState === 'starting') &&
-          entry.extensionsSignature !== undefined &&
-          entry.extensionsSignature !== nextExtensionsJson
-        ) {
-          await this.stopCompanion(entry.companionId)
-        }
-        await this.ensureStarted(entry.companionId)
+        if (!allowedSet.has(entry.packageId)) await this.stopCompanion(entry.companionId)
       }
-    }
+      for (const packageId of allowedSet) {
+        const nextExtensionsJson = JSON.stringify(this.options.getExtensionModulesForHost?.(packageId) ?? [])
+        for (const entry of this.managed.values()) {
+          if (entry.packageId !== packageId || entry.discovered === undefined) continue
+          // 若主包依赖的已启动扩展模块集合发生变化，优雅重启以加载最新进程内扩展
+          if (
+            (entry.processState === 'running' || entry.processState === 'starting') &&
+            entry.extensionsSignature !== undefined &&
+            entry.extensionsSignature !== nextExtensionsJson
+          ) {
+            await this.stopCompanion(entry.companionId)
+          }
+          await this.ensureStarted(entry.companionId)
+        }
+      }
+    })
   }
 
   ensureStarted(companionId: string): Promise<void> {
@@ -985,11 +1034,47 @@ export class CompanionHost {
     return this.withLifecycleLock(companionId, () => this.stopCompanionUnlocked(companionId))
   }
 
+  private verifyPackagedCompanionBinding(entry: ManagedCompanion): boolean {
+    if (this.options.isPackaged !== true || this.options.getRunningPackage === undefined) return true
+    const discovered = entry.discovered
+    if (discovered === undefined) return false
+    const running = this.options.getRunningPackage(entry.packageId)
+    if (running === undefined) return false
+    if (
+      discovered.manifest.packageId !== running.manifest.id ||
+      discovered.manifest.version !== running.manifest.version
+    ) {
+      return false
+    }
+    try {
+      const realPkgDir = realpathSync(resolve(running.dir))
+      const realCompRoot = realpathSync(resolve(discovered.rootDir))
+      const realCompEntry = realpathSync(resolve(discovered.entryPath))
+      const pkgPrefix = realPkgDir.endsWith(sep) ? realPkgDir : `${realPkgDir}${sep}`
+      return realCompRoot.startsWith(pkgPrefix) && realCompEntry.startsWith(pkgPrefix)
+    } catch {
+      return false
+    }
+  }
+
   private async ensureStartedUnlocked(companionId: string): Promise<void> {
     if (this.disposed) return
     const entry = this.managed.get(companionId)
     if (entry === undefined || entry.discovered === undefined) return
     if (entry.processState === 'running' || entry.processState === 'starting') return
+
+    // 生产打包态纵深校验：伴生真实目录与入口必须严格归属于已通过 Ed25519 验签且运行中的对应平台包
+    if (!this.verifyPackagedCompanionBinding(entry)) {
+      entry.processState = 'degraded'
+      entry.lastError = `生产打包态拒绝拉起未验签或跨包归属不匹配的伴生进程：${entry.companionId}`
+      this.options.onWarning?.(entry.lastError, {
+        companionId: entry.companionId,
+        packageId: entry.packageId,
+        rootDir: entry.discovered.rootDir,
+      })
+      this.options.onChanged?.()
+      return
+    }
 
     entry.stopping = false
     entry.processState = 'starting'
@@ -1094,13 +1179,28 @@ export class CompanionHost {
       return
     }
     const baseReason = err ?? `退出码 ${String(code ?? signal ?? 'unknown')}`
+    const recentStderr = this.getRecentStderr(entry.companionId, 20)
     const stderrTail = entry.stderrRing.tailText(6)
     entry.lastError = stderrTail !== '' ? `${baseReason} | stderr: ${stderrTail}` : baseReason
+    this.options.onDiagnosticLog?.('companion.exit', `伴生进程 ${entry.companionId} 异常退出：${baseReason}`, {
+      companionId: entry.companionId,
+      packageId: entry.packageId,
+      code: code ?? null,
+      signal: signal ?? null,
+      restarts: entry.restarts,
+      ...(recentStderr.length > 0 ? { recentStderr } : {}),
+    })
 
     if (entry.restarts < COMPANION_MAX_RESTARTS) {
       const delay = this.backoffMs[entry.restarts] ?? this.backoffMs[this.backoffMs.length - 1] ?? 9_000
       entry.restarts += 1
       entry.processState = 'starting'
+      this.options.onWarning?.(`伴生进程 ${entry.companionId} 异常退出（第 ${entry.restarts} 次重启）：${baseReason}`, {
+        companionId: entry.companionId,
+        packageId: entry.packageId,
+        restarts: entry.restarts,
+        ...(recentStderr.length > 0 ? { recentStderr } : {}),
+      })
       this.options.onChanged?.()
       if (entry.restartTimer !== undefined) clearTimeout(entry.restartTimer)
       entry.restartTimer = setTimeout(() => {
@@ -1115,11 +1215,13 @@ export class CompanionHost {
     this.toolRegistrar?.unregisterForCompanion(entry.companionId)
     entry.registeredTools = []
     entry.processState = 'degraded'
+    const fullStderr = this.getRecentStderr(entry.companionId, 40)
     this.options.onWarning?.(`伴生进程 ${entry.companionId} 连续异常重启超限已降级：${baseReason}`, {
       companionId: entry.companionId,
       packageId: entry.packageId,
       restarts: entry.restarts,
       ...(stderrTail !== '' ? { stderrTail } : {}),
+      ...(fullStderr.length > 0 ? { recentStderr: fullStderr } : {}),
     })
     this.options.onChanged?.()
   }

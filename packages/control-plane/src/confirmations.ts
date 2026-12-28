@@ -23,7 +23,8 @@ import {
 import type { BrowserStore, Clock, ConfirmationRecord, ConfirmationStatus } from '@ginko/browser-core'
 import type { Cause, ConfirmationSixElements, ConfirmationSummary } from '@ginko/desktop-contracts'
 import { endOfLocalDay, type GrantService } from './grants'
-import { isWriteTierCapability, type PolicyTier } from './policy'
+import { isWriteTierCapability, type GrantConstraints, type PolicyTier } from './policy'
+import { ApprovalEngine } from './approval-engine'
 import { canonicalJson, type AuditLog, type AuditTier } from './audit-log'
 import { REDACTED_AUDIT_FIELDS, isRedactedAuditField, projectAuditParams } from './audit-fields'
 import { getCurrentCause, newRootCause } from './cause'
@@ -59,6 +60,8 @@ export type FrozenCall = {
   writeGateStatus?: WriteGateDisclosure
   /** S12：该确认卡对应的动作在消费执行时是否要求人工在场观看（WATCH_REQUIRED）。 */
   watchRequired?: boolean
+  /** 若该卡由 GrantConstraints（confirmEach / constraint_time_window）触发，禁止经卡片批准「今日/永久」绕过约束。 */
+  blockLongTerm?: boolean
 }
 
 /**
@@ -104,6 +107,8 @@ export type CreateConfirmationInput = {
   writeGateStatus?: WriteGateDisclosure
   /** S12：该写动作是否要求人工在场观看（WATCH_REQUIRED）。 */
   watchRequired?: boolean
+  /** 由 GrantConstraints（confirmEach / constraint_time_window）触发的确认卡只允许「仅这次」。 */
+  blockLongTerm?: boolean
 }
 
 export type ApproveMode = 'once' | 'day' | 'forever'
@@ -122,6 +127,8 @@ export type ConfirmationServiceOptions = {
   lookupCapabilityTier?: (capabilityId: string) => PolicyTier | undefined
   /** 可选审计日志引用：用于确认卡过期 / 作废时闭合 `originAuditId`（消除孤儿 intent）。 */
   audit?: AuditLog
+  /** 启动恢复发现 `consuming` 崩溃残留卡时触发的 result_unknown 熔断回调。 */
+  onResultUnknown?: (info: { clientId: string; tabId?: string | null; capability: string; reason: string }) => void
 }
 
 const WRITE_TIERS: ReadonlySet<PolicyTier> = new Set(['platform.write', 'data.write'])
@@ -296,15 +303,17 @@ export function buildSixElements(input: {
   }
 }
 
-/** 确认卡服务。所有状态迁移同步串行（单 main 进程）。 */
+/** 确认卡服务。所有状态迁移经唯一 SQLite 审批引擎 `ApprovalEngine` 严格 CAS 执行。 */
 export class ConfirmationService {
   private readonly store: BrowserStore
+  private readonly approvalEngine: ApprovalEngine
   private readonly clock: Clock
   private readonly grants: GrantService
   private readonly idGenerator: (now: number) => string
   private readonly hmacKey: Buffer
   private lookupCapabilityTier?: (capabilityId: string) => PolicyTier | undefined
   private audit?: AuditLog
+  private onResultUnknown?: ConfirmationServiceOptions['onResultUnknown']
   /** 完整冻结参数只存在 main 内存（落库只有脱敏 + 哈希）。 */
   private readonly frozen = new Map<string, FrozenCall>()
   /** 每客户端建卡速率窗口。 */
@@ -313,6 +322,7 @@ export class ConfirmationService {
   constructor(options: ConfirmationServiceOptions) {
     this.store = options.store
     this.clock = options.clock
+    this.approvalEngine = new ApprovalEngine({ store: options.store, clock: options.clock })
     this.grants = options.grants
     this.idGenerator = options.idGenerator ?? ((now) => newId('conf', now))
     this.hmacKey = resolveHmacKey(options.hmacKey)
@@ -321,6 +331,9 @@ export class ConfirmationService {
     }
     if (options.audit !== undefined) {
       this.audit = options.audit
+    }
+    if (options.onResultUnknown !== undefined) {
+      this.onResultUnknown = options.onResultUnknown
     }
   }
 
@@ -336,6 +349,13 @@ export class ConfirmationService {
     if (this.audit === undefined) {
       this.audit = audit
     }
+  }
+
+  /** 挂载 result_unknown 熔断回调（启动恢复 consuming 残留卡时联动 ControlGate 熔断器）。 */
+  setOnResultUnknown(
+    handler: (info: { clientId: string; tabId?: string | null; capability: string; reason: string }) => void,
+  ): void {
+    this.onResultUnknown = handler
   }
 
   /**
@@ -450,6 +470,7 @@ export class ConfirmationService {
       ...(input.traceId !== undefined ? { traceId: input.traceId } : {}),
       ...(disclosedWriteGate !== undefined ? { writeGateStatus: disclosedWriteGate } : {}),
       ...(input.watchRequired === true ? { watchRequired: true } : {}),
+      ...(input.blockLongTerm === true ? { blockLongTerm: true } : {}),
     }
     const paramsRedactedJson = JSON.stringify(projectedForCard)
     const frozenParamsJson = JSON.stringify(projectFrozenParams(input.args, projectedForCard, this.hmacKey))
@@ -522,7 +543,7 @@ export class ConfirmationService {
     }
     if (mode === 'once') {
       const next: ConfirmationRecord = { ...record, status: 'approved_once', resolvedAt: now }
-      this.store.updateConfirmation(next)
+      this.approvalEngine.transitionConfirmationOrThrow(next, 'pending')
       return { status: 'approved_once' }
     }
     const tier = record.tier as PolicyTier
@@ -532,6 +553,9 @@ export class ConfirmationService {
     const frozen = this.frozen.get(confirmationId)
     if (frozen === undefined) {
       throw new GinkoError('CONFIRMATION_EXPIRED', '确认卡冻结上下文已丢失（可能 main 已重启）')
+    }
+    if (frozen.blockLongTerm === true) {
+      throw new GinkoError('INVALID_INPUT', '受约束策略（confirmEach / timeWindows）触发的确认卡只允许「仅这次」')
     }
     if (
       frozen.target.globalTarget === true ||
@@ -550,23 +574,26 @@ export class ConfirmationService {
         origin: targetOrigin,
       })
     }
-    const grant = this.grants.createFromCard({
-      clientId: record.clientId,
-      capability: record.capability,
-      tier,
-      sessionId: frozen.target.sessionId ?? null,
-      origin: explicitOrigin,
-      // 实体目标来自冻结的确认卡（`targetKind: 'entity'`）：批准「今天/以后」即落 scope.entities。
-      entityRef: frozen.target.entityRef ?? null,
-      mode,
+    const grant = this.store.transaction(() => {
+      const createdGrant = this.grants.createFromCard({
+        clientId: record.clientId,
+        capability: record.capability,
+        tier,
+        sessionId: frozen.target.sessionId ?? null,
+        origin: explicitOrigin,
+        // 实体目标来自冻结的确认卡（`targetKind: 'entity'`）：批准「今天/以后」即落 scope.entities。
+        entityRef: frozen.target.entityRef ?? null,
+        mode,
+      })
+      const next: ConfirmationRecord = {
+        ...record,
+        status: 'approved_grant',
+        resultingGrantId: createdGrant.id,
+        resolvedAt: now,
+      }
+      this.approvalEngine.transitionConfirmationOrThrow(next, 'pending')
+      return createdGrant
     })
-    const next: ConfirmationRecord = {
-      ...record,
-      status: 'approved_grant',
-      resultingGrantId: grant.id,
-      resolvedAt: now,
-    }
-    this.store.updateConfirmation(next)
     return { status: 'approved_grant', grantId: grant.id }
   }
 
@@ -614,23 +641,31 @@ export class ConfirmationService {
           )
         : []
     const globalScope = scope !== null && typeof scope === 'object' && (scope as { global?: unknown }).global === true
+    const rawConstraints =
+      args.constraints !== undefined && args.constraints !== null && typeof args.constraints === 'object'
+        ? (args.constraints as GrantConstraints)
+        : undefined
     const expiresAt = mode === 'forever' ? now + GRANT_TEMPLATE_TTL_DAYS * 24 * 60 * 60 * 1000 : endOfLocalDay(now)
-    const grant = this.grants.createFromRequest({
-      clientId: record.clientId,
-      capabilities,
-      sessions,
-      origins,
-      entities,
-      ...(globalScope ? { global: true } : {}),
-      expiresAt,
+    const grant = this.store.transaction(() => {
+      const createdGrant = this.grants.createFromRequest({
+        clientId: record.clientId,
+        capabilities,
+        sessions,
+        origins,
+        entities,
+        ...(globalScope ? { global: true } : {}),
+        ...(rawConstraints !== undefined ? { constraints: rawConstraints } : {}),
+        expiresAt,
+      })
+      const next: ConfirmationRecord = {
+        ...record,
+        status: 'approved_grant',
+        resultingGrantId: createdGrant.id,
+        resolvedAt: now,
+      }
+      this.approvalEngine.transitionConfirmationOrThrow(next, 'pending')
+      return createdGrant
     })
-    const next: ConfirmationRecord = {
-      ...record,
-      status: 'approved_grant',
-      resultingGrantId: grant.id,
-      resolvedAt: now,
-    }
-    this.store.updateConfirmation(next)
     this.frozen.delete(record.id)
     return { status: 'approved_grant', grantId: grant.id }
   }
@@ -662,12 +697,27 @@ export class ConfirmationService {
 
   reject(confirmationId: string): void {
     const record = this.requirePending(confirmationId)
-    this.store.updateConfirmation({
-      ...record,
-      status: 'rejected',
-      resolvedAt: this.clock.now(),
-    })
+    this.approvalEngine.transitionConfirmationOrThrow(
+      {
+        ...record,
+        status: 'rejected',
+        resolvedAt: this.clock.now(),
+      },
+      'pending',
+    )
     this.frozen.delete(confirmationId)
+  }
+
+  /** 客户端配对撤销或断连清理：作废其全部待决卡，并清空内存冻结上下文（含 `approved_grant` 续跑项）。 */
+  revokeForClient(clientId: string): number {
+    let superseded = 0
+    for (const record of this.store.listPendingConfirmations(clientId)) {
+      if (this.supersede(record.id)) superseded += 1
+    }
+    for (const [id, frozen] of [...this.frozen.entries()]) {
+      if (frozen.clientId === clientId) this.frozen.delete(id)
+    }
+    return superseded
   }
 
   /**
@@ -717,50 +767,133 @@ export class ConfirmationService {
     return frozen
   }
 
-  /** 执行结束：落 `consumed`（无论成功失败都不再重开）。 */
+  /** 执行结束：严格 CAS 落 `consumed`（tool_call：`consuming -> consumed`；gate_request 放行凭证已签发：`approved_once -> consumed`）。 */
   finishConsume(confirmationId: string): void {
     const record = this.store.getConfirmation(confirmationId)
-    if (record === null) return
-    this.store.updateConfirmation({
-      ...record,
-      status: 'consumed',
-      resolvedAt: this.clock.now(),
-    })
+    if (record === null) {
+      this.frozen.delete(confirmationId)
+      return
+    }
+    const now = this.clock.now()
+    if (record.status === 'consuming') {
+      this.store.transitionConfirmationStatus(
+        {
+          ...record,
+          status: 'consumed',
+          resolvedAt: now,
+        },
+        'consuming',
+      )
+    } else if (record.mode === 'gate_request' && record.status === 'approved_once') {
+      this.store.transitionConfirmationStatus(
+        {
+          ...record,
+          status: 'consumed',
+          consumedAt: now,
+          resolvedAt: now,
+        },
+        'approved_once',
+      )
+    }
     this.frozen.delete(confirmationId)
   }
 
   /**
-   * 启动恢复语义（0028）：main 重启后所有 `pending` / `approved_once` 卡一律置 expired，
-   * 不执行、不补卡。仅在应用启动时调用一次。
+   * 启动恢复语义（0028 + I17 + I19）：
+   * 1. 先恢复上次进程中断残留的 `consuming` 卡：CAS 置 `expired`，写 `result_unknown` 审计并触发熔断；
+   * 2. 再将全部残留 `pending` / `approved_once` 卡逐条 CAS 置 `expired` 并闭合 `originAuditId`（零孤儿 intent）。
    */
   expireAllOnStartup(now: number = this.clock.now()): number {
-    const pendingBefore = this.audit !== undefined ? this.store.listPendingConfirmations() : []
-    const affected = this.store.expireConfirmations(now)
-    if (affected > 0) {
-      for (const record of pendingBefore) {
-        const traceId = this.frozen.get(record.id)?.traceId
-        this.closeAuditIntentQuietly(record, { resultCode: 'CONFIRMATION_EXPIRED', resultState: 'expired' }, traceId)
+    let affected = 0
+    for (const record of this.store.listConsumingConfirmations()) {
+      const transitioned = this.store.transitionConfirmationStatus(
+        { ...record, status: 'expired', resolvedAt: now },
+        'consuming',
+      )
+      if (!transitioned) continue
+      if (this.audit !== undefined && record.originAuditId !== '') {
+        this.audit.markResultUnknown(record.originAuditId, 'process_crashed_while_consuming')
       }
-      for (const id of [...this.frozen.keys()]) this.frozen.delete(id)
+      let tabId: string | null = null
+      try {
+        const parsedTarget = JSON.parse(record.targetJson) as { tabId?: unknown }
+        if (typeof parsedTarget.tabId === 'string' && parsedTarget.tabId !== '') tabId = parsedTarget.tabId
+      } catch {
+        // 忽略损坏 targetJson
+      }
+      try {
+        this.onResultUnknown?.({
+          clientId: record.clientId,
+          tabId,
+          capability: record.capability,
+          reason: 'process_crashed_while_consuming',
+        })
+      } catch {
+        // 回调异常不阻断启动恢复
+      }
+      this.frozen.delete(record.id)
+      affected += 1
     }
+
+    for (const record of this.store.listPendingConfirmations()) {
+      const traceId = this.frozen.get(record.id)?.traceId
+      const transitioned = this.store.transitionConfirmationStatus(
+        { ...record, status: 'expired', resolvedAt: now },
+        record.status,
+      )
+      if (!transitioned) continue
+      this.closeAuditIntentQuietly(record, { resultCode: 'CONFIRMATION_EXPIRED', resultState: 'expired' }, traceId)
+      this.frozen.delete(record.id)
+      affected += 1
+    }
+
+    this.frozen.clear()
     return affected
   }
 
-  /** 惰性 TTL 过期：只清理已到 `expiresAt` 的待决卡（不误伤新卡）。 */
+  /** 惰性 TTL 过期：严格 CAS 清理已到 `expiresAt` 的待决卡并统一闭合 `originAuditId`，同时回收已过期/已吊销的 `approved_grant` 冻结上下文。 */
   expireStale(now: number = this.clock.now()): number {
     let affected = 0
     for (const record of this.store.listPendingConfirmations()) {
       if (record.expiresAt > now) continue
       const traceId = this.frozen.get(record.id)?.traceId
-      this.store.updateConfirmation({ ...record, status: 'expired', resolvedAt: now })
+      const transitioned = this.store.transitionConfirmationStatus(
+        { ...record, status: 'expired', resolvedAt: now },
+        record.status,
+      )
+      if (!transitioned) continue
       this.frozen.delete(record.id)
-      // gate_request 的超时审计闭合由 write-gate/resolver.ts sweepGateCards 统一负责（防重复写结果行）。
-      if (record.mode !== 'gate_request') {
-        this.closeAuditIntentQuietly(record, { resultCode: 'CONFIRMATION_EXPIRED', resultState: 'expired' }, traceId)
-      }
+      this.closeAuditIntentQuietly(record, { resultCode: 'CONFIRMATION_EXPIRED', resultState: 'expired' }, traceId)
       affected += 1
     }
+    this.sweepStaleFrozenEntries(now)
     return affected
+  }
+
+  private sweepStaleFrozenEntries(now: number): void {
+    for (const id of [...this.frozen.keys()]) {
+      const record = this.store.getConfirmation(id)
+      if (record === null) {
+        this.frozen.delete(id)
+        continue
+      }
+      if (record.status === 'approved_grant') {
+        if (record.expiresAt <= now) {
+          this.frozen.delete(id)
+          continue
+        }
+        if (record.resultingGrantId !== null) {
+          const grant = this.store.getGrant(record.resultingGrantId)
+          if (grant === null || grant.revokedAt !== null || (grant.expiresAt !== null && grant.expiresAt <= now)) {
+            this.frozen.delete(id)
+          }
+        }
+        continue
+      }
+      if (record.status !== 'pending' && record.status !== 'approved_once' && record.status !== 'consuming') {
+        this.frozen.delete(id)
+      }
+    }
   }
 
   /** 收件箱展示用摘要（含客户端显示名）。 */
@@ -790,6 +923,7 @@ export class ConfirmationService {
     const longTermAllowed =
       record.capability === 'grant_request' ||
       (!WRITE_TIERS.has(record.tier as PolicyTier) &&
+        this.frozen.get(record.id)?.blockLongTerm !== true &&
         target.globalTarget !== true &&
         target.secondarySessionId === undefined &&
         !(
@@ -831,13 +965,17 @@ export class ConfirmationService {
     return record
   }
 
-  /** 未走 `listPending` 时也拒绝已超时的卡，并落 `expired`。 */
+  /** 未走 `listPending` 时也拒绝已超时的卡，并经 CAS 落 `expired` 且统一闭合审计。 */
   private assertNotExpired(record: ConfirmationRecord): void {
-    if (record.expiresAt > this.clock.now()) return
+    const now = this.clock.now()
+    if (record.expiresAt > now) return
     const traceId = this.frozen.get(record.id)?.traceId
-    this.store.updateConfirmation({ ...record, status: 'expired', resolvedAt: this.clock.now() })
+    const transitioned = this.store.transitionConfirmationStatus(
+      { ...record, status: 'expired', resolvedAt: now },
+      record.status,
+    )
     this.frozen.delete(record.id)
-    if (record.mode !== 'gate_request') {
+    if (transitioned) {
       this.closeAuditIntentQuietly(record, { resultCode: 'CONFIRMATION_EXPIRED', resultState: 'expired' }, traceId)
     }
     throw new GinkoError('CONFIRMATION_EXPIRED', '确认卡已过期')

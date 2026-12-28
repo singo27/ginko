@@ -451,6 +451,41 @@ export const TOOL_INPUT_SCHEMAS: Record<string, JsonSchema> = {
     required: [],
     additionalProperties: false,
   },
+  bookmark_manage: {
+    type: 'object',
+    properties: {
+      action: {
+        type: 'string',
+        enum: ['add', 'update', 'move', 'remove', 'createFolder'],
+        description:
+          '书签管理动作：add（新增书签）/ update（修改）/ move（移动）/ remove（删除）/ createFolder（建文件夹）',
+      },
+      scope: {
+        type: 'string',
+        enum: ['session', 'global'],
+        description: 'add/createFolder 作用域：session（默认）或 global',
+      },
+      sessionId: OPTIONAL_SESSION_ID,
+      bookmarkId: {
+        type: 'string',
+        description: 'update/move/remove 必填的目标书签或文件夹 id（add/createFolder 禁传）',
+      },
+      title: { type: 'string', description: '书签或文件夹标题（add/createFolder 必填，update 可选）' },
+      url: { type: 'string', description: '书签 http(s) URL（add 必填，update 可选）' },
+      folder: { type: 'string', description: 'add 可选：顶层文件夹名（与 parentId 互斥优先）' },
+      parentId: { type: 'string', description: '目标父文件夹 id；空串表示根下（move 必填，add/createFolder 可选）' },
+      root: {
+        type: 'string',
+        enum: ['toolbar', 'other'],
+        description: '目标根（createFolder/move 必填，add 默认 toolbar）',
+      },
+      position: { type: 'integer', minimum: 0, description: 'move 可选：目标位置索引；省略追加末尾' },
+      targetScope: { type: 'string', enum: ['global', 'session'], description: 'move 可选：跨作用域移动的目标作用域' },
+      targetSessionId: { type: 'string', description: 'move 且 targetScope=session 时必填的目标身份 id' },
+    },
+    required: ['action'],
+    additionalProperties: false,
+  },
   bookmark_add: {
     type: 'object',
     properties: {
@@ -1395,6 +1430,40 @@ export const HUMAN_AND_VIEW_SCHEMAS: Record<string, JsonSchema> = {
         description: '全浏览器范围可选排除的隐私身份 id 列表',
       },
       ttl: { type: 'string', enum: ['today', '30d', 'forever'], description: '有效期' },
+      constraints: {
+        type: 'object',
+        description: '可选：附加频控、时间窗或逐次确认约束',
+        properties: {
+          rate: {
+            type: 'object',
+            description: '滑动窗口调用频控',
+            properties: {
+              maxCalls: { type: 'integer', minimum: 1, description: '窗口内允许的最大调用次数' },
+              windowSeconds: { type: 'integer', minimum: 1, description: '频控时间窗（秒）' },
+            },
+            required: ['maxCalls', 'windowSeconds'],
+            additionalProperties: false,
+          },
+          timeWindows: {
+            type: 'array',
+            description: '允许执行的时间窗列表',
+            items: {
+              type: 'object',
+              description: '单个允许时间窗',
+              properties: {
+                startHHMM: { type: 'string', description: '起始时间（HH:MM）' },
+                endHHMM: { type: 'string', description: '结束时间（HH:MM）' },
+                tz: { type: 'string', description: 'IANA 时区名（如 Asia/Shanghai）' },
+              },
+              required: ['startHHMM', 'endHHMM', 'tz'],
+              additionalProperties: false,
+            },
+          },
+          confirmEach: { type: 'boolean', description: '是否每次调用仍强制弹出人工确认' },
+        },
+        required: [],
+        additionalProperties: false,
+      },
     },
     required: ['clientId', 'scopeKind', 'depth', 'ttl'],
     additionalProperties: false,

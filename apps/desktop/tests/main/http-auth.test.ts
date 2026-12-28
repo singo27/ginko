@@ -331,4 +331,79 @@ describe('HttpAuthManager', () => {
     expect(surfaces.list('win_01')).toHaveLength(0)
     expect(audits.some((a) => a.type === 'http_auth_cancelled' && a.reason === 'controlled_tab')).toBe(true)
   })
+
+  it('代理凭据变更或 resetAutoProxyAuth() 立即重置 2 次防死循环计数；IPv6 host 归一化且缓存有上限', () => {
+    let now = 1_700_000_000_000
+    const clock = {
+      now: () => now,
+      advance: (ms: number) => {
+        now += ms
+      },
+    }
+    let currentCred = { username: 'u1', password: 'old-password' }
+    const seenHosts: string[] = []
+    const callbacks: Array<Array<string | undefined>> = []
+    const manager = new HttpAuthManager({
+      clock,
+      resolveTarget: () => ({
+        tabId: 'tab_1',
+        sessionId: 'ses_1',
+        windowId: 'win_1',
+        owner: { clientId: 'cli_1' },
+        controlled: true,
+      }),
+      resolveProxyCredential: (_sid, host, port) => {
+        seenHosts.push(host)
+        return host === '2001:db8::1' && port === 7890 ? currentCred : null
+      },
+      openSurface: () => ({ surfaceId: 'surf_1' }) as never,
+      closeSurface: () => {},
+      onAudit: () => {},
+    })
+
+    const send = (host = '[2001:DB8::1]') =>
+      manager.handleLogin({
+        webContentsId: 77,
+        url: 'https://example.com/',
+        authInfo: { isProxy: true, scheme: 'basic', host, port: 7890, realm: 'proxy' },
+        callback: (u?: string, p?: string) => callbacks.push([u, p]),
+      })
+
+    // IPv6 带方括号自动归一化为无括号小写，前 2 次自动回填，第 3 次熔断
+    send('[2001:DB8::1]')
+    send('2001:db8::1')
+    send('[2001:db8::1]')
+    expect(seenHosts).toEqual(['2001:db8::1', '2001:db8::1', '2001:db8::1'])
+    expect(callbacks.slice(0, 3)).toEqual([
+      ['u1', 'old-password'],
+      ['u1', 'old-password'],
+      [undefined, undefined],
+    ])
+
+    // 换新密码后凭据指纹变化，自动开启新 2 次额度而不必等待 30 秒
+    currentCred = { username: 'u1', password: 'new-password' }
+    send('[2001:db8::1]')
+    send('[2001:db8::1]')
+    send('[2001:db8::1]')
+    expect(callbacks.slice(3, 6)).toEqual([
+      ['u1', 'new-password'],
+      ['u1', 'new-password'],
+      [undefined, undefined],
+    ])
+
+    // 显式 resetAutoProxyAuth() 同样立即清零重试计数
+    manager.resetAutoProxyAuth()
+    send('[2001:db8::1]')
+    expect(callbacks[6]).toEqual(['u1', 'new-password'])
+
+    // cancelForWebContents 立即清理对应 webContents 的自动认证计数
+    manager.cancelForWebContents(77)
+    send('[2001:db8::1]')
+    send('[2001:db8::1]')
+    expect(callbacks.slice(7, 9)).toEqual([
+      ['u1', 'new-password'],
+      ['u1', 'new-password'],
+    ])
+    manager.dispose()
+  })
 })

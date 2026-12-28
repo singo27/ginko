@@ -21,6 +21,27 @@ function inFlightMapFor(host: SessionHostService): Map<string, Promise<{ ok: tru
   return map
 }
 
+function lockAgentsOnAuditFailure(ctx: Context, capability: string, originAuditId: string, reason: string): void {
+  ctx.core.auditLog.markResultUnknown(originAuditId, reason)
+  if (typeof ctx.core.controlGate?.recordResultUnknown === 'function') {
+    ctx.core.controlGate.recordResultUnknown({
+      clientId: '*',
+      tabId: null,
+      capability,
+      reason,
+    })
+    return
+  }
+  const targetWin = ctx.windowManager.focusedWindowId?.() ?? ctx.windowManager.listWindowIds?.()[0] ?? null
+  if (targetWin !== null) {
+    ctx.windowManager.notices?.raise?.(targetWin, {
+      severity: 'error',
+      message: `审计落盘失败（${capability}），已放行人类收回并停止客户端自动重试`,
+      ttlMs: 0,
+    })
+  }
+}
+
 export async function reclaimTab(
   host: SessionHostService,
   ctx: Context,
@@ -72,16 +93,26 @@ export async function reclaimTab(
     }
 
     let reclaimAuditId: string | null = null
+    const pendingWait = cdp !== undefined ? host.tabGuard.waitForPendingWrites(cdp) : null
+    pendingWait?.catch(() => undefined)
+    // 先把收回后的状态同步给壳层并立即启动在途写排空，再在微任务边界异步记录审计；审计失败绝不阻断人类收回，并立即锁死后续 Agent 调用。
+    ctx.windowManager.broadcastAll()
+    await Promise.resolve()
     try {
-      reclaimAuditId = ctx.core.auditLog.appendIntent({
+      const intentInput = {
         clientId: 'human',
         capability: 'tab_reclaim',
-        tier: 'system',
+        tier: 'system' as const,
         tabId,
         sessionId: record.sessionId,
         paramsRedacted: { reason },
-        authBasis: 'human',
-      }).auditId
+        authBasis: 'human' as const,
+      }
+      const intentLine =
+        typeof ctx.core.auditLog.appendIntentAsync === 'function'
+          ? await ctx.core.auditLog.appendIntentAsync(intentInput)
+          : ctx.core.auditLog.appendIntent(intentInput)
+      reclaimAuditId = intentLine.auditId
     } catch (error) {
       const errMsg = error instanceof Error ? error.message : String(error)
       ctx.core.onWarning('紧急收回审计 intent 落盘失败（已放行人类收回并熔断后续 Agent 调用）', {
@@ -89,7 +120,7 @@ export async function reclaimTab(
         reason,
         error: errMsg,
       })
-      ctx.core.auditLog.markResultUnknown(`reclaim_intent_${tabId}`, errMsg)
+      lockAgentsOnAuditFailure(ctx, 'tab_reclaim', `reclaim_intent_${tabId}`, errMsg)
     }
 
     ctx.core.onAudit({ type: 'reclaim_intent', tabId, reason })
@@ -97,8 +128,8 @@ export async function reclaimTab(
     let resultCode = 'OK'
     let resultState: 'succeeded' | 'failed' = 'succeeded'
     try {
-      if (cdp !== undefined) {
-        settled = await host.tabGuard.waitForPendingWrites(cdp)
+      if (cdp !== undefined && pendingWait !== null) {
+        settled = await pendingWait
         if (settled) {
           stuck.delete(tabId)
           host.tabGuard.disposeTab(tabId)
@@ -141,7 +172,8 @@ export async function reclaimTab(
             resultState,
           })
         } catch (error) {
-          ctx.core.auditLog.markResultUnknown(reclaimAuditId, error instanceof Error ? error.message : String(error))
+          const errMsg = error instanceof Error ? error.message : String(error)
+          lockAgentsOnAuditFailure(ctx, 'tab_reclaim', reclaimAuditId, errMsg)
         }
       }
       ctx.windowManager.broadcastAll()

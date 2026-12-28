@@ -203,10 +203,11 @@ describe('写端点闸门：请求规范化与规则匹配', () => {
     expect(matchWriteGateWebSocketRule([wsRule], 'wss://portal.example.com/ws/bid')).toEqual(wsRule)
     expect(matchWriteGateWebSocketRule([wsRule], 'wss://other.example.com/ws/bid')).toBeNull()
 
-    // WriteGatePassRegistry 一次性消费与 TTL / revoke
+    // WriteGatePassRegistry 一次性消费、强制 clientId/tabId/bodyHash 校验与 TTL / revoke
     const passes = new WriteGatePassRegistry()
     const pass = passes.issue({
       confirmationId: 'conf_1',
+      clientId: 'harness:a',
       sessionId: 'ses_1',
       tabId: 'tab_1',
       capability: 'endpoint:fixture.write',
@@ -217,24 +218,70 @@ describe('写端点闸门：请求规范化与规则匹配', () => {
       expiresAt: 61_000,
     })
     expect(pass.passId.startsWith('wgpass_')).toBe(true)
+    // 跨客户端 / 跨标签 / 篡改 bodyHash 均不得借票消费
+    expect(
+      passes.peek({
+        clientId: 'harness:b',
+        sessionId: 'ses_1',
+        tabId: 'tab_1',
+        capability: 'endpoint:fixture.write',
+        method: 'POST',
+        origin: 'http://127.0.0.1:8080',
+        path: '/api/write',
+        bodyHash: 'hash_1',
+        now: 2_000,
+      }),
+    ).toBeNull()
+    expect(
+      passes.peek({
+        clientId: 'harness:a',
+        sessionId: 'ses_1',
+        tabId: 'tab_2',
+        capability: 'endpoint:fixture.write',
+        method: 'POST',
+        origin: 'http://127.0.0.1:8080',
+        path: '/api/write',
+        bodyHash: 'hash_1',
+        now: 2_000,
+      }),
+    ).toBeNull()
+    expect(
+      passes.peek({
+        clientId: 'harness:a',
+        sessionId: 'ses_1',
+        tabId: 'tab_1',
+        capability: 'endpoint:fixture.write',
+        method: 'POST',
+        origin: 'http://127.0.0.1:8080',
+        path: '/api/write',
+        bodyHash: 'hash_tampered',
+        now: 2_000,
+      }),
+    ).toBeNull()
     expect(
       passes.consume({
+        clientId: 'harness:a',
         sessionId: 'ses_1',
+        tabId: 'tab_1',
         capability: 'endpoint:fixture.write',
         method: 'POST',
         origin: 'http://127.0.0.1:8080',
         path: '/api/write/',
+        bodyHash: 'hash_1',
         now: 2_000,
       })?.passId,
     ).toBe(pass.passId)
     // 第二次消费必失败（一次性）
     expect(
       passes.consume({
+        clientId: 'harness:a',
         sessionId: 'ses_1',
+        tabId: 'tab_1',
         capability: 'endpoint:fixture.write',
         method: 'POST',
         origin: 'http://127.0.0.1:8080',
         path: '/api/write',
+        bodyHash: 'hash_1',
         now: 2_001,
       }),
     ).toBeNull()

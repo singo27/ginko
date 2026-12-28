@@ -45,8 +45,9 @@ type LogExporter = {
 
 type RootState = {
   services: Map<string, unknown>
+  serviceVersions: Map<string, number>
   scopedBinders: Map<string, (scopeCtx: HostContainer) => unknown>
-  scopedCaches: WeakMap<HostContainer, Map<string, unknown>>
+  scopedCaches: WeakMap<HostContainer, Map<string, { version: number; value: unknown }>>
   listeners: Map<string, Set<EventListenerEntry>>
   serviceWatchers: Set<() => void>
   eventErrorHandler: ((event: string, error: unknown) => void) | null
@@ -69,19 +70,32 @@ export class HostScope {
   readonly parent: HostScope | null
   readonly ctx: HostContainer
   readonly children = new Set<HostScope>()
+  readonly localOverrides: Map<string, unknown> | null
   inertia: Promise<void> | undefined
   private readonly disposers: Array<{ token: symbol; fn: Disposer }> = []
   private hasFailed = false
   private failure: unknown
   private pendingWatcher: (() => void) | null = null
+  private cleanupPromise: Promise<void> | null = null
   private disposePromise: Promise<void> | null = null
 
-  constructor(root: RootState, name: string, parent: HostScope | null, initialState: FiberState) {
+  constructor(
+    root: RootState,
+    name: string,
+    parent: HostScope | null,
+    initialState: FiberState,
+    localOverrides: Map<string, unknown> | null = null,
+  ) {
     this.name = name
     this.parent = parent
     this.state = initialState
+    this.localOverrides = localOverrides
     this.ctx = new HostContainer(root, this)
     if (parent !== null) parent.children.add(this)
+  }
+
+  private isInactive(): boolean {
+    return this.state === FiberState.DISPOSED || this.state === FiberState.FAILED
   }
 
   setPendingWatcher(unwatch: (() => void) | null): void {
@@ -90,8 +104,8 @@ export class HostScope {
   }
 
   addDisposer(fn: Disposer): () => void {
-    if (this.state === FiberState.DISPOSED) {
-      void invokeDisposerSafe(fn)
+    if (this.isInactive()) {
+      awaitableIgnore(invokeDisposerSafe(fn))
       return () => undefined
     }
     const token = Symbol('disposer')
@@ -102,21 +116,21 @@ export class HostScope {
       removed = true
       const idx = this.disposers.findIndex((item) => item.token === token)
       if (idx >= 0) this.disposers.splice(idx, 1)
-      void invokeDisposerSafe(fn)
+      awaitableIgnore(invokeDisposerSafe(fn))
     }
   }
 
-  /** 注册同步或异步 effect；scope 回收时按 LIFO 逆序执行返回的清理函数。 */
+  /** 注册同步或异步 effect；scope 回收或失败时按 LIFO 逆序执行返回的清理函数。 */
   effect(callback: () => void | Disposer): () => void
   effect(callback: () => Promise<void | Disposer>): Promise<() => void>
   effect(callback: EffectCallback): (() => void) | Promise<() => void>
   effect(callback: EffectCallback): (() => void) | Promise<() => void> {
-    if (this.state === FiberState.DISPOSED) return () => undefined
+    if (this.isInactive()) return () => undefined
     const result = callback()
     if (result !== null && typeof result === 'object' && typeof (result as PromiseLike<unknown>).then === 'function') {
       return Promise.resolve(result).then((cleanup) => {
         if (typeof cleanup !== 'function') return () => undefined
-        if (this.state === FiberState.DISPOSED) {
+        if (this.isInactive()) {
           awaitableIgnore(invokeDisposerSafe(cleanup))
           return () => undefined
         }
@@ -127,12 +141,21 @@ export class HostScope {
     return () => undefined
   }
 
-  fail(error: unknown): void {
+  fail(error: unknown): Promise<void> {
+    if (this.state === FiberState.DISPOSED) {
+      return this.ensureLocalCleanup()
+    }
     this.hasFailed = true
     this.failure = error
     this.state = FiberState.FAILED
-    this.inertia = undefined
-    void this.runLocalCleanup()
+    this.pendingWatcher?.()
+    this.pendingWatcher = null
+    const cleanup = this.ensureLocalCleanup()
+    const tracked = cleanup.finally(() => {
+      if (this.inertia === tracked) this.inertia = undefined
+    })
+    this.inertia = tracked
+    return tracked
   }
 
   markActive(): void {
@@ -156,8 +179,15 @@ export class HostScope {
     this.pendingWatcher?.()
     this.pendingWatcher = null
     if (this.parent !== null) this.parent.children.delete(this)
-    this.disposePromise = this.runLocalCleanup()
+    this.disposePromise = this.ensureLocalCleanup()
     return this.disposePromise
+  }
+
+  private ensureLocalCleanup(): Promise<void> {
+    if (this.cleanupPromise === null) {
+      this.cleanupPromise = this.runLocalCleanup()
+    }
+    return this.cleanupPromise
   }
 
   private async runLocalCleanup(): Promise<void> {
@@ -196,6 +226,7 @@ export class HostContainer {
     }
     const sharedRoot: RootState = {
       services: new Map(),
+      serviceVersions: new Map(),
       scopedBinders: new Map(),
       scopedCaches: new WeakMap(),
       listeners: new Map(),
@@ -245,13 +276,37 @@ export class HostContainer {
 
   // ── 服务注入与读取 ────────────────────────────────────────────────────────
 
+  private bumpServiceVersion(name: string): number {
+    const next = (this._root.serviceVersions.get(name) ?? 0) + 1
+    this._root.serviceVersions.set(name, next)
+    return next
+  }
+
+  private lookupLocalOverride(name: string): { found: true; value: unknown } | { found: false } {
+    let cursor: HostScope | null = this._scope
+    while (cursor !== null) {
+      if (cursor.localOverrides !== null && cursor.localOverrides.has(name)) {
+        return { found: true, value: cursor.localOverrides.get(name) }
+      }
+      cursor = cursor.parent
+    }
+    return { found: false }
+  }
+
+  private hasService(name: string): boolean {
+    if (this.lookupLocalOverride(name).found) return true
+    return this._root.services.has(name)
+  }
+
   provide<K extends ServiceName>(name: K, value: HostServices[K]): () => void {
     this._root.services.set(name, value)
     this._root.scopedBinders.delete(name)
+    this.bumpServiceVersion(name)
     this.notifyServiceWatchers()
     return this._scope.addDisposer(() => {
       if (this._root.services.get(name) === value) {
         this._root.services.delete(name)
+        this.bumpServiceVersion(name)
         this.notifyServiceWatchers()
       }
     })
@@ -264,44 +319,58 @@ export class HostContainer {
   ): () => void {
     this._root.services.set(name, instance)
     this._root.scopedBinders.set(name, bindToScope as (scopeCtx: HostContainer) => unknown)
+    this.bumpServiceVersion(name)
     this.notifyServiceWatchers()
     return this._scope.addDisposer(() => {
       if (this._root.services.get(name) === instance) {
         this._root.services.delete(name)
         this._root.scopedBinders.delete(name)
+        this.bumpServiceVersion(name)
         this.notifyServiceWatchers()
       }
     })
   }
 
   get<K extends ServiceName>(name: K): HostServices[K] | undefined {
+    const local = this.lookupLocalOverride(name)
+    if (local.found) return local.value as HostServices[K]
     const raw = this._root.services.get(name)
     if (raw === undefined) return undefined
     const binder = this._root.scopedBinders.get(name)
     if (binder === undefined) return raw as HostServices[K]
+    const version = this._root.serviceVersions.get(name) ?? 0
     let cache = this._root.scopedCaches.get(this)
     if (cache === undefined) {
       cache = new Map()
       this._root.scopedCaches.set(this, cache)
     }
-    if (cache.has(name)) return cache.get(name) as HostServices[K]
+    const cached = cache.get(name)
+    if (cached !== undefined && cached.version === version) {
+      return cached.value as HostServices[K]
+    }
     const bound = binder(this)
-    cache.set(name, bound)
+    cache.set(name, { version, value: bound })
     return bound as HostServices[K]
   }
 
-  /** 派生带局部服务覆写的子容器（常用于单测最小桩注入）。 */
+  /** 派生带局部服务覆写的子容器（严格隔离在子作用域链内，不污染根服务表）。 */
   extend(overrides?: Partial<HostServices>): HostContainer {
-    const childScope = new HostScope(this._root, `${this._scope.name}:extend`, this._scope, FiberState.ACTIVE)
-    const child = childScope.ctx
+    const localMap = new Map<string, unknown>()
     if (overrides !== undefined) {
       for (const [key, value] of Object.entries(overrides)) {
         if (value !== undefined) {
-          child.provide(key as ServiceName, value as never)
+          localMap.set(key, value)
         }
       }
     }
-    return child
+    const childScope = new HostScope(
+      this._root,
+      `${this._scope.name}:extend`,
+      this._scope,
+      FiberState.ACTIVE,
+      localMap.size > 0 ? localMap : null,
+    )
+    return childScope.ctx
   }
 
   get core(): HostServices['core'] {
@@ -413,7 +482,7 @@ export class HostContainer {
     const startIfReady = (): boolean => {
       if (scope.state !== FiberState.PENDING) return false
       for (const dep of inject) {
-        if (!this._root.services.has(dep)) return false
+        if (!this.hasService(dep)) return false
       }
       scope.setPendingWatcher(null)
       scope.state = FiberState.LOADING
@@ -428,8 +497,8 @@ export class HostContainer {
             () => {
               scope.markActive()
             },
-            (error) => {
-              scope.fail(error)
+            async (error) => {
+              await scope.fail(error)
             },
           )
           scope.inertia = p
@@ -437,7 +506,7 @@ export class HostContainer {
           scope.markActive()
         }
       } catch (error) {
-        scope.fail(error)
+        void scope.fail(error)
       }
       return true
     }

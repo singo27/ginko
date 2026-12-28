@@ -62,7 +62,7 @@ describe('能力对等静态断言', () => {
     expect(missing, `壳层调用了未注册能力：${missing.join(', ')}`).toEqual([])
   })
 
-  it('全部非 human-only 能力出现在全量 MCP 目录；外部默认收敛为 20 条；human-only 与纯视图动作不出现', () => {
+  it('全部非 human-only 能力出现在全量 MCP 目录；外部默认收敛为 21 条；human-only 与纯视图动作不出现', () => {
     const allTools = buildToolList(capabilities, { includeHidden: true })
     const allToolNames = new Set(allTools.map((tool) => tool.name))
     for (const capability of capabilities) {
@@ -73,7 +73,8 @@ describe('能力对等静态断言', () => {
       }
     }
     const externalTools = buildToolList(capabilities, { includeCompanionOnly: false })
-    expect(externalTools).toHaveLength(20)
+    expect(externalTools).toHaveLength(21)
+    expect(externalTools.some((tool) => tool.name === 'bookmark_manage')).toBe(true)
     // 每个工具必须有非空 description 与对象 schema
     for (const tool of allTools) {
       expect(tool.description.length).toBeGreaterThan(0)

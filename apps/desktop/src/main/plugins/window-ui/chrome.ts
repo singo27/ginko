@@ -112,18 +112,28 @@ export function bindChrome(ctx: Context): void {
         return { ok: true }
       }
     }
-    // 消除 uiScale 切换竞态：缩放挂起期间拒绝旧 scaleEpoch 的陈旧 CSS 度量，防止用新倍率乘旧矩形。
+    // 消除 uiScale 切换竞态：缩放挂起期间必须携带最新 scaleEpoch，拒绝缺失、非有限或陈旧的 CSS 度量。
     if (
       state.pendingUiScale !== null &&
-      typeof input.scaleEpoch === 'number' &&
-      Number.isFinite(input.scaleEpoch) &&
-      input.scaleEpoch < (state.scaleEpoch ?? 0)
+      (typeof input.scaleEpoch !== 'number' ||
+        !Number.isFinite(input.scaleEpoch) ||
+        input.scaleEpoch < (state.scaleEpoch ?? 0))
     ) {
       return { ok: true }
     }
+    const rect = input.rect
+    if (
+      rect === null ||
+      rect === undefined ||
+      !Number.isFinite(rect.x) ||
+      !Number.isFinite(rect.y) ||
+      !Number.isFinite(rect.width) ||
+      !Number.isFinite(rect.height)
+    ) {
+      throw new GinkoError('INVALID_INPUT', '视口矩形包含非有限数值')
+    }
     const firstFrame = state.contentRect === null
     const scale = state.pendingUiScale ?? state.uiScale
-    const rect = input.rect
     state.contentRect = {
       x: Math.round(rect.x * scale),
       y: Math.round(rect.y * scale),

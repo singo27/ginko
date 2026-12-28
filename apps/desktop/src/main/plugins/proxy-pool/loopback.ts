@@ -22,6 +22,17 @@ export class ProxyLoopbackManager {
     return this.registry.get(profileId)?.proxyRules
   }
 
+  getLoopbackEndpoint(
+    profileId: string,
+  ): { localPort: number; localAuth: { username: string; password: string } } | undefined {
+    const handle = this.registry.get(profileId)
+    if (handle === undefined || !handle.listening) return undefined
+    return {
+      localPort: handle.localPort,
+      localAuth: handle.localAuth,
+    }
+  }
+
   async sync(profile: ProxyProfile): Promise<void> {
     if (profile.protocol !== 'socks5' || !profile.hasCredential) {
       await this.registry.close(profile.id)

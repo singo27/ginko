@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import type { Context, PluginObject } from '../../bedrock/api'
 import { GinkoError } from '@ginko/browser-core'
 import type { CommandName } from '@ginko/desktop-contracts'
-import { logRecord } from '../../diagnostics'
+import { logRecord, maskSensitiveText } from '../../diagnostics'
 import { checkHostAppUpdate, type DiagnosticsUpdateConfig } from './update-check'
 
 export type { DiagnosticsUpdateConfig } from './update-check'
@@ -100,6 +100,7 @@ export const diagnosticsPlugin: PluginObject<DiagnosticsUpdateConfig | undefined
     })
     ctx.capabilities.bind('audit_clearResultUnknown', (input) => {
       const cleared = ctx.core.controlGate.clearResultUnknownBlock(input.clientId, input.tabId)
+      const redactedReason = input.reason !== undefined ? maskSensitiveText(input.reason).slice(0, 200) : undefined
       ctx.core.auditLog.appendEvent({
         clientId: 'human',
         capability: 'event.audit_result_unknown_cleared',
@@ -110,7 +111,7 @@ export const diagnosticsPlugin: PluginObject<DiagnosticsUpdateConfig | undefined
           targetClientId: input.clientId,
           ...(input.tabId !== undefined ? { targetTabId: input.tabId } : {}),
           cleared,
-          ...(input.reason !== undefined ? { reason: input.reason } : {}),
+          ...(redactedReason !== undefined ? { reason: redactedReason, reasonLength: input.reason!.length } : {}),
         },
         authBasis: 'human',
       })

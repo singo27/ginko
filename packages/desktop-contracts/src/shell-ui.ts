@@ -10,6 +10,7 @@ import type { ViewKind } from './events'
 import type { DipDelta, OverlayAnchorRect, Size, ViewportRect } from './geometry'
 import type { BookmarkScope } from './protocol'
 import type { OmniboxDropdownProps } from './surface'
+import type { DevToolsDockMode } from './window'
 
 export type ShellUiCommandMap = {
   /** 壳层上报主内容承载矩形与侧栏桥接相位（附 `scaleEpoch` 防缩放竞态）。 */
@@ -54,6 +55,11 @@ export type ShellUiCommandMap = {
   omnibox_close: {
     input: { surfaceId?: string }
     output: { ok: true }
+  }
+  /** 壳层拖拽调整停靠开发者工具面板尺寸（高频拖拽直通 shell-ipc，不进 ControlGate）。 */
+  devtools_resize: {
+    input: { sizePx: number; commit?: boolean }
+    output: { open: boolean; dock: DevToolsDockMode; sizePx: number; tabId: string | null }
   }
   /** 打开标签原生右键菜单。 */
   tab_showMenu: { input: { tabId: string }; output: { ok: true } }

@@ -39,7 +39,7 @@ import type {
 } from '@ginko/control-plane'
 import type { DownloadItem, NativeImage, Session as ElectronSession } from 'electron'
 import type { ChromeImporter } from '../../adapters/electron/chrome-import'
-import type { PlanTraceEntry, ShellEntry, WindowHost } from '../../adapters/electron/window-host'
+import type { PlanTraceEntry, ShellEntry, WindowHostSandboxFlags } from '../../adapters/electron/window-host'
 import type { DiagnosticService } from '../diagnostics/service'
 import type { PasswordVault } from '../password-vault'
 import type { SessionHostService, ViewBinding, WindowManagerService, WindowState } from './types-host'
@@ -337,7 +337,7 @@ export type TestHarnessService = {
     tabId: string,
     reason?: 'human_input' | 'shortcut' | 'menu' | 'client_release' | 'window_close',
   ): Promise<{ ok: true }>
-  sandboxFlagsFor(windowId: string): ReturnType<WindowHost['sandboxFlagsForTest']> | null
+  sandboxFlagsFor(windowId: string): WindowHostSandboxFlags | null
   planTraceFor(windowId: string): readonly PlanTraceEntry[]
   lifecycleTraceFor(windowId: string): readonly WindowLifecycle[]
   setWindowFocusState(windowId: string, focused: boolean): void

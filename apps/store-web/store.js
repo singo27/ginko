@@ -26,10 +26,13 @@ function resolveSafeRegistryBase(rawParam, pageHref = window.location.href) {
   if (resolved.protocol !== 'http:' && resolved.protocol !== 'https:') {
     return fallback
   }
+  if (resolved.username !== '' || resolved.password !== '') {
+    return fallback
+  }
   if (resolved.origin !== pageUrl.origin) {
     return fallback
   }
-  return resolved.href.replace(/\/+$/, '')
+  return `${resolved.origin}${resolved.pathname}`.replace(/\/+$/, '')
 }
 
 const params = new URLSearchParams(window.location.search)

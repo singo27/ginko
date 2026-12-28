@@ -10,7 +10,7 @@
  */
 import { createHash, randomBytes } from 'node:crypto'
 import { existsSync, lstatSync } from 'node:fs'
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { GinkoError } from '@ginko/browser-core'
 import type { NativeRuntimeManifest, NativeRuntimeTarget } from '@ginko/desktop-contracts'
@@ -63,9 +63,13 @@ function assertSafeRelPath(raw: unknown, field: string): string {
     value.startsWith('/') ||
     value.includes('\\') ||
     value.includes('\0') ||
+    /^[A-Za-z]:/.test(value) ||
     value.split('/').some((seg) => seg === '' || seg === '.' || seg === '..' || seg.startsWith('.'))
   ) {
-    throw new GinkoError('PACKAGE_INVALID', `nativeRuntime 路径非法（禁止穿越/绝对路径/隐藏段）：${field}=${value}`)
+    throw new GinkoError(
+      'PACKAGE_INVALID',
+      `nativeRuntime 路径非法（禁止穿越/绝对路径/盘符/隐藏段）：${field}=${value}`,
+    )
   }
   return value
 }
@@ -229,13 +233,14 @@ export async function ensureNativeRuntimesForPackage(
   const platformArch = options.platformArch ?? `${process.platform}-${process.arch}`
   const baseUrl = trimTrailingSlash(options.registryUrl)
   const results: ProvisionedNativeRuntime[] = []
+  const keepRuntimeVersionDirs = new Set<string>()
 
   for (const [idx, ref] of refs.entries()) {
     const manifestAbs = resolve(options.loaded.dir, ref.manifestPath)
     assertInsideRoot(resolve(options.loaded.dir), manifestAbs, ref.manifestPath)
     let rawJson: unknown
     try {
-      rawJson = JSON.parse(await readFile(manifestAbs, 'utf8')) as unknown
+      rawJson = JSON.parse(readFileNoFollowSync(manifestAbs).toString('utf8')) as unknown
     } catch (error) {
       throw new GinkoError(
         'PACKAGE_INVALID',
@@ -243,6 +248,7 @@ export async function ensureNativeRuntimesForPackage(
       )
     }
     const manifest = parseNativeRuntimeManifest(rawJson, `runtime-${idx}`)
+    keepRuntimeVersionDirs.add(`${manifest.runtimeId}@${manifest.version}`)
     const target = manifest.targets[platformArch]
     if (target === undefined) {
       throw new GinkoError(
@@ -329,8 +335,24 @@ export async function ensureNativeRuntimesForPackage(
         )
       }
 
-      await rm(destDir, { recursive: true, force: true }).catch(() => undefined)
-      await rename(stageDir, destDir)
+      // 安全回滚替换：先将现有目录移至备份名再切入新版本；若切入失败自动还原旧目录，避免 Windows 句柄占用或中途失败破坏现有运行时
+      const backupDir = join(runtimeParent, `.bak-${platformArch}-${randomBytes(4).toString('hex')}`)
+      let movedOldToBackup = false
+      if (existsSync(destDir)) {
+        await rename(destDir, backupDir)
+        movedOldToBackup = true
+      }
+      try {
+        await rename(stageDir, destDir)
+      } catch (swapError) {
+        if (movedOldToBackup && !existsSync(destDir)) {
+          await rename(backupDir, destDir).catch(() => undefined)
+        }
+        throw swapError
+      }
+      if (movedOldToBackup) {
+        await rm(backupDir, { recursive: true, force: true }).catch(() => undefined)
+      }
     } catch (error) {
       await rm(stageDir, { recursive: true, force: true }).catch(() => undefined)
       throw error
@@ -345,7 +367,29 @@ export async function ensureNativeRuntimesForPackage(
       cached: false,
     })
   }
+
+  // 清理同包下不再被引用的历史运行时版本目录（防磁盘无限增长）
+  await pruneStaleNativeRuntimeDirs(options.userDataDir, options.loaded.manifest.id, keepRuntimeVersionDirs)
   return results
+}
+
+async function pruneStaleNativeRuntimeDirs(
+  userDataDir: string,
+  packageId: string,
+  keepVersionDirs: ReadonlySet<string>,
+): Promise<void> {
+  const pkgRuntimeRoot = nativeRuntimeRootForPackage(userDataDir, packageId)
+  let entries
+  try {
+    entries = await readdir(pkgRuntimeRoot, { withFileTypes: true })
+  } catch {
+    return
+  }
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue
+    if (keepVersionDirs.has(entry.name)) continue
+    await rm(join(pkgRuntimeRoot, entry.name), { recursive: true, force: true }).catch(() => undefined)
+  }
 }
 
 /** 卸载插件时同步清理其宿主管理的旁路原生运行时缓存目录。 */

@@ -19,6 +19,7 @@ const DEFAULT_BOTTOM_SIZE_PX = 300
 const MIN_RIGHT_SIZE_PX = 240
 const MIN_BOTTOM_SIZE_PX = 160
 const MAX_DEVTOOLS_SIZE_PX = 1600
+const DEVTOOLS_RESIZE_PERSIST_DEBOUNCE_MS = 250
 
 function clampSize(sizePx: number, dock: DevToolsDockMode = 'right'): number {
   const min = dock === 'bottom' ? MIN_BOTTOM_SIZE_PX : MIN_RIGHT_SIZE_PX
@@ -185,6 +186,50 @@ function triggerElementPicker(state: WindowState, webContents: Electron.WebConte
 
 export function bindDevToolsCommands(ctx: Context): void {
   const windows = ctx.windowManager
+  const resizePersistTimers = new Map<string, NodeJS.Timeout>()
+  const clearResizePersistTimer = (windowId: string): void => {
+    const timer = resizePersistTimers.get(windowId)
+    if (timer !== undefined) {
+      clearTimeout(timer)
+      resizePersistTimers.delete(windowId)
+    }
+  }
+  ctx.effect?.(() => () => {
+    for (const timer of resizePersistTimers.values()) clearTimeout(timer)
+    resizePersistTimers.clear()
+  })
+
+  ctx.shellUi?.handle('devtools_resize', (input, invocation) => {
+    const state = windows.requireWindow(invocation.windowId)
+    if (typeof input.sizePx !== 'number' || !Number.isFinite(input.sizePx)) {
+      throw new GinkoError('INVALID_INPUT', 'devtools_resize 必须提供有限数值 sizePx')
+    }
+    state.devTools.sizePx = clampSize(input.sizePx, state.devTools.dock)
+    clearResizePersistTimer(invocation.windowId)
+    if (input.commit === true) {
+      persistPrefs(ctx, state)
+    } else {
+      const timer = setTimeout(() => {
+        resizePersistTimers.delete(invocation.windowId)
+        const latest = windows.windows.get(invocation.windowId)
+        if (latest !== undefined && !latest.host.isClosed) persistPrefs(ctx, latest)
+      }, DEVTOOLS_RESIZE_PERSIST_DEBOUNCE_MS)
+      timer.unref?.()
+      resizePersistTimers.set(invocation.windowId, timer)
+    }
+    windows.applyPlan(invocation.windowId)
+    if (input.commit === true || typeof windows.scheduleBroadcast !== 'function') {
+      windows.broadcast(invocation.windowId)
+    } else {
+      windows.scheduleBroadcast(invocation.windowId)
+    }
+    return {
+      open: state.devTools.openTabId !== null,
+      dock: state.devTools.dock,
+      sizePx: state.devTools.sizePx,
+      tabId: state.devTools.openTabId,
+    }
+  })
 
   ctx.on('ginko:tab/changed', () => {
     for (const [windowId, state] of windows.windows) {

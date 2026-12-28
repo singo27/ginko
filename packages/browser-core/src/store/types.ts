@@ -246,6 +246,68 @@ export type GrantRecord = {
   revokedAt: number | null
 }
 
+/** 统一审批分类（schema v12 `approvals` 表：合并确认卡与决定内核）。 */
+export type ApprovalCategory = 'confirmation' | 'decision'
+
+/** 统一审批状态闭集（confirmation 与 decision 状态并集，表级 CHECK 按 category 严格约束）。 */
+export type ApprovalStatus =
+  | 'pending'
+  | 'approved_once'
+  | 'consuming'
+  | 'consumed'
+  | 'approved_grant'
+  | 'resolved'
+  | 'rejected'
+  | 'cancelled'
+  | 'expired'
+  | 'superseded'
+
+/** 唯一 SQLite 审批表（`approvals`）落库记录。 */
+export type ApprovalRecord = {
+  id: string
+  category: ApprovalCategory
+  kind: string
+  status: ApprovalStatus
+  clientId: string | null
+  capability: string | null
+  tier: string | null
+  scopeJson: string
+  payloadJson: string
+  presentationJson: string | null
+  auditJson: string
+  causeJson: string | null
+  resultingGrantId: string | null
+  hasContinuation: boolean
+  createdAt: number
+  expiresAt: number
+  consumedAt: number | null
+  resolvedAt: number | null
+}
+
+/** 统一审批查询过滤条件。 */
+export type ApprovalListFilter = {
+  category?: ApprovalCategory
+  status?: ApprovalStatus
+  clientId?: string
+  limit?: number
+}
+
+export interface ApprovalStore {
+  insertApproval(record: ApprovalRecord): void
+  getApproval(id: string): ApprovalRecord | null
+  listPendingApprovals(filter?: { category?: ApprovalCategory; clientId?: string }): ApprovalRecord[]
+  listApprovals(filter?: ApprovalListFilter): ApprovalRecord[]
+  updateApproval(record: ApprovalRecord): void
+  /** 严格条件 CAS 更新：仅当当前 status === expectedStatus 时落盘并返回 true（绝不退化为 upsert）。 */
+  transitionApprovalStatus(record: ApprovalRecord, expectedStatus: ApprovalStatus): boolean
+  /** 启动恢复：列出处于 `consuming` 的审批记录。 */
+  listConsumingApprovals(category?: ApprovalCategory): ApprovalRecord[]
+  /** 批量过期指定类别与状态的审批记录。 */
+  expireApprovals(now: number, filter?: { category?: ApprovalCategory; statuses?: readonly ApprovalStatus[] }): number
+  /** 淘汰指定类别超出保留上限的最旧终态记录（待决记录永不淘汰）。 */
+  pruneTerminalApprovals(category: ApprovalCategory, maxTerminalRecords: number): number
+}
+
 /** 确认卡命中状态（confirmations.status，见 control-plane §3.1）。 */
 export type ConfirmationStatus =
   | 'pending'
@@ -316,6 +378,8 @@ export interface ConfirmationStore {
   transitionConfirmationStatus(record: ConfirmationRecord, expectedStatus: ConfirmationRecord['status']): boolean
   /** 把所有 `pending` / `approved_once` 置 `expired`（main 重启恢复语义），返回影响行数。 */
   expireConfirmations(now: number): number
+  /** 启动恢复：列出上次进程残留的 `consuming` 确认卡，供控制面写 `result_unknown` 后再 CAS 过期。 */
+  listConsumingConfirmations(): ConfirmationRecord[]
   /** 启动恢复：把上次进程残留的 `consuming` 置 `expired`（执行者已不存在，不能永久锁死），返回影响行数。 */
   expireConsumingConfirmations(now: number): number
 }
@@ -543,6 +607,7 @@ export interface BrowserStore
     MaintenanceStore,
     PairingStore,
     GrantStore,
+    ApprovalStore,
     ConfirmationStore,
     DecisionStore {
   readonly kind: 'sqlite' | 'memory'

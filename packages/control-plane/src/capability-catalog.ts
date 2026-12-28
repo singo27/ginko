@@ -1,5 +1,5 @@
 /**
- * M1 能力纯静态目录：173 条声明的机器可解析真源（不含 handler）。
+ * M1 能力纯静态目录：161 条声明的机器可解析真源（不含 handler）。
  *
  * 权威出处：`docs/design/02-control/control-plane.md` §1 / §2。
  * 历史依据：`docs/design/host-composition.md`。
@@ -375,6 +375,7 @@ export const M1_CAPABILITY_SPECS = [
     tier: 'human-only',
     humanOnly: true,
     targetKind: 'none',
+    auditFields: ['clientId', 'tabId', 'reason'],
     description: '人工核对后解除持久化 result_unknown 熔断并记审计',
   },
   {
@@ -683,6 +684,13 @@ export const M1_CAPABILITY_SPECS = [
     tier: 'read',
     targetKind: 'bookmark_scope',
     description: '列出全局或指定身份的书签（支持 format=flat 扁平列表或 format=tree 书签树）',
+  },
+  {
+    id: 'bookmark_manage',
+    tier: 'system',
+    targetKind: 'bookmark_scope',
+    auditFields: ['action', 'bookmarkId', 'scope', 'sessionId', 'targetScope', 'targetSessionId'],
+    description: '管理书签与文件夹（统一支持 action=add/update/move/remove/createFolder）',
   },
   {
     id: 'bookmark_tree',

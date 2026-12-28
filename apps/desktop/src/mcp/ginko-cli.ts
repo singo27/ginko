@@ -11,12 +11,17 @@
  * - `ginko --version` / `--help`  版本与用法说明。
  */
 import { spawn } from 'node:child_process'
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { RouterSkillAgentId, RouterSkillTargetStatus } from '@ginko/desktop-contracts'
 import { runStdioBridge } from './ginko-mcp'
-import { inspectRouterSkillTargets, isRouterSkillAgentId, syncRouterSkillTargets } from './router-skill'
+import {
+  inspectRouterSkillTargets,
+  isRouterSkillAgentId,
+  syncRouterSkillTargets,
+  writeFileAtomicNoFollow,
+} from './router-skill'
 import { isProcessAlive, readMcpRuntimeInfo, resolveDefaultUserDataDir } from './runtime-info'
 
 export type SetupAgentId = 'claude-code' | 'codex' | 'cursor' | 'antigravity'
@@ -283,6 +288,37 @@ function previewAction(target: RouterSkillTargetStatus, force: boolean): 'unchan
   return 'write'
 }
 
+function isValidLoopbackMcpUrl(raw: string): boolean {
+  let parsed: URL
+  try {
+    parsed = new URL(raw)
+  } catch {
+    return false
+  }
+  if (parsed.protocol !== 'http:') return false
+  if (parsed.username !== '' || parsed.password !== '') return false
+  if (parsed.search !== '' || parsed.hash !== '') return false
+  const host = parsed.hostname.toLowerCase()
+  if (host !== '127.0.0.1' && host !== 'localhost') return false
+  if (parsed.pathname !== '/mcp') return false
+  if (parsed.port === '') return false
+  const port = Number(parsed.port)
+  return Number.isInteger(port) && port >= 1 && port <= 65_535
+}
+
+function hasSymlinkInRelativeChain(baseDir: string, relativeSegments: readonly string[]): boolean {
+  let cursor = baseDir
+  for (const seg of relativeSegments) {
+    cursor = join(cursor, seg)
+    try {
+      if (lstatSync(cursor).isSymbolicLink()) return true
+    } catch {
+      // 尚未创建的路径段允许继续
+    }
+  }
+  return false
+}
+
 export async function runGinkoCli(argv: readonly string[], deps: CliDeps = {}): Promise<number> {
   const env = deps.env ?? process.env
   const platform = deps.platform ?? process.platform
@@ -354,20 +390,13 @@ export async function runGinkoCli(argv: readonly string[], deps: CliDeps = {}): 
     const tokenEnvName = cmd.tokenEnv ?? 'GINKO_PAIRING_TOKEN'
     const resolvedToken = (cmd.token ?? env[tokenEnvName] ?? '').trim()
 
-    if (!/^http:\/\/(?:127\.0\.0\.1|localhost):\d+\/mcp$/i.test(url)) {
+    if (!isValidLoopbackMcpUrl(url)) {
       stderr(`[ginko] 非法的本机回环 MCP URL：${url}`)
       return 1
     }
 
-    // 安全检查：拒绝跟随符号链接写入配置文件
-    const checkSymlink = (p: string): boolean => {
-      try {
-        return lstatSync(p).isSymbolicLink()
-      } catch {
-        return false
-      }
-    }
-    if (checkSymlink(configPath) || checkSymlink(dirname(configPath))) {
+    // 安全检查：逐级核验从 baseHome 到目标配置文件的每一段祖先路径，绝不跟随任何符号链接。
+    if (hasSymlinkInRelativeChain(baseHome, spec.configSegments)) {
       stderr(`[ginko] 检测到符号链接路径，拒绝写入：${configPath}`)
       return 1
     }
@@ -432,11 +461,15 @@ export async function runGinkoCli(argv: readonly string[], deps: CliDeps = {}): 
     }
     const nextConfig = { ...rootObj, mcpServers: existingServers }
     mkdirSync(dirname(configPath), { recursive: true })
-    writeFileSync(configPath, `${JSON.stringify(nextConfig, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 })
+    if (hasSymlinkInRelativeChain(baseHome, spec.configSegments)) {
+      stderr(`[ginko] 检测到符号链接路径，拒绝写入：${configPath}`)
+      return 1
+    }
     try {
-      chmodSync(configPath, 0o600)
-    } catch {
-      // Windows 忽略 chmod
+      writeFileAtomicNoFollow(configPath, `${JSON.stringify(nextConfig, null, 2)}\n`, 0o600)
+    } catch (error) {
+      stderr(`[ginko] 写入配置失败：${error instanceof Error ? error.message : String(error)}`)
+      return 1
     }
 
     const skillResult = cmd.skipSkill

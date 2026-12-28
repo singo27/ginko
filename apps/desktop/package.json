@@ -28,9 +28,10 @@
   },
   "dependencies": {
     "@ginko/browser-core": "workspace:*",
-    "@ginko/desktop-contracts": "workspace:*",
     "@ginko/control-plane": "workspace:*",
+    "@ginko/desktop-contracts": "workspace:*",
     "clsx": "^2.1.1",
+    "jpeg-js": "^0.4.4",
     "js-yaml": "4.3.2",
     "pinia": "4.1.0",
     "tailwind-merge": "^3.7.0",
@@ -38,6 +39,7 @@
   },
   "devDependencies": {
     "@tailwindcss/vite": "4.3.5",
+    "@types/jpeg-js": "^0.3.7",
     "@types/node": "26.6.6",
     "@vitejs/plugin-vue": "6.0.11",
     "@vue/test-utils": "^2.6.0",

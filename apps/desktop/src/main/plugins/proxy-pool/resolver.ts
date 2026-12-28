@@ -12,16 +12,28 @@ import {
   type Session,
   type SoftwareProxy,
 } from '@ginko/browser-core'
+import { isLoopbackAddress } from '../../../adapters/socks5-loopback'
 import type { EffectiveProxy } from '../../bedrock/api'
 
 export type ProxyCredential = { username: string; password: string }
 export type CredentialLookup = (profileId: string) => ProxyCredential | undefined
 export type LoopbackRulesLookup = (profileId: string) => string | undefined
+export type LoopbackEndpointLookup = (
+  profileId: string,
+) => { localPort: number; localAuth: ProxyCredential } | undefined
 
 const noCredential: CredentialLookup = () => undefined
 const noLoopback: LoopbackRulesLookup = () => undefined
 
-const LOOPBACK_RULES = /^socks5:\/\/127\.0\.0\.1:\d+$/
+const LOOPBACK_RULES = /^http:\/\/127\.0\.0\.1:\d+$/
+
+function normalizeAuthHost(raw: string): string {
+  const trimmed = raw.trim().toLowerCase()
+  if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+    return trimmed.slice(1, -1)
+  }
+  return trimmed
+}
 
 export function readSoftwareProxy(store: Pick<BrowserStore, 'getSetting'>): SoftwareProxy {
   return normalizeSoftwareProxy(store.getSetting(SOFTWARE_PROXY_SETTING_KEY))
@@ -81,13 +93,18 @@ export function profileToFixedServers(
   return withBypass(profile, `${scheme}://${proxyEndpoint(profile.host, profile.port)}`)
 }
 
-/** 按会话与 407 质询目标 host:port 反查生效 HTTP/HTTPS 代理的带密凭据（不匹配返回 null）。 */
+/**
+ * 按会话与代理认证质询目标 host:port 反查生效凭据（不匹配返回 null）：
+ * - HTTP/HTTPS 带密代理：匹配配置 host:port（自动剥离 IPv6 方括号）返回金库凭据；
+ * - SOCKS5 带密本机回环代理：匹配本机回环地址与监听端口，透明返回高熵本机回环凭据。
+ */
 export function lookupSessionProxyCredential(
   store: Pick<BrowserStore, 'getSetting' | 'getProxyProfile'>,
   session: Session,
   host: string,
   port: number,
   getCredential: CredentialLookup = noCredential,
+  getLoopbackEndpoint?: LoopbackEndpointLookup,
 ): ProxyCredential | null {
   let profileId: string | null = null
   if (session.proxy.mode === 'profile') {
@@ -99,9 +116,18 @@ export function lookupSessionProxyCredential(
   if (profileId === null) return null
   const profile = store.getProxyProfile(profileId)
   if (profile === null || !profile.hasCredential) return null
-  if (profile.protocol !== 'http' && profile.protocol !== 'https') return null
-  if (profile.host.toLowerCase() !== host.toLowerCase() || profile.port !== port) return null
-  return getCredential(profile.id) ?? null
+  const normalizedTargetHost = normalizeAuthHost(host)
+  if (profile.protocol === 'http' || profile.protocol === 'https') {
+    if (normalizeAuthHost(profile.host) !== normalizedTargetHost || profile.port !== port) return null
+    return getCredential(profile.id) ?? null
+  }
+  if (profile.protocol === 'socks5' && getLoopbackEndpoint !== undefined) {
+    if (!isLoopbackAddress(normalizedTargetHost)) return null
+    const endpoint = getLoopbackEndpoint(profile.id)
+    if (endpoint === undefined || endpoint.localPort !== port) return null
+    return endpoint.localAuth
+  }
+  return null
 }
 
 function resolveProfile(

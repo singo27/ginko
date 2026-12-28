@@ -10,7 +10,7 @@ import type { LogSink } from '@ginko/desktop-contracts'
 import { SessionPartitionHost, type SessionFactoryLike } from '../../adapters/partition'
 import { SqliteBrowserStore } from '../../adapters/sqlite-store'
 import { purgePendingTombstones } from '../../adapters/tombstone-purge'
-import { DiagnosticLogger, logRecord, toErrorSummary } from '../diagnostics'
+import { DiagnosticLogger, logRecord, redactDiagnosticValue, toErrorSummary } from '../diagnostics'
 import { createDiagnosticService, type DiagnosticService } from '../diagnostics/service'
 import { readHideClientUserAgent } from './tab-summary'
 import type { CoreBootFlags, PermissionPort } from './types'
@@ -65,13 +65,7 @@ function writeWarning(logger: LogSink | undefined, message: string, details?: Re
   console.error('[warn]', message, details ?? {})
 }
 
-const SAFE_DIAGNOSTIC_SETTING_KEYS = [
-  'preferences',
-  'closeBehavior',
-  'startedPackages',
-  'lastRunClean',
-  'mcp.httpPort',
-] as const
+const SAFE_DIAGNOSTIC_SETTING_KEYS = ['preferences', 'packages.started', 'lastRunClean', 'mcp.httpPort'] as const
 
 function snapshotRedactedDiagnosticSettings(store: SqliteBrowserStore | null): Record<string, unknown> {
   if (store === null) return {}
@@ -79,7 +73,7 @@ function snapshotRedactedDiagnosticSettings(store: SqliteBrowserStore | null): R
   for (const key of SAFE_DIAGNOSTIC_SETTING_KEYS) {
     try {
       const value = store.getSetting(key)
-      if (value !== undefined) out[key] = value
+      if (value !== undefined && value !== null) out[key] = redactDiagnosticValue(value)
     } catch {
       // 单项读取失败跳过
     }
@@ -184,22 +178,8 @@ export async function bootBedrock(options: BootBedrockOptions): Promise<BootBedr
     onWarning,
   })
 
-  try {
-    const recovered = store.expireConsumingConfirmations(clock.now())
-    if (recovered > 0) {
-      logger.write(
-        logRecord({
-          level: 'warn',
-          subsystem: 'control.gate',
-          event: 'confirmations.consuming-recovered',
-          msg: `恢复 ${recovered} 张因进程中断卡在 consuming 的确认卡`,
-          data: { count: recovered },
-        }),
-      )
-    }
-  } catch (error) {
-    onWarning('启动恢复 consuming 确认卡失败', { cause: toErrorSummary(error).message })
-  }
+  // 注意：consuming 确认卡崩溃对账已统一收口至 `ConfirmationService.expireAllOnStartup()`
+  // （写 `result_unknown` 审计 + 联动 `ControlGate.recordResultUnknown` 熔断），此处不再静默裸改库状态。
 
   try {
     const reconciled = store.interruptStaleDownloads(clock.now())

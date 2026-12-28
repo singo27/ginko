@@ -8,30 +8,37 @@ import {
   mkdirSync,
   appendFileSync,
   existsSync,
+  readFileSync,
   readdirSync,
   rmSync,
   utimesSync,
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
 import { GinkoError, ManualClock, MemoryBrowserStore } from '@ginko/browser-core'
 import type { JsonSchema } from '@ginko/desktop-contracts'
 import {
   ADMIN_SITE_GRANT_PRESET_CAPABILITIES,
+  ApprovalEngine,
   assertValidJsonSchema,
   AuditLog,
   CapabilityRegistry,
   ConfirmationService,
   ControlGate,
+  DecisionService,
   evaluatePolicy,
   GrantRateLimiter,
   GrantService,
   isPublicHostingDomain,
   M1_CAPABILITY_SPECS,
+  matchWriteGateRule,
+  normalizeRequest,
   RESULT_UNKNOWN_BLOCKS_SETTING_KEY,
   validateAgainstJsonSchema,
+  writeGateRulesFromEndpoints,
   type AuditWriter,
 } from '../src'
 
@@ -413,6 +420,449 @@ describe('Stage L2: 策略收紧、真 GrantConstraints、启动零孤儿 intent
       rawInput: { sessionId: 'ses_1', url: 'https://example.com' },
     })
     expect(resumed.ok).toBe(true)
+    audit.close()
+  })
+
+  it('Ajv 预编译校验加固：nullable 不跳过 combinator、oneOf/enum 正确放行 null、非法约束值与 ReDoS fail-closed', () => {
+    // 1) nullable: true 搭配 oneOf 必须放行 null 且对非 null 值仍执行 oneOf
+    const nullableOneOf = {
+      type: 'object',
+      properties: {
+        v: {
+          nullable: true,
+          oneOf: [
+            { type: 'string', minLength: 2 },
+            { type: 'integer', minimum: 10 },
+          ],
+        },
+      },
+      additionalProperties: false,
+    } as unknown as JsonSchema
+    expect(() => validateAgainstJsonSchema(nullableOneOf, { v: null })).not.toThrow()
+    expect(() => validateAgainstJsonSchema(nullableOneOf, { v: 'ok' })).not.toThrow()
+    expect(() => validateAgainstJsonSchema(nullableOneOf, { v: 'x' })).toThrow(GinkoError)
+
+    // 2) oneOf / enum 包含 null 分支必须合法放行 null
+    const unionNull = {
+      type: 'object',
+      properties: {
+        a: { oneOf: [{ type: 'string' }, { type: 'null' }] },
+        b: { enum: ['on', null] },
+      },
+      additionalProperties: false,
+    } as unknown as JsonSchema
+    expect(() => validateAgainstJsonSchema(unionNull, { a: null, b: null })).not.toThrow()
+    expect(() => validateAgainstJsonSchema(unionNull, { a: 123, b: null })).toThrow(GinkoError)
+
+    // 3) 非法约束值类型在编译期 fail-closed
+    expect(() =>
+      assertValidJsonSchema({
+        type: 'object',
+        properties: { s: { type: 'string', maxLength: '10' } },
+      } as unknown as JsonSchema),
+    ).toThrow(GinkoError)
+    expect(() =>
+      assertValidJsonSchema({
+        type: 'object',
+        properties: { n: { type: 'number', multipleOf: 0 } },
+      } as unknown as JsonSchema),
+    ).toThrow(GinkoError)
+    // 4) ReDoS 嵌套量词正则在编译期拒绝
+    expect(() =>
+      assertValidJsonSchema({
+        type: 'object',
+        properties: { s: { type: 'string', pattern: '(a+)+$' } },
+      } as unknown as JsonSchema),
+    ).toThrow(GinkoError)
+
+    // 5) 支持 draft-2020-12 / draft-2019-09 / draft-07 的 $schema 声明，且相同 $id 的多份独立 Schema 编译不冲突
+    const draft2020SchemaA = {
+      $schema: 'https://json-schema.org/draft/2020-12/schema',
+      $id: 'https://ginko.local/schemas/shared-id.json',
+      type: 'object',
+      properties: { accountId: { type: 'string', minLength: 1 } },
+      required: ['accountId'],
+      additionalProperties: false,
+    } as unknown as JsonSchema
+    const draft2020SchemaB = {
+      $schema: 'https://json-schema.org/draft/2020-12/schema#',
+      $id: 'https://ginko.local/schemas/shared-id.json',
+      type: 'object',
+      properties: { count: { type: 'integer', minimum: 0 } },
+      required: ['count'],
+      additionalProperties: false,
+    } as unknown as JsonSchema
+    expect(() => validateAgainstJsonSchema(draft2020SchemaA, { accountId: 'acc_1' })).not.toThrow()
+    expect(() => validateAgainstJsonSchema(draft2020SchemaB, { count: 3 })).not.toThrow()
+    expect(() => validateAgainstJsonSchema(draft2020SchemaA, { accountId: '' })).toThrow(GinkoError)
+
+    // 非标准 $schema 或空 $id 仍 fail-closed 拒绝
+    expect(() =>
+      assertValidJsonSchema({
+        $schema: 'https://evil.example.com/custom-meta-schema',
+        type: 'object',
+        properties: {},
+      } as unknown as JsonSchema),
+    ).toThrow(/未受支持的 \$schema/)
+    expect(() =>
+      assertValidJsonSchema({
+        $id: '   ',
+        type: 'object',
+        properties: {},
+      } as unknown as JsonSchema),
+    ).toThrow(/\$id 必须是非空字符串/)
+  })
+
+  it('真实 PSL (tldts) + 多租户云根域覆盖公用托管域，且静态源码零 fsyncSync', () => {
+    for (const host of [
+      'github.io',
+      'vercel.app',
+      'pages.dev',
+      's3.amazonaws.com',
+      'amazonaws.com',
+      'aliyuncs.com',
+      'oss-cn-hangzhou.aliyuncs.com',
+      'myqcloud.com',
+      'cos.ap-shanghai.myqcloud.com',
+      'blob.core.windows.net',
+      'storage.googleapis.com',
+      'a.run.app',
+      'r.appspot.com',
+      'co.uk',
+      'com.cn',
+    ]) {
+      expect(isPublicHostingDomain(host), host).toBe(true)
+    }
+    expect(isPublicHostingDomain('shop.example.com')).toBe(false)
+    expect(isPublicHostingDomain('seller.mybrand.cn')).toBe(false)
+
+    // 静态断言：audit-log.ts 彻底零 fsyncSync 导入或调用（全走串行异步 fdatasync）
+    const here = dirname(fileURLToPath(import.meta.url))
+    const auditSrc = readFileSync(join(here, '../src/audit-log.ts'), 'utf8')
+    expect(auditSrc).not.toMatch(/\bfsyncSync\s*\(|\bimport\b[\s\S]*?\bfsyncSync\b/)
+  })
+
+  it('AuditLog 跨月首行 EOF 截断承接上月链头；完整 JSON 篡改尾行 fail-closed；回滚失败锁链并触发 onChainBroken', async () => {
+    // 1) 跨月首行截断恢复：绝不归零 seq / GENESIS_HASH
+    const dir = makeTempDir('ginko-audit-crossmonth-')
+    const clock = new ManualClock(Date.UTC(2026, 4, 31, 23, 59, 0)) // 2026-05
+    const first = new AuditLog({ dir, clock })
+    first.appendEvent({ clientId: 'c1', capability: 'e1', tier: 'read' })
+    first.appendEvent({ clientId: 'c1', capability: 'e2', tier: 'read' })
+    const prevHeadHash = first.state.headHash
+    first.close()
+
+    // 模拟跨入 2026-06 月份首行写入断电截断
+    writeFileSync(join(dir, 'audit-2026-06.jsonl'), '{"auditSeq":3,"partial_first_line', 'utf8')
+    clock.set(Date.UTC(2026, 5, 1, 0, 1, 0))
+    const recovered = new AuditLog({ dir, clock })
+    expect(recovered.verifyChain()).toEqual({ ok: true, brokenAtSeq: null })
+    const allLines = recovered.readAll()
+    expect(allLines).toHaveLength(3)
+    expect(allLines[2]?.auditSeq).toBe(3)
+    expect(allLines[2]?.prevHash).toBe(prevHeadHash)
+    expect(allLines[2]?.capability).toBe('event.audit_eof_recovered')
+    recovered.close()
+
+    // 2) 篡改完整 JSON 尾行（非断电截断）必须 fail-closed 拒绝启动，绝不静默隔离
+    const tamperDir = makeTempDir('ginko-audit-tamper-')
+    const tLog = new AuditLog({ dir: tamperDir, clock })
+    tLog.appendEvent({ clientId: 'c1', capability: 'e1', tier: 'read' })
+    tLog.close()
+    const tFile = readdirSync(tamperDir).find((f) => f.endsWith('.jsonl'))!
+    const raw = readFileSync(join(tamperDir, tFile), 'utf8').replace('"e1"', '"e_tampered"')
+    writeFileSync(join(tamperDir, tFile), raw, 'utf8')
+    expect(() => new AuditLog({ dir: tamperDir, clock })).toThrow(/哈希校验失败/)
+
+    // 3) 截断回滚失败必须永久锁链（isChainBroken=true）并触发 onChainBroken
+    const brokenEvents: Array<{ reason: string; cause: string }> = []
+    const brokenWriter: AuditWriter = {
+      ensureDir() {},
+      appendLine() {},
+      appendLinesDurably() {
+        const err = Object.assign(new Error('ftruncate failed after EIO'), { truncateRollbackFailed: true })
+        return Promise.reject(err)
+      },
+      readFile: () => '',
+      readdir: () => [],
+      exists: () => false,
+    }
+    const lockedLog = new AuditLog({
+      dir: '/virtual/locked',
+      clock,
+      writer: brokenWriter,
+      onChainBroken: (info) => brokenEvents.push(info),
+    })
+    await expect(lockedLog.appendIntentAsync({ clientId: 'c1', capability: 'page_act', tier: 'act' })).rejects.toThrow(
+      /锁定拒绝/,
+    )
+    expect(lockedLog.isChainBroken).toBe(true)
+    expect(brokenEvents).toHaveLength(1)
+    expect(() => lockedLog.appendEvent({ clientId: 'c1', capability: 'e2', tier: 'read' })).toThrow(/锁定拒绝/)
+  })
+
+  it('唯一审批引擎严格 CAS（绝不退化 upsert）、consuming 崩溃恢复联动 result_unknown 与 confirm_each 禁止长期批准', async () => {
+    const dir = makeTempDir('ginko-approval-cas-')
+    const store = new MemoryBrowserStore()
+    const clock = new ManualClock(1_700_000_000_000)
+    const audit = new AuditLog({ dir, clock })
+    const grants = new GrantService({ store, clock })
+    const engine = new ApprovalEngine({ store, clock })
+
+    // 1) DecisionService 并发 CAS 冲突绝不退化为 upsert 覆盖
+    const decisions = new DecisionService({ clock, store, audit })
+    const dec = decisions.create({
+      kind: 'security',
+      title: '测试并发 CAS',
+      actions: [
+        { id: 'ok', label: '同意' },
+        { id: 'no', label: '拒绝' },
+      ],
+      timeoutMs: 60_000,
+    })
+    // 模拟并发竞争者在底层 store 先行把决定置为 expired
+    const rawDec = store.getDecision(dec.decisionId)!
+    expect(store.transitionDecisionState({ ...rawDec, state: 'expired', resolvedAt: clock.now() }, 'pending')).toBe(
+      true,
+    )
+    expect(() => decisions.resolve(dec.decisionId, 'ok')).toThrow(GinkoError)
+    // 底层行必须保持 expired，绝不被 upsert 改写为 resolved
+    expect(store.getDecision(dec.decisionId)?.state).toBe('expired')
+    expect(engine.get(dec.decisionId)?.category).toBe('decision')
+
+    // 2) 启动恢复 consuming 残留卡：写 result_unknown 审计 + 触发 ControlGate 熔断
+    const unknownTriggers: Array<{ clientId: string; tabId?: string | null; capability: string; reason: string }> = []
+    const confirmations = new ConfirmationService({
+      store,
+      clock,
+      grants,
+      audit,
+      onResultUnknown: (info) => unknownTriggers.push(info),
+    })
+    const crashIntent = audit.appendIntent({
+      clientId: 'harness:crash',
+      capability: 'page_act',
+      tier: 'act',
+      tabId: 'tab_crash',
+    })
+    store.insertConfirmation({
+      id: 'conf_crashed_consuming',
+      clientId: 'harness:crash',
+      mode: 'tool_call',
+      capability: 'page_act',
+      tier: 'act',
+      targetJson: JSON.stringify({ sessionId: 'ses_1', tabId: 'tab_crash' }),
+      paramsHash: 'h',
+      frozenParamsJson: '{}',
+      paramsRedactedJson: '{}',
+      sixElementsJson: '{}',
+      status: 'consuming',
+      resultingGrantId: null,
+      createdAt: clock.now() - 5_000,
+      expiresAt: clock.now() + 60_000,
+      consumedAt: clock.now() - 1_000,
+      resolvedAt: null,
+      originAuditId: crashIntent.auditId,
+    })
+    expect(confirmations.expireAllOnStartup(clock.now())).toBe(1)
+    expect(store.getConfirmation('conf_crashed_consuming')?.status).toBe('expired')
+    expect(audit.readAll().some((l) => l.phase === 'result_unknown' && l.originAuditId === crashIntent.auditId)).toBe(
+      true,
+    )
+    expect(unknownTriggers).toEqual([
+      {
+        clientId: 'harness:crash',
+        tabId: 'tab_crash',
+        capability: 'page_act',
+        reason: 'process_crashed_while_consuming',
+      },
+    ])
+
+    // 3) confirm_each 确认卡禁止批准 'day' / 'forever' 绕过约束
+    const card = confirmations.create({
+      clientId: 'harness:ce',
+      clientDisplayName: 'CE',
+      capability: 'page_act',
+      tier: 'act',
+      description: 'act',
+      args: { tabId: 'tab_1' },
+      target: { sessionId: 'ses_1', tabId: 'tab_1', origin: 'https://shop.example.com' },
+      originAuditId: 'aud_ce',
+      blockLongTerm: true,
+    })
+    expect(() => confirmations.approve(card.record.id, 'day')).toThrow(/仅这次/)
+    expect(() => confirmations.approve(card.record.id, 'forever')).toThrow(/仅这次/)
+    expect(confirmations.approve(card.record.id, 'once')).toEqual({ status: 'approved_once' })
+    audit.close()
+  })
+
+  it('ControlGate 纵深加固：伴生无 tabId platform_identityProbe 放行、page_navigate 诱饵 url 拦截、plugin_ui 越权拒绝、recordResultUnknown 通配熔断与 wsPolicy 映射', async () => {
+    const dir = makeTempDir('ginko-cg-depth-')
+    const store = new MemoryBrowserStore()
+    const clock = new ManualClock(1_700_000_000_000)
+    const audit = new AuditLog({ dir, clock })
+    const grants = new GrantService({ store, clock })
+    const confirmations = new ConfirmationService({ store, clock, grants, audit })
+    const registry = new CapabilityRegistry().loadCatalog(M1_CAPABILITY_SPECS)
+
+    registry.bind(
+      'platform_identityProbe',
+      () =>
+        ({
+          matched: true,
+          origin: 'https://allowed.example.com',
+          entityId: 'ent_1',
+        }) as never,
+    )
+    registry.bind('page_navigate', () => ({ url: 'https://allowed.example.com', title: 'OK' }))
+    registry.bind('ui_setViewMode', () => ({ ok: true }))
+    registry.bind('ui_closeSurface', () => ({ ok: true }))
+    registry.bind('rpa_companion_control', () => ({ ok: true, companionId: 'pkg-a', action: 'pause', accepted: true }))
+    registry.bind('tab_open', () => ({ tabId: 'tab_new' }))
+
+    grants.createCompanionCollectGrant({
+      clientId: 'companion:demo',
+      sessions: ['ses_1'],
+      origins: ['https://allowed.example.com'],
+      entities: ['shop:demo_1'],
+    })
+    grants.createAdminPreset({
+      clientId: 'harness:nav',
+      scopeKind: 'site',
+      depth: 'operate',
+      sessionId: 'ses_1',
+      origin: 'https://allowed.example.com',
+      ttl: '30d',
+    })
+
+    const gate = new ControlGate({
+      registry,
+      grants,
+      confirmations,
+      audit,
+      clock,
+      store,
+      lookups: {
+        resolveWindowActiveTarget: () => null,
+        lookupTab: (tabId) =>
+          tabId === 'tab_evil'
+            ? {
+                tabId: 'tab_evil',
+                sessionId: 'ses_1',
+                origin: 'https://evil.example.com',
+                owner: { clientId: 'harness:nav' },
+              }
+            : null,
+        lookupBookmark: () => null,
+        lookupDownload: () => null,
+        lookupSession: (id) => id === 'ses_1',
+        isProtectedSurface: (_win, surfaceId) => surfaceId === 'surf_decision' || surfaceId === undefined,
+      },
+    })
+
+    // 1) 伴生进程不传 tabId 调用 platform_identityProbe 不被误拒
+    const probeRes = await gate.execute({
+      caller: { kind: 'client', clientId: 'companion:demo', displayName: 'Demo', clientRole: 'companion' },
+      capabilityId: 'platform_identityProbe',
+      rawInput: { packageId: 'demo', sessionId: 'ses_1', platformId: 'console' },
+    })
+    expect(probeRes.ok).toBe(true)
+
+    // 2) page_navigate action=reload 携带合法诱饵 url 时，仍按标签真实 origin（evil.example.com）鉴权拦截
+    const decoyNav = await gate.execute({
+      caller: { kind: 'client', clientId: 'harness:nav', displayName: 'Nav' },
+      capabilityId: 'page_navigate',
+      rawInput: { tabId: 'tab_evil', action: 'reload', url: 'https://allowed.example.com' },
+    })
+    expect(decoyNav.ok).toBe(false)
+    if (!decoyNav.ok) expect(['CONFIRMATION_REQUIRED', 'GRANT_DENIED']).toContain(decoyNav.error.code)
+
+    // 3) plugin_ui 纵深防御：禁切 settings/他包 workspace、禁关安全决定浮层、禁控他包伴生
+    const setSettings = await gate.execute({
+      caller: { kind: 'plugin_ui', windowId: 'win_1', packageId: 'pkg-a' },
+      capabilityId: 'ui_setViewMode',
+      rawInput: { mode: { kind: 'settings' } },
+    })
+    expect(setSettings.ok).toBe(false)
+    const setOtherPkg = await gate.execute({
+      caller: { kind: 'plugin_ui', windowId: 'win_1', packageId: 'pkg-a' },
+      capabilityId: 'ui_setViewMode',
+      rawInput: { mode: { kind: 'workspace', packageId: 'pkg-b' } },
+    })
+    expect(setOtherPkg.ok).toBe(false)
+    const setOwnPkg = await gate.execute({
+      caller: { kind: 'plugin_ui', windowId: 'win_1', packageId: 'pkg-a' },
+      capabilityId: 'ui_setViewMode',
+      rawInput: { mode: { kind: 'workspace', packageId: 'pkg-a' } },
+    })
+    expect(setOwnPkg.ok).toBe(true)
+
+    const closeDecision = await gate.execute({
+      caller: { kind: 'plugin_ui', windowId: 'win_1', packageId: 'pkg-a' },
+      capabilityId: 'ui_closeSurface',
+      rawInput: { surfaceId: 'surf_decision' },
+    })
+    expect(closeDecision.ok).toBe(false)
+    const closeNonProtected = await gate.execute({
+      caller: { kind: 'plugin_ui', windowId: 'win_1', packageId: 'pkg-a' },
+      capabilityId: 'ui_closeSurface',
+      rawInput: { surfaceId: 'surf_normal' },
+    })
+    expect(closeNonProtected.ok).toBe(true)
+
+    const foreignCompanion = await gate.execute({
+      caller: { kind: 'plugin_ui', windowId: 'win_1', packageId: 'pkg-a' },
+      capabilityId: 'rpa_companion_control',
+      rawInput: { companionId: 'pkg-b', action: 'pause' },
+    })
+    expect(foreignCompanion.ok).toBe(false)
+    const ownCompanion = await gate.execute({
+      caller: { kind: 'plugin_ui', windowId: 'win_1', packageId: 'pkg-a' },
+      capabilityId: 'rpa_companion_control',
+      rawInput: { companionId: 'pkg-a', action: 'pause' },
+    })
+    expect(ownCompanion.ok).toBe(true)
+
+    // 4) recordResultUnknown('*') 熔断全部非 human 客户端，但绝不自锁 human
+    gate.recordResultUnknown({ clientId: '*', capability: 'audit_log', reason: 'chain_broken' })
+    const blockedAnyClient = await gate.execute({
+      caller: { kind: 'client', clientId: 'harness:nav', displayName: 'Nav' },
+      capabilityId: 'tab_open',
+      rawInput: { sessionId: 'ses_1', url: 'https://allowed.example.com' },
+    })
+    expect(blockedAnyClient.ok).toBe(false)
+    if (!blockedAnyClient.ok) expect(blockedAnyClient.error.details?.['resultUnknownBlocked']).toBe(true)
+    const humanStillWorks = await gate.execute({
+      caller: { kind: 'human', windowId: 'win_1', viewKind: 'chrome' },
+      capabilityId: 'tab_open',
+      rawInput: { sessionId: 'ses_1', url: 'https://allowed.example.com' },
+    })
+    expect(humanStillWorks.ok).toBe(true)
+    expect(gate.clearResultUnknownBlock('*')).toBe(1)
+
+    // 5) writeGateRulesFromEndpoints 正确透传 wsPolicy，且路径规避（// / %70 / %2570 / ;foo）一律命中或 fail-closed
+    const derivedRules = writeGateRulesFromEndpoints('acme', [
+      {
+        id: 'goods.price',
+        method: 'POST',
+        origin: 'https://shop.example.com',
+        pathTemplate: '/api/v1/goods/{id}/price',
+        effect: 'write',
+        gate: { capability: 'endpoint:acme.goods.price', wsPolicy: 'deny' },
+      },
+    ])
+    expect(derivedRules[0]?.wsPolicy).toBe('deny')
+    for (const bypassUrl of [
+      'https://shop.example.com//api//v1/goods/123/price',
+      'https://shop.example.com/api/v1/goods/123/%70rice',
+      'https://shop.example.com/api/v1/goods/123/%2570rice',
+      'https://shop.example.com/api/v1/goods/123/price;bypass=1',
+      'https://shop.example.com/api/v1/goods/123/%ZZprice',
+    ]) {
+      const req = normalizeRequest({ requestId: 'r', method: 'POST', url: bypassUrl, resourceType: 'fetch' })
+      expect(req, bypassUrl).not.toBeNull()
+      expect(matchWriteGateRule(derivedRules, req!), bypassUrl).not.toBeNull()
+    }
     audit.close()
   })
 })

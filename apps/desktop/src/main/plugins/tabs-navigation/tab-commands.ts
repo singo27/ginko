@@ -79,6 +79,7 @@ async function openTabAs(
   clientId: string,
   windowId: string,
   input: CommandInput<'tab_open'>,
+  callerPackageId?: string,
 ): Promise<{ tabId: string }> {
   const host = ctx.sessionHost
   const windows = ctx.windowManager
@@ -91,7 +92,8 @@ async function openTabAs(
   if (url !== 'about:blank' && !isAllowedNavigationUrl(url)) {
     throw new GinkoError('INVALID_INPUT', `仅允许 http/https 导航：${url}`)
   }
-  if (clientId !== 'human') {
+  const isHumanBrowseCaller = clientId === 'human' || callerPackageId !== undefined || clientId.startsWith('plugin_ui:')
+  if (!isHumanBrowseCaller) {
     const render = input.render ?? 'visible'
     const showing = windows.windowIdShowingSession(sessionId)
     const tab = runtime.openClientTab(sessionId, clientId, {
@@ -119,7 +121,7 @@ async function openTabAs(
     return { tabId: tab.tabId }
   }
   if (input.render === 'background') {
-    throw new GinkoError('INVALID_INPUT', '人不存在后台标签（human × background 非法）')
+    throw new GinkoError('INVALID_INPUT', '人或插件工作台不存在后台标签（human/plugin_ui × background 非法）')
   }
   const showing = windows.windowIdShowingSession(sessionId)
   if (showing === null && windowState === undefined) {
@@ -187,7 +189,7 @@ export function bindTabCommands(ctx: Context): void {
     return { tabs: [...humanTabs, ...ownClientTabs] }
   })
   ctx.capabilities.bind('tab_open', (input, invocation) =>
-    openTabAs(ctx, invocation.clientId, invocation.windowId, input),
+    openTabAs(ctx, invocation.clientId, invocation.windowId, input, invocation.callerPackageId),
   )
   ctx.capabilities.bind('tab_close', async (input, invocation) => {
     if (!host.tabs.has(input.tabId)) {

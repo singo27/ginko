@@ -405,16 +405,20 @@ origins: [https://compass.portal-alpha.com]
 })
 
 describe('PL-A5 [P0]: Companion 发现信任边界与符号链接逃逸阻断', () => {
-  it('resolveDefaultCompanionSearchRoots 将已安装活跃包排第一，packaged 模式排除 <userData>/companions 与裸 packagesRootDir', () => {
+  it('resolveDefaultCompanionSearchRoots 将已安装活跃包排第一，packaged 模式仅纳入 official-store 并排除未签名 local/<userData>/companions/裸 packagesRootDir', () => {
     const rootsPackaged = resolveDefaultCompanionSearchRoots({
       userDataDir: '/app/userData',
       packagesRootDir: '/app/userData/packages',
-      installedPackages: [{ id: 'alpha', activeVersion: '1.4.0' }],
+      installedPackages: [
+        { id: 'alpha', activeVersion: '1.4.0', source: 'official-store' },
+        { id: 'rogue', activeVersion: '1.0.0', source: 'local' },
+      ],
       isPackaged: true,
       appPath: '/app/src',
       resourcesPath: '/app/resources',
     })
     expect(rootsPackaged[0]).toBe(join('/app/userData/packages', 'alpha@1.4.0', 'companion'))
+    expect(rootsPackaged).not.toContain(join('/app/userData/packages', 'rogue@1.0.0', 'companion'))
     expect(rootsPackaged).not.toContain(join('/app/userData', 'companions'))
     expect(rootsPackaged).not.toContain('/app/userData/packages')
 
@@ -718,7 +722,13 @@ describe('PL-A9: signedFetch 并发 CDP 引用计数、跳过 HttpOnly、大小�
       executeSignedFetch(
         {
           getRunningPackage: () => loaded,
-          resolveTab: () => ({ tabId: 'tab_1', sessionId: 'ses_1', owner: 'client', ownerClientId: 'harness:c1' }),
+          resolveTab: () => ({
+            tabId: 'tab_1',
+            sessionId: 'ses_1',
+            currentUrl: 'https://compass.portal-alpha.com/app',
+            owner: 'client',
+            ownerClientId: 'harness:c1',
+          }),
           readCsrfCookie: async () => '',
           runInMainWorld: async () => ({
             ok: true,

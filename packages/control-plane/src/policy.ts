@@ -8,6 +8,7 @@
  * - 绝不包含业务货币 `cumulative` 逻辑；
  * - 决策三值：`allow` / `deny` / `confirmation`。
  */
+import { parse as parsePublicSuffix } from 'tldts'
 import { GinkoError } from '@ginko/browser-core'
 import { M1_CAPABILITY_SPECS } from './capability-catalog'
 
@@ -145,135 +146,29 @@ export const SAFE_DEGRADE_CAPABILITIES: readonly string[] = ['grant_revoke', 'ta
 const SAFE_DEGRADE_SET: ReadonlySet<string> = new Set(SAFE_DEGRADE_CAPABILITIES)
 
 /**
- * PSL（Public Suffix List）多租户公共托管域与二级公共后缀集合：
- * 既支持精确命中，也支持在 `isPublicHostingDomain` 中按标签后缀逐级匹配（如 `s3.amazonaws.com`、`co.uk`）。
+ * 补充多租户云托管根域（Mozilla PSL 中仅登记其下子域或尚未收录的国内/海外云对象存储与 PaaS 根域）：
+ * 命中精确根域或任意子域（如 `oss-cn-hangzhou.aliyuncs.com`、`cos.ap-shanghai.myqcloud.com`、`storage.googleapis.com`）均禁止子域通配。
  */
-const PSL_PUBLIC_AND_MULTI_TENANT_SUFFIXES: ReadonlySet<string> = new Set([
-  // 多租户 PaaS / 静态托管 / Serverless / 对象存储 / 隧道 / 博客与建站平台（PSL Private Section）
-  'github.io',
-  'githubusercontent.com',
-  'gitlab.io',
-  'bitbucket.io',
-  'vercel.app',
-  'now.sh',
-  'netlify.app',
-  'netlify.com',
-  'pages.dev',
-  'workers.dev',
-  'r2.dev',
-  'trycloudflare.com',
-  'appspot.com',
-  'web.app',
-  'firebaseapp.com',
-  'run.app',
-  'cloudfunctions.net',
-  'googleusercontent.com',
-  'herokuapp.com',
-  'herokudns.com',
-  'onrender.com',
-  'fly.dev',
-  'railway.app',
-  'koyeb.app',
-  'deno.dev',
-  'glitch.me',
-  'replit.dev',
-  'repl.co',
-  'surge.sh',
-  'ngrok.io',
-  'ngrok-free.app',
+const SUPPLEMENTAL_MULTI_TENANT_CLOUD_ROOTS: readonly string[] = [
   'amazonaws.com',
-  's3.amazonaws.com',
-  'amplifyapp.com',
-  'awsapprunner.com',
+  'aliyuncs.com',
+  'myqcloud.com',
+  'core.windows.net',
+  'windows.net',
   'azurewebsites.net',
   'azurestaticapps.net',
-  'cloudapp.azure.com',
+  'googleusercontent.com',
+  'storage.googleapis.com',
+  'firebaseio.com',
   'cloudfront.net',
-  'myshopify.com',
-  'wordpress.com',
-  'blogspot.com',
-  'substack.com',
-  'notion.site',
-  'wixsite.com',
-  'webflow.io',
-  'framer.website',
-  'eu.org',
-  // 常见多级公共后缀（PSL ICANN Section）
-  'com.cn',
-  'net.cn',
-  'org.cn',
-  'gov.cn',
-  'edu.cn',
-  'ac.cn',
-  'mil.cn',
-  'co.uk',
-  'org.uk',
-  'ac.uk',
-  'gov.uk',
-  'me.uk',
-  'ltd.uk',
-  'plc.uk',
-  'com.hk',
-  'edu.hk',
-  'gov.hk',
-  'org.hk',
-  'net.hk',
-  'com.tw',
-  'org.tw',
-  'edu.tw',
-  'gov.tw',
-  'net.tw',
-  'co.jp',
-  'ne.jp',
-  'or.jp',
-  'ac.jp',
-  'go.jp',
-  'ed.jp',
-  'gr.jp',
-  'com.au',
-  'net.au',
-  'org.au',
-  'edu.au',
-  'gov.au',
-  'com.sg',
-  'org.sg',
-  'edu.sg',
-  'gov.sg',
-  'co.kr',
-  'or.kr',
-  'ne.kr',
-  'go.kr',
-  'ac.kr',
-  'com.br',
-  'org.br',
-  'net.br',
-  'gov.br',
-  'co.in',
-  'net.in',
-  'org.in',
-  'gov.in',
-  'ac.in',
-  'co.nz',
-  'org.nz',
-  'govt.nz',
-  'co.za',
-  'org.za',
-  'com.mx',
-  'org.mx',
-  'com.tr',
-  'com.my',
-  'com.vn',
-  'com.ph',
-  'co.id',
-  'co.th',
-  'com.ar',
-  'com.co',
-  'com.pe',
-  'com.sa',
-  'com.eg',
-  'com.ua',
-  'com.pl',
-])
+  'fastly.net',
+  'volces.com',
+  'huaweicloud.com',
+  'myhuaweicloud.com',
+  'bcebos.com',
+  'qiniucdn.com',
+  'upaiyun.com',
+]
 
 function stripHostPort(host: string): string {
   const colonIndex = host.lastIndexOf(':')
@@ -281,20 +176,25 @@ function stripHostPort(host: string): string {
   return host.slice(0, colonIndex)
 }
 
-/** 是否为 PSL 公共后缀 / 多租户公共托管域（禁止整段子域通配 `*.<host>`）。 */
+/** 是否为 Mozilla PSL 公共后缀（ICANN + Private）或多租户公共托管域（禁止整段子域通配 `*.<host>`）。 */
 export function isPublicHostingDomain(host: string): boolean {
   const bare = stripHostPort(host.trim().toLowerCase()).replace(/^\*\./, '').replace(/\.+$/, '')
   if (bare === '' || bare === 'localhost' || !bare.includes('.')) return true
   if (/^(?:\d{1,3}\.){3}\d{1,3}$/.test(bare) || bare.includes(':')) return true
-  if (PSL_PUBLIC_AND_MULTI_TENANT_SUFFIXES.has(bare)) return true
-  // 检查多级 PSL 后缀（如 `us-east-1.s3.amazonaws.com` 或 `bucket.compute.amazonaws.com`）
-  const labels = bare.split('.')
-  if (labels.length >= 3) {
-    const tail2 = `${labels[labels.length - 2]}.${labels[labels.length - 1]}`
-    if (tail2 === 'amazonaws.com' || tail2 === 'googleusercontent.com' || tail2 === 'azurewebsites.net') {
-      return true
-    }
+
+  for (const root of SUPPLEMENTAL_MULTI_TENANT_CLOUD_ROOTS) {
+    if (bare === root || bare.endsWith(`.${root}`)) return true
   }
+
+  const parsed = parsePublicSuffix(bare, {
+    allowPrivateDomains: true,
+    allowIcannDomains: true,
+    detectIp: true,
+  })
+  if (parsed.isIp === true) return true
+  if (parsed.publicSuffix === null || parsed.publicSuffix === '') return true
+  // 域名本身就是 PSL ICANN 或 Private 公共后缀（如 co.uk / com.cn / github.io / vercel.app / s3.amazonaws.com / blob.core.windows.net / a.run.app / r.appspot.com）
+  if (parsed.domain === null || bare === parsed.publicSuffix) return true
   return false
 }
 
@@ -742,7 +642,10 @@ export function evaluatePolicy(
       }
 
       // 域无关 GrantConstraints 求值（rate / timeWindows / confirmEach）
-      const constraints = grant.constraints
+      const constraints: GrantConstraints =
+        grant.constraints !== null && typeof grant.constraints === 'object' && !Array.isArray(grant.constraints)
+          ? grant.constraints
+          : {}
       if (constraints.timeWindows !== undefined && constraints.timeWindows.length > 0) {
         if (!isWithinGrantTimeWindows(constraints.timeWindows, now)) {
           if (blockedByConstraint === null) {
@@ -858,10 +761,21 @@ export function validateGrantShape(grant: Grant): void {
     throw new GinkoError('INVALID_INPUT', 'presence 只能是 none / watch')
   }
 
-  // 通用 GrantConstraints 校验
+  // 通用 GrantConstraints 校验（未知键与非法形状一律 fail-closed）
   const constraints = grant.constraints
   if (constraints !== undefined) {
+    if (constraints === null || typeof constraints !== 'object' || Array.isArray(constraints)) {
+      throw new GinkoError('INVALID_INPUT', 'constraints 必须是对象')
+    }
+    for (const key of Object.keys(constraints)) {
+      if (key !== 'rate' && key !== 'timeWindows' && key !== 'confirmEach') {
+        throw new GinkoError('INVALID_INPUT', `constraints 包含未受支持的字段：${key}`)
+      }
+    }
     if (constraints.rate !== undefined) {
+      if (constraints.rate === null || typeof constraints.rate !== 'object' || Array.isArray(constraints.rate)) {
+        throw new GinkoError('INVALID_INPUT', 'constraints.rate 必须是对象')
+      }
       const { maxCalls, windowSeconds } = constraints.rate
       if (!Number.isInteger(maxCalls) || maxCalls < 1 || !Number.isFinite(windowSeconds) || windowSeconds <= 0) {
         throw new GinkoError('INVALID_INPUT', 'constraints.rate 须提供正整数 maxCalls 与正数 windowSeconds')
@@ -873,6 +787,12 @@ export function validateGrantShape(grant: Grant): void {
       }
       for (const win of constraints.timeWindows) {
         if (
+          win === null ||
+          typeof win !== 'object' ||
+          Array.isArray(win) ||
+          typeof win.startHHMM !== 'string' ||
+          typeof win.endHHMM !== 'string' ||
+          typeof win.tz !== 'string' ||
           parseHhmmMinutes(win.startHHMM) === null ||
           parseHhmmMinutes(win.endHHMM) === null ||
           !isValidIanaTimeZone(win.tz)

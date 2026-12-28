@@ -1,6 +1,6 @@
 /**
  * 后台标签只读镜像与「在此处理」。
- * 真实 Electron 图像通过 `image-codec` 工作线程离主线程完成降采样与 PNG 编码（同窗口单槽最新帧合并）；
+ * 真实 Electron 图像通过 `image-codec` 工作线程离主线程完成降采样与 JPEG 编码（同窗口单槽最新帧合并）；
  * 精简单测桩（无 `toBitmap`）自动走轻量 `resize + toJPEG` 回退。
  */
 import type { Context } from '../../bedrock/api'
@@ -150,6 +150,7 @@ export function createMirrorFrameQueue(): MirrorFrameQueue {
             width: pixelWidth,
             height: pixelHeight,
             maxWidth,
+            quality: 78,
           })
             .then((encoded) => {
               emitMirrorFrame(item, windowId, encoded)

@@ -35,8 +35,8 @@ export const writeGatePlugin: Plugin = {
       const disposeBeforeRequest = ctx.sessionHost.partitions.useBeforeRequestInterceptor((sessionId, details) =>
         controller.handleBeforeRequest(sessionId, details),
       )
-      const disposeSettled = ctx.sessionHost.tabGuard.networkTracker.onRequestSettled((details) =>
-        controller.handleRequestSettled(details),
+      const disposeSettled = ctx.sessionHost.tabGuard.networkTracker.onRequestSettled((details, isError) =>
+        controller.handleRequestSettled(details, isError),
       )
       const timer = setInterval(() => controller.resolver.sweep(), 5_000)
       timer.unref?.()

@@ -17,8 +17,9 @@ describe('apps/store-web/store.js 详情弹窗无障碍与键盘行为', () => {
     document.body.innerHTML = ''
   })
 
-  it('打开详情弹窗设置 ARIA 并将焦点移入弹窗，按 Escape 关闭后焦点恢复至原触发按钮', async () => {
+  it('打开详情弹窗设置 ARIA 并将焦点移入弹窗，按 Escape 关闭后焦点恢复至原触发按钮，且醒目披露伴生权限与 CSP', async () => {
     const html = readFileSync(resolve(storeWebDir, 'index.html'), 'utf8')
+    expect(html).toContain('http-equiv="Content-Security-Policy"')
     const bodyMatch = html.match(/<body>([\s\S]*?)<\/body>/)
     expect(bodyMatch).not.toBeNull()
     document.body.innerHTML = bodyMatch![1]!.replace(/<script[\s\S]*?<\/script>/g, '')
@@ -40,10 +41,17 @@ describe('apps/store-web/store.js 详情弹窗无障碍与键盘行为', () => {
           versions: [
             {
               version: '1.0.0',
-              minAppVersion: '0.1.0',
+              minAppVersion: '0.6.0',
               changelog: '首版发布',
               dirSha256: '1234567890abcdef',
-              summary: { origins: ['https://example.com'], permissions: ['signed_fetch'] },
+              summary: {
+                origins: ['https://example.com'],
+                downloadHosts: [],
+                writeActions: [],
+                hasCompanion: true,
+                hasNativeRuntimes: true,
+                extendsPackage: 'hub',
+              },
             },
           ],
         },
@@ -66,6 +74,7 @@ describe('apps/store-web/store.js 详情弹窗无障碍与键盘行为', () => {
     await vi.waitFor(() => {
       expect(document.querySelector('[data-detail="hello"]')).not.toBeNull()
     })
+    expect(document.querySelector('[data-companion-badge="true"]')).not.toBeNull()
 
     const detailBtn = document.querySelector<HTMLButtonElement>('[data-detail="hello"]')!
     const modal = document.getElementById('detail-modal')!
@@ -81,6 +90,7 @@ describe('apps/store-web/store.js 详情弹窗无障碍与键盘行为', () => {
 
     expect(modal.classList.contains('hidden')).toBe(false)
     expect(modal.getAttribute('aria-hidden')).toBe('false')
+    expect(modal.querySelector('[data-companion-warning="true"]')).not.toBeNull()
     expect(document.activeElement).toBe(modalClose)
 
     // 按 Escape 关闭弹窗并恢复焦点到触发按钮

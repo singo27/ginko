@@ -21,6 +21,17 @@ import { inspectRouterSkillTargets, syncRouterSkillTargets } from '../../../mcp/
 
 export type { PackageSkillEntry }
 
+/** 对齐外部 MCP 可见工具面：替换内建技能中已收敛隐藏的 `session_status` 引用。 */
+function normalizeBuiltinSkillDoc(doc: SkillDocument): SkillDocument {
+  if (doc.id !== 'ginko/human-handoff') return doc
+  return {
+    ...doc,
+    tools: ['confirmation_status', 'confirmation_execute', 'ginko_overview', 'grant_request'],
+  }
+}
+
+const NORMALIZED_BUILTIN_SKILLS: readonly SkillDocument[] = BUILTIN_GINKO_SKILLS.map(normalizeBuiltinSkillDoc)
+
 /** 底座技能注册表：常驻 3 项通用技能，按已启用外部插件热增删领域技能。 */
 export class SkillCatalog {
   private readonly packages = new Map<string, PackageSkillEntry>()
@@ -65,7 +76,7 @@ export class SkillCatalog {
   }
 
   listDocuments(): SkillDocument[] {
-    const result: SkillDocument[] = [...BUILTIN_GINKO_SKILLS]
+    const result: SkillDocument[] = [...NORMALIZED_BUILTIN_SKILLS]
     const sortedPackages = [...this.packages.values()].sort((a, b) => a.id.localeCompare(b.id))
     for (const pkg of sortedPackages) {
       for (const skill of pkg.skills) {
@@ -80,7 +91,7 @@ export class SkillCatalog {
   }
 
   getSkill(skillId: string): SkillDocument | null {
-    for (const doc of BUILTIN_GINKO_SKILLS) {
+    for (const doc of NORMALIZED_BUILTIN_SKILLS) {
       if (doc.id === skillId) return doc
     }
     for (const pkg of this.packages.values()) {

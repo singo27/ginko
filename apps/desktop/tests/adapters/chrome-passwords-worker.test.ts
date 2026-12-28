@@ -192,4 +192,65 @@ describe('Chrome 密码导入 worker_threads 卸载与回退', () => {
     expect(winRes.undecryptable).toBe(1)
     expect(winRes.messages.some((m) => m.includes('v10') && m.includes('CSV'))).toBe(true)
   })
+
+  it('P0-07：真实 Chrome 130+ Login Data（meta.version >= 24/41）中 >=32 字节纯 UTF-8 密码完整保留不被截断', async () => {
+    const dir = makeTempDir()
+    const dbPath = join(dir, 'Chrome41 LongPassword Login Data')
+    const db = new DatabaseSync(dbPath)
+    db.exec('CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT)')
+    db.prepare('INSERT INTO meta VALUES (?, ?)').run('version', '41')
+    db.exec(
+      'CREATE TABLE logins (origin_url TEXT, action_url TEXT, signon_realm TEXT, username_value TEXT, password_value BLOB, blacklisted_by_user INTEGER)',
+    )
+    const pwd32 = 'A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6'
+    const pwd48 = 'Long-Strong-Password-Without-Domain-Hash-Prefix!'
+    expect(Buffer.byteLength(pwd32, 'utf8')).toBe(32)
+    expect(Buffer.byteLength(pwd48, 'utf8')).toBe(48)
+
+    db.prepare('INSERT INTO logins VALUES (?, ?, ?, ?, ?, ?)').run(
+      'https://len32.example.com/login',
+      '',
+      'https://len32.example.com/',
+      'u32',
+      encryptChromeBlob('v10', pwd32, 'peanuts', 1),
+      0,
+    )
+    db.prepare('INSERT INTO logins VALUES (?, ?, ?, ?, ?, ?)').run(
+      'https://len48.example.com/login',
+      '',
+      'https://len48.example.com/',
+      'u48',
+      encryptChromeBlob('v10', pwd48, 'peanuts', 1),
+      0,
+    )
+    // 仍带非 UTF-8 二进制 32 字节前缀（如未知域名 hash）的条目应正确剥离 32 字节前缀
+    const binaryPrefix = Buffer.from([
+      0xff, 0xfe, 0x00, 0x01, 0x80, 0x90, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0x11, 0x22, 0x33, 0x44, 0x55, 0x00, 0x02, 0x03,
+      0x04, 0x05, 0x06, 0x07, 0x08, 0x99, 0x88, 0x77, 0x66, 0xfe, 0xed, 0xfa, 0xce,
+    ])
+    const key = deriveChromeAes128Key('peanuts', 1)
+    const cipher = createCipheriv('aes-128-cbc', key, Buffer.alloc(16, 0x20))
+    const prefixedPayload = Buffer.concat([binaryPrefix, Buffer.from('after-binary-32b', 'utf8')])
+    const prefixedBlob = Buffer.concat([Buffer.from('v10', 'ascii'), cipher.update(prefixedPayload), cipher.final()])
+    db.prepare('INSERT INTO logins VALUES (?, ?, ?, ?, ?, ?)').run(
+      'https://hashed.example.com/login',
+      '',
+      '',
+      'uhash',
+      prefixedBlob,
+      0,
+    )
+    db.close()
+
+    const res = await readChromeLoginDatabases([dbPath], {
+      platform: 'linux',
+      readLinuxSecret: async () => null,
+    })
+    expect(res.entries).toEqual([
+      { origin: 'https://len32.example.com', username: 'u32', password: pwd32 },
+      { origin: 'https://len48.example.com', username: 'u48', password: pwd48 },
+      { origin: 'https://hashed.example.com', username: 'uhash', password: 'after-binary-32b' },
+    ])
+    expect(res.undecryptable).toBe(0)
+  })
 })

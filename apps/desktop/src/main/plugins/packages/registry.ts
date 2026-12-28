@@ -629,6 +629,7 @@ export async function scanInstalledPackages(
   options: {
     catalog?: StoreCatalog
     appVersion?: string
+    isPackaged?: boolean
   } = {},
 ): Promise<InstalledPackageView[]> {
   let entries
@@ -660,13 +661,20 @@ export async function scanInstalledPackages(
   const views: InstalledPackageView[] = []
 
   for (const id of [...versionsById.keys()].sort()) {
-    const versions = (versionsById.get(id) ?? []).sort((a, b) => compareSemver(b, a))
+    const rawVersions = (versionsById.get(id) ?? []).sort((a, b) => compareSemver(b, a))
+    const versions =
+      options.isPackaged === true
+        ? rawVersions.filter((ver) => registryEntryFor(registry, `${id}@${ver}`)?.source === 'official-store')
+        : rawVersions
     if (versions.length === 0) continue
 
     const pinned = activeVersionFor(registry, id)
     const activeVersion = pinned !== undefined && versions.includes(pinned) ? pinned : versions[0]!
     const packageKey = `${id}@${activeVersion}`
     const regEntry = registryEntryFor(registry, packageKey)
+    if (options.isPackaged === true && (regEntry === undefined || regEntry.source !== 'official-store')) {
+      continue
+    }
 
     let loaded: LoadedPackage
     try {

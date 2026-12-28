@@ -7,6 +7,7 @@
   const tabButtons = Array.from(document.querySelectorAll('.hello-tab[data-panel]'))
 
   let menuOpen = false
+  let currentSessionId = ''
 
   // 为了与测试断言 document.querySelector('[data-testid="package-portal-menu"]') === null 对齐，
   // 关闭态从 DOM 卸载并在打开态重新挂载。
@@ -46,7 +47,10 @@
       if (!target) return
       const url = target.getAttribute('data-url')
       if (url && bridge && typeof bridge.invoke === 'function') {
-        bridge.invoke('tab_open', { url: url, activate: true }).catch(function () {})
+        const payload = currentSessionId
+          ? { sessionId: currentSessionId, url: url, activate: true }
+          : { url: url, activate: true }
+        bridge.invoke('tab_open', payload).catch(function () {})
       }
       if (menuOpen && menuParent && portalMenu.parentNode === menuParent) {
         menuOpen = false
@@ -72,7 +76,11 @@
   }
 
   function renderHostState(state) {
-    const count = Array.isArray(state && state.sessions) ? state.sessions.length : 0
+    const sessions = Array.isArray(state && state.sessions) ? state.sessions : []
+    const count = sessions.length
+    if (sessions.length > 0 && typeof sessions[0].id === 'string' && sessions[0].id !== '') {
+      currentSessionId = sessions[0].id
+    }
     if (bridgeStatus) bridgeStatus.textContent = '宿主窄桥已就绪 · 可见身份数：' + String(count)
     if (state && typeof state.activeRoute === 'string' && state.activeRoute !== '') {
       const hasTab = tabButtons.some(function (btn) {

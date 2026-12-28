@@ -73,7 +73,7 @@ export default defineConfig((): UserConfig => {
       },
     },
     // 顶层 ssr：确保 workspace 包被内联进产物（lib/SSR 默认把依赖 externalize）。
-    // js-yaml 也必须内联：打包 staging 不带 node_modules，留在外部会在发布版启动时 MODULE_NOT_FOUND。
-    ssr: { noExternal: [/^@ginko\//, 'js-yaml'] },
+    // js-yaml 与 jpeg-js 也必须内联：打包 staging 不带 node_modules，留在外部会在发布版启动时 MODULE_NOT_FOUND。
+    ssr: { noExternal: [/^@ginko\//, 'js-yaml', 'jpeg-js'] },
   }
 })

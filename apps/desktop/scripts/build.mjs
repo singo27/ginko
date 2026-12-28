@@ -16,12 +16,13 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   rmSync,
   statSync,
   utimesSync,
   writeFileSync,
 } from 'node:fs'
-import { builtinModules } from 'node:module'
+import { builtinModules, createRequire } from 'node:module'
 import { availableParallelism } from 'node:os'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -42,12 +43,80 @@ const monorepoRoot = resolve(repoRoot, '..', '..')
 const cacheDir = join(repoRoot, 'node_modules', '.cache', 'ginko-desktop-build')
 const cacheManifestPath = join(cacheDir, 'manifest-v1.json')
 const isWorkerProcess = process.argv.includes('--build-worker')
-if (!isWorkerProcess) {
+const isDirectExecution = (() => {
+  const entry = process.argv[1]
+  if (entry === undefined) return false
+  try {
+    return realpathSync(entry) === realpathSync(scriptPath)
+  } catch {
+    return resolve(entry) === scriptPath
+  }
+})()
+if (isDirectExecution && !isWorkerProcess) {
   process.chdir(repoRoot)
 }
 
 /** main / preload / shield / 探针的产物都是自包含单文件：顶层 require 只允许 electron 与 node 内建。 */
 const NODE_BUILTINS = new Set([...builtinModules, ...builtinModules.map((name) => `node:${name}`)])
+const ELECTRON_ALLOWED_SPECIFIERS = new Set(['electron', ...NODE_BUILTINS])
+
+let cachedTypeScript = null
+function loadTypeScript() {
+  if (cachedTypeScript === null) {
+    const req = createRequire(join(repoRoot, 'package.json'))
+    cachedTypeScript = req('typescript')
+  }
+  return cachedTypeScript
+}
+
+/**
+ * 基于真实 JS AST（TypeScript 词法/语法解析器）提取 bundle 中的真实 `require(<literal>)` 调用目标：
+ * - 自动忽略注释、单/双引号字符串、模板字面量文本片段（如内联 `ajv` 代码生成字符串）与正则字面量；
+ * - 精准捕获单引号、双引号、无插值模板字面量以及 `${...}` 插值表达式内真实存在的 `require(...)`；
+ * - 忽略成员调用（如 `obj.require("...")`），仅校验直接自由标识符 `require(...)`。
+ *
+ * @param {string} fileName
+ * @param {string} source
+ * @returns {string[]}
+ */
+export function extractRequireSpecifiers(fileName, source) {
+  const ts = loadTypeScript()
+  const sourceFile = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, false, ts.ScriptKind.JS)
+  /** @type {string[]} */
+  const specifiers = []
+  /** @param {import('typescript').Node} node */
+  const visit = (node) => {
+    if (
+      ts.isCallExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      node.expression.text === 'require' &&
+      node.arguments.length >= 1
+    ) {
+      const firstArg = node.arguments[0]
+      if (firstArg !== undefined && (ts.isStringLiteral(firstArg) || ts.isNoSubstitutionTemplateLiteral(firstArg))) {
+        specifiers.push(firstArg.text)
+      }
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(sourceFile)
+  return specifiers
+}
+
+/**
+ * 断言单个自包含 CJS 产物中的所有真实 `require(...)` 调用均属于允许的内建白名单。
+ *
+ * @param {string} entryLabel
+ * @param {string} source
+ * @param {ReadonlySet<string>} allowedSpecifiers
+ * @param {string} hint
+ */
+export function assertSelfContainedBundleSource(entryLabel, source, allowedSpecifiers, hint) {
+  for (const specifier of extractRequireSpecifiers(entryLabel, source)) {
+    if (allowedSpecifiers.has(specifier)) continue
+    throw new Error(`[build] ${entryLabel} 顶层 require("${specifier}") ${hint}`)
+  }
+}
 
 /** `dist/electron` 下必须齐全的单文件 CJS 产物（含 4 个独立编译工作线程）。 */
 const REQUIRED_ELECTRON_BUNDLES = [
@@ -81,15 +150,12 @@ function assertSelfContainedBundles() {
   }
   for (const entry of entries) {
     const source = readFileSync(join(electronDir, entry), 'utf8')
-    for (const match of source.matchAll(/\brequire\("([^"]+)"\)/g)) {
-      const specifier = match[1]
-      if (specifier === undefined) continue
-      if (specifier === 'electron' || NODE_BUILTINS.has(specifier)) continue
-      throw new Error(
-        `[build] ${entry} 顶层 require("${specifier}") 不是 electron / node 内建：` +
-          `打包版会 MODULE_NOT_FOUND。请在对应 vite 配置的 ssr.noExternal 内联该依赖。`,
-      )
-    }
+    assertSelfContainedBundleSource(
+      entry,
+      source,
+      ELECTRON_ALLOWED_SPECIFIERS,
+      '不是 electron / node 内建：打包版会 MODULE_NOT_FOUND。请在对应 vite 配置的 ssr.noExternal 内联该依赖。',
+    )
   }
 }
 
@@ -101,14 +167,12 @@ function assertSelfContainedMcpBundles() {
       throw new Error(`[build] 缺少 dist/mcp/${required}：MCP / CLI 产物不完整`)
     }
     const source = readFileSync(join(mcpDir, required), 'utf8')
-    for (const match of source.matchAll(/\brequire\("([^"]+)"\)/g)) {
-      const specifier = match[1]
-      if (specifier === undefined || NODE_BUILTINS.has(specifier)) continue
-      throw new Error(
-        `[build] dist/mcp/${required} 顶层 require("${specifier}") 不是 node 内建模块：` +
-          '打包态无 node_modules，请在 vite.mcp.config.ts 内联该依赖。',
-      )
-    }
+    assertSelfContainedBundleSource(
+      `dist/mcp/${required}`,
+      source,
+      NODE_BUILTINS,
+      '不是 node 内建模块：打包态无 node_modules，请在 vite.mcp.config.ts 内联该依赖。',
+    )
   }
 }
 
@@ -716,11 +780,12 @@ async function main() {
     ]) {
       if (entry === null) continue
       const source = readFileSync(join(repoRoot, 'dist', 'mcp', entry), 'utf8')
-      for (const match of source.matchAll(/\brequire\("([^"]+)"\)/g)) {
-        const specifier = match[1]
-        if (specifier === undefined || NODE_BUILTINS.has(specifier)) continue
-        throw new Error(`[build] dist/mcp/${entry} 顶层 require("${specifier}") 不是 node 内建模块`)
-      }
+      assertSelfContainedBundleSource(
+        `dist/mcp/${entry}`,
+        source,
+        NODE_BUILTINS,
+        '不是 node 内建模块：打包态无 node_modules，请在 vite.mcp.config.ts 内联该依赖。',
+      )
     }
   }
   if (!isPartial) {
@@ -754,14 +819,16 @@ async function main() {
   console.log(`[build] done in ${Date.now() - startedAt}ms`)
 }
 
-if (!isWorkerProcess) {
-  main().catch((error) => {
-    console.error('[build] failed:', error)
-    process.exit(1)
-  })
-} else {
-  runWorkerLoop().catch((error) => {
-    console.error('[build:worker] failed:', error)
-    process.exit(1)
-  })
+if (isDirectExecution) {
+  if (!isWorkerProcess) {
+    main().catch((error) => {
+      console.error('[build] failed:', error)
+      process.exit(1)
+    })
+  } else {
+    runWorkerLoop().catch((error) => {
+      console.error('[build:worker] failed:', error)
+      process.exit(1)
+    })
+  }
 }

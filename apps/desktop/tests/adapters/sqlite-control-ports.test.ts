@@ -308,15 +308,18 @@ describe('SqliteBrowserStore：确认卡端口', () => {
     expect(store.getConfirmation('conf_gate')).toEqual(gateRequest)
     expect(store.getConfirmation('conf_missing')).toBeNull()
     expectGinkoError(() => store.insertConfirmation(gateRequest), 'INVALID_INPUT')
-    // 状态 / 模式列名与 DDL 一致
+    // 状态 / 模式落入唯一 SQLite 审批表 approvals（category='confirmation'）
     expect(
       withRawDb((db) =>
         db
-          .prepare('SELECT mode, status, expires_at, consumed_at, resolved_at FROM confirmations WHERE id = ?')
+          .prepare(
+            "SELECT category, kind, status, expires_at, consumed_at, resolved_at FROM approvals WHERE id = ? AND category = 'confirmation'",
+          )
           .get('conf_gate'),
       ),
     ).toEqual({
-      mode: 'gate_request',
+      category: 'confirmation',
+      kind: 'gate_request',
       status: 'pending',
       expires_at: NOW + 60_000,
       consumed_at: null,
@@ -422,14 +425,20 @@ describe('SqliteBrowserStore：确认卡端口', () => {
     // 单条 UPDATE 的落库结果：expired 行走 resolved_at，其他行未被改写
     expect(
       withRawDb((db) =>
-        db.prepare('SELECT id, status, resolved_at FROM confirmations WHERE status = ? ORDER BY id ASC').all('expired'),
+        db
+          .prepare(
+            "SELECT id, status, resolved_at FROM approvals WHERE category = 'confirmation' AND status = ? ORDER BY id ASC",
+          )
+          .all('expired'),
       ),
     ).toEqual([
       { id: 'conf_approved_once', status: 'expired', resolved_at: expiredAt },
       { id: 'conf_pending', status: 'expired', resolved_at: expiredAt },
     ])
     expect(
-      withRawDb((db) => db.prepare('SELECT resolved_at FROM confirmations WHERE id = ?').get('conf_rejected')),
+      withRawDb((db) =>
+        db.prepare("SELECT resolved_at FROM approvals WHERE category = 'confirmation' AND id = ?").get('conf_rejected'),
+      ),
     ).toEqual({ resolved_at: NOW + 50 })
 
     // 第二次调用没有可过期行：返回 0 且不覆盖首次 resolved_at

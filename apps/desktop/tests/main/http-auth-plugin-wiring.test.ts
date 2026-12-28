@@ -161,4 +161,42 @@ describe('bindHttpAuth 宿主事件失效接线（BR-AUTH1）', () => {
     expect(cb2).toHaveBeenCalledWith()
     expect(h.surfaces.list('win_1')).toHaveLength(0)
   })
+
+  it('ginko:proxy/profiles-changed 立即重置代理自动重试计数', () => {
+    const h = setupWiring()
+    ;(
+      h.ctx as unknown as { proxyResolver: { lookupProxyCredential: () => { username: string; password: string } } }
+    ).proxyResolver = {
+      lookupProxyCredential: () => ({ username: 'px_u', password: 'px_p' }),
+    }
+    ;(h.ctx.sessionHost as unknown as { sessions: { get: (id: string) => { id: string } } }).sessions = {
+      get: (id: string) => ({ id }),
+    }
+    h.tabs[0]!.owner = { clientId: 'cli_agent' }
+
+    const emitProxyLogin = () => {
+      const cb = vi.fn()
+      const ev = { preventDefault: vi.fn() }
+      const wc = { id: 501, once: vi.fn(), removeListener: vi.fn() }
+      for (const listener of [...loginListeners]) {
+        listener(
+          ev,
+          wc,
+          { url: 'https://target.example.com' },
+          { isProxy: true, scheme: 'basic', host: '127.0.0.1', port: 23456, realm: 'socks5' },
+          cb,
+        )
+      }
+      return cb
+    }
+
+    expect(emitProxyLogin()).toHaveBeenCalledWith('px_u', 'px_p')
+    expect(emitProxyLogin()).toHaveBeenCalledWith('px_u', 'px_p')
+    // 第 3 次到达防死循环上限 -> 拒绝
+    expect(emitProxyLogin()).toHaveBeenCalledWith()
+
+    // 代理配置变更（或 SOCKS5 loopback 重启）发事件后立即重置计数
+    h.ctx.emit('ginko:proxy/profiles-changed')
+    expect(emitProxyLogin()).toHaveBeenCalledWith('px_u', 'px_p')
+  })
 })

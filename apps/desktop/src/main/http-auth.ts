@@ -6,6 +6,7 @@
  * - 每个 challenge 的 `callback` 严格 CAS 调用一次（提交 / 取消 / Esc / 关标签 / 关窗 / 退出全覆盖）；
  * - 凭据绝不进入快照、浮层 props 或审计日志；`realm` 经控制字符清洗与长度截断防欺骗（W9）。
  */
+import { createHash } from 'node:crypto'
 import { GinkoError, newId, type Clock } from '@ginko/browser-core'
 import type { HttpAuthPromptProps, SurfaceSpec } from '@ginko/desktop-contracts'
 
@@ -13,6 +14,7 @@ const MAX_REALM_CHARS = 200
 const MAX_URL_DISPLAY_CHARS = 240
 const MAX_QUEUE_PER_WINDOW = 32
 const RETRY_WINDOW_MS = 30_000
+const MAX_AUTO_PROXY_AUTH_ENTRIES = 256
 
 export type HttpAuthInfo = {
   isProxy: boolean
@@ -118,8 +120,20 @@ function sanitizeDisplayUrl(url: string, fallback: string): string {
   return fallback
 }
 
+function normalizeHostForScope(host: string): string {
+  const trimmed = host.trim().toLowerCase()
+  if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+    return trimmed.slice(1, -1)
+  }
+  return trimmed
+}
+
 function challengeScopeKey(webContentsId: number, authInfo: HttpAuthInfo): string {
-  return `${webContentsId}|${authInfo.isProxy ? 'proxy' : 'site'}|${authInfo.host}|${authInfo.port}`
+  return `${webContentsId}|${authInfo.isProxy ? 'proxy' : 'site'}|${normalizeHostForScope(authInfo.host)}|${authInfo.port}`
+}
+
+function proxyCredentialFingerprint(cred: { username: string; password: string }): string {
+  return createHash('sha256').update(cred.username).update('\0').update(cred.password).digest('hex').slice(0, 16)
 }
 
 function safeInvokeCallback(
@@ -160,21 +174,27 @@ export class HttpAuthManager {
       safeInvokeCallback(input.callback)
       return
     }
-    // 407 代理认证：若该会话配置了匹配 host:port 的金库代理凭据且重试次数未超上限，优先自动回填（人标签与受控标签均生效）。
+    // 407 / 本机 SOCKS5 回环代理认证：若该会话配置了匹配 host:port 的凭据且重试次数未超上限，优先自动回填（人标签与受控标签均生效）。
     if (input.authInfo.isProxy && this.options.resolveProxyCredential !== undefined) {
-      const cred = this.options.resolveProxyCredential(target.sessionId, input.authInfo.host, input.authInfo.port)
+      const normalizedHost = normalizeHostForScope(input.authInfo.host)
+      const cred = this.options.resolveProxyCredential(target.sessionId, normalizedHost, input.authInfo.port)
       if (cred !== null) {
-        const autoKey = challengeScopeKey(input.webContentsId, input.authInfo)
         const now = this.options.clock.now()
+        this.pruneExpiredAutoProxyAuth(now)
+        const autoKey = `${challengeScopeKey(input.webContentsId, input.authInfo)}|${proxyCredentialFingerprint(cred)}`
         const prev = this.recentAutoProxyAuth.get(autoKey)
         const count = prev !== undefined && now - prev.at <= RETRY_WINDOW_MS ? prev.count : 0
         if (count < 2) {
+          if (!this.recentAutoProxyAuth.has(autoKey) && this.recentAutoProxyAuth.size >= MAX_AUTO_PROXY_AUTH_ENTRIES) {
+            const oldestKey = this.recentAutoProxyAuth.keys().next().value
+            if (oldestKey !== undefined) this.recentAutoProxyAuth.delete(oldestKey)
+          }
           this.recentAutoProxyAuth.set(autoKey, { count: count + 1, at: now })
           safeInvokeCallback(input.callback, cred.username, cred.password)
           this.options.onAudit?.({
             type: 'http_proxy_auth_auto',
             tabId: target.tabId,
-            host: input.authInfo.host,
+            host: normalizedHost,
             port: input.authInfo.port,
             attempt: count + 1,
           })
@@ -344,6 +364,11 @@ export class HttpAuthManager {
     }
   }
 
+  /** 代理配置或凭据更新后立即重置自动回填计数，防止修正密码后仍被旧失败窗口拦截。 */
+  resetAutoProxyAuth(): void {
+    this.recentAutoProxyAuth.clear()
+  }
+
   dispose(): void {
     this.disposed = true
     const all = [...this.byId.values()]
@@ -374,7 +399,17 @@ export class HttpAuthManager {
     this.recentSubmissions.set(scopeKey, { count, at: now })
   }
 
+  private pruneExpiredAutoProxyAuth(now: number): void {
+    for (const [key, entry] of this.recentAutoProxyAuth) {
+      if (now - entry.at > RETRY_WINDOW_MS) this.recentAutoProxyAuth.delete(key)
+    }
+  }
+
   private cancelForWebContents(webContentsId: number, reason: string): void {
+    const prefix = `${webContentsId}|`
+    for (const key of this.recentAutoProxyAuth.keys()) {
+      if (key.startsWith(prefix)) this.recentAutoProxyAuth.delete(key)
+    }
     const affectedWindows = new Set<string>()
     for (const challenge of [...this.byId.values()]) {
       if (challenge.webContentsId !== webContentsId || challenge.settled) continue

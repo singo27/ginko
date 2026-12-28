@@ -3,6 +3,13 @@
  */
 import { describe, expect, it } from 'vitest'
 import {
+  isPureJsExtensionEntry as isPureJsFromSdk,
+  resolvePackageAccess as resolveAccessFromSdk,
+  validatePlatformPackageManifest as validateFromSdk,
+} from '@ginko/plugin-sdk'
+import {
+  isPureJsExtensionEntry,
+  resolvePackageAccess,
   validatePlatformPackageManifest,
   type ManifestIssue,
   type PlatformPackageManifest,
@@ -43,6 +50,9 @@ describe('validatePlatformPackageManifest（v0.6.0）', () => {
     expect(manifest.kind).toBe('platform')
     expect(manifest.origins).toEqual(['https://compass.portal-alpha.com', 'https://fxg.portal-alpha.com'])
     expect(validateFromBarrel).toBe(validatePlatformPackageManifest)
+    expect(validatePlatformPackageManifest).toBe(validateFromSdk)
+    expect(isPureJsExtensionEntry).toBe(isPureJsFromSdk)
+    expect(resolvePackageAccess).toBe(resolveAccessFromSdk)
   })
 
   it('拒绝未知顶层字段与已退役的 components / peerAccess / peerExports / permissions 字段', () => {
@@ -88,6 +98,14 @@ describe('validatePlatformPackageManifest（v0.6.0）', () => {
         (i) => i.path === 'extendsPackage',
       ),
     ).toBe(true)
+    for (const badExt of ['module/addon.node', 'module/lib.so', 'module/lib.dll', '.hidden/index.cjs']) {
+      expect(
+        expectIssues(baseManifest({ id: 'alpha-ext', extendsPackage: 'alpha', extensionEntry: badExt })).some(
+          (i) => i.path === 'extensionEntry',
+        ),
+        badExt,
+      ).toBe(true)
+    }
   })
 
   it('支持通用旁路原生运行时清单引用 nativeRuntimes，并校验相对 JSON 路径安全', () => {

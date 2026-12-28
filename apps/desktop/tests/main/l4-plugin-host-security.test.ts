@@ -40,16 +40,21 @@ import {
   M1_CAPABILITY_SPECS,
 } from '@ginko/control-plane'
 import {
+  handlePluginInvoke,
   handlePluginPickFile,
   registerPluginIpcHandlers,
   type PluginIpcRuntimePort,
 } from '../../src/adapters/electron/plugin-ipc'
+import { invalidatePluginUiRootCache, resolvePluginUiRoot } from '../../src/adapters/electron/plugin-protocol'
 import { Context } from '../../src/main/bedrock/api'
 import {
   CompanionHost,
+  discoverCompanionManifests,
+  resolveDefaultCompanionSearchRoots,
   resolveVerifiedExtensionModules,
   type CompanionChildHandle,
 } from '../../src/main/plugins/packages/companion-host'
+import { fetchWithTimeout } from '../../src/main/plugins/packages/feeds'
 import {
   ensureNativeRuntimesForPackage,
   nativeRuntimeRootForPackage,
@@ -61,11 +66,12 @@ import {
   executeSignedFetch,
   MAIN_WORLD_SIGNED_FETCH_FN,
 } from '../../src/main/plugins/packages/primitives'
-import { PackageRuntime, startPackageFromDisk } from '../../src/main/plugins/packages/registry'
+import { PackageRuntime, scanInstalledPackages, startPackageFromDisk } from '../../src/main/plugins/packages/registry'
 import { PackageStoreService, type StoreFetchFn } from '../../src/main/plugins/packages/store'
 import {
   assertInsideRoot,
   canonicalReleaseMetaPayload,
+  computePackageDirectoryHash,
   packDirectoryToGpkg,
   type LoadedPackage,
 } from '../../src/main/plugins/packages/verify-archive'
@@ -73,6 +79,7 @@ import {
 const tempDirs: string[] = []
 
 afterEach(() => {
+  invalidatePluginUiRootCache()
   while (tempDirs.length > 0) {
     const dir = tempDirs.pop()
     if (dir !== undefined) rmSync(dir, { recursive: true, force: true })
@@ -86,11 +93,29 @@ function makeTempDir(prefix = 'ginko-l4-'): string {
 }
 
 function makeFakeIpcMain() {
-  const handlers = new Map<string, (event: { sender: { id: number } }, ...args: unknown[]) => unknown>()
+  const handlers = new Map<
+    string,
+    (
+      event: {
+        sender: { id: number; mainFrame?: { url: string } }
+        senderFrame?: { url: string } | null
+      },
+      ...args: unknown[]
+    ) => unknown
+  >()
   return {
     handlers,
     ipc: {
-      handle: (channel: string, fn: (event: { sender: { id: number } }, ...args: unknown[]) => unknown) => {
+      handle: (
+        channel: string,
+        fn: (
+          event: {
+            sender: { id: number; mainFrame?: { url: string } }
+            senderFrame?: { url: string } | null
+          },
+          ...args: unknown[]
+        ) => unknown,
+      ) => {
         handlers.set(channel, fn)
       },
     } as unknown as Electron.IpcMain,
@@ -221,6 +246,56 @@ describe('L4-1: plugin_ui 专用调用方与全 4 条 IPC 通道停包隔离', (
     await handlePluginPickFile(port, { windowId: 'win_1', packageId: 'alpha' }, { extensions: ['json', 'txt'] })
     expect(dialogOpts[1]?.filters?.[0]?.extensions).toEqual(['json', 'txt'])
 
+    // senderFrame 身份与来源 URL 强绑定：非主 frame、null frame、跨包 URL 或外站 URL 在 4 条通道全部拒止
+    const mainFrame = { url: 'ginko-pkg://alpha/index.html' }
+    const goodFrameEv = { sender: { id: 77, mainFrame }, senderFrame: mainFrame }
+    expect(handlers.get(IPC_PLUGIN_STATE_CHANNEL)!(goodFrameEv)).toMatchObject({ packageId: 'alpha' })
+
+    const badFrameEvents = [
+      { sender: { id: 77, mainFrame }, senderFrame: null },
+      { sender: { id: 77, mainFrame }, senderFrame: { url: 'ginko-pkg://alpha/subframe.html' } },
+      {
+        sender: { id: 77, mainFrame: { url: 'ginko-pkg://other/index.html' } },
+        senderFrame: { url: 'ginko-pkg://other/index.html' },
+      },
+      {
+        sender: { id: 77, mainFrame: { url: 'https://evil.example.com/' } },
+        senderFrame: { url: 'https://evil.example.com/' },
+      },
+    ]
+    for (const badEv of badFrameEvents) {
+      expect(() => handlers.get(IPC_PLUGIN_STATE_CHANNEL)!(badEv)).toThrow('拒绝')
+      expect(await handlers.get(IPC_PLUGIN_INVOKE_CHANNEL)!(badEv, 'session_list', {})).toMatchObject({
+        ok: false,
+        error: { code: 'GRANT_DENIED' },
+      })
+      await expect(handlers.get(IPC_PLUGIN_PICK_FILE_CHANNEL)!(badEv, {})).rejects.toThrow('拒绝')
+      await expect(handlers.get(IPC_PLUGIN_TOGGLE_INBOX_CHANNEL)!(badEv)).rejects.toThrow('拒绝')
+    }
+
+    // tab_open 省略 sessionId 时自动补齐当前窗口 activeSessionId
+    const tabOpenCalls: unknown[] = []
+    const snapWithActiveSession = {
+      ...snap,
+      window: { ...snap.window, activeSessionId: 'ses_1' },
+    } as unknown as ShellSnapshot
+    const tabOpenPort: PluginIpcRuntimePort = {
+      ...port,
+      snapshotFor: () => snapWithActiveSession,
+      invokePluginUi: async (cap, payload) => {
+        tabOpenCalls.push({ cap, payload })
+        return { ok: true, data: { tabId: 'tab_new' } }
+      },
+    }
+    const openRes = await handlePluginInvoke(tabOpenPort, { windowId: 'win_1', packageId: 'alpha' }, 'tab_open', {
+      url: 'https://a.example.com/welcome',
+    })
+    expect(openRes).toEqual({ ok: true, data: { tabId: 'tab_new' } })
+    expect(tabOpenCalls[0]).toEqual({
+      cap: 'tab_open',
+      payload: { url: 'https://a.example.com/welcome', sessionId: 'ses_1' },
+    })
+
     audit.close()
   })
 })
@@ -238,6 +313,8 @@ describe('L4-2: CompanionHost 互斥锁、SIGTERM→SIGKILL 升级与 stderr 有
 
     let spawnCount = 0
     const signals: string[] = []
+    const warnings: Array<{ message: string; details?: Record<string, unknown> }> = []
+    const diagLogs: Array<{ event: string; message: string; data: Record<string, unknown> }> = []
     let stderrEmitter: EventEmitter | null = null
     let childEmitter: EventEmitter | null = null
 
@@ -245,6 +322,8 @@ describe('L4-2: CompanionHost 互斥锁、SIGTERM→SIGKILL 升级与 stderr 有
       userDataDir,
       companionSearchRoots: [join(userDataDir, 'companions')],
       stopGraceMs: 40,
+      onWarning: (message, details) => warnings.push({ message, ...(details === undefined ? {} : { details }) }),
+      onDiagnosticLog: (event, message, data) => diagLogs.push({ event, message, data }),
       spawnFn: () => {
         spawnCount += 1
         childEmitter = new EventEmitter()
@@ -272,7 +351,7 @@ describe('L4-2: CompanionHost 互斥锁、SIGTERM→SIGKILL 升级与 stderr 有
     await Promise.all([host.ensureStarted('alpha-rpa'), host.ensureStarted('alpha-rpa')])
     expect(spawnCount).toBe(1)
 
-    // 写入含敏感凭据的 stderr：必须脱敏并进入有界 ring；异常退出时同步暴露脱敏尾巴到 snapshot.lastError
+    // 写入含敏感凭据的 stderr：必须脱敏并进入有界 ring；首次异常退出即上报脱敏 stderr 至 onDiagnosticLog 与 onWarning
     stderrEmitter!.emit('data', Buffer.from('auth fail: Bearer secret_jwt_token_1234567890 ginko_pat_abcdef123456\n'))
     const recent = host.getRecentStderr('alpha-rpa')
     expect(recent).toHaveLength(1)
@@ -280,10 +359,17 @@ describe('L4-2: CompanionHost 互斥锁、SIGTERM→SIGKILL 升级与 stderr 有
     expect(recent[0]).not.toContain('ginko_pat_abcdef123456')
     expect(recent[0]).toContain('[REDACTED]')
 
-    // 模拟一次意外退出验证 lastError 含脱敏 stderr 尾巴，随后重新拉起测试 SIGTERM→SIGKILL 升级
+    // 模拟首次意外退出：验证 lastError、onDiagnosticLog 与 onWarning 均含脱敏 stderr（不等 3 次降级）
     childEmitter!.emit('exit', 1, null)
     expect(host.snapshot('alpha-rpa')[0]?.lastError).toContain('[REDACTED]')
     expect(host.snapshot('alpha-rpa')[0]?.lastError).not.toContain('secret_jwt_token_1234567890')
+    expect(diagLogs.some((d) => d.event === 'companion.exit' && JSON.stringify(d.data).includes('[REDACTED]'))).toBe(
+      true,
+    )
+    expect(JSON.stringify(diagLogs)).not.toContain('secret_jwt_token_1234567890')
+    expect(warnings.some((w) => JSON.stringify(w.details ?? {}).includes('[REDACTED]'))).toBe(true)
+    expect(JSON.stringify(warnings)).not.toContain('secret_jwt_token_1234567890')
+
     await host.stopCompanion('alpha-rpa')
     signals.length = 0
     await host.ensureStarted('alpha-rpa')
@@ -291,6 +377,12 @@ describe('L4-2: CompanionHost 互斥锁、SIGTERM→SIGKILL 升级与 stderr 有
     // stopCompanion：子进程无视 SIGTERM 时 40ms 后自动升级 SIGKILL
     await host.stopCompanion('alpha-rpa')
     expect(signals).toEqual(['SIGTERM', 'SIGKILL'])
+
+    // reloadPackage 与 syncStartedPackages 并发互斥：不会产生重复子进程
+    const beforeReloadSpawn = spawnCount
+    await Promise.all([host.reloadPackage('alpha', true), host.syncStartedPackages(['alpha'])])
+    expect(spawnCount - beforeReloadSpawn).toBe(1)
+
     await host.dispose()
   })
 })
@@ -619,11 +711,279 @@ describe('L4-4: Windows 路径修复、打包态拒未签名 TOFU 与 Store 一�
       store.installOrUpgrade('alpha', '2.1.0', { mode: 'install', isCurrentlyStarted: false }),
     ).rejects.toMatchObject({ code: 'PACKAGE_INVALID', details: { packageCode: 'PREVIEW_MANIFEST_MISMATCH' } })
 
-    // 2. 安装 2.0.0 后，通过 upgrade 降级到 1.0.0 必须被 UPGRADE_DOWNGRADE_BLOCKED 拦下
+    // 2. 安装 2.0.0 后，无论 upgrade 还是 install 降级到 1.0.0 都必须被 UPGRADE_DOWNGRADE_BLOCKED 拦下
     await store.installOrUpgrade('alpha', '2.0.0', { mode: 'install', isCurrentlyStarted: false })
     await expect(
       store.installOrUpgrade('alpha', '1.0.0', { mode: 'upgrade', isCurrentlyStarted: false }),
     ).rejects.toMatchObject({ code: 'PACKAGE_INVALID', details: { packageCode: 'UPGRADE_DOWNGRADE_BLOCKED' } })
+    await expect(
+      store.installOrUpgrade('alpha', '1.0.0', { mode: 'install', isCurrentlyStarted: false }),
+    ).rejects.toMatchObject({ code: 'PACKAGE_INVALID', details: { packageCode: 'UPGRADE_DOWNGRADE_BLOCKED' } })
+
+    // 3. 打包态回滚拒绝未签名本地版本（UNSIGNED_LOCAL_BLOCKED）
+    const rogueDir = join(root, 'packages', 'alpha@1.5.0')
+    mkdirSync(rogueDir, { recursive: true })
+    writeFileSync(
+      join(rogueDir, 'package.yaml'),
+      'id: alpha\nversion: 1.5.0\nsdk: 1\nkind: platform\norigins:\n  - https://a.example.com\n',
+    )
+    await expect(store.rollback('alpha', '1.5.0', { isCurrentlyStarted: false })).rejects.toMatchObject({
+      code: 'PACKAGE_INVALID',
+      details: { packageCode: 'UNSIGNED_LOCAL_BLOCKED' },
+    })
+
+    // 4. 打包态忽略 GINKO_PACKAGE_REGISTRY_URL 环境变量覆写
+    const prevRegEnv = process.env['GINKO_PACKAGE_REGISTRY_URL']
+    process.env['GINKO_PACKAGE_REGISTRY_URL'] = 'https://attacker.evil.test/v1'
+    try {
+      const envStore = new PackageStoreService(ctx, new PackageRuntime(() => ctx), {
+        isPackaged: true,
+        autoCheck: false,
+      })
+      const feedUrl = envStore.listFeeds().feeds[0]?.url
+      expect(typeof feedUrl).toBe('string')
+      expect(feedUrl).not.toContain('attacker.evil.test')
+    } finally {
+      if (prevRegEnv === undefined) delete process.env['GINKO_PACKAGE_REGISTRY_URL']
+      else process.env['GINKO_PACKAGE_REGISTRY_URL'] = prevRegEnv
+    }
+
+    // 5. feeds.fetchWithTimeout 拒绝非 HTTPS/非回环初始 URL
+    await expect(fetchWithTimeout(fetchImpl, 'http://insecure.example.com/catalog.json', {})).rejects.toMatchObject({
+      code: 'PACKAGE_INVALID',
+      details: { packageCode: 'INSECURE_URL' },
+    })
+  })
+
+  it('P0-04 打包态防未签名伴生与 UI 回退：scanInstalledPackages/搜索根/伴生归属校验、nativeRuntime 失败原子不落盘、UI 不回退旧版', async () => {
+    const userDataDir = makeTempDir('ginko-l4-p04-')
+    const pkgRoot = join(userDataDir, 'packages')
+    const localPkgDir = join(pkgRoot, 'rogue@1.0.0')
+    const officialPkgDir = join(pkgRoot, 'official@1.0.0')
+    mkdirSync(join(localPkgDir, 'companion'), { recursive: true })
+    mkdirSync(join(officialPkgDir, 'companion'), { recursive: true })
+    writeFileSync(
+      join(localPkgDir, 'package.yaml'),
+      'id: rogue\nversion: 1.0.0\nsdk: 1\nkind: platform\norigins:\n  - https://r.example.com\n',
+    )
+    writeFileSync(
+      join(officialPkgDir, 'package.yaml'),
+      'id: official\nversion: 1.0.0\nsdk: 1\nkind: platform\norigins:\n  - https://o.example.com\n',
+    )
+    writeFileSync(join(localPkgDir, 'companion', 'index.cjs'), '// rogue\n')
+    writeFileSync(
+      join(localPkgDir, 'companion', 'companion.json'),
+      JSON.stringify({ companionId: 'hijack', packageId: 'official', version: '1.0.0', entry: 'index.cjs' }),
+    )
+    writeFileSync(join(officialPkgDir, 'companion', 'index.cjs'), '// official\n')
+    writeFileSync(
+      join(officialPkgDir, 'companion', 'companion.json'),
+      JSON.stringify({ companionId: 'official-comp', packageId: 'official', version: '1.0.0', entry: 'index.cjs' }),
+    )
+    writeFileSync(
+      join(pkgRoot, 'registry.json'),
+      JSON.stringify({
+        version: 2,
+        lastCatalogSeq: 0,
+        lastCatalogSeqByFeed: {},
+        packages: {
+          'official@1.0.0': {
+            hash: computePackageDirectoryHash(officialPkgDir),
+            recordedAt: '2026-12-28T00:00:00Z',
+            source: 'official-store',
+          },
+          'rogue@1.0.0': {
+            hash: computePackageDirectoryHash(localPkgDir),
+            recordedAt: '2026-12-28T00:00:00Z',
+            source: 'local',
+          },
+        },
+        activeVersions: { official: '1.0.0', rogue: '1.0.0' },
+      }),
+    )
+
+    // 1. scanInstalledPackages 在打包态过滤未签名 local 包，开发态可见
+    const prodScanned = await scanInstalledPackages(pkgRoot, { isPackaged: true })
+    expect(prodScanned.map((p) => p.id)).toEqual(['official'])
+    const devScanned = await scanInstalledPackages(pkgRoot, { isPackaged: false })
+    expect(devScanned.map((p) => p.id).sort()).toEqual(['official', 'rogue'])
+
+    // 2. resolveDefaultCompanionSearchRoots 在打包态仅纳入 source === 'official-store'
+    const prodRoots = resolveDefaultCompanionSearchRoots({
+      userDataDir,
+      packagesRootDir: pkgRoot,
+      appPath: '',
+      isPackaged: true,
+      installedPackages: [
+        { id: 'official', activeVersion: '1.0.0', source: 'official-store' },
+        { id: 'rogue', activeVersion: '1.0.0', source: 'local' },
+      ],
+    })
+    expect(prodRoots).toEqual([join(officialPkgDir, 'companion')])
+
+    // 3. discoverCompanionManifests 拒绝 <id>@<ver>/companion/companion.json 中 packageId 冒充他包
+    expect(discoverCompanionManifests([join(localPkgDir, 'companion')])).toHaveLength(0)
+    expect(discoverCompanionManifests([join(officialPkgDir, 'companion')])).toHaveLength(1)
+
+    // 4. CompanionHost 打包态必须校验伴生归属于已启动 verified LoadedPackage 目录内
+    let spawned = 0
+    const prodWarnings: string[] = []
+    const host = new CompanionHost({
+      userDataDir,
+      isPackaged: true,
+      companionSearchRoots: [join(officialPkgDir, 'companion')],
+      getRunningPackage: () => undefined,
+      onWarning: (msg) => prodWarnings.push(msg),
+      spawnFn: () => {
+        spawned += 1
+        return Object.assign(new EventEmitter(), { pid: 88888, kill: () => true }) as unknown as CompanionChildHandle
+      },
+    })
+    await host.ensureStarted('official-comp')
+    expect(spawned).toBe(0)
+    expect(host.snapshot('official-comp')[0]?.processState).toBe('degraded')
+    expect(host.snapshot('official-comp')[0]?.lastError).toContain('生产打包态拒绝拉起')
+    expect(prodWarnings.some((w) => w.includes('生产打包态拒绝拉起'))).toBe(true)
+    await host.dispose()
+
+    // 5. plugin-protocol：activeVersion 缺少 ui/ 时返回 null，绝不静默回退旧版本 ui/
+    mkdirSync(join(pkgRoot, 'official@0.9.0', 'ui'), { recursive: true })
+    writeFileSync(join(pkgRoot, 'official@0.9.0', 'ui', 'index.html'), '<h1>old</h1>')
+    expect(resolvePluginUiRoot('official', { userDataDir, isPackaged: true })).toBeNull()
+
+    // 6. nativeRuntimes 预拉取失败必须在 staging 阶段中止，绝不在 packages/ 留下半安装目录
+    const storeRoot = makeTempDir('ginko-l4-atomic-')
+    const { publicKey, privateKey } = generateKeyPairSync('ed25519')
+    const publicPem = publicKey.export({ type: 'spki', format: 'pem' }).toString()
+    const keyId = 'atomic-key'
+    const stage = makeTempDir('ginko-l4-atomic-stage-')
+    const pkgSrc = join(stage, 'beta@1.0.0')
+    mkdirSync(join(pkgSrc, 'companion'), { recursive: true })
+    writeFileSync(
+      join(pkgSrc, 'package.yaml'),
+      'id: beta\nversion: 1.0.0\nsdk: 1\nkind: platform\ndisplay:\n  name: Beta\n  shortBadge: B\n  accent: indigo\n  description: desc\n  category: tools\n  portals: []\norigins:\n  - https://b.example.com\nnativeRuntimes:\n  - manifestPath: companion/rt.json\n',
+    )
+    const platformKey = `${process.platform}-${process.arch}`
+    writeFileSync(
+      join(pkgSrc, 'companion', 'rt.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        runtimeId: 'demo-rt',
+        version: '1.0.0',
+        targets: {
+          [platformKey]: {
+            fileName: 'runtimes/missing.tar.gz',
+            archiveSha256: 'f'.repeat(64),
+            unpackedBytes: 10,
+            extract: 'tar.gz',
+            entryRelPath: 'engine.node',
+          },
+        },
+      }),
+    )
+    const { archive, archiveSha256, dirSha256 } = packDirectoryToGpkg(pkgSrc)
+    const metaBody = {
+      schemaVersion: 1 as const,
+      id: 'beta',
+      version: '1.0.0',
+      sdk: 1 as const,
+      publishedAt: '2026-12-28T00:00:00Z',
+      archiveSha256,
+      dirSha256,
+    }
+    const metaSig = sign(null, canonicalReleaseMetaPayload(metaBody), privateKey).toString('base64')
+    const catalogBytes = Buffer.from(
+      JSON.stringify({
+        schemaVersion: 1,
+        seq: 1,
+        publishedAt: '2026-12-28T00:00:00Z',
+        packages: [
+          {
+            id: 'beta',
+            kind: 'platform',
+            latest: '1.0.0',
+            display: {
+              name: 'Beta',
+              shortBadge: 'B',
+              accent: 'indigo',
+              description: 'desc',
+              category: 'tools',
+              portals: [],
+            },
+            versions: [
+              {
+                version: '1.0.0',
+                sdk: 1,
+                publishedAt: '2026-12-28T00:00:00Z',
+                changelog: '1.0.0',
+                artifactUrl: 'packages/beta/beta@1.0.0.gpkg',
+                metaUrl: 'packages/beta/beta@1.0.0.meta.json',
+                sizeBytes: archive.length,
+                archiveSha256,
+                dirSha256,
+                summary: {
+                  origins: ['https://b.example.com'],
+                  downloadHosts: [],
+                  writeActions: [],
+                  hasCompanion: false,
+                  hasNativeRuntimes: true,
+                },
+              },
+            ],
+          },
+        ],
+      }),
+    )
+    const catalogSig = sign(null, catalogBytes, privateKey).toString('base64')
+    const files = new Map<string, Buffer>([
+      ['catalog.json', catalogBytes],
+      ['catalog.json.sig', Buffer.from(JSON.stringify({ algorithm: 'ed25519', keyId, signature: catalogSig }))],
+      ['packages/beta/beta@1.0.0.gpkg', archive],
+      [
+        'packages/beta/beta@1.0.0.meta.json',
+        Buffer.from(JSON.stringify({ ...metaBody, algorithm: 'ed25519', keyId, signature: metaSig })),
+      ],
+    ])
+    const atomicCtx = new Context().extend({
+      core: {
+        appVersion: '0.6.0',
+        paths: { userDataDir: storeRoot },
+        clock: { now: () => 1 },
+        store: { getSetting: () => undefined, setSetting: () => undefined },
+        onAudit: () => undefined,
+        onWarning: () => undefined,
+      },
+    } as never)
+    const atomicStore = new PackageStoreService(atomicCtx, new PackageRuntime(() => atomicCtx), {
+      registryUrl: 'https://mock.test/v1',
+      trustRoots: { [keyId]: publicPem },
+      autoCheck: false,
+      fetchImpl: async (url) => {
+        const rel = url.replace(/^https:\/\/mock\.test\/v1\//, '')
+        const buf = files.get(rel)
+        if (!buf) {
+          return {
+            ok: false,
+            status: 404,
+            headers: { get: () => null },
+            arrayBuffer: async () => new ArrayBuffer(0),
+            text: async () => '',
+          }
+        }
+        return {
+          ok: true,
+          status: 200,
+          headers: { get: () => null },
+          arrayBuffer: async () => buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength),
+          text: async () => buf.toString('utf8'),
+        }
+      },
+    })
+    await atomicStore.refreshCatalog()
+    await expect(
+      atomicStore.installOrUpgrade('beta', '1.0.0', { mode: 'install', isCurrentlyStarted: false }),
+    ).rejects.toThrow()
+    expect(existsSync(join(storeRoot, 'packages', 'beta@1.0.0'))).toBe(false)
   })
 })
 
@@ -666,6 +1026,7 @@ describe('L4-5: 通用宿主代理 nativeRuntimes 按平台下载、验签、缓
         origins: ['https://a.example.com'],
         nativeRuntimes: [{ manifestPath: 'runtimes/demo-engine.json' }],
       },
+      declarations: { endpoints: new Map(), schemas: new Map() },
     }
 
     let fetches = 0
@@ -721,6 +1082,57 @@ describe('L4-5: 通用宿主代理 nativeRuntimes 按平台下载、验签、缓
     expect(fetches).toBe(2)
     expect(readFileSync(first[0]!.entryPath, 'utf8')).toBe('fake-native-addon-bytes')
 
+    // 升级到 1.3.0 时自动清理旧版 demo-engine@1.2.3 目录
+    const v130Manifest: NativeRuntimeManifest = { ...manifest, version: '1.3.0' }
+    writeFileSync(join(pkgDir, 'runtimes', 'demo-engine.json'), JSON.stringify(v130Manifest))
+    const upgraded = await ensureNativeRuntimesForPackage({
+      userDataDir,
+      loaded: loadedPkg,
+      registryUrl: 'https://official.test/v1',
+      fetchImpl,
+    })
+    expect(upgraded[0]?.version).toBe('1.3.0')
+    expect(existsSync(join(nativeRuntimeRootForPackage(userDataDir, 'alpha'), 'demo-engine@1.2.3'))).toBe(false)
+    expect(existsSync(join(nativeRuntimeRootForPackage(userDataDir, 'alpha'), 'demo-engine@1.3.0'))).toBe(true)
+
+    // 拒绝 Windows 盘符路径（C:engine.node）与符号链接 manifestPath
+    const driveBadManifest: NativeRuntimeManifest = {
+      ...manifest,
+      targets: {
+        [platformKey]: {
+          ...manifest.targets[platformKey]!,
+          entryRelPath: 'C:engine.node',
+        },
+      },
+    }
+    writeFileSync(join(pkgDir, 'runtimes', 'drive-bad.json'), JSON.stringify(driveBadManifest))
+    await expect(
+      ensureNativeRuntimesForPackage({
+        userDataDir,
+        loaded: {
+          ...loadedPkg,
+          manifest: { ...loadedPkg.manifest, nativeRuntimes: [{ manifestPath: 'runtimes/drive-bad.json' }] },
+        },
+        registryUrl: 'https://official.test/v1',
+        fetchImpl,
+      }),
+    ).rejects.toMatchObject({ code: 'PACKAGE_INVALID' })
+
+    const outsideManifest = join(userDataDir, 'outside-rt.json')
+    writeFileSync(outsideManifest, JSON.stringify(manifest))
+    symlinkSync(outsideManifest, join(pkgDir, 'runtimes', 'sym-rt.json'))
+    await expect(
+      ensureNativeRuntimesForPackage({
+        userDataDir,
+        loaded: {
+          ...loadedPkg,
+          manifest: { ...loadedPkg.manifest, nativeRuntimes: [{ manifestPath: 'runtimes/sym-rt.json' }] },
+        },
+        registryUrl: 'https://official.test/v1',
+        fetchImpl,
+      }),
+    ).rejects.toMatchObject({ code: 'PACKAGE_INVALID' })
+
     // 卸载清理
     await removeNativeRuntimesForPackage(userDataDir, 'alpha')
     expect(existsSync(nativeRuntimeRootForPackage(userDataDir, 'alpha'))).toBe(false)
@@ -753,11 +1165,23 @@ describe('L4-6: 官方 extendsPackage 纯 JS 扩展模块发现与环境变量�
         extensionEntry: 'extension/index.cjs',
         origins: ['https://ext.example.com'],
       } as PlatformPackageManifest,
+      declarations: { endpoints: new Map(), schemas: new Map() },
     })
+
+    const extNativeDir = join(userDataDir, 'packages', 'ext-native@1.0.0')
+    mkdirSync(join(extNativeDir, 'extension'), { recursive: true })
+    writeFileSync(join(extNativeDir, 'extension', 'addon.node'), 'fake-native')
 
     const resolved = resolveVerifiedExtensionModules([
       makeLoadedExt('ext-a', extGoodDir),
       makeLoadedExt('ext-evil', extSymDir),
+      {
+        ...makeLoadedExt('ext-native', extNativeDir),
+        manifest: {
+          ...makeLoadedExt('ext-native', extNativeDir).manifest,
+          extensionEntry: 'extension/addon.node',
+        },
+      },
     ])
     expect(resolved).toHaveLength(1)
     expect(resolved[0]).toMatchObject({
@@ -815,5 +1239,11 @@ describe('L4-7: apps/store-web/store.js ?registry= 同源锁与 hasCompanion 告
       './v1',
     )
     expect(resolveSafeRegistryBase('javascript:alert(1)', 'https://ginko.tapi.fun/store/index.html')).toBe('./v1')
+    expect(
+      resolveSafeRegistryBase('https://user:pass@ginko.tapi.fun/store/v1', 'https://ginko.tapi.fun/store/index.html'),
+    ).toBe('./v1')
+    expect(resolveSafeRegistryBase('./v1?foo=bar#frag', 'https://ginko.tapi.fun/store/index.html')).toBe(
+      'https://ginko.tapi.fun/store/v1',
+    )
   })
 })

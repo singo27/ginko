@@ -18,6 +18,7 @@ type MigrationEdge = { from: number; to: number }
 export const DESTRUCTIVE_MIGRATION_EDGES: readonly MigrationEdge[] = [
   { from: 2, to: 3 },
   { from: 6, to: 7 },
+  { from: 11, to: 12 },
 ]
 
 /** 从 `from` 升级到 `to` 是否属于破坏性变更（默认 false，只有显式登记才算）。 */
@@ -149,7 +150,16 @@ function reconcileLegacyCapabilityIds(core: SqliteStoreCore): void {
       // 损坏 JSON 留给读取端口按 STAGE_UNAVAILABLE 诊断报告
     }
   }
-  const confRows = core.allRows("SELECT id, capability FROM confirmations WHERE capability LIKE '%.%'")
+  const hasApprovalsTable =
+    core.getRow("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'approvals'") !== undefined
+  const hasLegacyConfirmationsTable =
+    !hasApprovalsTable &&
+    core.getRow("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'confirmations'") !== undefined
+  const confRows = hasApprovalsTable
+    ? core.allRows("SELECT id, capability FROM approvals WHERE category = 'confirmation' AND capability LIKE '%.%'")
+    : hasLegacyConfirmationsTable
+      ? core.allRows("SELECT id, capability FROM confirmations WHERE capability LIKE '%.%'")
+      : []
   const confUpdates: Array<{ id: string; capability: string }> = []
   for (const row of confRows) {
     const id = readString(row, 'id')
@@ -162,12 +172,11 @@ function reconcileLegacyCapabilityIds(core: SqliteStoreCore): void {
     for (const item of grantUpdates) {
       core.write('UPDATE grants SET capabilities_json = ? WHERE id = ?', [item.json, item.id], '迁移授权能力名失败')
     }
+    const updateConfSql = hasApprovalsTable
+      ? "UPDATE approvals SET capability = ? WHERE id = ? AND category = 'confirmation'"
+      : 'UPDATE confirmations SET capability = ? WHERE id = ?'
     for (const item of confUpdates) {
-      core.write(
-        'UPDATE confirmations SET capability = ? WHERE id = ?',
-        [item.capability, item.id],
-        '迁移确认卡能力名失败',
-      )
+      core.write(updateConfSql, [item.capability, item.id], '迁移确认卡能力名失败')
     }
   })
 }

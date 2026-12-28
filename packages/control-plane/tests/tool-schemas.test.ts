@@ -85,7 +85,7 @@ const EMPTY_INPUT_CAPABILITIES = [
   'ginko_overview',
 ]
 
-/** 外部 MCP 精简高内聚工具集（20 条）：默认向外部 AI Agent 暴露。 */
+/** 外部 MCP 精简高内聚工具集（21 条）：默认向外部 AI Agent 暴露。 */
 const EXTERNAL_MCP_TOOLS = [
   'session_list',
   'tab_list',
@@ -102,6 +102,7 @@ const EXTERNAL_MCP_TOOLS = [
   'page_act',
   'page_wait',
   'bookmark_list',
+  'bookmark_manage',
   'ginko_overview',
   'pkg_skill',
   'grant_request',
@@ -117,7 +118,7 @@ const COMPANION_MCP_TOOLS = [
   'rpa_companion_reportState',
 ] as const
 
-/** 纯净底座全量目录工具集（48 条 = 20 外部 + 4 伴生 + 24 mcpHidden 兼容能力）。 */
+/** 纯净底座全量目录工具集（49 条 = 21 外部 + 4 伴生 + 24 mcpHidden 兼容能力）。 */
 const M1_PROTOCOL_TOOLS = [
   ...EXTERNAL_MCP_TOOLS,
   ...COMPANION_MCP_TOOLS,
@@ -152,12 +153,12 @@ const PROPERTY_TYPES = new Set(['string', 'number', 'integer', 'boolean', 'array
 
 describe('MCP 工具清单（tools/list 派生）', () => {
   it('只暴露非 human-only、非 viewAction、非 mcpHidden 能力，session_delete / rpa_companion_syncBindings / pkg_draft / pkg_trial 不在列表', () => {
-    // 默认工具清单收敛为 20 外部 + 4 伴生 = 24 条，与过滤结果逐项一致
+    // 默认工具清单收敛为 21 外部 + 4 伴生 = 25 条，与过滤结果逐项一致
     expect(tools.map((tool) => tool.name)).toEqual(defaultExposedCapabilities.map((capability) => capability.id))
     expect(externalTools.map((tool) => tool.name).sort()).toEqual([...EXTERNAL_MCP_TOOLS].sort())
-    expect(externalTools).toHaveLength(20)
+    expect(externalTools).toHaveLength(21)
     expect(allCatalogTools.map((tool) => tool.name)).toEqual(exposedCapabilities.map((capability) => capability.id))
-    expect(tools.length).toBe(24)
+    expect(tools.length).toBe(25)
 
     const names = new Set(allCatalogTools.map((tool) => tool.name))
     const neverExposed = [
@@ -241,7 +242,7 @@ describe('MCP 工具清单（tools/list 派生）', () => {
     expect(names.has('session_delete'), 'session_delete 是 human-only，必须物理不存在').toBe(false)
   })
 
-  it('tools/list 默认收敛为 20 外部 + 4 伴生，全量 includeHidden 与 48 条目录 100% 一致', () => {
+  it('tools/list 默认收敛为 21 外部 + 4 伴生，全量 includeHidden 与 49 条目录 100% 一致', () => {
     expect(toolNames).toEqual([...EXTERNAL_MCP_TOOLS, ...COMPANION_MCP_TOOLS].sort())
     expect(allCatalogToolNames).toEqual([...M1_PROTOCOL_TOOLS].sort())
     expect(allCatalogTools.length).toBe(M1_PROTOCOL_TOOLS.length)

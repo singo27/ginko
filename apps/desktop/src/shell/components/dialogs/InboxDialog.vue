@@ -324,6 +324,19 @@ let dragState: {
   pointerId: number
   captureEl: HTMLElement | null
 } | null = null
+let dragRaf = 0
+let dragPendingDx = 0
+let dragPendingDy = 0
+
+function flushDragDelta(): void {
+  dragRaf = 0
+  if (dragPendingDx === 0 && dragPendingDy === 0) return
+  const dx = dragPendingDx
+  const dy = dragPendingDy
+  dragPendingDx = 0
+  dragPendingDy = 0
+  void store.moveFloatingInbox({ x: dx, y: dy })
+}
 
 function onHeaderPointerDown(event: PointerEvent): void {
   if (event.button !== 0) return
@@ -339,6 +352,8 @@ function onHeaderPointerDown(event: PointerEvent): void {
     pointerId: event.pointerId,
     captureEl,
   }
+  dragPendingDx = 0
+  dragPendingDy = 0
   window.addEventListener('pointermove', onWindowPointerMove)
   window.addEventListener('pointerup', onWindowPointerUp, { once: true })
   window.addEventListener('pointercancel', onWindowPointerUp, { once: true })
@@ -351,10 +366,19 @@ function onWindowPointerMove(event: PointerEvent): void {
   if (dx === 0 && dy === 0) return
   dragState.startScreenX = event.screenX
   dragState.startScreenY = event.screenY
-  void store.moveFloatingInbox({ x: dx, y: dy })
+  dragPendingDx += dx
+  dragPendingDy += dy
+  if (dragRaf === 0) {
+    dragRaf = requestAnimationFrame(flushDragDelta)
+  }
 }
 
 function onWindowPointerUp(): void {
+  if (dragRaf !== 0) {
+    cancelAnimationFrame(dragRaf)
+    dragRaf = 0
+  }
+  flushDragDelta()
   if (dragState !== null) {
     try {
       dragState.captureEl?.releasePointerCapture(dragState.pointerId)
@@ -377,6 +401,15 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  if (dragRaf !== 0) {
+    cancelAnimationFrame(dragRaf)
+    dragRaf = 0
+  }
+  dragPendingDx = 0
+  dragPendingDy = 0
+  dragState = null
   window.removeEventListener('pointermove', onWindowPointerMove)
+  window.removeEventListener('pointerup', onWindowPointerUp)
+  window.removeEventListener('pointercancel', onWindowPointerUp)
 })
 </script>

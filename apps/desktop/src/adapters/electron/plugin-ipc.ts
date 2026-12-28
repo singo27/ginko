@@ -309,13 +309,22 @@ export async function handlePluginInvoke(
     } catch {
       origin = ''
     }
-    const allowedOrigins = allowedOriginsForPackage(port.snapshotFor(windowId), packageId)
+    const snap = port.snapshotFor(windowId)
+    const allowedOrigins = allowedOriginsForPackage(snap, packageId)
     if (origin === '' || !allowedOrigins.has(origin)) {
       return grantDenied(`插件 ${packageId} 打开标签的 URL 不在包声明的 origins 白名单中`, {
         url: rawUrl,
       })
     }
-    const opened = await port.invokePluginUi('tab_open', input, windowId, packageId)
+    const openPayload = { ...input }
+    if (
+      (typeof openPayload['sessionId'] !== 'string' || openPayload['sessionId'].trim() === '') &&
+      typeof snap.window.activeSessionId === 'string' &&
+      snap.window.activeSessionId !== ''
+    ) {
+      openPayload['sessionId'] = snap.window.activeSessionId
+    }
+    const opened = await port.invokePluginUi('tab_open', openPayload, windowId, packageId)
     if (opened.ok && input['activate'] === true) {
       await port.invokePluginUi('ui_setViewMode', { mode: { kind: 'browse' } }, windowId, packageId)
     }
@@ -388,13 +397,40 @@ export async function handlePluginToggleInbox(port: PluginIpcRuntimePort, bindin
   )
 }
 
-/** 在 `ipcMain` 上注册 4 条插件窄桥通道，未知 sender 或已停用插件一律拒绝。 */
+/** 校验 IPC 调用方是否来自目标插件主帧且 URL 严格归属 `ginko-pkg://<packageId>/`。 */
+function isValidPluginSenderFrame(event: Electron.IpcMainInvokeEvent, packageId: string): boolean {
+  const frameEvent = event as unknown as {
+    senderFrame?: { url?: unknown } | null
+    sender?: { mainFrame?: unknown }
+  }
+  if (!('senderFrame' in frameEvent) || frameEvent.senderFrame === undefined) return true
+  if (frameEvent.senderFrame === null) return false
+  if (
+    frameEvent.sender !== undefined &&
+    'mainFrame' in frameEvent.sender &&
+    frameEvent.sender.mainFrame !== undefined &&
+    frameEvent.senderFrame !== frameEvent.sender.mainFrame
+  ) {
+    return false
+  }
+  if (typeof frameEvent.senderFrame.url === 'string' && frameEvent.senderFrame.url !== '') {
+    return frameEvent.senderFrame.url.startsWith(`ginko-pkg://${packageId}/`)
+  }
+  return true
+}
+
+/** 在 `ipcMain` 上注册 4 条插件窄桥通道，未知 sender、非主帧/非同包源或已停用插件一律拒绝。 */
 export function registerPluginIpcHandlers(ipc: IpcMain, getPort: () => PluginIpcRuntimePort | null): void {
-  const requireStartedBinding = (senderId: number): { port: PluginIpcRuntimePort; binding: PluginSenderBinding } => {
+  const requireStartedBinding = (
+    event: Electron.IpcMainInvokeEvent,
+  ): { port: PluginIpcRuntimePort; binding: PluginSenderBinding } => {
     const port = getPort()
-    const binding = port?.resolveSender(senderId) ?? null
+    const binding = port?.resolveSender(event.sender.id) ?? null
     if (port === null || binding === null) {
       throw new Error('调用来源不是已知插件视图')
+    }
+    if (!isValidPluginSenderFrame(event, binding.packageId)) {
+      throw new Error(`插件 ${binding.packageId} 调用帧来源非法，拒绝访问宿主通道`)
     }
     if (!port.isPackageStarted(binding.packageId)) {
       throw new Error(`插件 ${binding.packageId} 未启动，拒绝访问宿主通道`)
@@ -403,7 +439,7 @@ export function registerPluginIpcHandlers(ipc: IpcMain, getPort: () => PluginIpc
   }
 
   ipc.handle(IPC_PLUGIN_STATE_CHANNEL, (event) => {
-    const { port, binding } = requireStartedBinding(event.sender.id)
+    const { port, binding } = requireStartedBinding(event)
     return buildPluginHostState(port.snapshotFor(binding.windowId), binding.packageId)
   })
 
@@ -413,16 +449,19 @@ export function registerPluginIpcHandlers(ipc: IpcMain, getPort: () => PluginIpc
     if (port === null || binding === null) {
       return grantDenied('调用来源不是已知插件视图')
     }
+    if (!isValidPluginSenderFrame(event, binding.packageId)) {
+      return grantDenied(`插件 ${binding.packageId} 调用帧来源非法，拒绝调用能力`)
+    }
     return handlePluginInvoke(port, binding, capability, rawPayload)
   })
 
   ipc.handle(IPC_PLUGIN_PICK_FILE_CHANNEL, async (event, rawOptions: unknown) => {
-    const { port, binding } = requireStartedBinding(event.sender.id)
+    const { port, binding } = requireStartedBinding(event)
     return handlePluginPickFile(port, binding, rawOptions)
   })
 
   ipc.handle(IPC_PLUGIN_TOGGLE_INBOX_CHANNEL, async (event) => {
-    const { port, binding } = requireStartedBinding(event.sender.id)
+    const { port, binding } = requireStartedBinding(event)
     await handlePluginToggleInbox(port, binding)
   })
 }

@@ -545,6 +545,8 @@ export class McpServer {
     }
     connection.clientId = pairing.clientId
     connection.clientDisplayName = pairing.displayName
+    // UDS hello 显式宣告 modern 协议版本；若客户端随后走 legacy `initialize`，dispatchRpc 会覆写为协商后的 legacy 代次。
+    connection.negotiatedProtocolVersion = MODERN_PROTOCOL_VERSION
     this.options.onClientActivity?.(pairing.clientId)
     this.options.onClientConnected?.(pairing.clientId)
     this.write(connection, {
@@ -928,7 +930,12 @@ export class McpServer {
   }
 
   private skillDocuments(): readonly SkillDocument[] {
-    return this.options.listSkillDocuments?.() ?? BUILTIN_GINKO_SKILLS
+    if (this.options.listSkillDocuments !== undefined) return this.options.listSkillDocuments()
+    return BUILTIN_GINKO_SKILLS.map((doc) =>
+      doc.id === 'ginko/human-handoff'
+        ? { ...doc, tools: ['confirmation_status', 'confirmation_execute', 'ginko_overview', 'grant_request'] }
+        : doc,
+    )
   }
 
   private findSkillDocument(skillId: string): SkillDocument | null {
@@ -1084,6 +1091,9 @@ export class McpServer {
   }
 
   // ── tools/list ───────────────────────────────────────────────────────────
+  // 兼容策略：`tools/list` 默认仅暴露精简高内聚外部工具集（21 条外部 + 4 条伴生专用）以压缩模型上下文；
+  // 标记 `mcpHidden: true` 的旧原子能力（如 `page_back`/`bookmark_add`/`session_status`）仍保留在 `tools/call`
+  // 向后兼容，且统一经 `ControlGate` 执行完整 Grant + Confirmation + Audit 校验，不存在任何绕过路径。
 
   private toolsFor(connection: McpRpcSession): Array<{
     name: string
@@ -1229,10 +1239,9 @@ function isScreenshotPayload(
   return record['mimeType'] === 'image/png' && typeof record['base64'] === 'string' && record['base64'].length > 0
 }
 
+/** 仅显式协商为 modern 代次（`server/discover` 或 UDS `hello`）的会话输出 modern 扩展字段；无状态 HTTP 默认走 legacy 保守格式。 */
 function isModernSession(session: McpRpcSession): boolean {
-  return (
-    session.negotiatedProtocolVersion === MODERN_PROTOCOL_VERSION || session.negotiatedProtocolVersion === undefined
-  )
+  return session.negotiatedProtocolVersion === MODERN_PROTOCOL_VERSION
 }
 
 function toolResult(data: unknown, modern = true): ToolContent {

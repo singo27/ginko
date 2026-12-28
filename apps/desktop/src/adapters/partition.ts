@@ -278,7 +278,7 @@ export class SessionPartitionHost {
   private readonly onAudit: (event: SessionPartitionAuditEvent) => void
   private readonly onWarning: (message: string, details?: Record<string, unknown>) => void
   private readonly mounted = new Map<string, MountedPartition>()
-  private beforeRequestInterceptor: BeforeRequestInterceptor | null = null
+  private readonly beforeRequestInterceptors: BeforeRequestInterceptor[] = []
 
   constructor(options: SessionPartitionHostOptions) {
     if (typeof options.sessionDataDir !== 'string' || !isAbsoluteStoragePath(options.sessionDataDir)) {
@@ -584,16 +584,18 @@ export class SessionPartitionHost {
   }
 
   /**
-   * 挂载可组合的 `onBeforeRequest` 拦截器（写端点闸门用）：
-   * 在 S3 导航协议白名单放行后同步调用，避免重复注册 `session.webRequest.onBeforeRequest` 静默覆盖 S3 守卫。
+   * 挂载可链式组合的 `onBeforeRequest` 拦截器（写端点闸门等）：
+   * 按注册顺序在 S3 导航协议白名单放行后同步调用；任一拦截器返回 `{ cancel: true }` 或抛错即 fail-closed 拦截，
+   * 绝不相互覆盖。
    */
   useBeforeRequestInterceptor(interceptor: BeforeRequestInterceptor): () => void {
-    const previous = this.beforeRequestInterceptor
-    this.beforeRequestInterceptor = interceptor
+    this.beforeRequestInterceptors.push(interceptor)
+    let disposed = false
     return () => {
-      if (this.beforeRequestInterceptor === interceptor) {
-        this.beforeRequestInterceptor = previous
-      }
+      if (disposed) return
+      disposed = true
+      const idx = this.beforeRequestInterceptors.indexOf(interceptor)
+      if (idx >= 0) this.beforeRequestInterceptors.splice(idx, 1)
     }
   }
 
@@ -601,7 +603,7 @@ export class SessionPartitionHost {
 
   /**
    * 挂载 `onBeforeRequest` 导航协议白名单：顶层 / 子框架导航仅放行 http(s)（S3），
-   * 随后同步执行已注册的写端点闸门拦截器（异常时 fail-closed 拦截）。
+   * 随后按链顺序同步执行全部已注册的拦截器（任一拦截或异常即 fail-closed 拦截）。
    */
   private attachNavigationGuard(sessionId: string, electronSession: ElectronSessionLike): void {
     const webRequest = electronSession.webRequest
@@ -624,21 +626,23 @@ export class SessionPartitionHost {
           return
         }
       }
-      const interceptor = this.beforeRequestInterceptor
-      if (interceptor !== null) {
-        try {
-          const decision = interceptor(sessionId, details)
-          if (decision.cancel) {
+      if (this.beforeRequestInterceptors.length > 0) {
+        const snapshot = [...this.beforeRequestInterceptors]
+        for (const interceptor of snapshot) {
+          try {
+            const decision = interceptor(sessionId, details)
+            if (decision.cancel) {
+              callback({ cancel: true })
+              return
+            }
+          } catch (error) {
+            this.warn('onBeforeRequest 写端点闸门拦截器异常，已按 fail-closed 拦截', {
+              sessionId,
+              cause: errorMessageOf(error),
+            })
             callback({ cancel: true })
             return
           }
-        } catch (error) {
-          this.warn('onBeforeRequest 写端点闸门拦截器异常，已按 fail-closed 拦截', {
-            sessionId,
-            cause: errorMessageOf(error),
-          })
-          callback({ cancel: true })
-          return
         }
       }
       callback({ cancel: false })

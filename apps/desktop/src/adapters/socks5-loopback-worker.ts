@@ -9,6 +9,7 @@ import {
   SOCKS5_LOOPBACK_HOST,
   loopbackProxyRules,
   sameSocks5Upstream,
+  type Socks5LocalAuth,
   type Socks5Upstream,
 } from './workers/socks5-protocol'
 
@@ -19,6 +20,7 @@ type WorkerSocks5Handle = {
   readonly profileId: string
   readonly localHost: typeof SOCKS5_LOOPBACK_HOST
   readonly localPort: number
+  readonly localAuth: Socks5LocalAuth
   readonly proxyRules: string
   readonly listening: boolean
   close(): Promise<void>
@@ -47,8 +49,13 @@ function failListen(profileId: string, cause?: unknown): never {
   })
 }
 
+type WorkerRpcReply = {
+  localPort?: number
+  localAuth?: Socks5LocalAuth
+}
+
 type WorkerRpcPending = {
-  resolve: (msg: { localPort?: number }) => void
+  resolve: (msg: WorkerRpcReply) => void
   reject: (error: Error) => void
   timer: NodeJS.Timeout
 }
@@ -107,19 +114,22 @@ export function createWorkerSocks5LoopbackRegistry(options?: WorkerSocks5Options
       cached: new Map(),
       closed: false,
     }
-    created.on('message', (msg: { id?: number; ok?: boolean; localPort?: number; error?: string }) => {
-      const id = msg?.id
-      if (typeof id !== 'number') return
-      const req = nextSession.pending.get(id)
-      if (req === undefined) return
-      clearTimeout(req.timer)
-      nextSession.pending.delete(id)
-      if (msg.ok === true) {
-        req.resolve(msg)
-      } else {
-        req.reject(new Error(msg.error ?? 'socks5_worker_rpc_failed'))
-      }
-    })
+    created.on(
+      'message',
+      (msg: { id?: number; ok?: boolean; localPort?: number; localAuth?: Socks5LocalAuth; error?: string }) => {
+        const id = msg?.id
+        if (typeof id !== 'number') return
+        const req = nextSession.pending.get(id)
+        if (req === undefined) return
+        clearTimeout(req.timer)
+        nextSession.pending.delete(id)
+        if (msg.ok === true) {
+          req.resolve(msg)
+        } else {
+          req.reject(new Error(msg.error ?? 'socks5_worker_rpc_failed'))
+        }
+      },
+    )
     created.on('error', (error: unknown) => {
       invalidateSession(nextSession, error instanceof Error ? error.message : String(error), true)
     })
@@ -131,7 +141,7 @@ export function createWorkerSocks5LoopbackRegistry(options?: WorkerSocks5Options
     return nextSession
   }
 
-  const rpcOn = (target: WorkerSession, payload: Record<string, unknown>): Promise<{ localPort?: number }> => {
+  const rpcOn = (target: WorkerSession, payload: Record<string, unknown>): Promise<WorkerRpcReply> => {
     if (target.closed) return Promise.reject(new Error('socks5_worker_closed'))
     const id = nextRpcId++
     return new Promise((resolve, reject) => {
@@ -237,6 +247,7 @@ export function createWorkerSocks5LoopbackRegistry(options?: WorkerSocks5Options
           target.cached.delete(profileId)
         }
         let localPort: number
+        let localAuth: Socks5LocalAuth
         try {
           const res = await rpcOn(target, { type: 'ensure', profileId, upstream, poolSize, poolTtlMs })
           if (target.closed || session !== target) {
@@ -245,7 +256,17 @@ export function createWorkerSocks5LoopbackRegistry(options?: WorkerSocks5Options
           if (typeof res.localPort !== 'number' || res.localPort <= 0) {
             throw new Error('listen_failed')
           }
+          if (
+            res.localAuth === undefined ||
+            typeof res.localAuth.username !== 'string' ||
+            res.localAuth.username === '' ||
+            typeof res.localAuth.password !== 'string' ||
+            res.localAuth.password === ''
+          ) {
+            throw new Error('local_auth_missing')
+          }
           localPort = res.localPort
+          localAuth = { username: res.localAuth.username, password: res.localAuth.password }
         } catch (error) {
           failListen(profileId, error)
         }
@@ -256,6 +277,7 @@ export function createWorkerSocks5LoopbackRegistry(options?: WorkerSocks5Options
             profileId,
             localHost: SOCKS5_LOOPBACK_HOST,
             localPort,
+            localAuth,
             proxyRules: loopbackProxyRules(localPort),
             get listening() {
               return entry.listening

@@ -7,15 +7,24 @@ import { createWorkerSocks5LoopbackRegistry } from './socks5-loopback-worker'
 import {
   SOCKS5_LOOPBACK_HOST,
   closeSocks5LoopbackServer,
+  generateSocks5LocalAuth,
   isLoopbackAddress,
   loopbackProxyRules,
   sameSocks5Upstream,
   startSocks5LoopbackServer,
   type LiveSocks5Server,
+  type Socks5LocalAuth,
   type Socks5Upstream,
 } from './workers/socks5-protocol'
 
-export { SOCKS5_LOOPBACK_HOST, isLoopbackAddress, loopbackProxyRules, type Socks5Upstream }
+export {
+  SOCKS5_LOOPBACK_HOST,
+  generateSocks5LocalAuth,
+  isLoopbackAddress,
+  loopbackProxyRules,
+  type Socks5LocalAuth,
+  type Socks5Upstream,
+}
 
 const DEFAULT_PREAUTH_IDLE_TTL_MS = 15_000
 
@@ -34,7 +43,9 @@ export type Socks5LoopbackHandle = {
   readonly profileId: string
   readonly localHost: typeof SOCKS5_LOOPBACK_HOST
   readonly localPort: number
-  /** Chromium `proxyRules`：仅 `socks5://127.0.0.1:<port>`，不含任何 userinfo。 */
+  /** 本机回环端口的高熵随机 RFC 1929 凭据（供 `app.on('login')` 自动回填，绝不写入 `proxyRules`）。 */
+  readonly localAuth: Socks5LocalAuth
+  /** Chromium `proxyRules`：仅 `http://127.0.0.1:<port>`（本机 407 Basic 鉴权入口），不含任何 userinfo。 */
   readonly proxyRules: string
   readonly listening: boolean
   close(): Promise<void>
@@ -124,6 +135,7 @@ export function createInProcessSocks5LoopbackRegistry(options?: Socks5LoopbackOp
           profileId,
           localHost: SOCKS5_LOOPBACK_HOST,
           localPort: started.localPort,
+          localAuth: started.localAuth,
           proxyRules: loopbackProxyRules(started.localPort),
           get listening() {
             return started.server.listening

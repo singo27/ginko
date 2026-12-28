@@ -104,8 +104,7 @@ function createHostHarness() {
   const { pairing, grants, confirmations, auditLog } = handle.core
   cleanupHandles.push({
     stop: async () => {
-      await handle.ctx.registry.delete(handle.sessionHost as never)
-      handle.ctx.scope.dispose()
+      await handle.ctx.dispose()
     },
     closeAudit: () => auditLog.close(),
   })

@@ -66,10 +66,15 @@ export type EndpointResponseDecl = {
   maxBytes: number
 }
 
+/** 写端点 WebSocket 升级拦截策略闭集。 */
+export const ENDPOINT_GATE_WS_POLICIES = ['allow', 'confirm', 'deny'] as const
+export type EndpointGateWsPolicy = (typeof ENDPOINT_GATE_WS_POLICIES)[number]
+
 /** 端点闸门声明：`capability` 由 loader 交叉校验为 `endpoint:<pkg>.<endpointId>`。 */
 export type EndpointGateDecl = {
   capability: string
   redact?: readonly string[]
+  wsPolicy?: EndpointGateWsPolicy
 }
 
 /** 端点请求体编码声明（仅非 GET/HEAD 有意义）。 */
@@ -141,7 +146,8 @@ const ENDPOINT_FIELDS: ReadonlySet<string> = new Set([
 ])
 const ENDPOINT_RESPONSE_FIELDS: ReadonlySet<string> = new Set(['kind', 'schema', 'maxBytes'])
 const ENDPOINT_CSRF_FIELDS: ReadonlySet<string> = new Set(['source', 'name', 'header'])
-const ENDPOINT_GATE_FIELDS: ReadonlySet<string> = new Set(['capability', 'redact'])
+const ENDPOINT_GATE_FIELDS: ReadonlySet<string> = new Set(['capability', 'redact', 'wsPolicy'])
+const ENDPOINT_GATE_WS_POLICY_SET: ReadonlySet<string> = new Set<string>(ENDPOINT_GATE_WS_POLICIES)
 const ENDPOINT_BODY_FIELDS: ReadonlySet<string> = new Set(['encoding'])
 const ENDPOINT_MATCH_FIELDS: ReadonlySet<string> = new Set(['query', 'contentTypes', 'resourceTypes'])
 const ENDPOINT_MATCH_QUERY_FIELDS: ReadonlySet<string> = new Set(['required', 'allowExtra'])
@@ -723,8 +729,22 @@ function parseEndpointGate(value: unknown, issues: DeclIssue[]): EndpointGateDec
     }
   }
 
+  let wsPolicy: EndpointGateWsPolicy | undefined
+  if (value['wsPolicy'] !== undefined) {
+    const rawWsPolicy = value['wsPolicy']
+    if (typeof rawWsPolicy === 'string' && ENDPOINT_GATE_WS_POLICY_SET.has(rawWsPolicy)) {
+      wsPolicy = rawWsPolicy as EndpointGateWsPolicy
+    } else {
+      issues.push(declIssue(`gate.wsPolicy 必须是 ${ENDPOINT_GATE_WS_POLICIES.join(' / ')} 之一`, 'gate.wsPolicy'))
+    }
+  }
+
   if (capability === undefined) return undefined
-  return { capability, ...(redact === undefined ? {} : { redact }) }
+  return {
+    capability,
+    ...(redact === undefined ? {} : { redact }),
+    ...(wsPolicy === undefined ? {} : { wsPolicy }),
+  }
 }
 
 function rejectUnknownFields(

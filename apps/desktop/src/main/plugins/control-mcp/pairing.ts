@@ -63,11 +63,29 @@ export async function revokePairing(
     if (card.clientId === clientId) ctx.core.confirmations.supersede(card.id)
   }
   for (const runtime of ctx.sessionHost.sessionRuntime.allRuntimes()) {
-    for (const entry of runtime.list()) {
+    for (const entry of [...runtime.list()]) {
       if (entry.owner !== 'human' && entry.owner.clientId === clientId) {
+        ctx.sessionHost.leases?.revoke?.(entry.tabId)
         ctx.writeGateSource.supersedeForTab(entry.tabId)
+        ctx.windowManager.decisions?.supersedeByScope?.({ tabId: entry.tabId }, 'pairing_revoked')
         try {
-          runtime.closeTab(entry.tabId)
+          ctx.sessionHost.tabGuard.cdp?.(entry.tabId)?.beginDrain?.()
+        } catch {
+          // 忽略已分离 CDP
+        }
+        try {
+          if (typeof ctx.sessionHost.tabs.has !== 'function' || ctx.sessionHost.tabs.has(entry.tabId)) {
+            ctx.sessionHost.tabs.closeClientTab(entry.tabId, clientId)
+          }
+        } catch {
+          // 忽略已注销登记
+        }
+        try {
+          if (typeof runtime.closeClientTabView === 'function') {
+            runtime.closeClientTabView(entry.tabId)
+          } else {
+            runtime.closeTab(entry.tabId)
+          }
         } catch {
           // 忽略已关闭视图
         }

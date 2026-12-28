@@ -1,8 +1,9 @@
 /**
- * BGRA 敏感矩形遮罩、双线性缩放与快速 PNG 编码共享核心（零 Electron / workspace 运行时依赖）：
+ * BGRA 敏感矩形遮罩、快速降采样、PNG 编码与 OSR 镜像 JPEG 编码共享核心（零 Electron / workspace 运行时依赖）：
  * 由主线程降级路径与 `image-codec.worker.ts` 共同复用。
  */
 import { deflateSync } from 'node:zlib'
+import jpeg from 'jpeg-js'
 
 export type MaskRect = {
   readonly x: number
@@ -170,4 +171,43 @@ export function encodeBgraToPngBuffer(bitmap: Uint8Array, width: number, height:
     makePngChunk('IDAT', compressed),
     makePngChunk('IEND', Buffer.alloc(0)),
   ])
+}
+
+export const DEFAULT_MIRROR_JPEG_QUALITY = 78
+
+/**
+ * 将 BGRA 原始位图编码为标准 JPEG（用于 OSR 后台镜像流，压缩率远高于 PNG 且不阻塞主线程）。
+ * `mutateInPlace = true` 时直接在调用方独占缓冲区原地交换 B/R 通道，避免额外整帧内存拷贝。
+ */
+export function encodeBgraToJpegBuffer(
+  bitmap: Uint8Array,
+  width: number,
+  height: number,
+  quality = DEFAULT_MIRROR_JPEG_QUALITY,
+  mutateInPlace = false,
+): Buffer {
+  const byteLength = width * height * 4
+  const clampedQuality = Math.max(
+    1,
+    Math.min(100, Math.round(Number.isFinite(quality) ? quality : DEFAULT_MIRROR_JPEG_QUALITY)),
+  )
+  let rgba: Uint8Array
+  if (mutateInPlace) {
+    rgba = bitmap
+    for (let i = 0; i < byteLength; i += 4) {
+      const b = rgba[i]!
+      rgba[i] = rgba[i + 2]!
+      rgba[i + 2] = b
+    }
+  } else {
+    rgba = Buffer.allocUnsafe(byteLength)
+    for (let i = 0; i < byteLength; i += 4) {
+      rgba[i] = bitmap[i + 2]!
+      rgba[i + 1] = bitmap[i + 1]!
+      rgba[i + 2] = bitmap[i]!
+      rgba[i + 3] = bitmap[i + 3]!
+    }
+  }
+  const encoded = jpeg.encode({ data: rgba, width, height }, clampedQuality)
+  return Buffer.isBuffer(encoded.data) ? encoded.data : Buffer.from(encoded.data)
 }

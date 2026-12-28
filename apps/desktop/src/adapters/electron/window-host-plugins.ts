@@ -54,6 +54,9 @@ export class WindowHostPluginController {
     view.webContents.on('will-navigate', (event, url) => {
       if (!url.startsWith(allowedPrefix)) event.preventDefault()
     })
+    view.webContents.on('will-redirect', (event, url) => {
+      if (!url.startsWith(allowedPrefix)) event.preventDefault()
+    })
     view.webContents.on('did-finish-load', () => {
       if (!this.deps.isClosed()) this.deps.applyViewZoom(view)
     })

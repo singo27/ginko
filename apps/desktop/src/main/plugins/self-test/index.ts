@@ -4,6 +4,7 @@
 import type { Context, Plugin } from '../../bedrock/api'
 import { GinkoError, type ErrorCode } from '@ginko/browser-core'
 import type { CommandInput, CommandName, CommandOutput, DiagnosticQueryInput } from '@ginko/desktop-contracts'
+import { getWindowHostInspector } from '../../../adapters/electron/window-host'
 import type { TestHarnessService } from '../../bedrock/api'
 
 export const SELF_TEST_CAPABILITIES: readonly CommandName[] = []
@@ -80,11 +81,14 @@ function createHarness(ctx: Context): TestHarnessService {
     approveLend: (windowId, tabId) => invokeAs(ctx, 'tab_approveLend', { tabId }, 'human', windowId),
     pageAct: (clientId, windowId, input) => invokeAs(ctx, 'page_act', input, clientId, windowId),
     reclaimTab: (windowId, tabId, reason = 'human_input') => ctx.sessionHost.reclaimTab(windowId, tabId, reason),
-    sandboxFlagsFor: (windowId) => ctx.windowManager.windows.get(windowId)?.host.sandboxFlagsForTest() ?? null,
-    planTraceFor: (windowId) => ctx.windowManager.windows.get(windowId)?.host.planTraceForTest() ?? [],
-    lifecycleTraceFor: (windowId) => ctx.windowManager.windows.get(windowId)?.host.lifecycleTraceForTest() ?? [],
+    sandboxFlagsFor: (windowId) =>
+      getWindowHostInspector(ctx.windowManager.windows.get(windowId)?.host)?.sandboxFlags() ?? null,
+    planTraceFor: (windowId) =>
+      getWindowHostInspector(ctx.windowManager.windows.get(windowId)?.host)?.planTrace() ?? [],
+    lifecycleTraceFor: (windowId) =>
+      getWindowHostInspector(ctx.windowManager.windows.get(windowId)?.host)?.lifecycleTrace() ?? [],
     setWindowFocusState: (windowId, focused) => {
-      ctx.windowManager.windows.get(windowId)?.host.noteFocusStateForTest(focused)
+      getWindowHostInspector(ctx.windowManager.windows.get(windowId)?.host)?.setFocusState(focused)
     },
   }
 }

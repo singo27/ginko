@@ -131,7 +131,10 @@ function startFakeSocksUpstream(username: string, password: string) {
         buf = buf.subarray(parsed.consumed)
         socket.write(Buffer.from([0x05, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0]))
         stage = 'pipe'
-        if (buf.length > 0) socket.write(buf)
+      }
+      if (stage === 'pipe' && buf.length > 0) {
+        socket.write(buf)
+        buf = Buffer.alloc(0)
       }
     })
     socket.on('error', () => {})
@@ -139,7 +142,15 @@ function startFakeSocksUpstream(username: string, password: string) {
   return { server, connects, stats: () => ({ authOk, authFail }) }
 }
 
-function readN(socket: Socket, n: number): Promise<Buffer> {
+function connectTcp(port: number): Promise<Socket> {
+  return new Promise((resolve, reject) => {
+    const socket = createConnection({ host: '127.0.0.1', port })
+    socket.once('connect', () => resolve(socket))
+    socket.once('error', reject)
+  })
+}
+
+function readUntilDelimiter(socket: Socket, delimiter: Buffer): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('read timeout')), 3_000)
     let buf = Buffer.alloc(0)
@@ -153,41 +164,42 @@ function readN(socket: Socket, n: number): Promise<Buffer> {
     }
     const onData = (chunk: Buffer) => {
       buf = Buffer.concat([buf, chunk])
-      if (buf.length >= n) done(undefined, buf.subarray(0, n))
+      const idx = buf.indexOf(delimiter)
+      if (idx >= 0) done(undefined, buf.subarray(0, idx + delimiter.length))
     }
     const onErr = (error: Error) => done(error)
-    const onClose = () => done(new Error(`closed after ${String(buf.length)} bytes`))
+    const onClose = () => done(new Error(`closed after ${String(buf.length)} bytes: ${buf.toString('latin1')}`))
     socket.on('data', onData)
     socket.on('error', onErr)
     socket.on('close', onClose)
   })
 }
 
-function connectTcp(port: number): Promise<Socket> {
-  return new Promise((resolve, reject) => {
-    const socket = createConnection({ host: '127.0.0.1', port })
-    socket.once('connect', () => resolve(socket))
-    socket.once('error', reject)
-  })
+function basicAuthHeader(username: string, password: string): string {
+  return `Basic ${Buffer.from(`${username}:${password}`, 'utf8').toString('base64')}`
 }
 
-async function socksNoAuthConnect(port: number, destHost: string, destPort: number): Promise<Socket> {
+async function httpProxyConnect(
+  port: number,
+  localAuth: { username: string; password: string },
+  destHost: string,
+  destPort: number,
+): Promise<Socket> {
   const socket = await connectTcp(port)
-  socket.write(Buffer.from([0x05, 1, 0x00]))
-  const greet = await readN(socket, 2)
-  expect(greet.equals(Buffer.from([0x05, 0x00]))).toBe(true)
-  const host = Buffer.from(destHost)
-  socket.write(
-    Buffer.concat([
-      Buffer.from([0x05, 0x01, 0x00, 0x03, host.length]),
-      host,
-      Buffer.from([(destPort >> 8) & 0xff, destPort & 0xff]),
-    ]),
-  )
-  const reply = await readN(socket, 10)
-  if (reply[1] !== 0x00) {
+  const req = [
+    `CONNECT ${destHost}:${destPort} HTTP/1.1`,
+    `Host: ${destHost}:${destPort}`,
+    `Proxy-Authorization: ${basicAuthHeader(localAuth.username, localAuth.password)}`,
+    '',
+    '',
+  ].join('\r\n')
+  socket.write(req)
+  const head = (await readUntilDelimiter(socket, Buffer.from('\r\n\r\n'))).toString('latin1')
+  const statusMatch = /^HTTP\/1\.1 (\d{3}) /.exec(head)
+  const status = statusMatch ? Number(statusMatch[1]) : 0
+  if (status !== 200) {
     socket.destroy()
-    throw new Error(`socks_rep_${String(reply[1])}`)
+    throw new Error(`http_proxy_status_${String(status)}`)
   }
   return socket
 }
@@ -245,7 +257,7 @@ describe('socks5 loopback', () => {
     expect(handle.proxyRules).not.toContain('alice')
     const lookupSpy = vi.spyOn(dns, 'lookup')
     const lookupPromiseSpy = vi.spyOn(dns.promises, 'lookup')
-    const client = await socksNoAuthConnect(handle.localPort, DEST_HOST, DEST_PORT)
+    const client = await httpProxyConnect(handle.localPort, handle.localAuth, DEST_HOST, DEST_PORT)
     await vi.waitFor(() => expect(fake.connects.length).toBeGreaterThan(0))
     expect(fake.connects[0]).toEqual({ atyp: 'domain', host: DEST_HOST, port: DEST_PORT })
     expect(fake.stats().authOk).toBe(1)
@@ -282,7 +294,9 @@ describe('socks5 loopback', () => {
       username: 'alice',
       password: 'wrong-password',
     })
-    await expect(socksNoAuthConnect(handle.localPort, DEST_HOST, DEST_PORT)).rejects.toThrow(/socks_rep_/)
+    await expect(httpProxyConnect(handle.localPort, handle.localAuth, DEST_HOST, DEST_PORT)).rejects.toThrow(
+      /http_proxy_status_502/,
+    )
     expect(fake.connects).toEqual([])
     expect(fake.stats().authFail).toBe(1)
     expect(JSON.stringify(fake.connects)).not.toContain(CANARY)
@@ -367,6 +381,91 @@ describe('socks5 loopback', () => {
     expect(store.getSession(sessionId)?.proxy).toEqual({ mode: 'profile', profileId: profile.id })
   })
 
+  it('P0-06：本地 HTTP 回环代理拒绝缺凭据/错口令(407)与原始 SOCKS5(400)，0 次外联上游；明文 HTTP 剥离 Proxy-Authorization；worker 重启轮换口令', async () => {
+    const fake = startFakeSocksUpstream('alice', CANARY)
+    servers.push(fake.server)
+    const upstreamPort = await listen(fake.server)
+    const registry = createSocks5LoopbackRegistry({ offloadToWorker: true })
+    registries.push(registry)
+    const upstream = { host: '127.0.0.1', port: upstreamPort, username: 'alice', password: CANARY }
+    const handle = await registry.ensure('pxp_auth', upstream)
+    expect(handle.proxyRules).toBe(`http://127.0.0.1:${handle.localPort}`)
+    expect(handle.localAuth.username.startsWith('ginko_')).toBe(true)
+    expect(handle.localAuth.password.length).toBeGreaterThanOrEqual(32)
+
+    // 1. 缺 Proxy-Authorization -> 407 + Proxy-Authenticate: Basic，0 上游连接
+    const noAuthSock = await connectTcp(handle.localPort)
+    noAuthSock.write(`CONNECT ${DEST_HOST}:${DEST_PORT} HTTP/1.1\r\nHost: ${DEST_HOST}:${DEST_PORT}\r\n\r\n`)
+    const noAuthResp = (await readUntilDelimiter(noAuthSock, Buffer.from('\r\n\r\n'))).toString('latin1')
+    expect(noAuthResp).toContain('HTTP/1.1 407 Proxy Authentication Required')
+    expect(noAuthResp).toContain('Proxy-Authenticate: Basic')
+    noAuthSock.destroy()
+
+    // 2. 错误用户名/密码 -> 407，0 上游连接
+    const badPassSock = await connectTcp(handle.localPort)
+    badPassSock.write(
+      `CONNECT ${DEST_HOST}:${DEST_PORT} HTTP/1.1\r\nHost: ${DEST_HOST}:${DEST_PORT}\r\nProxy-Authorization: ${basicAuthHeader(handle.localAuth.username, 'wrong-local-password')}\r\n\r\n`,
+    )
+    const badPassResp = (await readUntilDelimiter(badPassSock, Buffer.from('\r\n\r\n'))).toString('latin1')
+    expect(badPassResp).toContain('HTTP/1.1 407 Proxy Authentication Required')
+    badPassSock.destroy()
+
+    const badUserSock = await connectTcp(handle.localPort)
+    badUserSock.write(
+      `CONNECT ${DEST_HOST}:${DEST_PORT} HTTP/1.1\r\nHost: ${DEST_HOST}:${DEST_PORT}\r\nProxy-Authorization: ${basicAuthHeader('wrong_user', handle.localAuth.password)}\r\n\r\n`,
+    )
+    const badUserResp = (await readUntilDelimiter(badUserSock, Buffer.from('\r\n\r\n'))).toString('latin1')
+    expect(badUserResp).toContain('HTTP/1.1 407 Proxy Authentication Required')
+    badUserSock.destroy()
+
+    // 3. 原始 SOCKS5 字节 [0x05, 0x01, 0x00] -> 快速 400 拒绝，0 上游连接
+    const rawSocksSock = await connectTcp(handle.localPort)
+    rawSocksSock.write(Buffer.from([0x05, 1, 0x00]))
+    const rawResp = (await readUntilDelimiter(rawSocksSock, Buffer.from('\r\n\r\n'))).toString('latin1')
+    expect(rawResp).toContain('HTTP/1.1 400 Bad Request')
+    rawSocksSock.destroy()
+
+    expect(fake.connects).toEqual([])
+    expect(fake.stats().authOk).toBe(0)
+
+    // 4. 正确 Basic 凭据 CONNECT -> 200 Connection Established，经 RFC 1929 隧道直连上游
+    const okSock = await httpProxyConnect(handle.localPort, handle.localAuth, DEST_HOST, DEST_PORT)
+    await vi.waitFor(() => expect(fake.connects.length).toBe(1))
+    expect(fake.stats().authOk).toBe(1)
+    okSock.destroy()
+
+    // 5. 明文 HTTP 代理请求：剥离 Proxy-Authorization / Proxy-Connection 并改写为 origin-form，绝不把本地口令透传给目标站
+    const plainSock = await connectTcp(handle.localPort)
+    plainSock.write(
+      [
+        `GET http://${DEST_HOST}:${DEST_PORT}/orders?id=1 HTTP/1.1`,
+        `Host: ${DEST_HOST}`,
+        `Proxy-Authorization: ${basicAuthHeader(handle.localAuth.username, handle.localAuth.password)}`,
+        'Proxy-Connection: keep-alive',
+        'X-Custom: ok',
+        '',
+        '',
+      ].join('\r\n'),
+    )
+    // fake upstream 收到 CONNECT 后把后续数据原样回显，因此客户端读回的正是发往目标站的改写后 HTTP 头
+    const echoedHttp = (await readUntilDelimiter(plainSock, Buffer.from('\r\n\r\n'))).toString('latin1')
+    expect(echoedHttp).toContain('GET /orders?id=1 HTTP/1.1\r\n')
+    expect(echoedHttp).toContain(`Host: ${DEST_HOST}\r\n`)
+    expect(echoedHttp).toContain('X-Custom: ok\r\n')
+    expect(echoedHttp).toContain('Connection: close\r\n')
+    expect(echoedHttp.toLowerCase()).not.toContain('proxy-authorization')
+    expect(echoedHttp.toLowerCase()).not.toContain('proxy-connection')
+    expect(echoedHttp).not.toContain(handle.localAuth.password)
+    plainSock.destroy()
+
+    // 6. 关闭并重建 worker -> localAuth 轮换
+    const prevAuth = handle.localAuth
+    await registry.closeAll()
+    const restarted = await registry.ensure('pxp_auth', upstream)
+    expect(restarted.localAuth.password).not.toBe(prevAuth.password)
+    expect(restarted.localAuth.username).not.toBe(prevAuth.username)
+  })
+
   it('worker 模式 closeAll() 与并发 ensure() 交错时隔离新旧 worker 状态，不误杀新拉起的监听句柄', async () => {
     const fake = startFakeSocksUpstream('alice', CANARY)
     const upstreamPort = await listen(fake.server)
@@ -400,7 +499,7 @@ describe('profileToFixedServers socks5 D', () => {
       { name: '无密 SOCKS', protocol: 'socks5', host: '10.0.0.1', port: 1080 },
       1,
     )
-    expect(profileToFixedServers(profile, undefined, () => 'socks5://127.0.0.1:59999')).toEqual({
+    expect(profileToFixedServers(profile, undefined, () => 'http://127.0.0.1:59999')).toEqual({
       mode: 'fixed_servers',
       rules: 'socks5://10.0.0.1:1080',
     })
@@ -414,7 +513,7 @@ describe('profileToFixedServers socks5 D', () => {
     )
     store.updateProxyProfile(profile.id, { hasCredential: true }, 2)
     const cred = { username: 'alice', password: CANARY }
-    const rules = 'socks5://127.0.0.1:23456'
+    const rules = 'http://127.0.0.1:23456'
     const config = profileToFixedServers(profile, cred, (id) => (id === profile.id ? rules : undefined))
     expect(config).toEqual({ mode: 'fixed_servers', rules })
     expect(JSON.stringify(config)).not.toContain(CANARY)

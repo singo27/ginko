@@ -113,9 +113,12 @@ function validateOfficialManifest(manifest, dirName) {
       typeof extensionEntry !== 'string' ||
       extensionEntry.trim() === '' ||
       isAbsolute(extensionEntry) ||
-      extensionEntry.includes('..')
+      extensionEntry.includes('..') ||
+      extensionEntry.includes('\\') ||
+      extensionEntry.split('/').some((seg) => seg === '' || seg.startsWith('.')) ||
+      !/\.(?:cjs|mjs|js)$/i.test(extensionEntry)
     ) {
-      fail(`${where}：extensionEntry 必须是包内相对路径`)
+      fail(`${where}：extensionEntry 必须是安全的包内纯 JS 相对路径（仅允许 .cjs / .mjs / .js）`)
     }
     if (extendsPackage === undefined) {
       fail(`${where}：声明 extensionEntry 时必须同时声明 extendsPackage`)
@@ -123,6 +126,9 @@ function validateOfficialManifest(manifest, dirName) {
   }
   if (kind === 'extension' && extendsPackage === undefined) {
     fail(`${where}：kind: extension 必须声明 extendsPackage`)
+  }
+  if (extendsPackage !== undefined && extensionEntry === undefined) {
+    fail(`${where}：声明 extendsPackage 时必须同时声明 extensionEntry`)
   }
   if (nativeRuntimes !== undefined) {
     if (!Array.isArray(nativeRuntimes)) {
@@ -133,11 +139,20 @@ function validateOfficialManifest(manifest, dirName) {
           fail(`${where}：nativeRuntimes[${idx}] 必须是对象`)
           continue
         }
-        if (typeof rt.runtimeId !== 'string' || rt.runtimeId.trim() === '') {
-          fail(`${where}：nativeRuntimes[${idx}].runtimeId 必须非空`)
+        const keys = Object.keys(rt)
+        if (keys.some((k) => k !== 'manifestPath')) {
+          fail(`${where}：nativeRuntimes[${idx}] 仅允许 manifestPath 字段（禁止已退役字段）`)
         }
-        if (typeof rt.version !== 'string' || !SEMVER_PATTERN.test(rt.version)) {
-          fail(`${where}：nativeRuntimes[${idx}].version 必须是合法 semver`)
+        const mp = typeof rt.manifestPath === 'string' ? rt.manifestPath.trim() : ''
+        if (
+          mp === '' ||
+          isAbsolute(mp) ||
+          mp.includes('..') ||
+          mp.includes('\\') ||
+          !mp.endsWith('.json') ||
+          mp.split('/').some((seg) => seg === '' || seg.startsWith('.'))
+        ) {
+          fail(`${where}：nativeRuntimes[${idx}].manifestPath 必须是安全的包内 .json 相对路径`)
         }
       }
     }
@@ -219,7 +234,7 @@ function validateOfficialManifest(manifest, dirName) {
 }
 
 function checkOfficialPackages() {
-  const root = join(ROOT, OFFICIAL_ROOT)
+  const root = isAbsolute(OFFICIAL_ROOT) ? OFFICIAL_ROOT : join(ROOT, OFFICIAL_ROOT)
   if (!existsSync(root)) {
     if (requireAssets) fail(`${OFFICIAL_ROOT}：--require-assets 要求官方插件目录存在，但目录缺失`)
     else console.log(`check-packages: SKIP（${OFFICIAL_ROOT} 不存在）`)

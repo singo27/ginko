@@ -108,7 +108,12 @@ function readActiveVersionFromRegistry(packagesDir: string, packageId: string): 
   }
 }
 
-function findInstalledUiDirUncached(userDataDir: string, packageId: string, explicitActiveVer?: string): string | null {
+function findInstalledUiDirUncached(
+  userDataDir: string,
+  packageId: string,
+  explicitActiveVer: string | undefined,
+  isDevMode: boolean,
+): string | null {
   const packagesDir = resolve(join(userDataDir, 'packages'))
   if (!existsSync(packagesDir)) return null
   const activeVer =
@@ -118,9 +123,11 @@ function findInstalledUiDirUncached(userDataDir: string, packageId: string, expl
         : null
       : readActiveVersionFromRegistry(packagesDir, packageId)
   if (activeVer !== null) {
+    // 活跃版本已明确：若该版本无 ui/ 目录，严格返回 null，绝不回退扫描旧版或未验签目录
     const candidate = resolve(join(packagesDir, `${packageId}@${activeVer}`, 'ui'))
-    if (candidate.startsWith(`${packagesDir}${sep}`) && existsSync(candidate)) return candidate
+    return candidate.startsWith(`${packagesDir}${sep}`) && existsSync(candidate) ? candidate : null
   }
+  if (!isDevMode) return null
   try {
     const prefix = `${packageId}@`
     const matches = readdirSync(packagesDir)
@@ -141,12 +148,13 @@ function findInstalledUiDirCached(
   userDataDir: string,
   packageId: string,
   explicitActiveVer: string | undefined,
+  isDevMode: boolean,
   now: number,
 ): string | null {
   const userDataKey = resolve(userDataDir)
   const packagesDir = join(userDataKey, 'packages')
   const verKey = explicitActiveVer ?? ''
-  const cacheKey = `${userDataKey}\0${packageId}\0${verKey}`
+  const cacheKey = `${userDataKey}\0${packageId}\0${verKey}\0${isDevMode ? 'dev' : 'prod'}`
   const cached = installedUiRootCache.get(cacheKey)
   if (cached !== undefined) {
     if (now - cached.verifiedAt < PLUGIN_UI_ROOT_HOT_CACHE_TTL_MS) {
@@ -160,7 +168,7 @@ function findInstalledUiDirCached(
     installedUiRootCache.delete(cacheKey)
   }
 
-  const resolvedUi = findInstalledUiDirUncached(userDataKey, packageId, explicitActiveVer)
+  const resolvedUi = findInstalledUiDirUncached(userDataKey, packageId, explicitActiveVer, isDevMode)
   if (resolvedUi !== null) {
     if (installedUiRootCache.size >= 256) {
       const oldest = installedUiRootCache.keys().next().value
@@ -199,6 +207,7 @@ export function resolvePluginUiRoot(packageId: string, options: ResolvePluginUiR
     options.userDataDir,
     packageId,
     options.activeVersion,
+    isDevMode,
     options.now ?? Date.now(),
   )
   if (installedUi !== null) return installedUi

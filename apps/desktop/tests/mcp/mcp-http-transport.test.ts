@@ -228,7 +228,7 @@ describe('MCP 本机回环 Streamable HTTP 传输层', () => {
     expect(notif.statusCode).toBe(202)
     expect(notif.body).toBe('')
 
-    // 4. tools/list 与 tools/call（legacy initialize 会话严格隔离 modern 扩展字段，外部工具收敛为 20 条）
+    // 4. tools/list 与 tools/call（legacy initialize 会话严格隔离 modern 扩展字段，外部工具收敛为 21 条）
     const list = await sendRawHttp({
       port: h.port,
       method: 'POST',
@@ -239,7 +239,7 @@ describe('MCP 本机回环 Streamable HTTP 传输层', () => {
     expect(list.statusCode).toBe(200)
     const listBody = JSON.parse(list.body) as { result: { tools: unknown[]; resultType?: string } }
     expect(listBody.result.resultType).toBeUndefined()
-    expect(listBody.result.tools).toHaveLength(20)
+    expect(listBody.result.tools).toHaveLength(21)
 
     const call = await sendRawHttp({
       port: h.port,

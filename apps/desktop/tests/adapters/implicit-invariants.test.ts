@@ -554,15 +554,18 @@ describe('Section 3 适配器隐式不变量回归', () => {
       await new Promise<void>((resolve, reject) => {
         client.once('error', reject)
         client.once('connect', () => {
-          client.write(Buffer.from([0x05, 0x01, 0x00]))
-          let step = 0
-          client.on('data', () => {
-            if (step === 0) {
-              step = 1
-              client.write(Buffer.from([0x05, 0x01, 0x00, 0x01, 127, 0, 0, 1, 0, 80]))
-            } else if (step === 1) {
-              step = 2
-              resolve()
+          const auth = Buffer.from(`${handle.localAuth.username}:${handle.localAuth.password}`, 'utf8').toString(
+            'base64',
+          )
+          client.write(
+            `CONNECT 127.0.0.1:80 HTTP/1.1\r\nHost: 127.0.0.1:80\r\nProxy-Authorization: Basic ${auth}\r\n\r\n`,
+          )
+          let head = ''
+          client.on('data', (chunk) => {
+            head += chunk.toString('latin1')
+            if (head.includes('\r\n\r\n')) {
+              if (head.startsWith('HTTP/1.1 200 ')) resolve()
+              else reject(new Error(`unexpected proxy response: ${head}`))
             }
           })
         })
@@ -618,16 +621,18 @@ describe('Section 3 适配器隐式不变量回归', () => {
     expect(leakRes.status).toBe(403)
     expect(await leakRes.text()).not.toContain('SUPER_SECRET')
 
-    // registry.json 含恶意 activeVersion（../../outside）→ 绝不逃逸解析到外部目录
+    // registry.json 含恶意 activeVersion（../../outside）→ 打包态 fail-closed 返回 null，开发态绝不逃逸解析到外部目录
     const outsideUi = join(root, 'evil', 'ui')
     mkdirSync(outsideUi, { recursive: true })
     writeFileSync(
       join(userDataDir, 'packages', 'registry.json'),
       JSON.stringify({ activeVersions: { alpha: '../../evil' } }),
     )
-    const resolved = resolvePluginUiRoot('alpha', { userDataDir, env: {} })
-    expect(resolved).toBe(uiDir)
-    expect(resolved).not.toBe(outsideUi)
+    const resolvedProd = resolvePluginUiRoot('alpha', { userDataDir, env: {} })
+    expect(resolvedProd).toBeNull()
+    const resolvedDev = resolvePluginUiRoot('alpha', { userDataDir, isPackaged: false, env: {} })
+    expect(resolvedDev).toBe(uiDir)
+    expect(resolvedDev).not.toBe(outsideUi)
   })
 
   it('BR-PLG2：未启动插件被 isPackageStarted 门禁拒绝；已安装本地包不并入远端 catalog latestVer origins', async () => {

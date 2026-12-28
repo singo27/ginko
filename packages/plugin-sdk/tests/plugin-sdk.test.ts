@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   clampCompanionMaxOldSpaceMb,
+  isPureJsExtensionEntry,
   parseSkillMarkdown,
   sanitizeCompanionMeta,
   validateCompanionControlResultData,
@@ -130,5 +131,59 @@ describe('@ginko/plugin-sdk 纯契约与校验', () => {
     expect(parsed.ok).toBe(true)
     const wrongNs = parseSkillMarkdown(raw, 'other')
     expect(wrongNs.ok).toBe(false)
+  })
+
+  it('isPureJsExtensionEntry 与 validatePlatformPackageManifest 严拒非纯 JS 扩展、孤立 extensionEntry 及嵌套未知字段', () => {
+    expect(isPureJsExtensionEntry('extension/index.cjs')).toBe(true)
+    expect(isPureJsExtensionEntry('extension/index.mjs')).toBe(true)
+    expect(isPureJsExtensionEntry('extension/index.js')).toBe(true)
+    for (const bad of [
+      'extension/native.node',
+      'extension/lib.so',
+      'extension/lib.dll',
+      'extension/index.ts',
+      '../escape.cjs',
+      '.hidden/index.cjs',
+      '/abs/index.cjs',
+    ]) {
+      expect(isPureJsExtensionEntry(bad), bad).toBe(false)
+    }
+
+    const base = {
+      id: 'ext-demo',
+      version: '1.0.0',
+      sdk: 1,
+      kind: 'extension',
+      origins: ['https://demo.example.com'],
+    }
+    expect(
+      validatePlatformPackageManifest({ ...base, extendsPackage: 'hub', extensionEntry: 'extension/native.node' }).ok,
+    ).toBe(false)
+    expect(validatePlatformPackageManifest({ ...base, extensionEntry: 'extension/index.cjs' }).ok).toBe(false)
+    expect(validatePlatformPackageManifest({ ...base, extendsPackage: 'hub' }).ok).toBe(false)
+    expect(
+      validatePlatformPackageManifest({
+        ...base,
+        kind: 'platform',
+        display: { name: 'A', shortBadge: 'A', accent: 'indigo', description: 'd', portals: [], unknownField: 1 },
+      }).ok,
+    ).toBe(false)
+    expect(
+      validatePlatformPackageManifest({
+        ...base,
+        kind: 'platform',
+        identityProbe: { accountQueryParams: ['bad param!'] },
+      }).ok,
+    ).toBe(false)
+    expect(
+      validatePlatformPackageManifest({
+        ...base,
+        kind: 'platform',
+        nativeRuntimes: [{ manifestPath: 'companion/rt.json', extra: true }],
+      }).ok,
+    ).toBe(false)
+    expect(
+      validatePlatformPackageManifest({ ...base, kind: 'platform', origins: ['http://evil.example.com'] }).ok,
+    ).toBe(false)
   })
 })

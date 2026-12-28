@@ -978,29 +978,25 @@ describe('Cut 4 · 零分配字符估算、O(N) 探针缓存、事件驱动等�
       const roundtripThroughLoopback = (msg: string): Promise<string> =>
         new Promise((resolve, reject) => {
           const client = createConnection({ host: endpoint.localHost, port: endpoint.localPort })
-          let step: 'greet' | 'connect' | 'payload' = 'greet'
+          let established = false
+          let headBuf = Buffer.alloc(0)
+          const auth = Buffer.from(`${endpoint.localAuth.username}:${endpoint.localAuth.password}`, 'utf8').toString(
+            'base64',
+          )
           client.once('error', reject)
           client.once('connect', () => {
-            client.write(Buffer.from([0x05, 0x01, 0x00]))
+            client.write(
+              `CONNECT shop.invalid:80 HTTP/1.1\r\nHost: shop.invalid:80\r\nProxy-Authorization: Basic ${auth}\r\n\r\n`,
+            )
           })
           client.on('data', (chunk) => {
-            if (step === 'greet') {
-              expect(chunk[0]).toBe(0x05)
-              expect(chunk[1]).toBe(0x00)
-              step = 'connect'
-              const hostBuf = Buffer.from('shop.invalid', 'utf8')
-              client.write(
-                Buffer.concat([
-                  Buffer.from([0x05, 0x01, 0x00, 0x03, hostBuf.length]),
-                  hostBuf,
-                  Buffer.from([0x00, 80]),
-                ]),
-              )
-              return
-            }
-            if (step === 'connect') {
-              expect(chunk[1]).toBe(0x00)
-              step = 'payload'
+            if (!established) {
+              headBuf = Buffer.concat([headBuf, chunk])
+              const idx = headBuf.indexOf('\r\n\r\n')
+              if (idx < 0) return
+              const head = headBuf.subarray(0, idx).toString('latin1')
+              expect(head).toContain('HTTP/1.1 200 ')
+              established = true
               client.write(Buffer.from(msg, 'utf8'))
               return
             }
