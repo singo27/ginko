@@ -97,4 +97,11 @@ describe('verifyExtraResourcesCopied', () => {
       expect(buildScript).toContain(asset)
     }
   })
+
+  it('verifyPackagedDesktopRuntime 调用 asar.extractFile 使用跨平台 path.join，避免 Windows 正斜杠查找失败', () => {
+    const desktopRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
+    const stagingScript = readFileSync(join(desktopRoot, 'scripts', 'package-staging.mjs'), 'utf8')
+    expect(stagingScript).toContain("asar.extractFile(asarPath, join('dist', 'electron', 'main.cjs'))")
+    expect(stagingScript).not.toContain("asar.extractFile(asarPath, 'dist/electron/main.cjs')")
+  })
 })

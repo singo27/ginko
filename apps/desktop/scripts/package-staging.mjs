@@ -484,7 +484,8 @@ export function verifyPackagedDesktopRuntime({ resourcesDir, desktopRoot, log = 
     }
   }
 
-  const packagedMainSource = asar.extractFile(asarPath, 'dist/electron/main.cjs').toString('utf8')
+  // @electron/asar 的 searchNodeFromDirectory 按 path.sep 分段；Windows 传正斜杠会找不到多级目录内文件。
+  const packagedMainSource = asar.extractFile(asarPath, join('dist', 'electron', 'main.cjs')).toString('utf8')
   assertStrippedPackagedMainBundle(packagedMainSource, 'app.asar/dist/electron/main.cjs')
 
   const unpackedRequired = [
