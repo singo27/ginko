@@ -15,7 +15,7 @@
 
 ### 1.1 分区布局与锁定尺寸（`uiScale = 1` CSS px）
 
-- **窗口与顶栏（`TopBar.vue` / `TabStrip.vue`）**：默认 `1280×860`（最小 `960×620`）；Win/Linux 无边框 + `titleBarOverlay`（`round(48*uiScale)-1`，WCO `138`）+ 左 `52px` 四杏标；macOS `hiddenInset` + 红绿灯 `{16,18}`。顶栏 `48px` 无品牌字，标签起点对齐右卡左沿 `228→72px`（macOS `86px`，`220ms`）；标签 `144→96×32`（固定 `36×32`），满 50 禁 `+` 硬留 `≥44px` 拖拽，非激活 hover 且 `≥112px` 显 `×`。
+- **窗口与顶栏（`TopBar.vue` / `TabStrip.vue` / `WindowControls.vue`）**：默认 `1280×860`（最小 `960×620`）；Linux 纯无边框 `frame: false` + Layer 0 壳层自绘右上三键（杜绝原生 WCO 覆盖 Layer 4 模态层）；Windows 无边框 + `titleBarOverlay`（`round(48*uiScale)-1`，WCO `138`）；Win/Linux 左 `52px` 四杏标；macOS `hiddenInset` + 红绿灯 `{16,18}`。顶栏 `48px` 无品牌字，标签起点对齐右卡左沿 `228→72px`（macOS `86px`，`220ms`）；标签 `144→96×32`（固定 `36×32`），满 50 禁 `+` 硬留 `≥44px` 拖拽，非激活 hover 且 `≥112px` 显 `×`。
 - **左轨与右主卡（`Sidebar.vue` / `App.vue`）**：左轨透明无右线 `208/52px`，单白卡焦点——已启动平台卡（`36px`，零启动隐藏）、会话列表（`40px`，置顶与跨组拖拽；收齐 `28×28` chip + `3×14` 竖条）、底栏设置胶囊与折叠圆。右主卡 `rx=12` 三态 `rightView`：`session`（`52px` `AddressBar` + `0/30px` `BookmarkBar` + `PageViewport` `rx=11` + `MirrorOverlay`）、`package`（`PackageWorkspace` 占位，Layer 1 `PluginWebContentsView` 加载 `ginko-pkg://<id>/` 渲染自带 `52px` 页头）、`settings`（`52px` 页头 + `192px` 二级侧导 + 5 组 13 项设置含密码）。**三态顶带恒 `52px`（`y=100`），顶栏标签常驻。**
 - **视觉语言（真源 `apps/desktop/src/shell/styles.css`）**：默认浅色；深浅色板、10 身份色（`.identity-*`）与五种浮层皮均定义在 `styles.css`；`html 16px`/`body 14px`，`@theme` 整数 `12/13/14/16/18/20px`；动效 `220ms`/`120ms`/慢呼吸 `2.6s`；内联 SVG（11–15px）禁图标库与 Emoji。
 

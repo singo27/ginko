@@ -198,6 +198,7 @@ export class ProjectionComposer implements ProjectionComposerService {
           solveAppliedSize: (r, d, s) => solveDockedDevToolsLayout(r, { open: true, dock: d, sizePx: s }).appliedSizePx,
         }),
         scaleEpoch: state.scaleEpoch ?? 0,
+        maximized: state.host.window.isMaximized?.() === true,
       },
     }
     for (const slice of this.appSlices) {

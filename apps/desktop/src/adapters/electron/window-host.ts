@@ -15,7 +15,9 @@ import {
   type EffectiveTheme,
   buildWindowChromeOptions,
   titleBarOverlayHeight,
+  usesTitleBarOverlay,
   WINDOW_TOP_ROW_HEIGHT,
+  type WindowControlAction,
   type WindowControlsPayload,
   IPC_OUTBOUND_CHANNEL,
   VIEW_KIND_ARG_PREFIX,
@@ -268,6 +270,8 @@ export class WindowHost {
 
     this.window.on('resize', () => options.onGeometryChanged?.(this.windowId))
     this.window.on('move', () => options.onGeometryChanged?.(this.windowId))
+    this.window.on('maximize', () => options.onWindowStateChanged?.(this.windowId))
+    this.window.on('unmaximize', () => options.onWindowStateChanged?.(this.windowId))
     this.window.on('focus', () => {
       this.noteFocusState(true)
       this.applyFocus(this.lastPlan?.focusOwner)
@@ -592,7 +596,7 @@ export class WindowHost {
   }
 
   private syncTitleBarOverlay(): void {
-    if (this.closed || process.platform === 'darwin') return
+    if (this.closed || !usesTitleBarOverlay(process.platform)) return
     this.window.setTitleBarOverlay({
       height: Math.max(
         0,
@@ -607,6 +611,20 @@ export class WindowHost {
     if (this.closed) return
     this.currentChromePalette = { color: payload.color, symbolColor: payload.symbolColor }
     this.syncTitleBarOverlay()
+  }
+
+  /** 执行壳层自绘窗口控制动作（Linux 纯无边框窗口：最小化 / 最大化切换 / 关闭）。 */
+  performWindowControl(action: WindowControlAction): boolean {
+    if (this.closed || this.window.isDestroyed()) return false
+    if (action === 'minimize') {
+      this.window.minimize()
+    } else if (action === 'toggleMaximize') {
+      if (this.window.isMaximized()) this.window.unmaximize()
+      else this.window.maximize()
+    } else if (action === 'close') {
+      this.window.close()
+    }
+    return this.window.isDestroyed() ? false : this.window.isMaximized()
   }
 
   applyViewPlan(plan: ViewPlan): void {

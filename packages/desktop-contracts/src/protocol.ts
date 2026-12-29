@@ -391,6 +391,8 @@ export type WindowSnapshot = {
   devTools?: DevToolsStateView
   /** 界面缩放代次（用于过滤缩放切换过渡期的陈旧视口度量，消除 scaleEpoch 竞态）。 */
   scaleEpoch?: number
+  /** 窗口当前是否处于最大化态（供 Linux 壳层自绘最大化/还原按钮与顶边缩放带同步）。 */
+  maximized?: boolean
 }
 
 /** 零 CDP 控制台观测条目（`page_console` 返回项，已脱敏截断）。 */

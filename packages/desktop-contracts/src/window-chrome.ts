@@ -1,12 +1,10 @@
 /**
- * 窗口外壳（标题栏 / 系统窗口按钮 Overlay）的布局纯函数与常量。
+ * 窗口外壳（标题栏 / 窗口控制按钮）的布局纯函数与常量。
  *
  * 权威出处：`docs/design/01-browser/browser-shell.md` §1.1（窗口 chrome）。
- * 对齐 v1 `apps/desktop/src/shared/shell/window-options.ts` 与 `titlebar-layout.ts`：
- * - Win/Linux：无边框窗口 + 系统绘制的窗口按钮 Overlay（右上最小化 / 最大化 / 关闭）；
  * - macOS：`hiddenInset` 保留红绿灯并对齐顶栏光学中线 `y = 24`，系统菜单栏由 OS 提供；
- * - 顶部行高 48px（上 8 + 标签 32 + 下 8，光学中线 `y = 24`），Overlay 高度按 v1 的边框补偿取 `h - 1`；
- * - 右侧系统按钮安全区优先用 Window Controls Overlay 实测，API 不可用时回退 138px。
+ * - Linux：纯无边框（`frame: false`）+ 壳层自绘三键（位于 Layer 0 `chrome`，彻底消除原生 WCO 压过 Layer 4 模态层、遮罩补丁与 GTK 风格割裂）；
+ * - Windows：无边框窗口 + 系统绘制 `titleBarOverlay`（保留 Win11 Snap Layout，高度按 `h - 1` 边框补偿，WCO 右侧安全区回退 `138px`）。
  */
 
 import { THEME_CHROME_PALETTE } from './theme'
@@ -19,6 +17,9 @@ export const MACOS_TRAFFIC_LIGHT_POSITION = Object.freeze({ x: 16, y: 18 })
 
 /** WCO Geometry API 不可用时的右侧安全区降级宽度（3 × 46px 系统按钮）。 */
 export const WINDOW_CONTROLS_FALLBACK_WIDTH = 138
+
+/** 壳层自绘窗口控制按钮动作（最小化 / 最大化切换 / 关闭）。 */
+export type WindowControlAction = 'minimize' | 'toggleMaximize' | 'close'
 
 /** 系统窗口按钮 Overlay 的配色（与壳层 `--color-canvas` / `--color-text-secondary` 对齐）。 */
 export type WindowChromePalette = {
@@ -36,6 +37,7 @@ export const DEFAULT_DARK_CHROME_PALETTE: WindowChromePalette = THEME_CHROME_PAL
 /** `BaseWindow` 构造选项的 chrome 切片。 */
 export type WindowChromeOptions =
   | { titleBarStyle: 'hiddenInset'; trafficLightPosition: { x: number; y: number } }
+  | { frame: false }
   | {
       frame: false
       titleBarStyle: 'hidden'
@@ -61,12 +63,23 @@ export function isMacPlatform(platform: string): boolean {
   return platform === 'macos' || platform === 'darwin'
 }
 
+/** 是否由壳层自绘右上窗口控制三键（Linux 纯无边框窗口，避免原生 WCO 覆盖 Layer 4 模态层）。 */
+export function usesCustomWindowControls(platform: string): boolean {
+  return platform === 'linux'
+}
+
+/** 是否使用系统原生 `titleBarOverlay` 窗口控制按钮（Windows）。 */
+export function usesTitleBarOverlay(platform: string): boolean {
+  return !isMacPlatform(platform) && !usesCustomWindowControls(platform)
+}
+
 /**
- * 右侧系统按钮安全区宽度：仅 Win/Linux 需要留白；macOS 红绿灯在左侧，返回 `null`。
+ * 右侧系统按钮安全区宽度：仅使用原生 `titleBarOverlay` 的平台（Windows）需要留白；
+ * macOS 红绿灯在左侧、Linux 由壳层直接渲染三键，均返回 `null`。
  * `measuredInset === null` 表示 WCO Geometry API 不可用，安全降级为 138px。
  */
 export function windowControlsSpacerWidth(platform: string, measuredInset: number | null): number | null {
-  if (isMacPlatform(platform)) return null
+  if (!usesTitleBarOverlay(platform)) return null
   if (measuredInset === null) return WINDOW_CONTROLS_FALLBACK_WIDTH
   return Number.isFinite(measuredInset) ? Math.max(0, Math.ceil(measuredInset)) : WINDOW_CONTROLS_FALLBACK_WIDTH
 }
@@ -74,7 +87,8 @@ export function windowControlsSpacerWidth(platform: string, measuredInset: numbe
 /**
  * 主进程 `BaseWindow` 的 chrome 选项：
  * - macOS：维持 `hiddenInset`（红绿灯保留，系统菜单栏由 OS 提供）；
- * - Win/Linux：无边框 + 系统窗口按钮 Overlay（菜单栏随之不显示，快捷键仍由应用菜单提供）。
+ * - Linux：纯无边框 `frame: false`（不启用原生 `titleBarOverlay`，窗口三键由壳层 Layer 0 渲染）；
+ * - Windows：无边框 + 系统窗口按钮 Overlay（保留 Snap Layout，快捷键仍由应用菜单提供）。
  */
 export function buildWindowChromeOptions(
   /** 平台标识（`process.platform` 的字符串值；本包不依赖 `@types/node`，故用 `string`）。 */
@@ -86,6 +100,9 @@ export function buildWindowChromeOptions(
       titleBarStyle: 'hiddenInset',
       trafficLightPosition: { x: MACOS_TRAFFIC_LIGHT_POSITION.x, y: MACOS_TRAFFIC_LIGHT_POSITION.y },
     }
+  }
+  if (usesCustomWindowControls(platform)) {
+    return { frame: false }
   }
   return {
     frame: false,

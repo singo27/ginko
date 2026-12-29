@@ -135,8 +135,24 @@ export async function runBootAndPackagesUiSuite(ctx: Phase1SelfTestContext): Pro
     assert(shellChrome.dragSpacerWidth >= 44, `无边框拖拽保底区宽度不足 44px：${shellChrome.dragSpacerWidth}px`)
     assert(shellChrome.hasBookmarksBtn && shellChrome.hasHistoryBtn, '地址栏右侧缺少常驻书签或历史入口图标')
 
-    // 无边框窗口（Win/Linux）：系统按钮安全区必须存在且可用（WCO 实测宽度或 138px 回退）
-    if (process.platform !== 'darwin') {
+    // 无边框窗口控制按钮：Linux 走壳层自绘三键（Layer 0，彻底消除原生 WCO 遮挡模态层），Windows 保持 WCO 安全区
+    if (process.platform === 'linux') {
+      const chrome = (await exec(`(() => {
+        const box = document.querySelector('[data-testid="window-controls"]');
+        const minBtn = document.querySelector('[data-testid="window-minimize"]');
+        const maxBtn = document.querySelector('[data-testid="window-maximize"]');
+        const closeBtn = document.querySelector('[data-testid="window-close"]');
+        const spacer = document.querySelector('[data-testid="window-controls-spacer"]');
+        return {
+          hasControls: Boolean(box && minBtn && maxBtn && closeBtn),
+          controlsWidth: box ? Math.round(box.getBoundingClientRect().width) : 0,
+          hasSpacer: Boolean(spacer),
+        };
+      })()`)) as { hasControls: boolean; controlsWidth: number; hasSpacer: boolean }
+      assert(chrome.hasControls, 'Linux 无边框窗口缺少壳层自绘右上三键（window-controls）')
+      assert(chrome.controlsWidth > 0, 'Linux 壳层自绘右上三键宽度为 0')
+      assert(!chrome.hasSpacer, 'Linux 自绘三键不应再渲染 WCO 安全区占位（window-controls-spacer）')
+    } else if (process.platform !== 'darwin') {
       const chrome = (await exec(`(() => {
         const el = document.querySelector('[data-testid="window-controls-spacer"]');
         const overlay = navigator.windowControlsOverlay;

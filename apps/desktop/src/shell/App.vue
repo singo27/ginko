@@ -16,8 +16,8 @@
     :class="cn('shell-root flex h-full flex-col text-text-primary', rootClass)"
     @pointerdown="onChromePointerDown"
   >
-    <!-- Win/Linux 无边框窗口：顶边 4px 命中带（系统 CSD 负责缩放，这里只隔离拖拽手势） -->
-    <div v-if="platform !== 'macos'" class="window-titlebar-resizer" />
+    <!-- Win/Linux 无边框窗口：顶边 4px 命中带（非最大化态将缩放交回系统 CSD，避免吞掉 resize 手势） -->
+    <div v-if="platform !== 'macos' && !windowMaximized" class="window-titlebar-resizer" />
 
     <!-- ── 顶部 48px 去品牌同轴顶栏（红绿灯 / 标签条 / WCO 系统按钮让位） ── -->
     <TopBar :controls-inset="controlsInset" />
@@ -80,6 +80,7 @@ const store = useShellStore()
 const ui = computed(() => store.ui)
 const activeSession = computed(() => store.activeSession)
 const platform = computed(() => store.platform)
+const windowMaximized = computed(() => store.windowMaximized)
 
 const rootEl = ref<HTMLElement | null>(null)
 const workspaceError = ref<string | null>(null)

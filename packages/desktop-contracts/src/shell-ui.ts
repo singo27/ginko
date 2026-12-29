@@ -11,6 +11,7 @@ import type { DipDelta, OverlayAnchorRect, Size, ViewportRect } from './geometry
 import type { BookmarkScope } from './protocol'
 import type { OmniboxDropdownProps } from './surface'
 import type { DevToolsDockMode } from './window'
+import type { WindowControlAction } from './window-chrome'
 
 export type ShellUiCommandMap = {
   /** 壳层上报主内容承载矩形与侧栏桥接相位（附 `scaleEpoch` 防缩放竞态）。 */
@@ -22,10 +23,15 @@ export type ShellUiCommandMap = {
     }
     output: { ok: true; snapshotDataUrl?: string | null }
   }
-  /** 壳层上报标题栏主题配色，main 同步系统窗口按钮 Overlay。 */
+  /** 壳层上报标题栏主题配色，main 同步系统窗口按钮 Overlay（仅 Windows）。 */
   layout_updateWindowControls: {
     input: { color: string; symbolColor: string }
     output: { ok: true }
+  }
+  /** 壳层自绘窗口控制按钮动作（Linux 无边框窗口：最小化 / 最大化·还原 / 关闭）。 */
+  window_control: {
+    input: { action: WindowControlAction }
+    output: { ok: true; maximized: boolean }
   }
   /** 浮层渲染器上报内在尺寸，main 就地重算 overlay 平面（不重建 chrome 全量快照）。 */
   ui_reportSurfaceMetrics: {

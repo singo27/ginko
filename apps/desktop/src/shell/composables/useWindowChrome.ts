@@ -5,7 +5,12 @@
  * 具体色值来自 styles.css（`getComputedStyle` 读取），读不到时按当前生效主题回退 `THEME_CHROME_PALETTE`。
  */
 import { computed, getCurrentInstance, nextTick, onMounted, onScopeDispose, ref, type Ref, watch } from 'vue'
-import { THEME_CHROME_PALETTE, computeWindowControlsInset, windowControlsSpacerWidth } from '@ginko/desktop-contracts'
+import {
+  THEME_CHROME_PALETTE,
+  computeWindowControlsInset,
+  usesTitleBarOverlay,
+  windowControlsSpacerWidth,
+} from '@ginko/desktop-contracts'
 import type { ThemePreference } from '@ginko/desktop-contracts'
 import { useShellStore } from '../store'
 
@@ -18,7 +23,7 @@ export function useWindowChrome(rootEl: Ref<HTMLElement | null>) {
   const platform = computed(() => store.platform)
 
   const measuredControlsInset = ref<number | null>(null)
-  /** 右侧系统按钮安全区：macOS 为 null；Win/Linux 取 WCO 实测值，API 不可用时回退 138px。 */
+  /** 右侧系统按钮安全区：仅 Windows 原生 WCO 需要留白；macOS 红绿灯在左、Linux 壳层自绘三键均返回 null。 */
   const controlsInset = computed(() => windowControlsSpacerWidth(platform.value, measuredControlsInset.value))
   let windowControlsOverlay: WindowControlsOverlayApi | null = null
 
@@ -33,11 +38,11 @@ export function useWindowChrome(rootEl: Ref<HTMLElement | null>) {
   }
 
   function bindWindowControlsOverlay(): void {
-    if (windowControlsOverlay !== null) return
+    if (!usesTitleBarOverlay(platform.value) || windowControlsOverlay !== null) return
     const overlay = (navigator as Navigator & { windowControlsOverlay?: WindowControlsOverlayApi })
       .windowControlsOverlay
     if (overlay === undefined || typeof overlay.getTitlebarAreaRect !== 'function') {
-      // API 不可用时保留 null → 安全区回退 138px（macOS 无 overlay，控件画在红绿灯处）
+      // API 不可用时保留 null → Windows 安全区回退 138px
       window.addEventListener('resize', updateControlsInset)
       return
     }
@@ -68,11 +73,11 @@ export function useWindowChrome(rootEl: Ref<HTMLElement | null>) {
     systemThemeQuery?.addEventListener('change', onSystemThemeChange)
   }
 
-  /** 上报标题栏主题配色，main 同步系统窗口按钮 Overlay（macOS no-op）。 */
+  /** 上报标题栏主题配色，main 同步系统窗口按钮 Overlay（仅 Windows；macOS/Linux 空操作）。 */
   let lastReportedChrome: string | null = null
   let reportSeq = 0
   async function reportWindowControls(): Promise<void> {
-    if (platform.value === 'macos' || rootEl.value === null) return
+    if (!usesTitleBarOverlay(platform.value) || rootEl.value === null) return
     const styles = getComputedStyle(rootEl.value)
     const fallback = THEME_CHROME_PALETTE[store.ui.theme]
     const payload = {

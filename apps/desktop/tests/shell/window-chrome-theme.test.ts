@@ -1,5 +1,5 @@
 /**
- * 窗口控制按钮（Win/Linux `titleBarOverlay`）主题同步与跨视图加载零覆盖回归单测。
+ * 窗口控制按钮（Windows `titleBarOverlay` / Linux 壳层自绘三键）主题同步与跨视图加载零覆盖回归单测。
  */
 import { EventEmitter } from 'node:events'
 import { effectScope, nextTick, ref } from 'vue'
@@ -48,6 +48,8 @@ type FakeBaseWindow = EventEmitter & {
   ctorOptions: Record<string, unknown>
   backgroundColors: string[]
   overlayCalls: OverlayCall[]
+  minimizedCount: number
+  maximized: boolean
 }
 
 const electronHarness = vi.hoisted(() => {
@@ -131,6 +133,8 @@ vi.mock('electron', async () => {
     readonly ctorOptions: Record<string, unknown>
     readonly backgroundColors: string[] = []
     readonly overlayCalls: OverlayCall[] = []
+    minimizedCount = 0
+    maximized = false
     readonly contentView = {
       addChildView: () => {},
       removeChildView: () => {},
@@ -147,6 +151,20 @@ vi.mock('electron', async () => {
     }
     isFocused(): boolean {
       return true
+    }
+    isMaximized(): boolean {
+      return this.maximized
+    }
+    minimize(): void {
+      this.minimizedCount += 1
+    }
+    maximize(): void {
+      this.maximized = true
+      this.emit('maximize')
+    }
+    unmaximize(): void {
+      this.maximized = false
+      this.emit('unmaximize')
     }
     getBounds(): { x: number; y: number; width: number; height: number } {
       return { x: 0, y: 0, width: 1280, height: 860 }
@@ -195,13 +213,16 @@ import { WindowHost } from '../../src/adapters/electron/window-host'
 import { useWindowChrome } from '../../src/shell/composables/useWindowChrome'
 import { useShellStore } from '../../src/shell/store'
 
-function makeSnapshot(effectiveTheme: 'light' | 'dark' = 'light'): ShellSnapshot {
+function makeSnapshot(
+  effectiveTheme: 'light' | 'dark' = 'light',
+  platform: 'macos' | 'windows' | 'linux' = 'windows',
+): ShellSnapshot {
   return {
     revision: 1,
     app: {
       name: 'Ginko',
       version: '0.2.1',
-      platform: 'linux',
+      platform,
       effectiveTheme,
       isDefaultBrowser: false,
       defaultBrowserPrompted: false,
@@ -264,10 +285,10 @@ function makeSnapshot(effectiveTheme: 'light' | 'dark' = 'light'): ShellSnapshot
   }
 }
 
-describe('WindowHost 系统窗口按钮（titleBarOverlay）主题同步', () => {
+describe('WindowHost 窗口控制按钮（Windows titleBarOverlay / Linux 自绘三键）与主题同步', () => {
   beforeEach(() => {
     electronHarness.reset()
-    vi.spyOn(process, 'platform', 'get').mockReturnValue('linux')
+    vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')
   })
 
   afterEach(() => {
@@ -388,8 +409,8 @@ describe('WindowHost 系统窗口按钮（titleBarOverlay）主题同步', () =>
       useWindowChrome(rootEl)
     })
 
-    // 首次快照到达（linux + light）：CSS 变量为空时按 light 调色板兜底，首次 invoke 抛错并回滚缓存
-    store.applySnapshot(makeSnapshot('light'))
+    // 首次快照到达（windows + light）：CSS 变量为空时按 light 调色板兜底，首次 invoke 抛错并回滚缓存
+    store.applySnapshot(makeSnapshot('light', 'windows'))
     await flushAsync()
 
     expect(invokeSpy).toHaveBeenCalledTimes(1)
@@ -398,7 +419,7 @@ describe('WindowHost 系统窗口按钮（titleBarOverlay）主题同步', () =>
     // 再次触发 platform 监听（如快照重连）：因上次失败已回滚去重键，同一浅色载荷可成功重发
     store.snapshot = null
     await nextTick()
-    store.applySnapshot(makeSnapshot('light'))
+    store.applySnapshot(makeSnapshot('light', 'windows'))
     await flushAsync()
 
     expect(invokeSpy).toHaveBeenCalledTimes(2)
@@ -407,10 +428,73 @@ describe('WindowHost 系统窗口按钮（titleBarOverlay）主题同步', () =>
     // 第 2 次已成功缓存去重键：即使再次重连且配色未变化，也不再重复发送 IPC
     store.snapshot = null
     await nextTick()
-    store.applySnapshot({ ...makeSnapshot('light'), revision: 2 })
+    store.applySnapshot({ ...makeSnapshot('light', 'windows'), revision: 2 })
     await flushAsync()
     expect(invokeSpy).toHaveBeenCalledTimes(2)
 
+    scope.stop()
+  })
+
+  it('Linux 纯无边框建窗不启用原生 titleBarOverlay，支持壳层三键控制与最大化状态事件同步', async () => {
+    vi.spyOn(process, 'platform', 'get').mockReturnValue('linux')
+    const stateChanges: string[] = []
+    const host = new WindowHost({
+      windowId: 'win_linux_custom',
+      shellEntry: { type: 'url', url: 'https://ginko.local/shell' },
+      preloadPath: '/tmp/preload.cjs',
+      title: 'Ginko',
+      initialTheme: 'light',
+      onClosed: () => {},
+      onRendererGone: () => {},
+      onWindowStateChanged: (windowId) => stateChanges.push(windowId),
+    })
+
+    const win = electronHarness.createdWindows[0]!
+    expect(win.ctorOptions['frame']).toBe(false)
+    expect(win.ctorOptions['titleBarOverlay']).toBeUndefined()
+    expect(win.ctorOptions['titleBarStyle']).toBeUndefined()
+
+    // 缩放、主题切换与 updateWindowControls 均不得调用原生 setTitleBarOverlay
+    host.applyUiScale(1.25)
+    host.applyTheme('dark')
+    host.updateWindowControls(THEME_CHROME_PALETTE.light)
+    expect(win.overlayCalls).toEqual([])
+    expect(win.backgroundColors.at(-1)).toBe(THEME_WINDOW_BACKGROUND.dark)
+
+    // 壳层自绘三键直通最小化 / 最大化切换 / 关闭，并回调状态变化
+    expect(host.performWindowControl('minimize')).toBe(false)
+    expect(win.minimizedCount).toBe(1)
+    expect(host.performWindowControl('toggleMaximize')).toBe(true)
+    expect(win.maximized).toBe(true)
+    expect(host.performWindowControl('toggleMaximize')).toBe(false)
+    expect(win.maximized).toBe(false)
+    expect(stateChanges).toEqual(['win_linux_custom', 'win_linux_custom'])
+    expect(host.performWindowControl('close')).toBe(false)
+    expect(host.isClosed).toBe(true)
+
+    // Linux 壳层 useWindowChrome 不留 WCO spacer 且不上报 layout_updateWindowControls
+    const flushAsync = () => new Promise<void>((resolve) => setImmediate(resolve))
+    setActivePinia(createPinia())
+    const invokeSpy = vi.fn().mockResolvedValue({ ok: true, data: { ok: true } })
+    ;(globalThis as { ginko?: ShellBridge }).ginko = {
+      viewKind: 'chrome',
+      hello: () => {},
+      invoke: invokeSpy as ShellBridge['invoke'],
+      onOutbound: () => () => {},
+    }
+    vi.stubGlobal('window', { innerWidth: 1280, addEventListener: () => {}, removeEventListener: () => {} })
+    vi.stubGlobal('navigator', {})
+    vi.stubGlobal('getComputedStyle', () => ({ getPropertyValue: () => '' }))
+
+    const store = useShellStore()
+    const rootEl = ref({} as HTMLElement)
+    const scope = effectScope()
+    const controlsInset = scope.run(() => useWindowChrome(rootEl).controlsInset)!
+    store.applySnapshot(makeSnapshot('light', 'linux'))
+    await flushAsync()
+
+    expect(controlsInset.value).toBeNull()
+    expect(invokeSpy).not.toHaveBeenCalled()
     scope.stop()
   })
 

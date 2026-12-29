@@ -136,6 +136,9 @@ export const useShellStore = defineStore('shell', {
     platform(state) {
       return state.snapshot?.app.platform ?? state.overlayPlatform
     },
+    windowMaximized(state): boolean {
+      return state.snapshot?.window.maximized === true
+    },
     installedPackages(state) {
       return state.snapshot?.app.installedPackages ?? state.overlayInstalledPackages
     },

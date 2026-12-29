@@ -83,6 +83,7 @@ export type WindowHostLike = Omit<
   | 'sendPluginState'
   | 'pruneStoppedPlugins'
   | 'reloadPluginPackage'
+  | 'performWindowControl'
 > & {
   updateShieldState?(payload: ShieldStatePayload): void
   setActivePlugin?(packageId: string | null): void
@@ -90,6 +91,7 @@ export type WindowHostLike = Omit<
   sendPluginState?(packageId: string, state: PluginHostState): void
   pruneStoppedPlugins?(startedIds: ReadonlySet<string>): void
   reloadPluginPackage?(packageId: string): void
+  performWindowControl?(action: import('@ginko/desktop-contracts').WindowControlAction): boolean
 }
 
 export type WindowState = {

@@ -68,7 +68,14 @@ textarea {
   -webkit-app-region: no-drag;
 }
 
-/* 可滚面板边界隔离与标准滚动条渐进回退 */
+/* 可滚面板边界隔离与全壳层现代细滚动条（消除 Linux Aura 经典粗滚动条与 ▲/▼ 箭头；
+ * 放在 @layer base，保证 @layer components 的 `.shell-tabstrip-scroll` 等 `scrollbar-width: none` 正常覆写） */
+@layer base {
+  * {
+    scrollbar-width: thin;
+  }
+}
+
 .overflow-y-auto,
 .overflow-auto,
 .overflow-x-auto {
@@ -135,7 +142,8 @@ textarea {
   .shell-notice-close:focus-visible,
   .shell-notice-more:focus-visible,
   .shell-settings-close-btn:focus-visible,
-  .shell-settings-search:focus-visible {
+  .shell-settings-search:focus-visible,
+  .shell-window-control-btn:focus-visible {
     outline: 2px solid color-mix(in oklab, var(--color-accent) 65%, transparent);
     outline-offset: 1px;
   }
@@ -176,6 +184,47 @@ textarea {
     html:not(.shell-overlay-document) .shell-root.shell-vibrancy {
       background-color: var(--color-canvas);
     }
+  }
+
+  /* Linux 无边框窗口壳层自绘右上三键（光学居中于 48px 顶栏，与主卡片右沿 OUTER=10 对齐） */
+  .shell-window-controls {
+    display: flex;
+    height: 100%;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 4px;
+    padding: 0 10px 0 4px;
+  }
+  .shell-window-control-btn {
+    display: inline-flex;
+    width: 30px;
+    height: 30px;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    border-radius: var(--radius-item);
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--color-text-secondary);
+    transition:
+      background-color 120ms ease,
+      color 120ms ease;
+  }
+  .shell-window-control-btn:hover {
+    background: var(--color-control-hover);
+    color: var(--color-text-primary);
+  }
+  .shell-window-control-btn:active {
+    background: var(--color-control-active);
+    color: var(--color-text-primary);
+  }
+  .shell-window-control-close:hover {
+    background: var(--color-danger);
+    color: #ffffff;
+  }
+  .shell-window-control-close:active {
+    background: color-mix(in oklab, var(--color-danger) 85%, #000000);
+    color: #ffffff;
   }
 
   /* 右侧唯一悬浮主卡片：Mac 式高清晰实色面板 + 柔和悬浮影 + 顶部折射高光 */

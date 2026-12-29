@@ -11,7 +11,7 @@
 | `packages/desktop-contracts/` | 44 | [packages/desktop-contracts/README.md](../packages/desktop-contracts/README.md) | `packages/desktop-contracts/src/index.ts` | 桌面端内部私有共享协议（壳层/探针/IPC，零运行时依赖） |
 | `packages/browser-core/` | 43 | [packages/browser-core/README.md](../packages/browser-core/README.md) | `packages/browser-core/src/index.ts` | 浏览器纯领域层（会话/标签/租约/双锁/Schema/迁移） |
 | `packages/control-plane/` | 40 | [packages/control-plane/README.md](../packages/control-plane/README.md) | `packages/control-plane/src/index.ts` | 控制面内核（ControlGate/目录/Grant/确认卡/审计/写闸） |
-| `apps/desktop/` | 536 | [apps/desktop/README.md](../apps/desktop/README.md) | `apps/desktop/src/main/index.ts` | Electron 桌面宿主、壳层双渲染器、适配层、探针与 CLI |
+| `apps/desktop/` | 537 | [apps/desktop/README.md](../apps/desktop/README.md) | `apps/desktop/src/main/index.ts` | Electron 桌面宿主、壳层双渲染器、适配层、探针与 CLI |
 | `apps/store-web/` | 3 | [apps/store-web/README.md](../apps/store-web/README.md) | `apps/store-web/store.js` | 网页版签名插件商店前端静态页 |
 | `examples/hello-plugin/` | 3 | [examples/README.md](../examples/README.md) | `examples/hello-plugin/hello@1.0.0/package.yaml` | 零依赖全栈参考插件样板 |
 | `scripts/` | 15 | — | `scripts/check.mjs` | 质量门禁编排、文档/能力/宿主/UI 静态校验与打包工具 |
@@ -22,7 +22,7 @@
 | --- | ---: | --- |
 | `apps/desktop/src/main/` | 136 | Electron 主进程：Bedrock 不可逆核、16+1 插件、会话/窗口运行态、事件与诊断 |
 | `apps/desktop/src/adapters/` | 71 | 基础设施适配：Electron 窗口/CDP/协议/自测、SQLite Store、MCP Server/HTTP/Tasks |
-| `apps/desktop/src/shell/` | 119 | Vue 3 壳层双渲染器（chrome / overlay，独立入口），纯快照驱动，禁引 electron/node |
+| `apps/desktop/src/shell/` | 120 | Vue 3 壳层双渲染器（chrome / overlay，独立入口），纯快照驱动，禁引 electron/node |
 | `apps/desktop/src/mcp/` | 5 | 零外部依赖 `ginko` CLI 与 stdio→UDS/Pipe 薄桥、Router Skill 同步 |
 | `apps/desktop/src/probe/` | 8 | 页面隔离沙箱探针（DOM 快照、正文提取、元素 ref 分配、密码辅助） |
 | `apps/desktop/src/preload/` | 3 | 沙箱 Preload 窄桥（shell / plugin / shield） |
@@ -169,7 +169,7 @@
 | `apps/desktop/src/shell/components/dialogs/` | 21 | AgentTabsDialog.vue, BookmarkEditorDialog.vue, BookmarksDialog.vue, BookmarkStarDialog.vue, CommandPalette.vue, DecisionDialog.vue, DownloadsDialog.vue, FindFloating.vue, HistoryDialog.vue, HttpAuthDialog.vue, IdentityEditor.vue, IdentityExposureDialog.vue, IdentitySwitcher.vue, InboxDialog.vue, OmniboxDropdownDialog.vue, PackageInstallDialog.vue, PasswordAutofillDialog.vue, PasswordSaveDialog.vue, PermissionsDialog.vue, SettingsDialog.vue, ToolbarItemMenuDialog.vue |
 | `apps/desktop/src/shell/components/downloads/` | 2 | DownloadsList.vue, DownloadsWorkspace.vue |
 | `apps/desktop/src/shell/components/history/` | 2 | HistoryList.vue, HistoryWorkspace.vue |
-| `apps/desktop/src/shell/components/layout/` | 5 | ErrorBoundaryFallback.vue, InboxCapsule.vue, Sidebar.vue, ToastStack.vue, TopBar.vue |
+| `apps/desktop/src/shell/components/layout/` | 6 | ErrorBoundaryFallback.vue, InboxCapsule.vue, Sidebar.vue, ToastStack.vue, TopBar.vue, WindowControls.vue |
 | `apps/desktop/src/shell/components/overlay/` | 2 | PopoverSurface.vue, UnknownSurface.vue |
 | `apps/desktop/src/shell/components/package/` | 1 | PackageWorkspace.vue |
 | `apps/desktop/src/shell/components/passwords/` | 1 | PasswordsWorkspace.vue |
@@ -230,7 +230,7 @@
 | `packages/desktop-contracts/src/theme.ts` | 壳层主题偏好与生效主题（跨 main / renderer 共享的纯函数与常量） |
 | `packages/desktop-contracts/src/ui-scale.ts` | 界面整体缩放契约 |
 | `packages/desktop-contracts/src/view-allowlist.ts` | 每个 viewKind 的业务能力白名单（preload 第一层 + ControlGate 第二层同源） |
-| `packages/desktop-contracts/src/window-chrome.ts` | 窗口外壳（标题栏 / 系统窗口按钮 Overlay）的布局纯函数与常量 |
+| `packages/desktop-contracts/src/window-chrome.ts` | 窗口外壳（标题栏 / 窗口控制按钮）的布局纯函数与常量 |
 | `packages/desktop-contracts/src/window.ts` | 窗口记录、视图计划与焦点归属（纯类型 + 常量） |
 
 ### 6.3 `packages/browser-core/src/`（24 文件）

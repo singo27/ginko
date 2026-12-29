@@ -5,7 +5,7 @@
   - 全平台标签起点统一对齐右侧主卡片左沿（展开 w-[228px]、收齐 w-[72px]）并 220ms 宽度同步过渡；
     macOS 收齐态退至 w-[86px] 以避让系统红绿灯；
   - Win/Linux 左上于 x = 10..62（52px 轨，中心 x = 36、y = 24）渲染纯四杏图形标（pointer-events-none，
-    纯拖拽区，展开↔收齐零位移）+ 右侧 WCO 安全区占位。
+    纯拖拽区，展开↔收齐零位移）；右侧 Windows 留 WCO 安全区占位，Linux 由壳层自绘三键（Layer 0）。
 -->
 <template>
   <header
@@ -69,20 +69,24 @@
     </div>
 
     <TabStrip :controls-inset="controlsInset" />
+    <WindowControls v-if="showCustomWindowControls" />
   </header>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import { usesCustomWindowControls } from '@ginko/desktop-contracts'
 import { cn } from '../../cn'
 import { useShellStore } from '../../store'
 import TabStrip from '../browser/TabStrip.vue'
+import WindowControls from './WindowControls.vue'
 
 defineProps<{ controlsInset: number | null }>()
 
 const store = useShellStore()
 const ui = computed(() => store.ui)
 const platform = computed(() => store.platform)
+const showCustomWindowControls = computed(() => usesCustomWindowControls(platform.value))
 const leadingWidthClass = computed(() => {
   if (!ui.value.sidebarCollapsed) return 'w-[228px]'
   return platform.value === 'macos' ? 'w-[86px]' : 'w-[72px]'

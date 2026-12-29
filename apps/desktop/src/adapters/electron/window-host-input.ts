@@ -27,6 +27,7 @@ export type WindowHostOptions = {
   onCloseRequested?: (windowId: string) => boolean
   onRendererGone: (windowId: string) => void
   onGeometryChanged?: (windowId: string) => void
+  onWindowStateChanged?: (windowId: string) => void
   onPlaneReloaded?: (windowId: string, viewKind: ViewKind) => void
   onPlaneCrashed?: (windowId: string, plane: 'overlay') => void
   /** 渲染进程异常退出后的退避重载间隔表（ms，默认 `[500, 1500, 4000, 10000, 30000]`）。 */

@@ -63,6 +63,11 @@ export function createManagedWindowHost(
       wm.applyPlan(windowId)
       schedulePersistWindowState(wm, ctx, windowId)
     },
+    onWindowStateChanged: (windowId) => {
+      wm.applyPlan(windowId)
+      wm.broadcast(windowId)
+      schedulePersistWindowState(wm, ctx, windowId)
+    },
     onEscapeKey: (windowId, source) => {
       if (source === 'overlay') return false
       const hadFind = wm.surfaces.list(windowId).some((surface) => surface.content.key === 'find')

@@ -190,6 +190,17 @@ export function bindChrome(ctx: Context): void {
     windows.windows.get(invocation.windowId)?.host.updateWindowControls(input)
     return { ok: true }
   })
+  ctx.shellUi.handle('window_control', async (input, invocation) => {
+    const action = input.action
+    if (action !== 'minimize' && action !== 'toggleMaximize' && action !== 'close') {
+      throw new GinkoError('INVALID_INPUT', `未知窗口控制动作：${String(action)}`)
+    }
+    const state = windows.windows.get(invocation.windowId)
+    if (state === undefined) return { ok: true, maximized: false }
+    const maximized = state.host.performWindowControl?.(action) ?? false
+    if (action === 'toggleMaximize') windows.broadcast(invocation.windowId)
+    return { ok: true, maximized }
+  })
   ctx.capabilities.bind('ui_setViewMode', (input, invocation) =>
     setViewMode(ctx, invocation.windowId, input.mode, viewportBridgeTimers),
   )
