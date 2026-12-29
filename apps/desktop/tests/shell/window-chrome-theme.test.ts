@@ -2,6 +2,7 @@
  * 窗口控制按钮（Windows `titleBarOverlay` / Linux 壳层自绘三键）主题同步与跨视图加载零覆盖回归单测。
  */
 import { EventEmitter } from 'node:events'
+import { join } from 'node:path'
 import { effectScope, nextTick, ref } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -523,16 +524,18 @@ describe('WindowHost 窗口控制按钮（Windows titleBarOverlay / Linux 自绘
   })
 
   it('双壳层入口拆分：chrome 加载 index.html，overlay 加载独立 overlay.html（file 与 url 双模式）', () => {
+    const fileEntryPath = join('/app/dist/shell', 'index.html')
+    const expectedOverlayPath = join('/app/dist/shell', 'overlay.html')
     new WindowHost({
       windowId: 'win_split_file',
-      shellEntry: { type: 'file', path: '/app/dist/shell/index.html' },
+      shellEntry: { type: 'file', path: fileEntryPath },
       preloadPath: '/tmp/preload.cjs',
       title: 'Ginko',
       onClosed: () => {},
       onRendererGone: () => {},
     })
-    expect(electronHarness.createdViews[0]?.webContents.loadedFiles).toEqual(['/app/dist/shell/index.html'])
-    expect(electronHarness.createdViews[1]?.webContents.loadedFiles).toEqual(['/app/dist/shell/overlay.html'])
+    expect(electronHarness.createdViews[0]?.webContents.loadedFiles).toEqual([fileEntryPath])
+    expect(electronHarness.createdViews[1]?.webContents.loadedFiles).toEqual([expectedOverlayPath])
 
     new WindowHost({
       windowId: 'win_split_url',

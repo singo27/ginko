@@ -6,7 +6,7 @@
  *
  * 运行：`node node_modules/vitest/vitest.mjs run tests/adapters/tombstone-purge.test.ts`
  */
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   purgePendingTombstones,
@@ -20,7 +20,7 @@ import type { SessionTombstone } from '@ginko/browser-core'
 import { MemoryBrowserStore } from '@ginko/browser-core'
 import { ManualClock } from '@ginko/browser-core'
 
-const SESSION_DATA_DIR = '/var/ginko-fixture/Ginko'
+const SESSION_DATA_DIR = resolve('/var/ginko-fixture/Ginko')
 
 const SESSION_A = 'ses_01jz5r2k7m8n9p0q1r2s3t4v5a'
 const SESSION_B = 'ses_01jz5r2k7m8n9p0q1r2s3t4v5b'
@@ -219,7 +219,7 @@ describe('tombstone-purge:0028 路径校验（不合法绝不 rmSync）', () => 
   it('路径不在 Partitions/session/ 下或不在当前 sessionData 下 → skipped 且 purged_at 仍 NULL', async () => {
     const clock = new ManualClock(400_000)
     const wrongLayoutPath = join(SESSION_DATA_DIR, 'Partitions', 'other', SESSION_A)
-    const outsideDataDirPath = join('/tmp', 'elsewhere', 'Partitions', 'session', SESSION_C)
+    const outsideDataDirPath = resolve('/tmp', 'elsewhere', 'Partitions', 'session', SESSION_C)
     const store = createStore([
       makeTombstone(SESSION_A, { storagePath: wrongLayoutPath }),
       makeTombstone(SESSION_C, { storagePath: outsideDataDirPath, deletedAt: 2_000 }),

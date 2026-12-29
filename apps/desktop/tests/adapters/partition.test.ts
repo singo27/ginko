@@ -6,7 +6,7 @@
  *
  * 运行：`node node_modules/vitest/vitest.mjs run tests/adapters/partition.test.ts`
  */
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   SessionPartitionHost,
@@ -21,7 +21,7 @@ import { GinkoError } from '@ginko/browser-core'
 import { partitionKeyForSession } from '@ginko/browser-core'
 import { createDefaultSessionPolicy, type PermissionKind, type ProxyConfig, type Session } from '@ginko/browser-core'
 
-const SESSION_DATA_DIR = '/var/ginko-fixture/Ginko'
+const SESSION_DATA_DIR = resolve('/var/ginko-fixture/Ginko')
 const SESSION_ID = 'ses_01jz5r2k7m8n9p0q1r2s3t4v5w'
 const SESSION_ID_B = 'ses_01jz5r2k7m8n9p0q1r2s3t4v5x'
 

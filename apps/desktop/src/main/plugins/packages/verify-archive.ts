@@ -39,9 +39,14 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-/** 拒绝跟随符号链接读取普通文件（防 `lstat` 到 `readFile` 之间的软链替换 TOCTOU）。 */
+/** 拒绝跟随符号链接读取普通文件（防 `lstat` 到 `readFile` 之间的软链替换 TOCTOU；Windows 无 `O_NOFOLLOW` 时显式 `lstatSync` 兜底）。 */
 export function readFileNoFollowSync(path: string): Buffer {
   const noFollowFlag = typeof constants.O_NOFOLLOW === 'number' ? constants.O_NOFOLLOW : 0
+  if (noFollowFlag === 0 && lstatSync(path).isSymbolicLink()) {
+    const err = new Error(`ELOOP: too many symbolic links encountered, open '${path}'`) as NodeJS.ErrnoException
+    err.code = 'ELOOP'
+    throw err
+  }
   const fd = openSync(path, constants.O_RDONLY | noFollowFlag)
   try {
     return readFileSync(fd)

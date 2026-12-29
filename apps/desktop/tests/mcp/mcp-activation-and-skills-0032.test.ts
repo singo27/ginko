@@ -2,6 +2,7 @@
  * 0032 P0 端到端单测：伴生凭据角色隔离、工具面净化、动态 instructions、
  * 恒放行 `ginko_overview` / `pkg_skill` 热更新，以及起始页未配对入口过滤伴生凭据。
  */
+import { randomUUID } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { request as httpRequest } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -20,6 +21,11 @@ import {
   PairingService,
 } from '@ginko/control-plane'
 import { McpServer } from '../../src/adapters/mcp/mcp-server'
+import { resolveMcpEndpointPath } from '../../src/mcp/socket-path'
+
+function testMcpEndpoint(dir: string): string {
+  return resolveMcpEndpointPath(process.platform, dir, randomUUID().replace(/-/g, '').slice(0, 12))
+}
 import { startStartPageServer } from '../../src/adapters/electron/start-page'
 import { controlMcpPlugin } from '../../src/main/plugins/control-mcp'
 import { listExposedGrantCapabilities, requestGrant } from '../../src/main/plugins/control-mcp/grants'
@@ -137,7 +143,7 @@ describe('0032 P0: MCP activation, companion isolation & protocolized skills', (
     })
 
     const server = new McpServer({
-      socketPath: join(dir, 'mcp.sock'),
+      socketPath: testMcpEndpoint(dir),
       http: { enabled: true, preferredPort: 0 },
       registry,
       pairing,
@@ -609,7 +615,7 @@ describe('0032 P0: MCP activation, companion isolation & protocolized skills', (
     const projections: Array<() => Partial<ShellSnapshot['app']>> = []
     const rootCtx = new Context()
     rootCtx.provide('core', {
-      paths: { userDataDir: dir, mcpSocketPath: join(dir, 'mcp.sock'), mcpHttpPort: 0 },
+      paths: { userDataDir: dir, mcpSocketPath: testMcpEndpoint(dir), mcpHttpPort: 0 },
       registry,
       pairing,
       grants,

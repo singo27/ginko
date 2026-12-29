@@ -1,6 +1,7 @@
 /**
  * MCP 协议层与传输层隐式不变量回归测试（CP-C7, CP-C10, CP-C12, CP-C14）。
  */
+import { randomUUID } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { createServer as createHttpServer, request as httpRequest, type Server as HttpServer } from 'node:http'
 import { connect, type AddressInfo, type Socket } from 'node:net'
@@ -20,6 +21,11 @@ import {
 import { MAX_HTTP_SESSIONS_PER_CLIENT } from '../../src/adapters/mcp/http-transport'
 import { McpServer } from '../../src/adapters/mcp/mcp-server'
 import { McpTaskStore } from '../../src/adapters/mcp/tasks'
+import { resolveMcpEndpointPath } from '../../src/mcp/socket-path'
+
+function testMcpEndpoint(dir: string): string {
+  return resolveMcpEndpointPath(process.platform, dir, randomUUID().replace(/-/g, '').slice(0, 12))
+}
 
 const TASKS_META = {
   'io.modelcontextprotocol/clientCapabilities': { extensions: { 'io.modelcontextprotocol/tasks': {} } },
@@ -113,7 +119,7 @@ async function createFullHarness(
   })
   registry.bind('session_list', ((input: unknown, inv: { signal?: AbortSignal }) =>
     options.onSessionList ? options.onSessionList(input, inv) : Promise.resolve({ sessions: [] })) as never)
-  const socketPath = options.uds ? join(dir, 'mcp.sock') : ''
+  const socketPath = options.uds ? testMcpEndpoint(dir) : ''
   const server = new McpServer({
     socketPath,
     ...(options.http ? { http: { enabled: true, preferredPort: 0 } } : {}),
@@ -225,7 +231,7 @@ describe('CP-C10：McpTaskStore 与 McpServer 终态吸收（terminal status 永
   it('在途任务被 sweepStale 置 failed 后，迟到的 gate.execute 结果不得覆盖终态', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'ginko-task-term-'))
     tempDirs.push(dir)
-    const socketPath = join(dir, 'mcp.sock')
+    const socketPath = testMcpEndpoint(dir)
 
     let resolveGate!: (value: { ok: true; data: { done: true } }) => void
     const gatePromise = new Promise<{ ok: true; data: { done: true } }>((resolve) => {

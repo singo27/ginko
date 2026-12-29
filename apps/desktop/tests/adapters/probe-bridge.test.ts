@@ -584,8 +584,16 @@ describe('ProbeBridge 多帧聚合与防伪造路由（0059 / 0017 §2.3）', ()
     const okChild = childFrames[0]!
     const hangChild = childFrames[1]!
 
+    const waitSent = async (sent: unknown[], min = 1): Promise<void> => {
+      const deadline = Date.now() + 500
+      while (sent.length < min && Date.now() < deadline) {
+        await new Promise((r) => setImmediate(r))
+      }
+    }
+
     const promise = bridge.sensitiveRects(wc)
     // 1) 主帧 sensitive-rects
+    await waitSent(mainFrame.sent)
     emitProbeResponse(
       53,
       {
@@ -597,7 +605,7 @@ describe('ProbeBridge 多帧聚合与防伪造路由（0059 / 0017 §2.3）', ()
     )
 
     // 2) 子帧 7：meta -> parent locate -> child sensitive-rects
-    await new Promise((r) => setTimeout(r, 2))
+    await waitSent(okChild.sent)
     emitProbeResponse(
       53,
       {
@@ -613,7 +621,7 @@ describe('ProbeBridge 多帧聚合与防伪造路由（0059 / 0017 §2.3）', ()
       },
       7,
     )
-    await new Promise((r) => setTimeout(r, 2))
+    await waitSent(mainFrame.sent)
     emitProbeResponse(
       53,
       {
@@ -630,7 +638,7 @@ describe('ProbeBridge 多帧聚合与防伪造路由（0059 / 0017 §2.3）', ()
       },
       1,
     )
-    await new Promise((r) => setTimeout(r, 2))
+    await waitSent(okChild.sent)
     emitProbeResponse(
       53,
       {
@@ -642,7 +650,7 @@ describe('ProbeBridge 多帧聚合与防伪造路由（0059 / 0017 §2.3）', ()
     )
 
     // 3) 子帧 8：meta 超时，但父帧能定位其可见 iframe 盒 -> sensitive-rects 亦超时 -> fail-closed 整框遮罩
-    await new Promise((r) => setTimeout(r, 55))
+    await waitSent(mainFrame.sent)
     expect(hangChild.sent.length).toBeGreaterThanOrEqual(1)
     expect(mainFrame.sent).toHaveLength(1)
     emitProbeResponse(

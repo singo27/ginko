@@ -464,7 +464,9 @@ describe('1. 签名商店 CRL 紧急吊销列表与伴生进程 V8 堆内存护�
         userDataDir: root,
         companionSearchRoots: [searchRoot],
         spawnFn: (_cmd, args, opts) => {
-          const matchedId = ['alpha', 'beta', 'tiny', 'huge'].find((id) => args[0]?.includes(`/${id}/`)) ?? 'unknown'
+          const normalizedArg = (args[0] ?? '').replace(/\\/g, '/')
+          const matchedId =
+            ['alpha', 'beta', 'tiny', 'huge'].find((id) => normalizedArg.includes(`/${id}/`)) ?? 'unknown'
           spawnedEnvs.set(matchedId, opts.env)
           const fake = Object.assign(new EventEmitter(), {
             pid: 4242,

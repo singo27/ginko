@@ -257,7 +257,9 @@ describe('Electron Fuse V1 sentinel 检测、位翻转、幂等性与损坏拒�
       log: () => undefined,
     })
     expect(firstLinux.changed).toBe(true)
-    expect(statSync(linuxBin).mode & 0o111).not.toBe(0)
+    if (process.platform !== 'win32') {
+      expect(statSync(linuxBin).mode & 0o111).not.toBe(0)
+    }
 
     const secondLinux = hardenPackagedElectronFuses({
       targetPath: linuxDir,

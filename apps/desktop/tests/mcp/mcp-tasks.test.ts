@@ -8,6 +8,7 @@
  *
  * 纯 Node：本机 socket + 假注册表 / 配对 / Grant / 闸门，不 import electron。
  */
+import { randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { connect, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -22,6 +23,11 @@ import {
 } from '@ginko/control-plane'
 import type { InvokeResult } from '@ginko/desktop-contracts'
 import { McpServer, LEGACY_MCP_PROTOCOL_VERSIONS, MCP_PROTOCOL_VERSION } from '../../src/adapters/mcp/mcp-server'
+import { resolveMcpEndpointPath } from '../../src/mcp/socket-path'
+
+function testMcpEndpoint(dir: string): string {
+  return resolveMcpEndpointPath(process.platform, dir, randomUUID().replace(/-/g, '').slice(0, 12))
+}
 import {
   DEFAULT_TASK_ACTIVE_TTL_MS,
   MAX_ACTIVE_TASKS_PER_CONNECTION,
@@ -223,7 +229,7 @@ async function startServer(options: {
 }): Promise<ServerHarness> {
   const dir = await mkdtemp(join(tmpdir(), 'ginko-mcp-tasks-'))
   tempDirs.push(dir)
-  const socketPath = join(dir, 'mcp.sock')
+  const socketPath = testMcpEndpoint(dir)
   const gate = new FakeGate()
   if (options.script !== undefined) gate.script = options.script
   const rejections: ServerHarness['rejections'] = []
@@ -337,7 +343,7 @@ describe('MCP modern / legacy 协商', () => {
   it('动态注册与卸载工具时向持久连接推送 notifications/tools/list_changed；无连接时安全 no-op', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'ginko-mcp-list-changed-'))
     tempDirs.push(dir)
-    const socketPath = join(dir, 'mcp.sock')
+    const socketPath = testMcpEndpoint(dir)
     const registry = new CapabilityRegistry()
     const gate = new FakeGate()
     const server = new McpServer({

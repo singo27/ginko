@@ -7,7 +7,7 @@
  */
 import { chmodSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { delimiter, dirname, join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import type { Context } from '../../bedrock/api'
 import { GinkoError } from '@ginko/browser-core'
 import type { CliPathStatus } from '@ginko/desktop-contracts'
@@ -59,8 +59,8 @@ function normalizePathEntry(entry: string, homeDir: string): string {
 function dirInPath(dir: string, envPath: string | undefined, homeDir: string, platform: NodeJS.Platform): boolean {
   if (envPath === undefined || envPath.trim() === '') return false
   const target = resolve(dir)
-  const sep = platform === 'win32' ? ';' : delimiter
-  for (const raw of envPath.split(sep)) {
+  const entries = platform === 'win32' ? envPath.split(';') : envPath.split(/:(?!\\)/)
+  for (const raw of entries) {
     if (raw.trim() === '') continue
     const normalized = normalizePathEntry(raw, homeDir)
     if (platform === 'win32') {

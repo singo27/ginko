@@ -8,11 +8,15 @@
  *   保持 `userData` 纯净且不污染 Git 工作区。
  */
 import { homedir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { posix, win32 } from 'node:path'
 
 export const DEV_APP_DIR_NAME = 'Ginko-Dev'
 export const DEFAULT_DEV_MCP_HTTP_PORT = '47822'
 export const DEFAULT_DEV_STORE_PORT = 8787
+
+function pathApiFor(platform) {
+  return platform === 'win32' ? win32 : posix
+}
 
 /**
  * 解析开发态独立 `userData` 目录（`Ginko-Dev`）。
@@ -23,9 +27,11 @@ export function resolveDevUserDataDir(options = {}) {
   const platform = options.platform ?? process.platform
   const env = options.env ?? process.env
   const home = options.home ?? homedir()
-  if (platform === 'darwin') return join(home, 'Library', 'Application Support', DEV_APP_DIR_NAME)
-  if (platform === 'win32') return join(env.APPDATA ?? join(home, 'AppData', 'Roaming'), DEV_APP_DIR_NAME)
-  return join(env.XDG_CONFIG_HOME ?? join(home, '.config'), DEV_APP_DIR_NAME)
+  const pathApi = pathApiFor(platform)
+  if (platform === 'darwin') return pathApi.join(home, 'Library', 'Application Support', DEV_APP_DIR_NAME)
+  if (platform === 'win32')
+    return pathApi.join(env.APPDATA ?? pathApi.join(home, 'AppData', 'Roaming'), DEV_APP_DIR_NAME)
+  return pathApi.join(env.XDG_CONFIG_HOME ?? pathApi.join(home, '.config'), DEV_APP_DIR_NAME)
 }
 
 /**
@@ -37,11 +43,12 @@ export function resolveDevCacheDir(options = {}) {
   const platform = options.platform ?? process.platform
   const env = options.env ?? process.env
   const home = options.home ?? homedir()
-  if (platform === 'darwin') return join(home, 'Library', 'Caches', DEV_APP_DIR_NAME)
+  const pathApi = pathApiFor(platform)
+  if (platform === 'darwin') return pathApi.join(home, 'Library', 'Caches', DEV_APP_DIR_NAME)
   if (platform === 'win32') {
-    return join(env.LOCALAPPDATA ?? env.APPDATA ?? join(home, 'AppData', 'Local'), DEV_APP_DIR_NAME)
+    return pathApi.join(env.LOCALAPPDATA ?? env.APPDATA ?? pathApi.join(home, 'AppData', 'Local'), DEV_APP_DIR_NAME)
   }
-  return join(env.XDG_CACHE_HOME ?? join(home, '.cache'), DEV_APP_DIR_NAME)
+  return pathApi.join(env.XDG_CACHE_HOME ?? pathApi.join(home, '.cache'), DEV_APP_DIR_NAME)
 }
 
 /**
@@ -54,14 +61,15 @@ export function isSafeDevResetDir(targetDir, options = {}) {
   const platform = options.platform ?? process.platform
   const env = options.env ?? process.env
   const home = options.home ?? homedir()
-  const resolved = resolve(targetDir)
+  const pathApi = pathApiFor(platform)
+  const resolved = pathApi.resolve(targetDir)
   const prodDir =
     platform === 'darwin'
-      ? join(home, 'Library', 'Application Support', 'Ginko')
+      ? pathApi.join(home, 'Library', 'Application Support', 'Ginko')
       : platform === 'win32'
-        ? join(env.APPDATA ?? join(home, 'AppData', 'Roaming'), 'Ginko')
-        : join(env.XDG_CONFIG_HOME ?? join(home, '.config'), 'Ginko')
-  if (resolved === resolve(prodDir)) return false
-  if (resolved === resolve(home) || resolved === resolve('/')) return false
+        ? pathApi.join(env.APPDATA ?? pathApi.join(home, 'AppData', 'Roaming'), 'Ginko')
+        : pathApi.join(env.XDG_CONFIG_HOME ?? pathApi.join(home, '.config'), 'Ginko')
+  if (resolved === pathApi.resolve(prodDir)) return false
+  if (resolved === pathApi.resolve(home) || resolved === pathApi.resolve('/')) return false
   return true
 }
