@@ -7,7 +7,7 @@
  *   真实可执行文件（`app.isPackaged === true`），校验 `browser.db` 落盘、`/mcp` 未鉴权返回 HTTP 401，
  *   并同步校验 `GINKO_E2E_HUMAN_BRIDGE_FILE` 在打包态下被硬忽略（永不生成桥接描述符）。
  */
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { createRequire } from 'node:module'
@@ -64,23 +64,44 @@ function sleep(ms) {
   return new Promise((resolvePromise) => setTimeout(resolvePromise, ms))
 }
 
-async function stopChild(child, timeoutMs = 10_000) {
-  if (child.exitCode !== null) return
-  const exited = new Promise((resolveExit) => child.once('exit', resolveExit))
-  try {
-    child.kill('SIGTERM')
-  } catch {
-    return
-  }
-  const winner = await Promise.race([exited.then(() => 'exit'), sleep(timeoutMs).then(() => 'timeout')])
-  if (winner === 'timeout' && child.exitCode === null) {
-    try {
-      child.kill('SIGKILL')
-    } catch {
-      // 忽略已退出
+function killProcessTree(child, signal) {
+  if (typeof child.pid === 'number' && child.pid > 0) {
+    if (process.platform === 'win32') {
+      if (signal === 'SIGKILL') {
+        spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' })
+        return
+      }
+    } else {
+      try {
+        process.kill(-child.pid, signal)
+        return
+      } catch {
+        // 进程组已退出或不可达时回退单进程 kill
+      }
     }
-    await exited
   }
+  try {
+    child.kill(signal)
+  } catch {
+    // 忽略已退出
+  }
+}
+
+async function stopChild(child, timeoutMs = 10_000) {
+  const exited =
+    child.exitCode !== null || child.signalCode !== null
+      ? Promise.resolve()
+      : new Promise((resolveExit) => child.once('exit', resolveExit))
+  // 即使父包装进程（如 Linux AppImage runtime）已退出，仍向整个进程组发送信号清掉孙进程（Electron），
+  // 防止孤儿进程持续占用 stdout/stderr 管道与 Xvfb 导致 CI 永久挂起。
+  killProcessTree(child, 'SIGTERM')
+  const winner = await Promise.race([exited.then(() => 'exit'), sleep(timeoutMs).then(() => 'timeout')])
+  if (winner === 'timeout' || process.platform !== 'win32') {
+    killProcessTree(child, 'SIGKILL')
+    await Promise.race([exited, sleep(3_000)])
+  }
+  child.stdout?.destroy()
+  child.stderr?.destroy()
 }
 
 async function main() {
@@ -155,6 +176,7 @@ async function main() {
   const child = spawn(spawnCommand, spawnArgs, {
     cwd: spawnCwd,
     env: spawnEnv,
+    detached: process.platform !== 'win32',
     stdio: ['ignore', 'pipe', 'pipe'],
   })
   const onData = (chunk) => {
