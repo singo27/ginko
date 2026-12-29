@@ -184,7 +184,7 @@ window.addEventListener(
     event.preventDefault()
     event.stopPropagation()
     const target = event.target instanceof Element ? event.target : null
-    const immediate = target?.closest('[data-testid="shield-capsule-reclaim"]') !== null
+    const immediate = target !== null && target.closest('[data-testid="shield-capsule-reclaim"]') !== null
     reportInput('pointerdown', immediate)
   },
   true,

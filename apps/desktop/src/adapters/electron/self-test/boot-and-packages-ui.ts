@@ -10,7 +10,7 @@ import { assert, HEADLESS, sleep, waitFor } from './helpers'
 import type { Phase1SelfTestContext } from './types'
 
 export async function runBootAndPackagesUiSuite(ctx: Phase1SelfTestContext): Promise<void> {
-  const { deps, record, invoke, invokeOk, exec, pluginWebContentsFor, execPlugin, snapshot } = ctx
+  const { deps, record, invoke, invokeOk, exec, execOverlay, pluginWebContentsFor, execPlugin, snapshot } = ctx
 
   // 1. 首次启动：默认身份
   await record('startup.default-session', async () => {
@@ -167,17 +167,17 @@ export async function runBootAndPackagesUiSuite(ctx: Phase1SelfTestContext): Pro
       assert(chrome.hasWco, '未启用 Window Controls Overlay（系统窗口按钮不可用）')
     }
 
-    // 设置 › 平台包（0064 底座零内置 + 复制安装 examples/hello-plugin/hello@1.0.0）：启动示例插件后左侧出现卡片并持久化
+    // 设置 › 平台包（0064 底座零内置 + 复制安装 examples/hello-plugin/hello@1.0.0；设置页在 Layer 4 overlay 模态内）：启动示例插件后左侧出现卡片并持久化
     await exec(`document.querySelector('[data-testid="settings-button"]')?.click()`)
     await waitFor(async () =>
-      Boolean(await exec(`Boolean(document.querySelector('[data-testid="settings-tab-packages"]'))`)),
+      Boolean(await execOverlay(`Boolean(document.querySelector('[data-testid="settings-tab-packages"]'))`)),
     )
-    await exec(`document.querySelector('[data-testid="settings-tab-packages"]')?.click()`)
+    await execOverlay(`document.querySelector('[data-testid="settings-tab-packages"]')?.click()`)
     const managerShown = await waitFor(async () =>
-      Boolean(await exec(`Boolean(document.querySelector('[data-testid="package-manager"]'))`)),
+      Boolean(await execOverlay(`Boolean(document.querySelector('[data-testid="package-manager"]'))`)),
     )
     assert(managerShown, '设置页未渲染「平台包」分栏')
-    const emptyRows = (await exec(`document.querySelectorAll('[data-testid="package-row"]').length`)) as number
+    const emptyRows = (await execOverlay(`document.querySelectorAll('[data-testid="package-row"]').length`)) as number
     assert(emptyRows === 0, `纯净底座初始已安装包数应为 0，实际 ${emptyRows}`)
 
     const sampleHelloDir = resolve(app.getAppPath(), '../../examples/hello-plugin/hello@1.0.0')
@@ -188,8 +188,8 @@ export async function runBootAndPackagesUiSuite(ctx: Phase1SelfTestContext): Pro
     await invokeOk('pkg_start', { packageId: 'hello' })
 
     const installedRowShown = await waitFor(async () => {
-      const count = (await exec(`document.querySelectorAll('[data-testid="package-row"]').length`)) as number
-      const text = (await exec(
+      const count = (await execOverlay(`document.querySelectorAll('[data-testid="package-row"]').length`)) as number
+      const text = (await execOverlay(
         `document.querySelector('[data-testid="package-row"][data-package-id="hello"]')?.textContent ?? ''`,
       )) as string
       return count === 1 && text.includes('hello@1.0.0')
@@ -353,11 +353,13 @@ export async function runBootAndPackagesUiSuite(ctx: Phase1SelfTestContext): Pro
     // 设置 › 平台包停止：卡片与分组消失，持久化状态回到空，且缓存的 PluginWebContentsView 被销毁回收、动态工具卸载
     await exec(`document.querySelector('[data-testid="settings-button"]')?.click()`)
     await waitFor(async () =>
-      Boolean(await exec(`Boolean(document.querySelector('[data-testid="settings-tab-packages"]'))`)),
+      Boolean(await execOverlay(`Boolean(document.querySelector('[data-testid="settings-tab-packages"]'))`)),
     )
-    await exec(`document.querySelector('[data-testid="settings-tab-packages"]')?.click()`)
-    await waitFor(async () => Boolean(await exec(`Boolean(document.querySelector('[data-testid="package-manager"]'))`)))
-    await exec(`document.querySelector('[data-testid="package-toggle-hello"]')?.click()`)
+    await execOverlay(`document.querySelector('[data-testid="settings-tab-packages"]')?.click()`)
+    await waitFor(async () =>
+      Boolean(await execOverlay(`Boolean(document.querySelector('[data-testid="package-manager"]'))`)),
+    )
+    await execOverlay(`document.querySelector('[data-testid="package-toggle-hello"]')?.click()`)
     assert(
       await waitFor(async () =>
         Boolean(await exec(`Boolean(document.querySelector('[data-testid="package-list"]') === null)`)),
@@ -379,7 +381,7 @@ export async function runBootAndPackagesUiSuite(ctx: Phase1SelfTestContext): Pro
     )
 
     // 跨窗口 / 能力停止：正在查看的工作台页自动回到浏览态并恢复原生网页视图
-    await exec(`document.querySelector('[data-testid="package-toggle-hello"]')?.click()`)
+    await execOverlay(`document.querySelector('[data-testid="package-toggle-hello"]')?.click()`)
     await waitFor(async () =>
       Boolean(await exec(`Boolean(document.querySelector('[data-testid="package-card"][data-package-id="hello"]'))`)),
     )

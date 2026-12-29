@@ -175,10 +175,12 @@ export async function runSurfacesAndRuntimeSuite(ctx: Phase1SelfTestContext): Pr
   await record('runtime.overlay-viewkind-denied', async () => {
     const windowId = deps.harness.windowManager.focusedWindowId()
     assert(windowId !== null, '没有活动窗口')
+    // session_setAllowEvaluate 仅允许 chrome 视图调用，overlay 双层白名单必须拒绝并落审计
+    const deniedPayload = { sessionId: 'ses_overlay_denied', allow: true }
     const denied = await deps.controlGate.execute({
       caller: { kind: 'human', windowId, viewKind: 'overlay' },
-      capabilityId: 'proxy_profile_create',
-      rawInput: { name: '越权测试', protocol: 'http', host: '127.0.0.1', port: 8080 },
+      capabilityId: 'session_setAllowEvaluate',
+      rawInput: deniedPayload,
     })
     assert(
       !denied.ok && denied.error?.code === 'GRANT_DENIED',
@@ -186,10 +188,10 @@ export async function runSurfacesAndRuntimeSuite(ctx: Phase1SelfTestContext): Pr
     )
     const auditDenied = deps.auditLog
       .readAll()
-      .some((line) => line.capability === 'proxy_profile_create' && line.resultCode === 'GRANT_DENIED')
+      .some((line) => line.capability === 'session_setAllowEvaluate' && line.resultCode === 'GRANT_DENIED')
     assert(auditDenied, 'overlay 越权未写拒绝审计')
     const fromRenderer = (await execOverlay(
-      `window.ginko.invoke('proxy_profile_create', ${JSON.stringify({ name: '越权', protocol: 'http', host: '127.0.0.1', port: 8080 })})`,
+      `window.ginko.invoke('session_setAllowEvaluate', ${JSON.stringify(deniedPayload)})`,
     )) as { ok?: boolean; error?: { code?: string } }
     assert(fromRenderer?.ok === false && fromRenderer.error?.code === 'GRANT_DENIED', 'overlay preload 第一层未拦截')
   })
@@ -197,7 +199,11 @@ export async function runSurfacesAndRuntimeSuite(ctx: Phase1SelfTestContext): Pr
   await record('runtime.notice-projection-merged', async () => {
     const windowId = deps.harness.windowManager.focusedWindowId()
     assert(windowId !== null, '没有活动窗口')
-    const raised = await invokeOk<{ noticeId: string }>('notice_raise', { severity: 'info', message: '合并通知夹具' })
+    // 使用 severity: 'error' 绕过 60s 内非关键通知静默限流（前序用例快速跑完时 1 分钟内已发满 3 条）
+    const raised = await invokeOk<{ noticeId: string }>('notice_raise', {
+      severity: 'error',
+      message: '合并通知夹具',
+    })
     const projection = deps.harness.windowManager.overlayProjectionFor(windowId)
     assert(projection !== null, '缺少 OverlayProjection')
     assert(

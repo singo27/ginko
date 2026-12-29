@@ -124,16 +124,18 @@ export async function runControlAuditStressSuite(ctx: Phase1SelfTestContext): Pr
     }>('audit_list', { limit: 500 })
     assert(lines.lines.length > 0, '动作时间线为空')
     await exec(`document.querySelector('[data-testid="settings-button"]')?.click()`)
-    await waitFor(async () => Boolean(await exec(`Boolean(document.querySelector('[data-testid="timeline-button"]'))`)))
-    await exec(`document.querySelector('[data-testid="timeline-button"]')?.click()`)
+    await waitFor(async () =>
+      Boolean(await execOverlay(`Boolean(document.querySelector('[data-testid="timeline-button"]'))`)),
+    )
+    await execOverlay(`document.querySelector('[data-testid="timeline-button"]')?.click()`)
     const panelShown = await waitFor(async () =>
-      Boolean(await exec(`Boolean(document.querySelector('[data-testid="timeline-panel"]'))`)),
+      Boolean(await execOverlay(`Boolean(document.querySelector('[data-testid="timeline-panel"]'))`)),
     )
     assert(panelShown, '动作记录面板未打开')
-    const lineCount = (await exec(`document.querySelectorAll('[data-testid="timeline-line"]').length`)) as number
+    const lineCount = (await execOverlay(`document.querySelectorAll('[data-testid="timeline-line"]').length`)) as number
     assert(Number(lineCount) > 0, '动作记录面板未渲染审计行')
     // 0050：个人数据已并入设置「个人数据」分栏；records 面板只留审计时间线。
-    const recordsComposition = (await exec(`(() => {
+    const recordsComposition = (await execOverlay(`(() => {
       const rail = [...document.querySelectorAll('[data-testid^="settings-tab-"]')]
         .map((button) => button.innerText.trim());
       const panel = document.querySelector('[data-testid="timeline-panel"]');

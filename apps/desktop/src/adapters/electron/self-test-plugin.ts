@@ -193,16 +193,28 @@ export async function runPluginSelfTestCases(deps: PluginSelfTestDeps): Promise<
       boundSessionId = createdSes.sessionId
       await invokeOk('session_setAllowEvaluate', { sessionId: boundSessionId, allow: true })
 
-      await invokeOk('hello_bindEntity', {
+      const bindRes = await invokeOk<{
+        bindingSyncPending?: boolean
+        bindings?: Array<{ entityRef: string; primarySessionId: string; sessionIds: string[] }>
+      }>('hello_bindEntity', {
         sessionId: boundSessionId,
         bindingKey: entityRef,
+      })
+      assert(
+        bindRes.bindingSyncPending === true && Array.isArray(bindRes.bindings) && bindRes.bindings.length > 0,
+        `hello_bindEntity 应返回待人工/plugin_ui 同步的绑定列表：${JSON.stringify(bindRes)}`,
+      )
+      // v0.6.0 契约：rpa_companion_syncBindings 已收归 human-only（伴生不得自签），由人侧/本包工作台完成宿主同步并触发 I21 锁定
+      await invokeOk('rpa_companion_syncBindings', {
+        packageId: 'hello',
+        bindings: bindRes.bindings,
       })
 
       const evaluateLocked = await waitFor(async () => {
         const reopen = await invoke('session_setAllowEvaluate', { sessionId: boundSessionId, allow: true })
         return !reopen.ok
       }, 10_000)
-      assert(evaluateLocked, '伴生同步实体绑定后未按 I21 永久锁死会话 session_setAllowEvaluate')
+      assert(evaluateLocked, '同步实体绑定后未按 I21 永久锁死会话 session_setAllowEvaluate')
 
       const pairing = deps.control.pairing.create({ displayName: 'Hello I21 Harness', harnessKind: 'generic' })
       deps.control.grants.createFromTemplate({
